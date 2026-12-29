@@ -4,7 +4,9 @@
 
 <HelpTopic title="Finance days">
 	<p>A finance day is a day of the month when you sit down and do your finances.</p>
-	<p>Each card, loan, and 0% promotion payment belongs to one of your finance days.</p>
+	<p>
+		Each bill, and each card, loan, and 0% promotion payment, belongs to one of your finance days.
+	</p>
 
 	<h2>Set your finance days</h2>
 	<ol>

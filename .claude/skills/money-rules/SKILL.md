@@ -36,7 +36,20 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 
 - A bill goes to the first unsettled month on or after the month of its date.
 - Editing a bill's date reassigns its month by the same rule.
-- Settling a month moves its bills with no actual amount to the first unsettled month after it (`moveUnpaid` in `internal/splits/settle.go`).
+- Settling a month moves its unpaid entries to the first unsettled month after it (`moveUnpaid` in `internal/splits/settle.go`).
+
+## Bills and splits (`internal/bills`, `internal/accounts/bills*.go`, `internal/splits/entries.go`)
+
+- A bill on the 29th to 31st falls on the last day of a shorter month and returns to its day after it (`bills.Schedule`).
+- A changed amount or day reaches unpaid due dates from today on. Paid and overdue ones keep theirs.
+- An entry copies the split's payer and portions when it is made. Later changes to the split or bill type never change it.
+- An entry's actual amount is the sum of its linked transactions. For a loan or promotion it is at most the amount due, and the rest is not shared.
+- An entry of a loan or promotion counts toward settling once its due date is paid in full or handled.
+- What one person's payments pay of a split loan never falls because of what another person links, unlinks or has corrected. A payment that is not needed counts for nobody.
+- A settled entry keeps its amount and its links. A bank's correction reaches it when the month is reopened.
+- An amount and its currency are one value. A number never moves to another currency. Only US dollars can be split, and a transaction links to a bill only in the bill's currency.
+- The same payment typed and reported by the bank counts once. The two pair when they are within 1% (`money.Within`) and nothing else fits as well.
+- `docs/design.md` section 4 lists the accepted limits.
 
 ## Signs
 
@@ -45,7 +58,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - The pages show a balance signed, as stored. A figure labelled Owed is positive, since its label gives the direction. Elsewhere an owed balance is negative, "-$1,284.10", and a credit positive, "$12". `balanceText`, `debtAmountText` and `predictionLabel` do this; Overview's debt totals are negated to match. A form that takes an owed amount still asks for it positive, with a Credit choice (`owedInput`).
 - Amounts due, payments, planned payments and details (payment amounts, minimums) are positive everywhere.
 - `PromotionInput.balanceCents` (and `accounts.PromotionInput.Balance`) is what a new promotion still owes, as a positive amount. `AddPromotion` stores it with the bank's sign, so `Promotion.balanceCents` and the `promotion.added` history record are negative when owed.
-- A bill link's amount is positive spending at the API edge and on the bill screen (`GetBill` in `internal/api/links.go`), like the bill's own amounts. `accounts.BillLink.Amount` keeps the bank's sign inside the service.
+- A bill link's amount is positive spending at the API edge and on the bill screen (`internal/api/bills.go`), like the bill's own amounts. `accounts.BillLink.Amount` keeps the bank's sign inside the service.
 - Interest rates are annual basis points: `2499` is 24.99%. Go uses `money.RateBP`, at most `money.MaxRateBP` (10000).
 - Totals count US dollars only. An account in another currency is listed and left out of every total.
 
@@ -118,8 +131,11 @@ Write the money math test before the screen that shows it.
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Leftover cents | `internal/money/split_test.go` (`TestSplit`, `TestSplitProperties`)                                                                                                                                                                                                                                          |
 | Fewest transfers | `internal/money/settle_test.go` (`TestFewestTransfersTable`, `TestFewestTransfersProperties`, `TestHouseholdMonth`)                                                                                                                                                                                             |
-| Month assignment | `internal/months/months_test.go` (`TestAssign`), `internal/splits/settle_test.go` (`TestSettleMovesOverdueToNextMonth`), `internal/splits/bills_test.go` (`TestCreateBillInSettledMonthGoesToNextUnsettled`)                                                                                                 |
-| Signs            | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`)                                                                                                                            |
+| Month assignment | `internal/months/months_test.go` (`TestAssign`), `internal/splits/settle_test.go` (`TestSettleMovesOverdueToNextMonth`), `internal/splits/entries_test.go` (`TestCreateEntryInSettledMonthGoesToNextUnsettled`)                                                                                                 |
+| Bills            | `internal/bills/schedule_test.go` (`TestDates`, `TestNext`), `internal/bills/store_test.go` (`TestReschedule*`), `internal/accounts/bills_currency_test.go` (`TestAmountStaysWithItsCurrency`), `internal/db/migrate_test.go` (`TestBillsMigration`) |
+| Splits           | `internal/splits/split_test.go` (`TestSetSplit`, `TestEndSplit`), `internal/splits/entries_test.go`, `internal/accounts/bills_split_test.go` (`TestSplitTransaction`) |
+| Split loans      | `internal/accounts/bills_account_test.go` (`TestAccountBillSplitMortgage`), `bills_account_share_test.go` (`TestSharedEndOfLoan`), `bills_account_give_test.go` (`TestSharedTwoPayers`, `TestSharedLinkOrderKeeps`) |
+| Signs            | `internal/api/accounts_test.go` (`TestLinkToBillAndEntryLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`)                                                                                                                            |
 | Within 1% match  | `internal/money/within_test.go` (`TestWithin`)                                                                                                                                                                                                                                                               |
 | Interest         | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go`                                                                                                                                                         |
 | Loans            | `internal/money/loan_test.go` (`TestBackInterest`, `TestSchedule`, `TestScheduleNeverPaid`, `TestSavingsGrowth`, `TestCompare`, `TestSavingsGrowthOverflow`, `TestCompareOverflow`), `internal/accounts/loan_test.go` (`TestLoanRealSplit`, `TestLoanEstimatedSplitWhenBalanceMissing`, `TestLoanNeverPaid`) |

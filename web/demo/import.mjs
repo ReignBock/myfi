@@ -3,10 +3,12 @@
 // ends today whenever it is imported. bank.json is the demo bank; it keeps
 // posting pay and payments on their days after the import.
 
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const BASE = 'http://localhost:5173';
 const BANK = 'http://localhost:9997';
+const DATABASE = 'myfi_demo';
 
 for (let i = 0; ; i++) {
 	const up = await fetch(`${BASE}/api/v1/me`).then(
@@ -71,7 +73,8 @@ async function fill(api, jordan, casey, today) {
 		['Utilities', 5000],
 		['Groceries', 5000],
 		['Internet and phone', 5000],
-		['Pet care', 3000]
+		['Pet care', 3000],
+		['Car', 5000]
 	]) {
 		const found = existing.find((t) => t.name === name);
 		const portions = [
@@ -81,58 +84,57 @@ async function fill(api, jordan, casey, today) {
 		type[name] = (found ?? (await api.post(`/groups/${group}/bill-types`, { name, portions }))).id;
 	}
 
-	// Three past months and this one so far. Amounts differ by month.
-	const bills = [
-		['Rent', 'Maple Court Apartments', jordan, 1, [185000, 185000, 185000, 185000]],
-		['Groceries', 'Green Basket Market', casey, 6, [14233, 16020, 13964, 15102]],
-		['Utilities', 'City Electric', casey, 10, [13412, 11865, 12790, 14830]],
-		['Internet and phone', 'Northwind Fiber', jordan, 12, [7999, 7999, 7999, 7999]],
-		['Pet care', 'Riverside Vet Clinic', casey, 15, [21500, null, 6489, null]],
-		['Groceries', 'Green Basket Market', jordan, 19, [9871, 11248, 12510, 8735]],
-		['Utilities', 'County Water', jordan, 20, [5840, 6112, 5577, 5903]]
-	];
-	const billIds = {};
-	for (let n = -3; n <= 0; n++) {
-		for (const [name, payee, payerId, day, cents] of bills) {
+	// Monthly bills from three months ago on, with what each due date cost so far.
+	const split = (name, payerId) => ({ groupId: group, billTypeId: type[name], payerId });
+	const bills = {};
+	for (const [name, bill, payerId, day, expectedCents, paid] of [
+		['Rent', 'Maple Court Apartments', jordan, 1, 185000, [185000, 185000, 185000, 185000]],
+		['Groceries', 'Green Basket Market', casey, 6, 15000, [14233, 16020, 13964, 15102]],
+		['Utilities', 'City Electric', casey, 10, 13000, [13412, 11865, 12790, 14830]],
+		['Internet and phone', 'Northwind Fiber', jordan, 12, 7999, [7999, 7999, 7999, 7999]],
+		['Groceries', 'Hilltop Farm Stand', jordan, 19, 11000, [9871, 11248, 12510, 8735]],
+		['Utilities', 'County Water', jordan, 20, 6000, [5840, 6112, 5577, 5903]]
+	]) {
+		const { id } = await api.post('/bills', {
+			name: bill,
+			expectedCents,
+			firstOn: onDay(-3, day),
+			repeat: 'monthly',
+			split: split(name, payerId)
+		});
+		bills[bill] = id;
+		for (let n = -3; n <= 0; n++) {
 			const date = onDay(n, day);
-			if (cents[n + 3] == null || date > today) continue;
-			const bill = await api.post('/bills', {
-				name: payee,
-				expectedCents: cents[n + 3],
-				actualCents: cents[n + 3],
-				firstOn: date,
-				repeat: 'never',
-				split: { groupId: group, billTypeId: type[name], payerId }
-			});
-			billIds[`${payee} ${date}`] = bill.id;
+			if (date <= today) await api.patch(`/bills/${id}/dues/${date}`, { actualCents: paid[n + 3] });
 		}
 	}
+	// Two visits to the vet, each once.
+	for (const [n, cents] of [
+		[-3, 21500],
+		[-1, 6489]
+	])
+		await api.post('/bills', {
+			name: 'Riverside Vet Clinic',
+			expectedCents: cents,
+			actualCents: cents,
+			firstOn: onDay(n, 15),
+			repeat: 'never',
+			split: split('Pet care', casey)
+		});
 	for (const n of [-3, -2]) {
 		const path = `/groups/${group}/months/${onDay(n, 1).slice(0, 7)}`;
 		await api.post(`${path}/settle`, { version: (await api.get(path)).version });
 	}
-
-	// Monthly bills start with the first one the list above does not have.
-	const monthly = async (name, payee, expectedCents, firstOn) =>
-		(
-			await api.post('/bills', {
-				name: payee,
-				expectedCents,
-				firstOn,
-				repeat: 'monthly',
-				split: { groupId: group, billTypeId: type[name], payerId: jordan }
-			})
-		).id;
-	const nextOf = (day) => onDay(onDay(0, day) > today ? 0 : 1, day);
-	const rent = await monthly('Rent', 'Maple Court Apartments', 185000, nextOf(1));
-	await monthly('Utilities', 'County Water', 6000, nextOf(20));
 	// The bank has this one's payment, 2 days ago: a suggestion to accept.
-	const utilities = await monthly(
-		'Utilities',
-		'City Utilities',
-		13840,
-		`${inDays(-2).slice(0, 7)}-${String(dueDay(-2)).padStart(2, '0')}`
-	);
+	const utilities = (
+		await api.post('/bills', {
+			name: 'City Utilities',
+			expectedCents: 13840,
+			firstOn: `${inDays(-2).slice(0, 7)}-${String(dueDay(-2)).padStart(2, '0')}`,
+			repeat: 'monthly',
+			split: split('Utilities', jordan)
+		})
+	).id;
 
 	await api.put('/me/finance-days', { days: [1, 15] });
 
@@ -246,9 +248,9 @@ async function fill(api, jordan, casey, today) {
 			await api.post(`/transactions/${t.id}/links`, { kind: 'payment', targetAccountId });
 		}
 	};
-	// Two months are settled, so only the bills after them can take a link.
+	// Two months are settled, so only the due dates after them can take a link.
 	// This month's internet payment stays unlinked: the finance day asks.
-	for (const [description, payee, date] of [
+	for (const [description, bill, date] of [
 		['MAPLE COURT APTS', 'Maple Court Apartments', onDay(-1, 1)],
 		['MAPLE COURT APTS', 'Maple Court Apartments', onDay(0, 1)],
 		['NORTHWIND FIBER', 'Northwind Fiber', onDay(-1, 12)]
@@ -256,12 +258,26 @@ async function fill(api, jordan, casey, today) {
 		const t = (await rowsOf(everyday)).find(
 			(r) => r.description === description && r.postedOn === date
 		);
-		const billId = billIds[`${payee} ${date}`];
+		const billId = bills[bill];
 		if (t)
 			await api.post(`/transactions/${t.id}/links`, { kind: 'bill', billId, scheduledOn: date });
 	}
+	// Amounts due start on the day an account was added. The car loan's start with
+	// its first payment here. Ten days leave the student loan's payment overdue.
+	const added = (where, on) =>
+		execFileSync('psql', [
+			'-qd',
+			DATABASE,
+			'-c',
+			`update accounts set created_at = ${on} ${where}`
+		]);
+	added(`where id <> ${car}`, "created_at - interval '10 days'");
+	added(`where id = ${car}`, `date '${onDay(-3, 20)}'`);
 	await pay(everyday, 'AUTO LOAN PMT', car);
 	await pay(shared, 'APPLIANCE STORE PMT', appliance);
+	// Casey shares the car loan's payment, from the first month that is not settled.
+	const carBill = (await api.get('/bills')).find((b) => b.accountId === car).id;
+	await api.put(`/bills/${carBill}/split`, { ...split('Car', jordan), fromOn: onDay(-1, 5) });
 	for (const t of await rowsOf(everyday)) {
 		if (t.description !== 'TRANSFER TO HOLIDAY FUND' || t.postedOn <= onDay(-3, 20)) continue;
 		const row = await api.post(`/accounts/${fund}/entries`, {
@@ -319,7 +335,9 @@ async function fill(api, jordan, casey, today) {
 		paidFromAccountId: everyday
 	});
 	await api.put(`/bills/${utilities}/split/paid-from`, { paidFromAccountId: shared });
-	await api.put(`/bills/${rent}/split/paid-from`, { paidFromAccountId: everyday });
+	await api.put(`/bills/${bills['Maple Court Apartments']}/split/paid-from`, {
+		paidFromAccountId: everyday
+	});
 
 	const shop = (await rowsOf(everyday)).find((t) => t.description === 'CORNER BAKERY');
 	await api.post(`/transactions/${shop.id}/comments`, { body: 'Birthday cake' });

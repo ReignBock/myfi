@@ -45,7 +45,7 @@ myFi predicts each promotion's remaining balance after each due date. See [0% pr
 4. Leave Repeat on Never.
 5. Tap Add transaction.
 
-The transaction shows in Transactions, marked Added manually. A date after today, or a Repeat other than Never, adds an expected transaction instead.
+The transaction shows in Transactions, marked Added manually. With a date after today, or a Repeat, a deposit is added as expected, and a withdrawal is added as a bill.
 
 On a card, loan, or 0% promotion that owes money, tap Fill in the amount owed to enter a payment of the whole balance. Check it, then tap Add transaction.
 
@@ -54,7 +54,7 @@ To record both sides of a move between two accounts, choose the other account in
 - On a synced checking or savings account, the other side shows as expected until the bank reports it. myFi then puts the bank's transaction in its place and links the two, so the money counts once.
 - A bank transaction of another amount is not linked by itself. It is the first suggestion. Accept it, and the transaction you added gets the bank's amount.
 - A withdrawal to a synced card, loan, or 0% promotion is linked as a payment.
-- An expected transaction has no other account.
+- A transaction with a date after today, or a Repeat, has no other account.
 
 To change a linked transaction, tap Unlink first. Each side is then changed or deleted on its own.
 
@@ -87,13 +87,13 @@ A confirmed balance includes its own day. An entry dated that day does not chang
 
 ## Expected transactions
 
-Add a transaction you expect in the future, on any account you can edit.
+Add a deposit you expect in the future, on any account you can edit. Money you will pay is a bill. See [Bills](../bills/bills.md).
 
 1. Open the account and tap + at the top right.
 2. Enter the Description and the Amount.
-3. Choose Deposit or Withdraw, and the Date.
+3. Choose Deposit and the Date.
 4. In Repeat, choose Never, Every month, or Every year.
-5. Tap Add expected transaction. On a manual account, tap Add transaction, with a date after today or a Repeat other than Never.
+5. Tap Add expected transaction. With Withdraw, the button reads Add bill.
 
 It shows in Transactions, marked Expected, with its date and how it repeats. It changes no total or amount due. The finance day look-ahead counts it on its date.
 
@@ -103,7 +103,7 @@ To change it, tap Edit. To remove it, tap Delete and confirm.
 
 ## Paid another way
 
-If you paid an expected transaction without a charge myFi can link, for example in cash or from an account myFi does not track, open it and tap Paid another way. If its date is still to come, myFi asks first, because this cannot be undone.
+If an expected transaction happened without one myFi can link, for example in cash, open it and tap Paid another way. If its date is still to come, myFi asks first, because this cannot be undone.
 
 - Never: it leaves the list.
 - Every month or Every year: it moves to its next date.

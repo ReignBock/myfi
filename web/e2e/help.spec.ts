@@ -9,7 +9,7 @@ test('every help link opens a page with a heading, no em-dash, no emoji', async 
 		.getByRole('main')
 		.getByRole('link')
 		.evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''));
-	expect(hrefs.length).toBe(18);
+	expect(hrefs.length).toBe(17);
 
 	const pages = ['/help', ...hrefs];
 	for (const href of pages) {
@@ -72,6 +72,7 @@ test('the finance day help page opens from the help index', async ({ page }) => 
 		'Set up a panel',
 		'Work through a panel',
 		'When pay arrives',
+		'When a bill is paid',
 		'Expected transactions',
 		'Paid from',
 		'The look-ahead'

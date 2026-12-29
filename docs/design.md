@@ -17,6 +17,7 @@ myFi is a self-hosted finance app for one family. It replaces a spreadsheet and 
 - How much money is there now?
 - What has to be paid before the next time I sit down to do the finances?
 - Where do the balances go if we keep to our Spending Budget?
+- What do we pay, when, and is it paid?
 - Who owes whom for shared bills?
 
 Success means the family uses it. When a family member wants a change, the owner builds it. Nobody gets told "that's how it works." Code quality serves that: small changes must be quick and safe to ship.
@@ -47,54 +48,110 @@ Success means the family uses it. When a family member wants a change, the owner
 ## 3. People and sign-in
 
 - Sign-in is OIDC only. myFi has no passwords or tokens of its own. Group membership decides who is a person and who is an administrator, and is checked at every sign-in and on every token that carries groups.
-- A person sees their own data and what others share with them. Connecting a bank is optional: a person can use myFi for shared bills only.
+- A person sees their own data and what others share with them. Connecting a bank is optional: a person can use myFi for split bills only.
 - An administrator is a separate login with no finances. They list people, relink a sign-in ID, remove and restore access, and see the instance's health and the administrator log. This list, and that a login in both groups gets administrator access only, are open. No administrator page shows an amount.
 - People are keyed by the provider's `sub`.
 - Removing a person's access keeps their data and history. Their accounts stop syncing. Accounts they shared stay visible to the people they shared them with (open).
 
-## 4. Shared bills
+## 4. Bills and splits
+
+- A **bill** is something that has to be paid, once or on a repeat. A **split** is an agreement that a group shares a bill, or one transaction. A **transaction** shows that a bill was paid. It never makes a bill by itself. A person can make one from it.
+
+**Two kinds of bill**
+
+- A person enters a bill: a name, an amount, a first due date, a Repeat (Never, Monthly or Yearly) and an account it is paid from. That account can be a card, or left empty. The panel's default paying account pays then.
+- A card, loan or promotion account with its details has a bill of its own. Its amounts, dates and paid status come from the account (section 8). Nobody creates or deletes it.
+- When a loan is both an entered bill and an account, **This is a loan payment** makes them one. The split goes on with the account from the oldest unpaid due date, and the entered bill stops. A month stays on one of the two, so it is owed once.
+
+**Due dates**
+
+- Each due date has its own expected amount, actual amount and status. An unpaid one stays overdue while the next ones carry on.
+- The 29th to the 31st fall on the last day of a shorter month.
+- A changed amount, day or Repeat applies from today on, to due dates that nothing pays yet. One due date can be changed or removed alone. A removed one does not come back.
+- A person can type an actual amount when no transaction will arrive.
+- Stop ends the due dates from today on and keeps the rest. Only a bill with nothing paid can be deleted.
+
+**Who sees and changes a bill**
+
+- A bill that is not split belongs to its owner. People who can see its Paid from account see it, and people who can edit that account can change it.
+- Members of the group see a split bill from the first due date that the group shares: its name, due dates, amounts, split and linked transactions. They can all change an entered one. Of an account's bill they can change the split only, and they never see the balance, rate or term.
+- Someone who sees the paying account but is not in the group reads "Split bill", the date and the amount.
+- The payer alone picks Paid from while a bill is split, and only people who can see that account are told which it is.
+
+**Splits**
 
 - A split group has up to 4 people with equal rights. Its creator is the first member. A person can be in several.
-- A bill type has a default percentage per member, which add up to 100%. A bill copies them, or takes its own. Later changes to the type or the members never change a bill already entered (open).
-- A recurring bill makes one expected bill per period. It keeps the expected amount next to the actual one and shows the difference. An expected bill past its date is overdue.
-- Each month settles with the fewest transfers. Months settle in order. A settled month is locked, and only the latest one can be reopened (open). Settling moves every bill with no actual amount to the next unsettled month (open).
-- The amount of a bill comes from its linked transactions when it has any. It cannot be typed over while a link exists (open). A bill has one payer, so all its linked transactions come from one person's accounts (open).
+- A bill type has a default percentage per member, which add up to 100%. A split takes them, or has its own.
+- A split makes one entry for each due date it covers, through the current month. The entry copies the payer and the percentages. Later changes to the split, the type or the members never change an entry already made (open).
+- Ending a split keeps the paid entries and removes the unpaid ones in months that are not settled. The bill goes on as its owner's.
+- A transaction that pays no bill can be split alone. Its entry follows the bank's amount until the month is settled.
+- A card's payment cannot be split, because the purchases on it can. The same money must not be shared twice.
+- Only US dollars can be split. A bill's amount never moves from one currency to another as a number.
+
+**Splitting a loan or promotion**
+
+- The account's owner starts the split. The payer's finance days then decide its due dates for everyone.
+- An entry gets the payments linked to its due date, up to the amount due. Money on top of it, such as extra principal, is not shared.
+- An entry counts toward settling once its due date is paid in full, or marked Paid another way.
+- The last payment shares what the account still owes.
+- Two people can pay the same loan. Each payment keeps its due date, and what one person links or unlinks never lowers what the other has paid. A payment that is not needed counts for nobody.
+- When the account is removed, or no longer has payments, the split ends and its entries stay.
+
+**Settling**
+
+- Each month settles with the fewest transfers. Months settle in order. A settled month is locked, and only the latest one can be reopened (open). Settling moves every unpaid entry to the next unsettled month (open).
+- The amount of an entry comes from its linked transactions when it has any. It cannot be typed over while a link exists (open). An entry has one payer, so all its linked transactions come from one person's accounts (open).
+- When a bank corrects a transaction, its entry follows until the month is settled. In a settled month it follows once the month is reopened.
+
+**Accepted limits**
+
+- **A loan's last payments, linked weeks late.** They can land in another month than when linked in time. $400 paid in November and $5 of interest paid in December can both count for November. The order of linking can matter for part payments, such as $100 and $300 of $400. A refund less than 7 days before an overpaid payoff can leave $1,000 shared instead of $700. The person compares the last months with the bank.
+- **A balance that is late.** On the finance day a loan is first synced, or up to 7 days after a refund, the amount shared can follow the older balance.
+- **One person's payments go whole, by date.** Payments of $850, $1,850 and $1,000 for two months of $1,850 give the first month $2,700 and the second $1,000.
+- **A payment linked again** can count for nobody until a due date opens, when another person's payment has its month. A part payment that moved to another month stays there.
+- **The end of a loan compares totals.** With $10 owed in due dates of $4, $4 and $2, unlinking the second $4 moves the $2 to the second due date. The credit is $6 either way.
+- **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. So do two amounts within 1% when the bank's record was linked before the other was typed, and a record that is one of several within 1%. The person links the two with An expected transaction.
+- **A transaction split alone whose account changes currency** keeps its number: $60 stays $60 when the bank now says 65 EUR.
+- **The last day of a short month.** A bill on the 31st that a group member first sees on February 28, and changes to yearly, stays on the 28th.
+- **Paid another way on an account's bill** has no undo.
 
 ## 5. Accounts
 
 - **Kinds:** checking, savings, credit card, loan, 0% promotion. A card can also hold 0% promotions, because some lenders put them inside a card account.
-- **Synced:** SimpleFIN Bridge sends balances and transactions. The bank is the source of truth: nobody can edit a synced date, amount, description, or balance. A synced account takes expected transactions, not typed ones.
+- **Synced:** SimpleFIN Bridge sends balances and transactions. The bank is the source of truth: nobody can edit a synced date, amount, description, or balance. A synced account takes bills and expected deposits, not typed transactions. On any account, a withdrawal with a date to come, or with a Repeat, makes a bill.
 - **Manual:** the person enters a starting balance and adds transactions. For a card, loan or promotion myFi predicts the balance after each due date. The person confirms or adjusts it. A prediction is an estimate until then.
 - **Both sides of a payment:** a transaction typed on a manual account can name the other account. A manual one gets the opposite transaction, linked. A synced checking or savings account gets an expected transaction, which the bank's own transaction of the same amount replaces when it arrives. A synced card, loan or promotion gets a linked payment. Either way the money counts once.
 - **Sync:** once a day at a random minute, and on Sync now, at most every 15 minutes and 10 times a day per connection. SimpleFIN Bridge allows 24 requests a day, 90 days each. A first sync reads back as far as the bank allows, over several days when needed.
 - SimpleFIN sends no due dates, rates, minimum payments, or login page. People enter those.
 - **Linked payments** to a manual account show in its Transactions. There is no separate list of payments.
 - **Loan types:** mortgage, auto, student, personal, other (open). Escrow is offered on a mortgage only.
-- **Removing an account** deletes it, its transactions and its history, and cannot be undone. Transactions linked to a shared bill or to a payment on another account stay there as a record. A later sync does not bring the account back.
+- **Removing an account** deletes it, its transactions and its history, and cannot be undone. Transactions linked to a split bill or to a payment on another account stay there as a record. A later sync does not bring the account back.
 
 ## 6. Sharing and privacy
 
 - Every account is private until its owner shares it with a person, to view or to edit.
-- View: see the account and add comments. Edit: also link, confirm, change details, and add transactions. Owner only: the bank connection, sharing, hiding, removing.
-- A transaction linked to a shared bill is visible to the group's members: its date, amount, description and account name. Nothing else from the account is.
+- View: see the account and add comments. Edit: also link, confirm, change details, add transactions, and change the bills paid from it. Owner only: the bank connection, sharing, hiding, removing.
+- A transaction that a group splits, or that pays a split bill, is visible to the group's members: its date, amount, description and account name. Nothing else from the account is.
 - One person connects a joint account and shares it. myFi does not look for the same account connected twice.
 - An action that needs both accounts needs edit rights on both (open).
 
 ## 7. Finance days
 
 - A finance day is a day of the month on which a person does their finances. It is not a payday. Each person sets their own, and the viewer's own days decide, also on shared accounts.
-- An amount due belongs to the last finance day before its due date. Pay counts toward the first finance day on or after its date. Bills round down, pay rounds up.
+- An amount due, or a bill's due date, belongs to the last finance day before its date. Pay counts toward the first finance day on or after its date. Bills round down, pay rounds up.
 - Income is set up on its own screen, not on the finance day. Pay due on a weekend or a Federal Reserve holiday comes the business day before (the default) or after, or keeps its date. Employers differ, so this is a setting on each income. The holidays are worked out by rule for any year, so nobody has to import a calendar.
 - The current finance day is the latest one on or before today. Past days and the next one can be viewed, not changed. Later days are not shown, because most of their amounts would be guesses.
 - A past finance day is worked out from today's data. Nothing is stored per finance day, and nothing has to be marked done (open).
 
 **Panels.** A budget belongs to a group of accounts that exactly the same people can see: Personal, and one per set of people. A panel has a Spending Budget per period, the pay into its accounts, and a default paying account. Anyone with edit rights on all its accounts can change them.
 
-**Spending** is money out of the panel's accounts and charges on its cards, on the day of the purchase. Transfers, card and loan payments, shared bills, and transactions linked to an expected one do not count. A possible transfer or bill payment that is not linked is listed for the person to link. A shared bill counts as each person's share, under Bills, whoever paid it. The look-ahead follows the cash instead: the panel that pays loses the whole amount, so its balances match the bank (open).
+**Spending** is money out of the panel's accounts and charges on its cards, on the day of the purchase. Transfers, card and loan payments, and payments linked to a bill do not count. A possible transfer or bill payment that is not linked is listed for the person to link. A split bill or loan counts as each person's share, under Bills, whoever paid it. The look-ahead follows the cash instead: the panel that pays loses the whole amount, so its balances match the bank (open).
 
 **The look-ahead** runs 12 months (open). It starts from today's checking and savings, adds pay, and takes off amounts due, bills, expected transactions and the Spending Budget. For the current period it takes off only what is left of the budget, plus card charges not yet covered by an amount due. It marks the lowest day and its largest item. It is how the family saves for a yearly bill: the bill sits on its date, and the lowest point shows whether there is enough.
 
 ## 8. Amounts due
+
+An amount due is a due date of a card's, loan's or promotion's bill.
 
 - A card's payment follows its setting: in full by the due date (the default), in full every finance day, or a set amount each month. A planned payment for one date wins. People pay cards differently, so this is a setting and not a rule.
 - Paid means linked payments, oldest amount first, each cent once. An uncovered amount past its date stays overdue until it is paid or marked Paid another way.
@@ -106,27 +163,30 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 
 | A transaction links to | On its own when | Otherwise |
 | --- | --- | --- |
-| An expected transaction | It is a synced charge, the only fit, within 7 days and 20% (open) | Suggested |
+| A bill that is not split | It is a synced charge, the only fit, within 7 days and 20% (open) | Suggested |
+| A split bill | The person turned on auto-confirm for that bill, and it is the only fit | Suggested |
+| A card, loan or promotion payment | The person turned on auto-confirm for that account, and it is the only fit. It also needs the exact amount or a description linked before | Suggested |
+| An expected deposit or transfer | It is the other side of a typed transaction, and the amount is the same. A payment's other side can be within 1% | Suggested |
 | Pay | It is a synced deposit, the only fit, within 7 days and 20% | Suggested, or asked for on the finance day |
-| A shared bill, or a card, loan or promotion payment | The person turned on auto-confirm for that recurring bill or account, and it is the only fit. A payment also needs the exact amount or a description linked before | Suggested |
-| The other side of a transfer | It arrives with the same amount for a transaction that named this account | Suggested |
 
-- A charge within 1% of its expected transaction is paid. Nothing to tap. A larger difference waits for one answer: what to expect next time, or Got it for a one-off. A recurring shared bill offers its new amount after any difference.
+- A charge within 1% of the bill it pays is paid. Nothing to tap. A larger difference waits for one answer: what to expect next time, or Got it for a one-off. A split bill offers its new amount after any difference.
 - A repeating amount changes only when a person says so.
 - Pending transactions are never linked. Banks change them when they post (open).
-- A transaction links whole, never in part (open).
-- A payment to an account in another currency counts for what arrived there, in that currency. A linked transfer says how much, or else the person does.
+- A transaction links whole, never in part, and to one due date (open). Several can pay one due date.
+- A transaction links to a bill only in the bill's currency. A payment or transfer is suggested only between accounts of one currency. By hand it can cross currencies.
+- A payment to an account in another currency counts for what arrived there, in that currency. A linked transfer says how much, or else the person does. When a bank corrects such a payment, myFi unlinks it, because the typed amount no longer holds.
+- When a bank corrects a payment, what it paid follows. One that is no longer money out is unlinked by myFi. Once a day myFi looks for links that still differ from the bank.
 - A transaction whose link a person removed is not linked by itself again. It goes back to the suggestions. A rejected suggestion does not return.
 - Pay that has not arrived counts for 7 days after its date, then stops.
 
 ## 10. Attention
 
-- An **alert** (red circle) means something went wrong or a date passed: an overdue payment, a promotion past its date with a balance, a sync that failed, a bank that is disconnected.
+- An **alert** (red circle) means something went wrong or a date passed: an overdue payment or bill, a promotion past its date with a balance, a sync that failed, a bank that is disconnected.
 - A **warning** (yellow triangle) means an answer or a check is needed: a possible link, a different amount, a balance to confirm, late pay, a payoff coming up, savings that will not cover it, a rate that may have changed, missing details.
 - Suggestions lists all of them. Overview names the alerts and counts the warnings. Each button opens the control that handles the item.
 - The server builds the list, so the pages, the API and AI apps agree on it.
 - Payoff, savings and rate warnings go to everyone who can see the account, and each person dismisses them for themselves. Bank problems and a new account's kind go to the owner of the account. Every other item goes only to people who can edit the account.
-- An overdue shared bill is not in the list. It shows on Splits and Finance day (open).
+- An overdue split bill is an alert for its payer alone. An overdue bill that is not split is one for its owner and the people who can edit its account.
 
 ## 11. Loans and savings
 
@@ -139,8 +199,8 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 
 - Every change to shared or financial data records who made it, when, and the values before and after. Display settings and dismissed warnings are not recorded. A change made through an AI app is marked AI.
 - A recorded amount keeps the currency it was in then. An older record without one is in US dollars when nothing in the database is in another currency. Otherwise it is in US dollars when it belongs to a manual account in dollars, or to a bill that the record says is paid from one. Any other says that its currency is not known. Amounts of groups and panels are always in US dollars.
-- An account, a group and a panel each show their own changes. Profile shows changes to the person's finance days and AI switches. History in the sidebar shows everything the person can see.
-- A link to an expected transaction or to pay that myFi makes by itself names myFi. One made through a person's auto-confirm, or for the other side of a transaction they typed, names that person.
+- An account, a bill, a group and a panel each show their own changes. A group sees the changes made to a bill while it is split, and none from before. Profile shows changes to the person's finance days and AI switches. History in the sidebar shows everything the person can see.
+- A link to a bill that is not split, or to pay, that myFi makes by itself names myFi. One made through a person's auto-confirm, or for the other side of a transaction they typed, names that person.
 
 ## 13. API and AI apps
 

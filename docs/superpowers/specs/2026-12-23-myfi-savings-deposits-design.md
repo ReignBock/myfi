@@ -78,7 +78,7 @@ for each promotion paid from it, in Pay off by order:
                  (the deposit less what is matched; nothing once ticked or fully matched)
                  + Savings deposit × the owner's finance days after today, up to and including Pay off by,
                  counting each only once across the walk
-    available -= amounts due and expected expenses paid from this account before Pay off by,
+    available -= amounts due and bills paid from this account before Pay off by,
                  not counted yet
     if available ≥ payoff amount:  Covered;  available -= payoff amount
     else:                          Short by payoff amount − available;  available = 0
@@ -87,7 +87,7 @@ for each promotion paid from it, in Pay off by order:
 - A promotion whose payoff amount is not known takes nothing and is neither, as today.
 - A result that rests on a predicted payoff amount or a predicted balance is predicted, as today.
 - Money in cents, deposits counted as whole deposits, no interest (section 2).
-- **Agreement with the look-ahead (Claude's call):** the walk also takes out amounts due and expected expenses paid from the payoff account, so Savings cover never says Covered while the look-ahead shows that account running out first. The current period's unmade deposit counts as still to come, matching the allocation (section 8).
+- **Agreement with the look-ahead (Claude's call):** the walk also takes out amounts due and bills paid from the payoff account, so Savings cover never says Covered while the look-ahead shows that account running out first. The current period's unmade deposit counts as still to come, matching the allocation (section 8).
 
 **The figure** on a promotion (and each card promotion's section):
 

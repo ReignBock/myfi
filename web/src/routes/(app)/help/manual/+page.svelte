@@ -75,8 +75,8 @@
 		<li>Tap Add transaction.</li>
 	</ol>
 	<p>
-		The transaction shows in Transactions, marked Added manually. A date after today, or a Repeat
-		other than Never, adds an expected transaction instead.
+		The transaction shows in Transactions, marked Added manually. With a date after today, or a
+		Repeat, a deposit is added as expected, and a withdrawal is added as a bill.
 	</p>
 	<p>
 		On a card, loan, or 0% promotion that owes money, tap Fill in the amount owed to enter a payment
@@ -98,7 +98,7 @@
 			Accept it, and the transaction you added gets the bank's amount.
 		</li>
 		<li>A withdrawal to a synced card, loan, or 0% promotion is linked as a payment.</li>
-		<li>An expected transaction has no other account.</li>
+		<li>A transaction with a date after today, or a Repeat, has no other account.</li>
 	</ul>
 	<p>
 		To change a linked transaction, tap Unlink first. Each side is then changed or deleted on its
@@ -114,7 +114,7 @@
 	</p>
 	<p>
 		The interest estimate is one month of the yearly rate on the amount still owed after the
-		payment, rounded to the nearest cent. It is an estimate.
+		payment, rounded to the nearest cent.
 	</p>
 	<p>A 0% promotion has no interest before its end date.</p>
 	<p>Every predicted value shows Estimate until you confirm it.</p>
@@ -132,16 +132,16 @@
 	<p>A confirmed balance includes its own day. An entry dated that day does not change it.</p>
 
 	<h2>Expected transactions</h2>
-	<p>Add a transaction you expect in the future, on any account you can edit.</p>
+	<p>
+		Add a deposit you expect in the future, on any account you can edit. Money you will pay is a
+		bill. See <a href={resolve('/(app)/help/bills')}>Bills</a>.
+	</p>
 	<ol>
 		<li>Open the account and tap + at the top right.</li>
 		<li>Enter the Description and the Amount.</li>
-		<li>Choose Deposit or Withdraw, and the Date.</li>
+		<li>Choose Deposit and the Date.</li>
 		<li>In Repeat, choose Never, Every month, or Every year.</li>
-		<li>
-			Tap Add expected transaction. On a manual account, tap Add transaction, with a date after
-			today or a Repeat other than Never.
-		</li>
+		<li>Tap Add expected transaction. With Withdraw, the button reads Add bill.</li>
 	</ol>
 	<p>
 		It shows in Transactions, marked Expected, with its date and how it repeats. It changes no total
@@ -155,9 +155,9 @@
 
 	<h2>Paid another way</h2>
 	<p>
-		If you paid an expected transaction without a charge myFi can link, for example in cash or from
-		an account myFi does not track, open it and tap Paid another way. If its date is still to come,
-		myFi asks first, because this cannot be undone.
+		If an expected transaction happened without one myFi can link, for example in cash, open it and
+		tap Paid another way. If its date is still to come, myFi asks first, because this cannot be
+		undone.
 	</p>
 	<ul>
 		<li>Never: it leaves the list.</li>

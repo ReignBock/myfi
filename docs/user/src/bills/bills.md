@@ -1,36 +1,66 @@
-# Add and change bills
+# Bills
+
+Bills lists what you pay: the bills you add, and the payments of your cards, loans, and 0% promotions. Overdue ones come first. Tap a bill to open it.
 
 ## Add a bill
 
-1. Tap Add, or Add bill on Splits.
-2. Enter the amount, the payee, and the bill type.
-3. Choose who paid and the date.
-4. Add a comment if you want to. Tap Save.
+1. Tap + on a phone, or Add bill on Bills.
+2. Enter the Name, the Amount, and the Due date.
+3. In Repeat, choose Never, Monthly, or Yearly.
+4. In Paid from, choose the account it comes out of.
+5. If you paid it already, check Already paid.
+6. To share it, check Split with and your group's name. See [Split bills](splitting.md).
+7. Tap Save.
 
-The bill appears in Splits, in the month of its date.
+To make a bill from a transaction, open the transaction and tap Make a bill. The transaction pays the first due date.
 
-If that month is already settled, the bill goes to the earliest month that is not settled.
+A bill on the 29th, 30th, or 31st is due on the last day of a shorter month.
 
-## Change the split for one bill
+You do not add a bill for a card, loan, or 0% promotion. Its bill comes from the details of its account.
 
-Each bill starts with the percentages of its bill type.
+## Pay a bill
 
-To use other percentages for one bill, check Change split for this bill. Enter a percentage for each person. The percentages add up to 100.
+myFi does not move money. Pay the bill as you always do. When the bank reports the payment, myFi links it to the due date or suggests the link. See [Link transactions and auto-confirm](../accounts/linking.md).
 
-## Edit or delete a bill
+Until then the due date shows Not paid yet, or Overdue once its date passes. Each due date is paid on its own.
 
-1. Open Splits and choose the month.
-2. Tap the bill.
-3. Change the fields and tap Save. Or tap Delete and confirm.
+If no payment will arrive in myFi, open the bill and tap the due date under Payments. Then do one of these:
 
-You can edit or delete a bill only while its month is not settled.
+- To enter what you paid, tap Edit, fill in Actual amount, and tap Save.
+- To count it as paid without an amount, tap Paid another way.
 
-A bill with linked bank transactions shows them under Transactions. Its amount comes from those transactions. See [Link transactions and auto-confirm](../accounts/linking.md).
+On a bill you added, Undo Paid another way takes it back. On a card, loan, or 0% promotion it cannot be undone.
+
+## When the amount differs
+
+When you paid more or less than expected, myFi asks what the bill should expect from now on. Paid and overdue due dates keep their amounts.
+
+For a bill you do not split, a difference of up to 1% counts as paid.
+
+To say why it differs, tap Edit on the due date and write a Comment.
+
+## Change a bill
+
+1. Open the bill, tap the menu button at the top right, then Edit.
+2. Change the fields and tap Save.
+
+Paid and overdue due dates stay as they are.
+
+To change one due date only, tap it under Payments, then Edit. To skip it, tap Remove. A due date you remove does not come back.
+
+The amount and dates of a card, loan, or 0% promotion come from its account. Tap the link to its details at the top of the bill.
+
+## Stop or delete a bill
+
+Open the bill's menu and tap Stop or Delete. The menu shows the one that fits.
+
+- Stop ends the due dates from today on. What is paid or overdue stays. A stopped bill cannot start again.
+- Delete removes a bill with nothing paid.
+
+Stopped bills, and paid ones that do not repeat, are under Past bills.
 
 ## Who changed what
 
-myFi records every change. It saves who made it, when, and the values before and after.
+Open the bill's menu and tap History. Each line says who made the change, when, and the values before and after.
 
-Everyone in the group can read these records under Changes in History. A line with several changes opens to show each value before and after.
-
-Changes also cover groups, members, bill types, and recurring bills. A change made through an AI app shows the person's name with an AI tag.
+History in the sidebar lists the changes to everything you can see. On a phone, tap your initial at the top right, then History. A change made through an AI app shows an AI tag.

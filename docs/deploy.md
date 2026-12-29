@@ -17,7 +17,7 @@ Set each setting as an environment variable.
 | `MYFI_OIDC_USER_GROUPS` | required | Comma-separated groups whose members use myFi, for example `family`. |
 | `MYFI_OIDC_ADMIN_GROUPS` | none | Comma-separated groups whose members sign in as administrators, for example `myfi-admins`. |
 | `MYFI_OIDC_GROUPS_CLAIM` | `groups` | The claim that holds the user's groups. |
-| `MYFI_TIMEZONE` | `UTC` | The IANA time zone that sets month boundaries and recurring bill dates, for example `Europe/Berlin`. `Local` is not accepted. |
+| `MYFI_TIMEZONE` | `UTC` | The IANA time zone that sets month boundaries and the dates of bills, for example `Europe/Berlin`. `Local` is not accepted. |
 | `MYFI_TRUSTED_PROXIES` | none | Comma-separated CIDRs or IP addresses of the reverse proxy. myFi reads forwarded headers only from these addresses. |
 | `MYFI_ENCRYPTION_KEY` | none | A base64 key of 32 bytes. It encrypts stored bank credentials. Setting it enables bank sync. See [Bank sync](#bank-sync). |
 | `MYFI_LISTEN_ADDR` | `:8080` | The address and port the server listens on. |

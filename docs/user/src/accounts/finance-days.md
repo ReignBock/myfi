@@ -2,7 +2,7 @@
 
 A finance day is a day of the month when you sit down and do your finances.
 
-Each card, loan, and 0% promotion payment belongs to one of your finance days.
+Each bill, and each card, loan, and 0% promotion payment, belongs to one of your finance days.
 
 ## Set your finance days
 

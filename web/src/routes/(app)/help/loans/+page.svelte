@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>
 
@@ -86,5 +87,12 @@
 		Tap Amounts due to see each payment due. If you paid a past one without a payment myFi can link,
 		tap the row's menu, then Paid another way. Payments linked from your other accounts show in
 		Transactions.
+	</p>
+	<p>
+		The payment is also a bill on Bills. To share it with a group, see <a
+			href={resolve('/(app)/help/splitting')}
+		>
+			Split bills
+		</a>.
 	</p>
 </HelpTopic>
