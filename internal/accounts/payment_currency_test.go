@@ -1,6 +1,8 @@
 package accounts_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -134,5 +136,49 @@ func TestSplitLoanPaidInEuros(t *testing.T) {
 	_, dues := f.readBill(f.jordan, bill)
 	if l := dues[0].Links; len(l) != 1 || l[0].Amount != -mortgagePayment {
 		t.Fatalf("links = %+v", l)
+	}
+}
+
+// amountsOf reads the amounts of a payment's record: "-5000 EUR, 5400 USD arrived".
+func amountsOf(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var r struct {
+		AmountCents, ArrivedCents *int64
+		Currency, ArrivedCurrency string
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	out := "hidden"
+	if r.AmountCents != nil {
+		out = fmt.Sprintf("%d %s", *r.AmountCents, r.Currency)
+	}
+	if r.ArrivedCents != nil {
+		out += fmt.Sprintf(", %d %s arrived", *r.ArrivedCents, r.ArrivedCurrency)
+	}
+	return out
+}
+
+// TestHistorySaysWhatArrived: a payment's record has its own amount and what arrived, in
+// their currencies. Someone who sees one of the two accounts reads that side's.
+func TestHistorySaysWhatArrived(t *testing.T) {
+	f := newLinkFixture(t)
+	card, lisbon := f.visa(), f.lisbon()
+	tx := f.tx(lisbon, "2026-11-04", -5000, "VISA")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, card, ptr[money.Cents](5400)))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+	for account, casey := range map[int64]string{card: "hidden, 5400 USD arrived", lisbon: "-5000 EUR"} {
+		f.exec(`delete from account_shares`)
+		f.check(f.svc.Share(f.ctx, f.jordan, account, f.casey, accounts.RightsView))
+		for who, want := range map[money.PersonID]string{f.jordan: "-5000 EUR, 5400 USD arrived", f.casey: casey} {
+			h, err := f.svc.History(f.ctx, who, account)
+			f.check(err)
+			if got := amountsOf(t, f.change(h, accounts.ActionLink).After); got != want {
+				t.Errorf("account %d, person %d: linked %q, want %q", account, who, got, want)
+			}
+			if got := amountsOf(t, f.change(h, accounts.ActionUnlink).Before); got != want {
+				t.Errorf("account %d, person %d: unlinked %q, want %q", account, who, got, want)
+			}
+		}
 	}
 }

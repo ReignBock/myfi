@@ -500,6 +500,56 @@ describe('historyRow for an account', () => {
 		[
 			'link',
 			undefined,
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			'Linked VISA (Payment of 50 EUR): Amount that arrived = $54'
+		],
+		[
+			'payment.changed',
+			{
+				description: 'VISA',
+				targetAccountId: 21,
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{ description: 'VISA', targetAccountId: 21, amountCents: -6000, currency: 'EUR' },
+			'Changed VISA (Payment to Savings): Amount 50 EUR > 60 EUR; Amount that arrived $54 > -'
+		],
+		[
+			'payment.changed',
+			{
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				description: 'VISA',
+				amountCents: -5500,
+				currency: 'USD',
+				arrivedCents: 5500,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Payment): Amount $50 > $55'
+		],
+		[
+			'payment.changed',
+			{ targetAccountId: 21, arrivedCents: 5000, arrivedCurrency: 'USD' },
+			{ targetAccountId: 21, arrivedCents: 5500, arrivedCurrency: 'USD' },
+			'Changed Payment (Savings): Amount that arrived $50 > $55'
+		],
+		[
+			'link',
+			undefined,
 			{ kind: 'bill', description: 'POWER CO', amountCents: -18000, payee: 'Electric' },
 			'Linked POWER CO (Bill payment of $180): Bill = Electric'
 		],

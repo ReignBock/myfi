@@ -413,7 +413,8 @@ func hideLinks(ctx context.Context, q querier, actor money.PersonID, links []spl
 // due dates; so do the bill, its amount and the currency from the answer to a payment.
 // targetAccountId goes for someone who cannot see that account, and
 // transactionId and inTransactionId for someone who cannot see that
-// transaction's account. In details records, and the details a kind change
+// transaction's account. What arrived of a payment goes with the one, and what it
+// moved with the other. In details records, and the details a kind change
 // removed, paidFromAccountId goes for someone who cannot see that account, and
 // paidFromHidden says that it did. In recurring.paidfrom records,
 // recurringBillId, the bill, goes for someone who cannot open it. In the
@@ -490,6 +491,11 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 			return nil, fmt.Errorf("read history value: %w", err)
 		}
 		changed := false
+		// A payment has the amounts it moved: its own, and what arrived.
+		var paid, arrived []string
+		if string(m["kind"]) == `"`+linkPayment+`"` {
+			paid, arrived = []string{"amountCents", "currency"}, []string{"arrivedCents", "arrivedCurrency"}
+		}
 		for _, d := range []struct {
 			key  string
 			keep func(int64) (bool, error)
@@ -497,8 +503,8 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 		}{
 			{"groupId", isMember, []string{"billId"}},
 			{"ownBillId", ownBill, []string{"amountCents", "currency"}},
-			{"targetAccountId", canSee, nil},
-			{"transactionId", canSeeTx, nil},
+			{"targetAccountId", canSee, arrived},
+			{"transactionId", canSeeTx, paid},
 			{"inTransactionId", canSeeTx, nil},
 			{"paidFromAccountId", canSee, nil},
 			{"recurringBillId", openBill, nil},
@@ -553,7 +559,7 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 		named := false // the record has its own words, with no IDs to name
 		ofBill = false
 		switch e.Action {
-		case ActionLink, ActionUnlink, ActionBillPaidFrom:
+		case ActionLink, ActionUnlink, ActionPaymentChanged, ActionBillPaidFrom:
 		case ActionDetails, ActionKind, ActionMatchAmount:
 			named = true
 		case splits.KindSharedAdded, splits.KindSharedChanged, splits.KindSharedStopped, splits.KindSharedDue, splits.KindSharedDueRemoved:
@@ -612,11 +618,11 @@ func renameIDs(raw json.RawMessage) (json.RawMessage, error) {
 	return b, nil
 }
 
-// nameLinked adds to a link, unlink or recurring.paidfrom record the words
-// its IDs stand for: the transaction's description and amount, with the currency of
-// its account, and the name of the bill, as payee. It runs after hideHistoryDetails
-// has removed the IDs the reader may not see, so it names nothing hidden. What no
-// longer exists stays unnamed.
+// nameLinked adds to a link, unlink, payment.changed or recurring.paidfrom record the
+// words its IDs stand for: the transaction's description, its amount with the currency
+// of its account when the record has none, and the name of the bill, as payee. It runs
+// after hideHistoryDetails has removed the IDs the reader may not see, so it names
+// nothing hidden. What no longer exists stays unnamed.
 func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return raw, nil
@@ -641,7 +647,11 @@ func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMe
 	if err != nil {
 		return nil, fmt.Errorf("name history value: %w", err)
 	}
-	for key, v := range map[string]any{"description": description, "amountCents": amount, "currency": currency, "payee": payee} {
+	names := map[string]any{"description": description, "payee": payee}
+	if _, own := m["amountCents"]; !own {
+		names["amountCents"], names["currency"] = amount, currency
+	}
+	for key, v := range names {
 		b, err := json.Marshal(v)
 		if err != nil {
 			return nil, fmt.Errorf("write history value: %w", err)
@@ -660,8 +670,9 @@ func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMe
 // ConnectionInfo is one of a person's SimpleFIN connections as its owner
 // sees it. It never carries the access URL or the setup token. NextSyncNow
 // is when Sync now may next run, not before now; zero for a disconnected
-// connection. SyncNowLeft is how many Sync now runs the last 24 hours leave. GapFrom and GapUntil bound history a long break left for
-// backfill to read. BackfillDone is true once older history is read.
+// connection. SyncNowLeft is how many Sync now runs the last 24 hours leave.
+// GapFrom and GapUntil bound history a long break left for backfill to read.
+// BackfillDone is true once older history is read.
 type ConnectionInfo struct {
 	ID           int64
 	Connected    bool

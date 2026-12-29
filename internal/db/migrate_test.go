@@ -23,18 +23,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 32 {
-		t.Fatalf("first Migrate version = %d, want 32", v)
+	if v != 33 {
+		t.Fatalf("first Migrate version = %d, want 33", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 32 {
-		t.Fatalf("second Migrate version = %d, want 32", v)
+	if v != 33 {
+		t.Fatalf("second Migrate version = %d, want 33", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -783,6 +783,38 @@ func TestPaymentsCountWhatArrived(t *testing.T) {
 	}
 	if want := "10 5000, 11 5400, 12 0, 13 0, 0 700, 14 0"; got != want {
 		t.Errorf("counted = %q, want %q", got, want)
+	}
+}
+
+// TestPaymentsKnowTheirCurrencies: each payment is in the currency of its own account, and
+// counts in that of the account it pays. An account that is gone says nothing.
+func TestPaymentsKnowTheirCurrencies(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 32); err != nil {
+		t.Fatalf("migrate to 32: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+			(1, 1, '', true, 'checking', 'Lisbon', 'EUR'), (2, 1, '', true, 'loan', 'Car loan', 'USD')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values (10, 1, '2026-09-01', -5000, 'Car', 'manual')`,
+		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, counted_cents, snap_description, snap_account_name) values
+			(10, 2, 1, false, '2026-09-01', -5000, 5400, 'Car', 'Lisbon'), (null, 2, 1, false, '2026-09-02', -5000, 5000, 'Car', 'Old')`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 33); err != nil {
+		t.Fatalf("migrate to 33: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', coalesce(snap_currency, 'unknown'), counted_currency), ', ' order by snap_posted_on) from payment_links`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "EUR USD, unknown USD"; got != want {
+		t.Errorf("currencies = %q, want %q", got, want)
 	}
 }
 

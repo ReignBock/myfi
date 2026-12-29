@@ -36,6 +36,9 @@ import (
 const (
 	ActionLink   = "link"
 	ActionUnlink = "unlink"
+	// ActionPaymentChanged is a linked payment whose bank changed its amount, or whose
+	// accounts changed their currency.
+	ActionPaymentChanged = "payment.changed"
 )
 
 // Link kinds, as the history records them.
@@ -70,6 +73,32 @@ type linkRecord struct {
 	TargetAccountID *int64 `json:"targetAccountId,omitempty"`
 	InTransactionID *int64 `json:"inTransactionId,omitempty"`
 	Automatic       bool   `json:"automatic"`
+	// What a payment moved and what it counts for, as it was linked. Without
+	// ArrivedCents nobody knew what arrived. The other kinds have none: their
+	// transaction says it.
+	AmountCents     *money.Cents `json:"amountCents,omitempty"`
+	Currency        string       `json:"currency,omitempty"`
+	ArrivedCents    *money.Cents `json:"arrivedCents,omitempty"`
+	ArrivedCurrency string       `json:"arrivedCurrency,omitempty"`
+}
+
+// paidAmounts is what a payment moved, with the sign of its transaction, and what it
+// counts for on the account paid, 0 when nobody knows. The payments of two currencies
+// differ in both.
+type paidAmounts struct {
+	amount    money.Cents
+	currency  string
+	arrived   money.Cents
+	arrivedIn string
+}
+
+// link is the history record of the payment txID with these amounts.
+func (a paidAmounts) link(txID, target int64, automatic bool) linkRecord {
+	r := linkRecord{Kind: linkPayment, TransactionID: txID, TargetAccountID: &target, Automatic: automatic, AmountCents: &a.amount, Currency: a.currency}
+	if a.arrived != 0 {
+		r.ArrivedCents, r.ArrivedCurrency = &a.arrived, a.arrivedIn
+	}
+	return r
 }
 
 // WithSplits sets the bill splitting service that bill links use, and
@@ -527,15 +556,15 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 	}
 	var linkID int64
 	if err := tx.QueryRow(ctx, `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents,
-			snap_description, snap_account_name, counted_cents)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount),
-		t.Description, src.name, int64(counted)).Scan(&linkID); err != nil {
+			snap_description, snap_account_name, counted_cents, snap_currency, counted_currency)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount),
+		t.Description, src.name, int64(counted), src.currency, target.currency).Scan(&linkID); err != nil {
 		return fmt.Errorf("link payment: %w", err)
 	}
 	if err := clearSuggestions(ctx, tx, txID); err != nil {
 		return err
 	}
-	rec := linkRecord{Kind: linkPayment, TransactionID: txID, TargetAccountID: &targetAccountID, Automatic: automatic}
+	rec := paidAmounts{t.Amount, src.currency, counted, target.currency}.link(txID, targetAccountID, automatic)
 	for _, id := range []int64{acct, targetAccountID} {
 		if err := record(ctx, tx, id, &actor, ActionLink, nil, rec); err != nil {
 			return err
@@ -653,9 +682,9 @@ func pairTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, outID, o
 // LinkTransfer marks two transactions as one transfer between two accounts:
 // outTxID is money out of one, inTxID the money into another, posted at most 3 days
 // apart. In one currency the amounts are the same. Between two, each account has its
-// own, and a payment made of the money out must count for the money in. It needs edit rights on both accounts. Neither may be in
-// a bill link or another transfer pair. A transfer pair changes no total and
-// never counts as a payment.
+// own, and a payment made of the money out must count for the money in. It needs edit
+// rights on both accounts. Neither may be in a bill link or another transfer pair. A
+// transfer pair changes no total and never counts as a payment.
 func (s *Service) LinkTransfer(ctx context.Context, actor money.PersonID, outTxID, inTxID int64) error {
 	outAcct, err := accountOfTransaction(ctx, s.db, outTxID)
 	if err != nil {
@@ -920,8 +949,10 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 	}
 	var target, due int64
 	var automatic bool
-	err = tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1 returning target_account_id, automatic, coalesce(bill_due_id, 0)`, payTx).
-		Scan(&target, &automatic, &due)
+	var was paidAmounts
+	err = tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1
+		returning target_account_id, automatic, coalesce(bill_due_id, 0), snap_amount_cents, coalesce(snap_currency, ''), counted_cents, counted_currency`, payTx).
+		Scan(&target, &automatic, &due, &was.amount, &was.currency, &was.arrived, &was.arrivedIn)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -939,7 +970,7 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 				return err
 			}
 		}
-		rec := linkRecord{Kind: linkPayment, TransactionID: payTx, TargetAccountID: &target, Automatic: automatic}
+		rec := was.link(payTx, target, automatic)
 		for _, id := range []int64{payAcct, target} {
 			if err := record(ctx, tx, id, actor, ActionUnlink, rec, nil); err != nil {
 				return err

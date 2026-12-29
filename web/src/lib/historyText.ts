@@ -602,6 +602,32 @@ const linkNames: Record<string, string> = {
 	pay: 'Pay'
 };
 
+/** What arrived of a payment, when that is in another currency than the payment or the payment is hidden. */
+function arrived(v: unknown, r: Rec): string | null {
+	const currency = text(r.arrivedCurrency);
+	const own = isInt(r.amountCents) && currency === r.currency;
+	return isInt(v) && currency && !own ? formatMoney(v, currency) : null;
+}
+
+/** A linked payment whose bank changed its amount, or whose account changed its currency. */
+function paymentTold(before: Rec, after: Rec, names: HistoryNames): Told {
+	const paid: Read = (v, r) => (isInt(v) ? money(Math.abs(v), r) : null);
+	const what = text(after.description);
+	const [was, is] = [before, after].map((r) => arrived(r.arrivedCents, r));
+	const pays = isInt(after.targetAccountId) ? names.accounts?.get(after.targetAccountId) : null;
+	return {
+		action: 'Changed',
+		what: what ?? 'Payment',
+		...(what || pays
+			? { kind: `${what ? 'Payment' : ''}${what && pays ? ' to ' : ''}${pays ?? ''}` }
+			: {}),
+		changes: [
+			...diff([['amountCents', 'Amount', paid]], before, after),
+			...(was !== is ? [{ field: 'Amount that arrived', from: was ?? null, to: is ?? null }] : [])
+		]
+	};
+}
+
 /** A link made or undone. The server names the transaction and the bill the reader can see. */
 function linkTold(action: 'Linked' | 'Unlinked', r: Rec | null, names: HistoryNames): Told | null {
 	if (typeof r?.kind !== 'string' || !Object.hasOwn(linkNames, r.kind)) return null;
@@ -621,6 +647,7 @@ function linkTold(action: 'Linked' | 'Unlinked', r: Rec | null, names: HistoryNa
 		changes: values(
 			[
 				['payee', 'Bill', text],
+				['arrivedCents', 'Amount that arrived', arrived],
 				['targetAccountId', 'Pays', (v) => (isInt(v) ? (names.accounts?.get(v) ?? null) : null)]
 			],
 			r
@@ -937,6 +964,8 @@ function accountTold(
 			return e.action === 'link'
 				? linkTold('Linked', after, names)
 				: linkTold('Unlinked', before, names);
+		case 'payment.changed':
+			return before && after && paymentTold(before, after, names);
 		case 'rate.set':
 		case 'rate.removed': {
 			const removed = e.action === 'rate.removed';
@@ -1089,7 +1118,11 @@ export function historyRows(entries: HistoryEntry[], names: HistoryNames): Histo
 	const links = new Map<string, HistoryRow>();
 	for (const e of entries) {
 		const row = historyRow(e, names);
-		const r = e.action === 'link' ? e.after : e.action === 'unlink' ? e.before : null;
+		const r = ['link', 'payment.changed'].includes(e.action)
+			? e.after
+			: e.action === 'unlink'
+				? e.before
+				: null;
 		if (e.source === 'account' && isRec(r) && isInt(r.transactionId)) {
 			const id = `${e.at} ${e.action} ${String(r.kind)} ${r.transactionId}`;
 			const first = links.get(id);

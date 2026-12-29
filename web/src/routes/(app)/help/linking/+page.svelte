@@ -63,7 +63,8 @@
 	</p>
 	<p>
 		When the account is in another currency, enter the Amount that arrived, in that currency. The
-		payment counts for that amount.
+		payment counts for that amount. When the bank changes the payment later, myFi unlinks it. Link
+		it again with the new amount that arrived.
 	</p>
 
 	<h2>Link a transfer</h2>

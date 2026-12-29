@@ -8371,7 +8371,7 @@ components:
           type: string
           description: >-
             What changed, for example account.renamed, account.loginlink, details.set,
-            transaction.added, link, unlink, balance.confirmed, share.set,
+            transaction.added, link, unlink, payment.changed, balance.confirmed, share.set,
             autoconfirm.set, comment.added, suggestion.rejected, financedays.set
             or aiaccess.set; for a budget panel budget.amount, budget.default,
             pay.added, pay.updated, pay.removed or recurring.paidfrom; and
@@ -8381,7 +8381,11 @@ components:
             has `on`. A `financedays.set` record has `days`. An `aiaccess.set`
             record has `access` and `changes`. A `details.set` record has
             `paidFromHidden` in place of `paidFromAccountId` when the caller
-            cannot see the paying account. A `link` or `unlink` record also
+            cannot see the paying account. A `payment.changed` record is a
+            linked payment whose amount or currency the bank changed. A
+            payment's record has `arrivedCents` and `arrivedCurrency`, what
+            it counts for on the account paid, unless that is not known. A
+            `link` or `unlink` record also
             has the transaction's `description` and `amountCents` and the
             bill's name in `payee`, and a `recurring.paidfrom` record, for a
             new paying account of a split bill, has `billId` and that bill's

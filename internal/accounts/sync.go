@@ -832,11 +832,6 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 					k.id, a.Name, bank, currency, sites[a.ConnID]); err != nil {
 					return fmt.Errorf("update account %d: %w", k.id, err)
 				}
-				if k.currency != currency {
-					if err := forgetArrived(ctx, tx, k.id, k.currency); err != nil {
-						return err
-					}
-				}
 				continue
 			}
 			kind := guessKind(a.Name, a.Balance)

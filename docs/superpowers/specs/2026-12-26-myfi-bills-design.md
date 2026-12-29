@@ -122,6 +122,7 @@ Due dates that hold something are stored, as is every one up to today. Later one
 - Linking the bank's record by hand also takes the place of the expected other side, so the money counts once. One of nearly the same amount is offered as that other side first, and the typed payment then gets the bank's amount **(Claude's call)**.
 - When the bank corrects the amount of a transfer in one currency, the side that a person typed follows it, and history says so. When the money no longer went that way, myFi unlinks the two.
 - When the bank corrects the amount of a payment, the due date and its entry follow until the month is settled. A payment that is no longer money out is unlinked by myFi, and so is one that the bank's new currency for an account puts between two currencies **(Claude's call)**.
+- When the bank corrects a payment between two currencies, what a person said arrived no longer holds, so myFi unlinks the payment. The money in that the other account's bank reports still holds. Once a settled month is reopened, its payments follow too.
 - Settling fixes the entry's amount. A transaction linked to a due date in a settled month cannot be unlinked, and its money is not counted toward another entry.
 - When the account is removed, or its kind or details change so that it has no payments, the split ends. Its entries stay as a record under the bill's name.
 
@@ -163,6 +164,7 @@ The confidence rules do not change. Only what a transaction links to does.
 - A linked transaction carries the kind of what it pays: a bill, private or split, has the bill's words and tag. A transaction split alone is a split. "Expected transaction" is only for deposits and transfers. The link says whether its bill can be split, and never says so for a card **(Claude's call)**.
 - A payment or a transfer is suggested, and links on its own, only between accounts of one currency. The same number in two currencies is not the same money. By hand it links across currencies **(Claude's call)**.
 - A payment counts for what arrived, in the currency of the account it pays. Between two currencies the person types that amount, unless a linked transfer has it. The two amounts of a transfer between two currencies may differ, since each bank says its own **(Claude's call)**.
+- History keeps the amount of a payment as it was linked, and what arrived when that is in another currency. A correction by the bank is a line by myFi on both accounts, with the values before and after. Someone who sees one of the two accounts reads that side's amount.
 - The 1% rule, the question after a larger difference, undo, and rejected suggestions work as today for private bills. A split bill offers its new amount after any difference, as today.
 - The question reads "Is this your City Utilities bill?" for every entered bill. The name opens the bill's page. For an account bill it stays "Is this a payment to Car loan?".
 - A transaction that matches nothing offers **Make a bill**. The form opens with the name, amount, date and account filled in and Repeat on Monthly. Saving links the transaction to the first due date.

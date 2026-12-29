@@ -129,8 +129,8 @@ func TestLinkHistoryNamesTheTransactionsCurrency(t *testing.T) {
 //	bill     the bill or due date, which has its own
 //	dollars  pay sources, panels and groups, which never have another
 //
-// A link stores no amount. Reading it adds that of its transaction, with the currency of
-// the transaction's account.
+// Of the links, only a payment's stores its amounts. Reading another adds that of its
+// transaction, with the currency of the transaction's account.
 var historyKinds = map[string]map[string]string{
 	"account_history": {
 		accounts.ActionCreated: "account", accounts.ActionKind: "account", accounts.ActionDetails: "account",
@@ -142,8 +142,9 @@ var historyKinds = map[string]map[string]string{
 		accounts.ActionInterestPicked: "account", accounts.ActionInterestCleared: "account",
 		accounts.ActionInterestMarked: "account", accounts.ActionInterestUnmarked: "account",
 		accounts.ActionMatchAmount: "bill", accounts.ActionPayMatched: "dollars",
-		accounts.ActionLink: "", accounts.ActionUnlink: "", accounts.ActionMatchAcknowledged: "",
-		accounts.ActionRenamed: "", accounts.ActionHidden: "", accounts.ActionLoginLink: "", accounts.ActionShareSet: "",
+		accounts.ActionLink: "account", accounts.ActionUnlink: "account", accounts.ActionPaymentChanged: "account",
+		accounts.ActionMatchAcknowledged: "",
+		accounts.ActionRenamed:           "", accounts.ActionHidden: "", accounts.ActionLoginLink: "", accounts.ActionShareSet: "",
 		accounts.ActionShareRemoved: "", accounts.ActionAutoConfirmSet: "", accounts.ActionCommentAdded: "",
 		accounts.ActionSuggestionRejected: "", accounts.ActionHandled: "", accounts.ActionRateSet: "", accounts.ActionRateRemoved: "",
 	},
@@ -255,6 +256,12 @@ func TestEveryAmountInHistoryHasACurrency(t *testing.T) {
 	back := f.tx(savings, "2026-11-13", 2000, "DEPOSIT BACK")
 	f.check(f.svc.Accept(f.ctx, f.jordan, f.scalar(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score)
 		values ($1, $2, 'expected', $3, 90) returning id`, back, int64(f.jordan), refund.ID)))
+
+	repaid := f.tx(savings, "2026-11-14", -5000, "LENDER")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, repaid, loan, nil))
+	f.exec(`update transactions set amount_cents = -5500 where id = $1`, repaid)
+	f.check(f.svc.FollowPayments(f.ctx, f.conns[f.jordan]))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, repaid))
 
 	// Pay, in dollars also when its account is not any more.
 	job := f.syncedAccount(f.jordan, accounts.KindChecking, "Job")

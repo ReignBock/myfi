@@ -1,11 +1,13 @@
 package accounts_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/simplefin"
 )
 
@@ -15,6 +17,12 @@ import (
 // to an account. It returns the payment and what corrects its amount.
 func (f *correctionFixture) bankPayment(on string, amount money.Cents, target int64) (int64, func(money.Cents)) {
 	f.t.Helper()
+	return f.bankPaymentOf(on, amount, target, nil)
+}
+
+// bankPaymentOf is bankPayment with what arrived.
+func (f *correctionFixture) bankPaymentOf(on string, amount money.Cents, target int64, arrived *money.Cents) (int64, func(money.Cents)) {
+	f.t.Helper()
 	send := func(amount money.Cents) {
 		f.t.Helper()
 		f.bank.RemoveTransaction("a1", "m1")
@@ -23,7 +31,7 @@ func (f *correctionFixture) bankPayment(on string, amount money.Cents, target in
 	}
 	send(amount)
 	tx := f.scalar(`select id from transactions where simplefin_id = 'm1'`)
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, target, nil))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, target, arrived))
 	return tx, send
 }
 
@@ -94,22 +102,17 @@ func TestBankChangesACurrency(t *testing.T) {
 	f := newCorrectionFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	tx, _ := f.bankPayment("2026-11-15", -5000, card)
-	in := func(currency string) {
-		t.Helper()
-		f.bank.SetAccounts([]simplefin.Account{{ID: "a1", ConnID: "c1", Name: "Everyday Checking", Currency: currency, Balance: 100000, BalanceDate: f.clk.now()}})
-		f.syncAgain()
-	}
-	in("EUR")
+	f.inCurrency("EUR")
 	f.wantPayments("in euros", card)
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, card, ptr[money.Cents](5400)))
 	f.syncAgain()
 	f.wantPayments("typed", card, 5400)
-	in("USD")
+	f.inCurrency("USD")
 	f.wantPayments("in dollars again", card, 5000)
 
 	must := f.must
 	must(f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-15"), Amount: 5000, Description: "Payment"}))
-	in("EUR")
+	f.inCurrency("EUR")
 	f.wantPayments("with its transfer", card, 5000)
 }
 
@@ -147,5 +150,120 @@ func TestCorrectedPaymentLockOrder(t *testing.T) {
 	}
 	f.check(tx.Rollback(f.ctx))
 	f.check(<-done)
+	f.wantEntries(bill, "2026-12-15 185000/- Jordan")
+}
+
+// inCurrency makes the bank say that the synced account is in a currency.
+func (f *correctionFixture) inCurrency(currency string) {
+	f.t.Helper()
+	f.bank.SetAccounts([]simplefin.Account{{ID: "a1", ConnID: "c1", Name: "Everyday Checking", Currency: currency, Balance: 100000, BalanceDate: f.clk.now()}})
+	f.syncAgain()
+}
+
+// lastChange is the newest record of a payment that myFi changed on an account.
+func (f *correctionFixture) lastChange(account int64) string {
+	f.t.Helper()
+	for _, h := range slices.Backward(f.history(account)) {
+		if h.Action == accounts.ActionPaymentChanged {
+			if h.ActorID != nil {
+				f.t.Errorf("person %d made the change", *h.ActorID)
+			}
+			return amountsOf(f.t, h.Before) + " > " + amountsOf(f.t, h.After)
+		}
+	}
+	return ""
+}
+
+// TestCorrectedPaymentIsInHistory: both accounts say what the bank changed.
+func TestCorrectedPaymentIsInHistory(t *testing.T) {
+	f := newCorrectionFixture(t)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	_, correct := f.bankPayment("2026-11-15", -5000, card)
+	for _, c := range []struct {
+		amount money.Cents
+		want   string
+	}{
+		{-5500, "-5000 USD, 5000 USD arrived > -5500 USD, 5500 USD arrived"},
+		{5500, "-5500 USD, 5500 USD arrived > 5500 USD"},
+	} {
+		correct(c.amount)
+		for _, account := range []int64{f.acct, card} {
+			if got := f.lastChange(account); got != c.want {
+				t.Errorf("account %d: %q, want %q", account, got, c.want)
+			}
+		}
+	}
+	n := f.count(`account_history`)
+	f.syncAgain()
+	if got := f.count(`account_history`); got != n {
+		t.Errorf("a sync with nothing new wrote %d records", got-n)
+	}
+}
+
+// TestCorrectedPaymentAcrossCurrencies: what a person said arrived was of the amount
+// before. A bank's own money in stays known.
+func TestCorrectedPaymentAcrossCurrencies(t *testing.T) {
+	t.Run("typed when it was linked", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		f.inCurrency("EUR")
+		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+		tx, correct := f.euroPayment(card, 5400)
+		correct(-6000)
+		f.wantPayments("corrected", card)
+		want := "-5000 EUR, 5400 USD arrived > -6000 EUR"
+		if a, b := f.lastChange(f.acct), f.lastChange(card); a != want || b != want {
+			t.Errorf("history = %q and %q, want %q", a, b, want)
+		}
+		if h := f.change(f.history(card), accounts.ActionUnlink); h.ActorID != nil {
+			t.Errorf("person %d unlinked it", *h.ActorID)
+		}
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, card, ptr[money.Cents](6500)))
+		f.syncAgain()
+		f.wantPayments("linked again", card, 6500)
+	})
+	t.Run("typed on the card", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		f.inCurrency("EUR")
+		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+		f.typedOn(card, 5400)
+		_, correct := f.euroPayment(card, 5400)
+		correct(-6000)
+		f.wantPayments("corrected", card)
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Errorf("%d transfer pairs, want 0", n)
+		}
+	})
+	t.Run("reported by the card's bank", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		f.inCurrency("EUR")
+		f.conns[f.jordan] = f.conn
+		card := f.syncedAccount(f.jordan, accounts.KindCard, "Visa")
+		f.tx(card, "2026-11-15", 5400, "THANK YOU")
+		_, correct := f.euroPayment(card, 5400)
+		correct(-6000)
+		f.wantPayments("corrected", card, 5400)
+	})
+}
+
+// euroPayment is bankPayment of 50.00 euros on 2026-11-15, of which arrived reached target.
+func (f *correctionFixture) euroPayment(target int64, arrived money.Cents) (int64, func(money.Cents)) {
+	f.t.Helper()
+	return f.bankPaymentOf("2026-11-15", -5000, target, &arrived)
+}
+
+// TestReopenedPaymentInAnotherCurrency: a settled month keeps a payment whose account the
+// bank moved to another currency. Once it is reopened, nobody knows what arrived.
+func TestReopenedPaymentInAnotherCurrency(t *testing.T) {
+	f := newCorrectionFixture(t)
+	loan, bill := f.splitHomeLoan()
+	f.bankPayment("2026-12-10", -mortgagePayment, loan)
+	f.settleMonth(2026, time.December)
+	f.inCurrency("EUR")
+	f.wantPayments("settled", loan, mortgagePayment)
+	f.wantEntries(bill, "2026-12-15 185000/185000 Jordan")
+	_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.December})
+	f.check(err)
+	f.syncAgain()
+	f.wantPayments("reopened", loan)
 	f.wantEntries(bill, "2026-12-15 185000/- Jordan")
 }

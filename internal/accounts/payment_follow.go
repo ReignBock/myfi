@@ -9,53 +9,45 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/bills"
-	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // linkedPayment is a payment of a card, loan or promotion as it is linked and as its
-// transaction is now.
+// transaction and the two accounts are now.
 type linkedPayment struct {
-	tx, acct, target   int64
-	due                int64
-	linked, now        money.Cents // the transaction's amount, then and now
-	counted, countsNow money.Cents // countsNow is 0 when nobody knows what arrived
+	tx, acct, target int64
+	due              int64
+	automatic        bool
+	linked, now      paidAmounts
 }
 
 // linkedPayments selects payments l that differ from their transactions t, unless a
 // settled month holds them. What a payment counts for is its own amount in one
-// currency. Between two it is the money in of its transfer, else what the person said.
-const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0),
-		l.snap_amount_cents, t.amount_cents, l.counted_cents, n.counted
+// currency. Between two it is the money in of its transfer when a bank reported that.
+// What a person said, typed as that money in or when they linked the payment, holds
+// for the amount they said it of.
+const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0), l.automatic,
+		l.snap_amount_cents, coalesce(l.snap_currency, ''), l.counted_cents, l.counted_currency,
+		t.amount_cents, a.currency, n.counted, p.currency
 	from payment_links l join transactions t on t.id = l.transaction_id
 	join accounts a on a.id = t.account_id and a.removed_at is null
 	join accounts p on p.id = l.target_account_id and p.removed_at is null
 	cross join lateral (select case when a.currency = p.currency then greatest(-t.amount_cents, 0)
 		else coalesce((select i.amount_cents from transfer_pairs x join transactions i on i.id = x.in_transaction_id
-			where x.out_transaction_id = t.id and i.account_id = p.id and i.amount_cents > 0), l.counted_cents) end as counted) n
-	where (t.amount_cents <> l.snap_amount_cents or n.counted <> l.counted_cents or n.counted = 0)
+				where x.out_transaction_id = t.id and i.account_id = p.id and i.amount_cents > 0
+				  and (i.source = 'synced' or t.amount_cents = l.snap_amount_cents)),
+			(select l.counted_cents where t.amount_cents = l.snap_amount_cents and l.snap_currency <> l.counted_currency
+				and (l.snap_currency, l.counted_currency) = (a.currency, p.currency)), 0) end as counted) n
+	where ((t.amount_cents, n.counted, p.currency) <> (l.snap_amount_cents, l.counted_cents, l.counted_currency)
+		or a.currency is distinct from l.snap_currency or n.counted = 0)
 	  and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
 		where e.bill_due_id = l.bill_due_id and e.deleted_at is null)`
 
 func scanLinkedPayment(r pgx.CollectableRow) (linkedPayment, error) {
 	var p linkedPayment
-	err := r.Scan(&p.tx, &p.acct, &p.target, &p.due, &p.linked, &p.now, &p.counted, &p.countsNow)
+	err := r.Scan(&p.tx, &p.acct, &p.target, &p.due, &p.automatic, &p.linked.amount, &p.linked.currency, &p.linked.arrived, &p.linked.arrivedIn,
+		&p.now.amount, &p.now.currency, &p.now.arrived, &p.now.arrivedIn)
 	return p, err
-}
-
-// forgetArrived marks the payments that were within one currency until the bank changed
-// that of a locked account from old, and are between two now: their own amount is not
-// what arrived. followPayments does the rest.
-func forgetArrived(ctx context.Context, tx pgx.Tx, accountID int64, old string) error {
-	if _, err := tx.Exec(ctx, `update payment_links l set counted_cents = 0
-		from transactions t, accounts o
-		where t.id = l.transaction_id and $1 in (t.account_id, l.target_account_id)
-		  and o.id = case when t.account_id = $1 then l.target_account_id else t.account_id end and o.currency = $2
-		  and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
-			where e.bill_due_id = l.bill_due_id and e.deleted_at is null)`, accountID, old); err != nil {
-		return fmt.Errorf("mark the payments of account %d: %w", accountID, err)
-	}
-	return nil
 }
 
 // followPayments brings the payments from and to a connection's accounts in line with
@@ -91,8 +83,9 @@ func (s *Service) followPaymentsQuietly(ctx context.Context, connID int64) {
 	}
 }
 
-// followPayment corrects one payment. One that is no longer money out pays nothing, and
-// one whose arrival nobody knows any more counts for nothing: myFi unlinks both.
+// followPayment corrects one payment, and records it on both accounts. One that is no
+// longer money out pays nothing, and one whose arrival nobody knows any more counts for
+// nothing: myFi unlinks both.
 func (s *Service) followPayment(ctx context.Context, tx pgx.Tx, found linkedPayment) error {
 	if err := lockAccountBills(ctx, tx, found.target); err != nil {
 		return err
@@ -113,11 +106,18 @@ func (s *Service) followPayment(ctx context.Context, tx pgx.Tx, found linkedPaym
 	if err != nil {
 		return fmt.Errorf("read a corrected payment: %w", err)
 	}
-	if p.now >= 0 || p.countsNow == 0 {
+	if p.now != p.linked {
+		for _, id := range []int64{p.acct, p.target} {
+			if err := record(ctx, tx, id, nil, ActionPaymentChanged, p.linked.link(p.tx, p.target, p.automatic), p.now.link(p.tx, p.target, p.automatic)); err != nil {
+				return err
+			}
+		}
+	}
+	if p.now.amount >= 0 || p.now.arrived == 0 {
 		return s.unlinkPaymentAndTransfer(ctx, tx, nil, p.tx, p.acct, p.target)
 	}
-	if _, err := tx.Exec(ctx, `update payment_links set snap_amount_cents = $2, counted_cents = $3 where transaction_id = $1`,
-		p.tx, int64(p.now), int64(p.countsNow)); err != nil {
+	if _, err := tx.Exec(ctx, `update payment_links set snap_amount_cents = $2, snap_currency = $3, counted_cents = $4, counted_currency = $5
+		where transaction_id = $1`, p.tx, int64(p.now.amount), p.now.currency, int64(p.now.arrived), p.now.arrivedIn); err != nil {
 		return fmt.Errorf("correct a payment: %w", err)
 	}
 	return s.afterCorrection(ctx, tx, p)

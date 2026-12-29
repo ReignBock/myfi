@@ -199,8 +199,8 @@ func TestAcceptAlreadyLinked(t *testing.T) {
 	s := f.only(f.jordan, tx)
 	// Linked meanwhile by a path that left the suggestion.
 	loan := f.mortgageLoan()
-	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
-		values ($1, $2, $3, '2026-11-01', -150000, 'MORTGAGE PMT', 'Everyday', 150000)`, tx, loan, int64(f.jordan))
+	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents, counted_currency)
+		values ($1, $2, $3, '2026-11-01', -150000, 'MORTGAGE PMT', 'Everyday', 150000, 'USD')`, tx, loan, int64(f.jordan))
 	if err := f.svc.Accept(f.ctx, f.jordan, s.ID); conflictReason(err) != "This transaction is already linked." {
 		t.Fatalf("Accept = %v", err)
 	}
