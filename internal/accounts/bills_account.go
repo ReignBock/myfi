@@ -464,9 +464,9 @@ func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, er
 	rows, err := q.Query(ctx, `select d.id, d.bill_id, d.scheduled_on, d.due_on, d.expected_cents, d.actual_cents, d.comment,
 			d.closed_at is not null, d.name, coalesce(e.id, 0),
 			exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month),
-			(select count(*) from payment_links l where l.bill_due_id = d.id),
+			(select count(*) from payment_links l where l.bill_due_id = d.id and l.counted_cents > 0),
 			(select coalesce(min(a.owner_id), 0) from payment_links l join transactions t on t.id = l.transaction_id
-				join accounts a on a.id = t.account_id where l.bill_due_id = d.id),
+				join accounts a on a.id = t.account_id where l.bill_due_id = d.id and l.counted_cents > 0),
 			(select coalesce(sum(l.counted_cents), 0)::bigint from payment_links l where l.bill_due_id = d.id),
 			d.highest_cents, d.highest_on, d.unraised_cents, d.lower_on, d.higher_on, d.owed_cents, d.deleted_at is not null
 		from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
@@ -562,26 +562,8 @@ func (s *Service) paymentsThrough(ctx context.Context, q querier, owner money.Pe
 // actor is nil when no person made the change.
 // The caller has locked the group, the bill and the account.
 func (s *Service) syncSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, paid ...int64) error {
-	if s.splits == nil {
-		return errNoSplits
-	}
-	days, err := financeDaysOf(ctx, tx, sp.Payer)
+	p, err := s.syncDues(ctx, tx, actor, b, sp)
 	if err != nil {
-		return err
-	}
-	// A later due date can be stored too, when it is paid ahead.
-	through := lastOfMonth(s.today())
-	if err := tx.QueryRow(ctx, `select greatest($2::date, max(scheduled_on)) from bill_dues where bill_id = $1 and deleted_at is null`, b.ID, through).Scan(&through); err != nil {
-		return fmt.Errorf("read the last due date of bill %d: %w", b.ID, err)
-	}
-	p, err := s.planAccount(ctx, tx, b, sp, days, through)
-	if err != nil {
-		return err
-	}
-	if err := s.storePlan(ctx, tx, actor, b, sp, p); err != nil {
-		return err
-	}
-	if _, err := s.splits.MakeEntries(ctx, tx, b, *sp); err != nil {
 		return err
 	}
 	for _, d := range p.dues {
@@ -599,6 +581,33 @@ func (s *Service) syncSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 		}
 	}
 	return nil
+}
+
+// syncDues is syncSplit for the due dates alone, and makes the entries they lack. The
+// entries that are there follow later, in one change, when a payment is about to be
+// given to one of them or was just taken away. It returns the plan it stored.
+func (s *Service) syncDues(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split) (accountPlan, error) {
+	if s.splits == nil {
+		return accountPlan{}, errNoSplits
+	}
+	days, err := financeDaysOf(ctx, tx, sp.Payer)
+	if err != nil {
+		return accountPlan{}, err
+	}
+	// A later due date can be stored too, when it is paid ahead.
+	through := lastOfMonth(s.today())
+	if err := tx.QueryRow(ctx, `select greatest($2::date, max(scheduled_on)) from bill_dues where bill_id = $1 and deleted_at is null`, b.ID, through).Scan(&through); err != nil {
+		return accountPlan{}, fmt.Errorf("read the last due date of bill %d: %w", b.ID, err)
+	}
+	p, err := s.planAccount(ctx, tx, b, sp, days, through)
+	if err != nil {
+		return accountPlan{}, err
+	}
+	if err := s.storePlan(ctx, tx, actor, b, sp, p); err != nil {
+		return accountPlan{}, err
+	}
+	_, err = s.splits.MakeEntries(ctx, tx, b, *sp)
+	return p, err
 }
 
 // lastOfMonth is the last day of a day's month.

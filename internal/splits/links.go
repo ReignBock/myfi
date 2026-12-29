@@ -150,13 +150,14 @@ func LinkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.P
 
 // payingOwner returns the owner of the accounts whose transactions pay a due
 // date, or nil without a link or once those accounts are removed. Accounts of two
-// people are a ConflictError.
+// people are a ConflictError. A payment that counts for 0 pays nothing.
 func payingOwner(ctx context.Context, q querier, dueID int64) (*money.PersonID, error) {
 	var owners int
 	var owner *int64
 	if err := q.QueryRow(ctx, `select count(distinct a.owner_id), min(a.owner_id)
 		from `+linkRows+` l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
-		where l.bill_due_id = $1`, dueID).Scan(&owners, &owner); err != nil {
+		where l.bill_due_id = $1 and not exists (select 1 from payment_links p where p.transaction_id = l.transaction_id and p.counted_cents = 0)`,
+		dueID).Scan(&owners, &owner); err != nil {
 		return nil, fmt.Errorf("read who pays due date %d: %w", dueID, err)
 	}
 	if owners > 1 {

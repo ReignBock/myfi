@@ -9,6 +9,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // shareWait is how many days a shared due date keeps its amount after the account
@@ -364,9 +365,10 @@ func typedBalance(ctx context.Context, tx pgx.Tx, billID int64) error {
 }
 
 // startAnew is the shareChange of the details and the escrow: the amounts become what
-// they come to now.
+// they come to now. A due date kept from a split that ended keeps what it was.
 func startAnew(ctx context.Context, tx pgx.Tx, billID int64) error {
-	_, err := tx.Exec(ctx, `update bill_dues set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null where bill_id = $1 and closed_at is null`, billID)
+	_, err := tx.Exec(ctx, `update bill_dues d set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null
+		from bill_splits sp where d.bill_id = $1 and d.closed_at is null and sp.bill_id = d.bill_id and sp.ended_on is null and `+splits.CoversSQL, billID)
 	return err
 }
 

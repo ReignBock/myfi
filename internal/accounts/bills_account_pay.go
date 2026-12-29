@@ -288,10 +288,7 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 			return err
 		}
 	}
-	if err := s.syncSplit(ctx, tx, actor, b, sp, slices.Collect(maps.Keys(paid))...); err != nil {
-		return err
-	}
-	return s.splits.GivePayersBack(ctx, tx, actor, b.ID)
+	return s.syncSplit(ctx, tx, actor, b, sp, slices.Collect(maps.Keys(paid))...)
 }
 
 // followSplits brings the running splits that where selects in line with their

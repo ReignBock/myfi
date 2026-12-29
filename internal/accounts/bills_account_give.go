@@ -42,7 +42,8 @@ func (l accountPayment) named() hadDue {
 }
 
 // accountPayments returns the payments of an account by date, and those of one date
-// by transaction. group is the one that splits its bill.
+// by transaction. group is the one that splits its bill. One that counts for 0, since
+// nobody knows what arrived, pays no due date and is left out.
 func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]accountPayment, error) {
 	rows, err := q.Query(ctx, `select l.id, coalesce(a.owner_id, 0),
 			a.id is null or exists (select 1 from group_members m where m.group_id = $2 and m.person_id = a.owner_id),
@@ -51,7 +52,7 @@ func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]
 			(select coalesce(array_agg(p.seq order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id),
 			(select coalesce(array_agg(p.left_over order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id)
 		from payment_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
-		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
+		where l.target_account_id = $1 and l.counted_cents > 0 and (t.id is null or t.source <> 'expected')
 		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group)
 	if err != nil {
 		return nil, fmt.Errorf("list the payments of account %d: %w", accountID, err)
@@ -99,10 +100,10 @@ type change struct {
 // that the balance lowered or ended, if it raises that one again. One that no due
 // date can take names none. accountPlan.giveOut has the rules for more than one person.
 //
-// It first brings the split in line with the account, so the payments meet the
+// It first brings the due dates in line with the account, so the payments meet the
 // amounts due as they are now.
 func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, why change) error {
-	if err := s.syncSplit(ctx, tx, actor, b, sp); err != nil {
+	if _, err := s.syncDues(ctx, tx, actor, b, sp); err != nil {
 		return err
 	}
 	var filled []int64

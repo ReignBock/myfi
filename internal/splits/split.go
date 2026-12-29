@@ -672,7 +672,7 @@ func followOnly(ctx context.Context, tx pgx.Tx, e Entry) error {
 // amounts and comment. A new date moves the entry to the first unsettled month
 // on or after it. payer, when set, becomes the entry's payer and must be a
 // member of the group, else a ConflictError. The entry remembers who it was before the
-// first one: see GivePayersBack. An entry in a settled month never
+// first one, and without payer gets them back once its due date has no payment left. An entry in a settled month never
 // changes: a ConflictError. A due date with no entry, or a deleted one, has
 // nothing to bring in line, and an entry already in line stays as it is. actor
 // is nil when no person made the change.
@@ -694,6 +694,10 @@ func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 			return err
 		}
 		v.payer = *payer
+	} else if before, err := payerBack(ctx, tx, id); err != nil {
+		return err
+	} else if before != nil {
+		v.payer = *before
 	}
 	if v.equal(valuesOf(cur)) {
 		return nil
@@ -717,51 +721,24 @@ func rememberPayer(ctx context.Context, tx pgx.Tx, id int64, payer *money.Person
 	return nil
 }
 
-// GivePayersBack makes the payer of each entry of an account's bill who it was before
-// the entry had payments, once it has none any more. One who left the group since is
-// not, and a settled month never changes. The caller has locked the group.
-func (s *Service) GivePayersBack(ctx context.Context, tx pgx.Tx, actor *money.PersonID, billID int64) error {
-	rows, err := tx.Query(ctx, `update split_entries e set payer_before_id = null
-		from bill_dues d, split_entries was
-		where d.id = e.bill_due_id and d.bill_id = $1 and was.id = e.id and e.payer_before_id is not null and e.deleted_at is null
-		  and not exists (select 1 from payment_links l where l.bill_due_id = d.id)
-		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
-		returning d.id, was.payer_before_id,
-			exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = was.payer_before_id)`, billID)
+// payerBack returns who the payer of an entry was before its due date had payments, once
+// it has none any more, and forgets it. It is nil when there is none, or when they have
+// left the group since.
+func payerBack(ctx context.Context, tx pgx.Tx, id int64) (*money.PersonID, error) {
+	var before int64
+	var member bool
+	err := tx.QueryRow(ctx, `update split_entries e set payer_before_id = null from split_entries was
+		where e.id = $1 and was.id = e.id and e.payer_before_id is not null
+		  and not exists (select 1 from payment_links l where l.bill_due_id = e.bill_due_id and l.counted_cents > 0)
+		returning was.payer_before_id,
+			exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = was.payer_before_id)`, id).Scan(&before, &member)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !member {
+		return nil, nil
+	}
 	if err != nil {
-		return fmt.Errorf("list the entries of bill %d without payments: %w", billID, err)
+		return nil, fmt.Errorf("give the payer of entry %d back: %w", id, err)
 	}
-	type was struct {
-		Due    int64
-		Payer  int64
-		Member bool
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[was])
-	if err != nil {
-		return fmt.Errorf("list the entries of bill %d without payments: %w", billID, err)
-	}
-	for _, e := range list {
-		if !e.Member {
-			continue
-		}
-		groupID, id, err := EntryOfDue(ctx, tx, e.Due)
-		if err != nil {
-			return err
-		}
-		cur, settled, err := s.editableEntry(ctx, tx, groupID, id)
-		if err != nil {
-			return err
-		}
-		v, err := syncedValues(ctx, tx, cur, settled)
-		if err != nil {
-			return err
-		}
-		v.payer = money.PersonID(e.Payer)
-		if _, err := s.updateEntry(ctx, tx, actor, cur, v, false); err != nil {
-			return err
-		}
-	}
-	return nil
+	return (*money.PersonID)(&before), nil
 }
 
 // EntryOfDue returns the entry of a due date and its group, or zeros when it has
