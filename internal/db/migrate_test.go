@@ -854,6 +854,58 @@ func TestPaymentsKnowTheirDueDates(t *testing.T) {
 	}
 }
 
+// TestPaymentsKeepTheirDueDates: a payment that had two due dates still names both, each
+// with its own place in the order and none as left over. A due date that a payment raised
+// keeps its amounts, and nobody knows since when or from what.
+func TestPaymentsKeepTheirDueDates(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 29); err != nil {
+		t.Fatalf("migrate to 29: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+			(1, 1, '', true, 'checking', 'Checking', 'USD'), (2, 1, '', true, 'loan', 'Car loan', 'USD')`,
+		`insert into bills (id, owner_id, account_id, name, repeat, first_on) values (1, 1, 2, 'Car loan', 'monthly', '2026-09-10')`,
+		`insert into bill_dues (id, bill_id, scheduled_on, due_on, expected_cents, actual_cents, highest_cents, higher_on) values
+			(5, 1, '2026-09-10', '2026-09-10', 5000, null, null, null), (6, 1, '2026-10-10', '2026-10-10', 7000, 7000, 7000, '2026-10-02')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
+			(10, 1, '2026-10-01', -7000, 'Car', 'manual'), (11, 1, '2026-10-02', -100, 'Car', 'manual')`,
+		`insert into payment_links (transaction_id, target_account_id, bill_due_id, linked_by, automatic, snap_posted_on, snap_amount_cents, counted_cents, snap_description, snap_account_name) values
+			(10, 2, 6, 1, false, '2026-10-01', -7000, 7000, 'Car', 'Checking'), (11, 2, 6, 1, false, '2026-10-02', -100, 100, 'Car', 'Checking')`,
+		`insert into payment_dues (transaction_id, bill_due_id) values (10, 5), (10, 6), (11, 6)`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 32); err != nil {
+		t.Fatalf("migrate to 32: %v", err)
+	}
+	for _, c := range []struct{ name, sql, want string }{
+		{"payments", `select string_agg(concat_ws(' ', transaction_id, bill_due_id, left_over), ', ' order by transaction_id, bill_due_id) from payment_dues`, "10 5 f, 10 6 f, 11 6 f"},
+		{"places in the order", `select count(distinct seq)::text from payment_dues`, "3"},
+		{"linked to", `select string_agg(concat_ws(' ', transaction_id, bill_due_id), ', ' order by transaction_id) from payment_links`, "10 6, 11 6"},
+		{"due dates", `select string_agg(concat_ws(' ', id, expected_cents, actual_cents, highest_cents, higher_on, coalesce(highest_on::text, '-'), coalesce(unraised_cents::text, '-')), ', ' order by id) from bill_dues`,
+			"5 5000 - -, 6 7000 7000 7000 2026-10-02 - -"},
+	} {
+		var got string
+		if err := pool.QueryRow(ctx, c.sql).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, got, c.want)
+		}
+	}
+	// A payment linked now comes after them.
+	var last bool
+	if err := pool.QueryRow(ctx, `insert into payment_dues (transaction_id, bill_due_id) values (11, 5)
+		returning seq > (select max(seq) from payment_dues)`).Scan(&last); err != nil || !last {
+		t.Errorf("a new one comes last = %v, %v", last, err)
+	}
+}
+
 // TestOwnersKeepRemovedPayments: a payment whose account is gone keeps its text for the
 // owner of the loan who linked it, and for nobody else.
 func TestOwnersKeepRemovedPayments(t *testing.T) {
