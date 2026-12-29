@@ -567,7 +567,7 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 			return BillView{}, nil, err
 		}
 		dues = slices.DeleteFunc(dues, func(d BillDue) bool {
-			return d.ScheduledOn.Before(sp.FromOn) || !r.Anonymous && d.ID != 0 && slices.Contains(held, d.ID)
+			return d.ScheduledOn.Before(sp.FromOn) || d.Unshared || !r.Anonymous && d.ID != 0 && slices.Contains(held, d.ID)
 		})
 		for i := range dues {
 			dues[i].AmountDue = nil

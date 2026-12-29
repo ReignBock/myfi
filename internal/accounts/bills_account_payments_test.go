@@ -503,19 +503,62 @@ func TestMoveBillClosesWhatItPaid(t *testing.T) {
 	}
 }
 
-// TestMoveBillKeepsWhatNobodyPaid: a month neither paid stays owed on the loan,
-// and the split goes on after the last month paid.
-func TestMoveBillKeepsWhatNobodyPaid(t *testing.T) {
+// TestMoveBillStartsWithTheOldestUnpaid: the split goes on from the oldest month that
+// nobody paid. A later one that is paid stays out of it, whatever happens to its
+// payment, to the due day, or to the split.
+func TestMoveBillStartsWithTheOldestUnpaid(t *testing.T) {
 	f := newLinkFixture(t)
 	bill, loan := f.typedMortgage("2026-09", "2026-11")
+	november := f.scalar(`select l.transaction_id from bill_links l join bill_dues d on d.id = l.bill_due_id where d.scheduled_on = '2026-11-18'`)
 	v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
 	f.check(err)
+	if !v.Split.FromOn.Equal(day("2026-10-15")) {
+		t.Fatalf("the split starts on %s", v.Split.FromOn)
+	}
 	f.wantDue(f.jordan, loan, "2026-09-15 0/185000 handled", "2026-10-15 0/185000 overdue", "2026-11-15 0/185000 handled", "2026-12-15 0/185000")
-	f.wantEntries(v.ID, "2026-12-15 185000/- Jordan")
+	want := func(october, december string) {
+		t.Helper()
+		f.generate()
+		f.wantEntries(v.ID, "2026-10-15 185000/"+october+" Jordan", "2026-12-15 185000/"+december+" Jordan")
+	}
+	want("-", "-")
 	f.wantEntries(bill, "2026-09-18 180000/180000 Jordan", "2026-11-18 180000/180000 Jordan")
+	if _, dues := f.readBill(f.casey, v.ID); len(dues) != 2 || !dues[0].On.Equal(day("2026-10-15")) || !dues[1].On.Equal(day("2026-12-15")) {
+		t.Fatalf("Casey sees %+v", dues)
+	}
 	f.pay(loan, "2026-12-10", mortgagePayment)
-	f.wantEntries(v.ID, "2026-12-15 185000/185000 Jordan")
-	f.wantDue(f.jordan, loan, "2026-09-15 0/185000 handled", "2026-10-15 0/185000 overdue", "2026-11-15 0/185000 handled", "2026-12-15 185000/185000 covered")
+	want("185000", "-")
+	f.pay(loan, "2026-12-11", mortgagePayment)
+	want("185000", "185000")
+	f.wantDue(f.jordan, loan, "2026-09-15 0/185000 handled", "2026-10-15 185000/185000 covered", "2026-11-15 0/185000 handled", "2026-12-15 185000/185000 covered")
+
+	f.check(f.svc.Unlink(f.ctx, f.jordan, november))
+	want("185000", "185000")
+
+	terms := mortgageTerms
+	terms.DueDay = 20
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+	want("185000", "185000")
+
+	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, v.ID))
+	f.split(f.jordan, v.ID, f.halves("2026-10-15"))
+	want("185000", "185000")
+}
+
+// TestMoveBillPaidAhead: a month paid ahead on the entered bill is not owed on the loan
+// when it comes.
+func TestMoveBillPaidAhead(t *testing.T) {
+	f := newLinkFixture(t)
+	bill, loan := f.typedMortgage("2026-09", "2026-10", "2026-11")
+	f.moveTo("2026-12-10")
+	f.linkDue(f.jordan, f.tx(f.everyday, "2026-12-09", -180000, "HOME LENDER"), bill, "2027-01-18")
+	v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
+	f.check(err)
+	f.moveTo("2027-02-02")
+	f.generate()
+	f.wantEntries(v.ID, "2026-12-15 185000/- Jordan", "2027-02-15 185000/- Jordan")
+	f.wantDue(f.jordan, loan, "2026-09-15 0/185000 handled", "2026-10-15 0/185000 handled", "2026-11-15 0/185000 handled", "2026-12-15 0/185000 overdue",
+		"2027-01-15 0/185000 handled", "2027-02-15 0/185000")
 }
 
 // TestMoveBillPrivate: a bill nobody splits closes the same months.

@@ -159,12 +159,9 @@ func TestMoveLeavesAPrivateMonthOut(t *testing.T) {
 				loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 185000})
 				v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
 				f.check(err)
-				if v.Split == nil || v.Split.FromOn.Before(day("2026-12-01")) {
-					t.Fatalf("the split of the loan = %+v", v.Split)
-				}
 				f.moveTo("2026-12-05")
 				f.generate()
-				f.wantEntries(v.ID, "2026-12-15 185000/- Jordan")
+				f.wantEntries(v.ID, "2026-10-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan")
 			})
 		}
 	}

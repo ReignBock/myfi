@@ -74,8 +74,10 @@ type Due struct {
 	// Currency is what its amounts are in, empty for the bill's. A paid one keeps
 	// its own when the bill gets another.
 	Currency string
-	// Unshared says a member took its split entry out. It is the owner's alone
-	// until they start another split that covers it.
+	// Unshared says it stays out of the splits of its bill. For a member who took its
+	// split entry out, it is the owner's alone until they start another split that
+	// covers it. A month of an account's payment that another bill has stays out for
+	// good.
 	Unshared bool
 }
 

@@ -1376,7 +1376,7 @@ export interface paths {
         put?: never;
         /**
          * Make a bill the payment of a loan
-         * @description Makes a bill the payment of a loan or promotion account, which then sets its amount and due dates. The entered bill stops, and keeps what is paid. Its split goes on with the account's bill, from the month of the first due date after the last paid one. It needs edit rights on the bill and on the account. An account that is no loan or promotion with its details filled in answers 422. For a split bill, an account whose payment is split already or is in another currency than US dollars answers 409. The answer is the account's bill, which has another ID. The answer has no due dates: read the bill for those.
+         * @description Makes a bill the payment of a loan or promotion account, which then sets its amount and due dates. The entered bill stops, and keeps what is paid. Its split goes on with the account's bill, from the month of its oldest unpaid due date. A later month that is already paid stays out of the split. It needs edit rights on the bill and on the account. An account that is no loan or promotion with its details filled in answers 422. For a split bill, an account whose payment is split already or is in another currency than US dollars answers 409. The answer is the account's bill, which has another ID. The answer has no due dates: read the bill for those.
          */
         post: operations["moveBillToAccount"];
         delete?: never;

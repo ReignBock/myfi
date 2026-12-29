@@ -29,9 +29,11 @@ import (
 
 // sharedDues are the due dates of an account's payment that a group shares: the
 // stored ones, and with from set, those its running split covers from that day on.
+// apart are the months from then on that stay out of the split (bill_dues.unshared).
 type sharedDues struct {
-	rows []splitDue
-	from *time.Time
+	rows  []splitDue
+	from  *time.Time
+	apart []months.Month
 }
 
 // readShared returns the shared due dates of an account's payment.
@@ -44,8 +46,25 @@ func readShared(ctx context.Context, q querier, accountID int64) (sharedDues, er
 	if sp != nil {
 		out.from = &sp.FromOn
 	}
-	out.rows, err = readSplitDues(ctx, q, b.ID)
+	if out.rows, err = readSplitDues(ctx, q, b.ID); err != nil {
+		return out, err
+	}
+	out.apart, err = monthsApart(ctx, q, b.ID)
 	return out, err
+}
+
+// monthsApart returns the months of an account's bill that stay out of its splits.
+func monthsApart(ctx context.Context, q querier, billID int64) ([]months.Month, error) {
+	var out []months.Month
+	if err := collect(ctx, q, `select scheduled_on from bill_dues where bill_id = $1 and unshared order by scheduled_on`, billID, func(r pgx.Rows) error {
+		var on time.Time
+		err := r.Scan(&on)
+		out = append(out, months.Of(on))
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("list the months of bill %d that are not split: %w", billID, err)
+	}
+	return out, nil
 }
 
 // pair returns the index of the stored due date that stands for each of the
@@ -70,7 +89,9 @@ func (s sharedDues) pair(on []time.Time) []int {
 }
 
 // covers reports whether the running split covers a due date on on.
-func (s sharedDues) covers(on time.Time) bool { return s.from != nil && !on.Before(*s.from) }
+func (s sharedDues) covers(on time.Time) bool {
+	return s.from != nil && !on.Before(*s.from) && !slices.Contains(s.apart, months.Of(on))
+}
 
 // countPayments fills in what is paid of the amounts due of a loan or promotion
 // account, oldest first. links are its payments, oldest first. One on its way,
