@@ -61,12 +61,17 @@
 		the account it came from. On a synced account, the bank sends its own payment row. Either way,
 		it counts toward covering the amount due.
 	</p>
+	<p>
+		When the account is in another currency, enter the Amount that arrived, in that currency. The
+		payment counts for that amount.
+	</p>
 
 	<h2>Link a transfer</h2>
 	<p>
 		When both accounts sync, one payment shows twice: out of one account and into the other. Choose
 		A transfer and the Matching transaction. myFi lists matches with the same amount in the other
-		direction, within 3 days.
+		direction, within 3 days. An account in another currency lists every amount in the other
+		direction, since each bank reports its own.
 	</p>
 	<p>The two are then one transfer.</p>
 

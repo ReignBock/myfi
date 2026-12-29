@@ -1029,6 +1029,7 @@
 			{#if account.kind === 'loan'}
 				<LoanView
 					accountId={account.id}
+					currency={account.currency}
 					{loan}
 					loanError={loaded.loanError}
 					details={loaded.details}

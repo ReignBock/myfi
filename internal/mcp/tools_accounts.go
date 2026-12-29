@@ -660,6 +660,7 @@ type linkTransactionIn struct {
 	GroupID         *int64 `json:"group_id,omitempty" jsonschema:"entry: the group of the payment"`
 	EntryID         *int64 `json:"entry_id,omitempty" jsonschema:"entry: the payment, from get_month with to_link"`
 	TargetAccountID *int64 `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
+	Arrived         string `json:"arrived,omitempty" jsonschema:"payment: what arrived, positive, such as 54.00, in the currency of target_account_id; only when that is another currency than the transaction's"`
 	InTransactionID *int64 `json:"in_transaction_id,omitempty" jsonschema:"transfer: the money in on the other account"`
 	Acknowledge     bool   `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
 	Amount          string `json:"amount,omitempty" jsonschema:"match: for a repeating bill, after Got it: change sets its expected amount to what was paid from now on, keep leaves it"`
@@ -673,7 +674,7 @@ type linkTransactionOut struct {
 var linkTransactionActions = actionsOf[linkTransactionIn](
 	action{"bill", "bill_id scheduled_on"},
 	action{"entry", "group_id entry_id"},
-	action{"payment", "target_account_id"},
+	action{"payment", "target_account_id arrived"},
 	action{"transfer", "in_transaction_id"},
 	action{"unlink", ""},
 	action{"match", "acknowledge amount"},
@@ -694,9 +695,10 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			"what was paid becomes the total of its links. The transaction and the due date must be in the same currency; one that a " +
 			"group splits is in US dollars. A transaction that no bill fits becomes one with save_bill add, or is split alone with save_split. " +
 			"action entry links money out to an unpaid payment of a split that ended, on a bill you cannot see: group_id and entry_id from " +
-			"get_month with to_link. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
-			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +
-			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links, undoes " +
+			"get_month with to_link. action payment links money out to the card, loan or promotion it paid: target_account_id. When that account is in another currency, ask the person what arrived there and " +
+			"send it as arrived. " +
+			"action transfer pairs money out with the money in on another account: in_transaction_id; the dates must be " +
+			"at most 3 days apart, and the amounts must match when both accounts are in one currency. action unlink removes the transaction's links, undoes " +
 			"a match to an expected transaction, makes a bill's due date unpaid again, and deletes the split of the transaction alone. " +
 			"action match answers the transaction's match to a " +
 			"bill's due date (match in list_transactions), for everyone who sees the account: acknowledge true " +
@@ -732,7 +734,11 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			if in.TargetAccountID == nil {
 				return out, toolMessage("target_account_id: Choose the card, loan, or promotion.")
 			}
-			err = e.d.Accounts.LinkPayment(ctx, me, tx, *in.TargetAccountID)
+			var arrived *money.Cents
+			if arrived, err = optDollarsArg("arrived", in.Arrived); err != nil {
+				return out, err
+			}
+			err = e.d.Accounts.LinkPayment(ctx, me, tx, *in.TargetAccountID, arrived)
 		case "transfer":
 			if in.InTransactionID == nil {
 				return out, toolMessage("in_transaction_id: Choose the money in on the other account.")

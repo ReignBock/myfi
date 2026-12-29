@@ -77,8 +77,8 @@ func TestManualEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, '2026-11-05', -1000, 'Card', 'Cash box')`, paid.ID, checking, int64(jordan))
+	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
+		values ($1, $2, $3, '2026-11-05', -1000, 'Card', 'Cash box', 1000)`, paid.ID, checking, int64(jordan))
 	if err := f.svc.DeleteEntry(f.ctx, jordan, paid.ID); conflictReason(err) != "Unlink this transaction first." {
 		t.Fatalf("delete linked = %v", err)
 	}
@@ -185,8 +185,8 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 	}
 	// A payment link from an expected transaction counts for nothing either.
 	exp := f.expectedOut(checking, "2026-11-16", -40000, "Card")
-	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, '2026-11-16', -40000, 'Card', 'Cash box')`, exp, card, int64(jordan))
+	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
+		values ($1, $2, $3, '2026-11-16', -40000, 'Card', 'Cash box', 40000)`, exp, card, int64(jordan))
 
 	after := f.overview(jordan, accounts.ViewMine)
 	if after.Cash != before.Cash || after.LeftAfter != before.LeftAfter || len(after.Due) != len(before.Due) {

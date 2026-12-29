@@ -1217,6 +1217,35 @@ func TestNoSecretInAnyResponseBody(t *testing.T) {
 	}
 }
 
+// TestPaymentInAnotherCurrencyNeedsWhatArrived: the account paid lists what arrived.
+func TestPaymentInAnotherCurrencyNeedsWhatArrived(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	cash := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")
+	card := createManual(t, e, jordan, "Lisbon card", "card", -40000, "2026-11-01")
+	if _, err := e.DB.Exec(t.Context(), `update accounts set currency = 'EUR' where id = $1`, card.ID); err != nil {
+		t.Fatal(err)
+	}
+	var tx txBody
+	res := e.As(jordan).Do("POST", at("/accounts/%d/entries", cash.ID), map[string]any{"postedOn": "2026-11-03",
+		"amountCents": -5400, "description": "Card payment"})
+	wantStatus(t, res, 201)
+	res.Decode(&tx)
+	body := map[string]any{"kind": "payment", "targetAccountId": card.ID}
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/transactions/%d/links", tx.ID), body), 422); p.Field != "arrivedCents" {
+		t.Fatalf("without what arrived: %+v", p)
+	}
+	body["arrivedCents"] = 5000
+	wantStatus(t, e.As(jordan).Do("POST", at("/transactions/%d/links", tx.ID), body), 204)
+	var got []struct{ AmountCents int64 }
+	res = e.As(jordan).Do("GET", at("/accounts/%d/payments", card.ID), nil)
+	wantStatus(t, res, 200)
+	res.Decode(&got)
+	if len(got) != 1 || got[0].AmountCents != 5000 {
+		t.Fatalf("payments = %+v", got)
+	}
+}
+
 // TestLinkedEntryIsNotChanged: no write answers with a linked transaction.
 // A new entry has no links, and a linked one is refused until it is
 // unlinked, so the links of a written row are always empty.

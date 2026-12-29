@@ -368,7 +368,7 @@ func TestPendingCannotLink(t *testing.T) {
 	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, pending, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Utility Co")}); !isValidation(err) {
 		t.Fatalf("create: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pending, card); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pending, card, nil); !isValidation(err) {
 		t.Fatalf("payment: %v", err)
 	}
 	if err := f.svc.LinkTransfer(f.ctx, f.jordan, pending, cardIn); !isValidation(err) {
@@ -380,7 +380,7 @@ func TestPendingCannotLink(t *testing.T) {
 	if err := f.linkEntry(f.jordan, exp, b.ID); !isValidation(err) {
 		t.Fatalf("expected to bill: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, exp, card); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, exp, card, nil); !isValidation(err) {
 		t.Fatalf("expected to payment: %v", err)
 	}
 	if n := f.scalar(`select (select count(*) from bill_links) + (select count(*) from payment_links) + (select count(*) from transfer_pairs)`); n != 0 {
@@ -403,7 +403,7 @@ func TestTransactionLinksOnce(t *testing.T) {
 	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Utility Co")}); conflictReason(err) != paysABill {
 		t.Fatalf("new entry: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, tx, card); conflictReason(err) != reason {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, tx, card, nil); conflictReason(err) != reason {
 		t.Fatalf("payment: %v", err)
 	}
 	if err := f.svc.LinkTransfer(f.ctx, f.jordan, tx, cardIn); conflictReason(err) != reason {
@@ -413,8 +413,8 @@ func TestTransactionLinksOnce(t *testing.T) {
 	// A payment link and a transfer pair may share a transaction, but each
 	// only once, and a bill link takes neither.
 	pay := f.tx(f.everyday, "2026-11-12", -3000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, card); conflictReason(err) != reason {
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil); conflictReason(err) != reason {
 		t.Fatalf("second payment: %v", err)
 	}
 	if err := f.linkEntry(f.jordan, pay, b.ID); conflictReason(err) != reason {
@@ -469,25 +469,25 @@ func TestPaymentNeedsEditOnBoth(t *testing.T) {
 	pay := f.tx(f.everyday, "2026-11-05", -15000, "VISA PAYMENT")
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 
-	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card); !isNotFound(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card, nil); !isNotFound(err) {
 		t.Fatalf("no rights on target: %v", err)
 	}
 	f.share(card, f.casey, accounts.RightsView)
-	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card); !errors.Is(err, accounts.ErrForbidden) {
+	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card, nil); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("view on target: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, f.everyday); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, f.everyday, nil); !isValidation(err) {
 		t.Fatalf("payment to itself: %v", err)
 	}
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, savings); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, savings, nil); !isValidation(err) {
 		t.Fatalf("payment to savings: %v", err)
 	}
 	if n := f.scalar(`select count(*) from payment_links`); n != 0 {
 		t.Fatalf("%d links after refusals", n)
 	}
 	f.share(card, f.casey, accounts.RightsEdit)
-	f.check(f.svc.LinkPayment(f.ctx, f.casey, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.casey, pay, card, nil))
 	if d := f.dueOn(f.dueFor(f.jordan, card), "2026-11-20"); d.Paid != 15000 {
 		t.Fatalf("due = %+v, want 15000 paid", d)
 	}
@@ -508,7 +508,7 @@ func TestPaymentPairsMatchingTransfer(t *testing.T) {
 	pay := f.tx(f.everyday, "2026-11-05", -15000, "VISA PAYMENT")
 	f.tx(card, "2026-11-01", 15000, "TOO EARLY")
 	in := f.tx(card, "2026-11-07", 15000, "THANK YOU")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	if n := f.scalar(`select count(*) from transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, in); n != 1 {
 		t.Fatal("the matching incoming payment was not paired")
 	}
@@ -520,7 +520,7 @@ func TestPaymentPairsMatchingTransfer(t *testing.T) {
 
 	// Two candidates: no pair is guessed.
 	f.tx(card, "2026-11-06", 15000, "THANK YOU AGAIN")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	if n := f.scalar(`select count(*) from transfer_pairs`); n != 0 {
 		t.Fatalf("%d pairs with two candidates", n)
 	}
@@ -643,7 +643,7 @@ func TestPaymentToManualCardCountsOnce(t *testing.T) {
 	// The early entry is outside the window, so it is not a second match,
 	// but it does count: the card owes 100000 - 20000 before the payment.
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
 		t.Fatal("the manually added payment was not paired")
 	}
@@ -736,7 +736,7 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 			f.check(err)
 			f.check(f.svc.Confirm(f.ctx, f.jordan, card, nil, day(c.confirmOn), c.confirmed))
 			pay := f.tx(f.everyday, c.linkOn, -30000, "STORE CARD PAYMENT")
-			f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
 				t.Fatal("the manually added payment was not paired")
 			}
@@ -758,7 +758,7 @@ func TestEntryAfterPaymentLinkPairs(t *testing.T) {
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	// Wrong amount and too far apart: neither pairs.
 	other, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 29999, Description: "Other"})
 	f.check(err)
@@ -792,7 +792,7 @@ func (f *linkFixture) pairedEntry() (card, pay, entry int64) {
 	card = f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
 	pay = f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	e, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
 	f.check(err)
 	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, e.ID); n != 1 {
@@ -863,7 +863,7 @@ func TestEntryPairsOnlyWithEditOnSource(t *testing.T) {
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	f.share(card, f.casey, accounts.RightsEdit)
 	before := f.actions(f.everyday)
 	e, err := f.svc.AddEntry(f.ctx, f.casey, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})

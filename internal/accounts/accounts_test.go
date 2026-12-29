@@ -643,8 +643,8 @@ func TestRemoveAccount(t *testing.T) {
 		values ($1, $2, 'Cafe', $3, '2026-11-13', '2026-11-01', 1250) returning id`, group, billType, int64(jordan))
 	link := f.scalar(`insert into bill_links (entry_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
 		values ($1, $2, $3, '2026-11-13', -1250, 'Coffee', 'S1') returning id`, bill, tx, int64(jordan))
-	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values (null, $1, $2, '2026-11-13', 100, 'p', 'x')`, acct, int64(jordan))
+	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
+		values (null, $1, $2, '2026-11-13', 100, 'p', 'x', 100)`, acct, int64(jordan))
 
 	if err := f.svc.RemoveAccount(f.ctx, jordan, acct); err != nil {
 		t.Fatal(err)

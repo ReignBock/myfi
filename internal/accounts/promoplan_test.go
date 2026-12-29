@@ -690,7 +690,7 @@ func TestPromotionOrPaymentNotBoth(t *testing.T) {
 	card := f.card(jordan, "Card", 10)
 	store := f.card(jordan, "Store card", 15)
 	paying := f.syncedTxDesc(card, "2026-11-23", -8999, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, jordan, paying, store))
+	f.check(f.svc.LinkPayment(f.ctx, jordan, paying, store, nil))
 	in := accounts.PromotionInput{TransactionID: &paying, EndOn: day("2027-06-15"), PaymentCents: 1000,
 		PostPromoRateBP: 2699, Balance: 8999}
 	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
@@ -700,7 +700,7 @@ func TestPromotionOrPaymentNotBoth(t *testing.T) {
 	in.TransactionID, in.Balance = &sofa, 100000
 	_, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
 	f.check(err)
-	if err := f.svc.LinkPayment(f.ctx, jordan, sofa, store); validationField(err) != "transactionId" {
+	if err := f.svc.LinkPayment(f.ctx, jordan, sofa, store, nil); validationField(err) != "transactionId" {
 		t.Fatalf("a promotion linked as a payment: %v", err)
 	}
 }

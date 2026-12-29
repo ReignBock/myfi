@@ -324,7 +324,7 @@ func TestHistoryNamesEachCurrency(t *testing.T) {
 		"paid_from_account_id": checking}).Bill
 	c.saveBill(map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "paid_from_account_id": euros, "expected": "60"})
 	paid := h.entry(f.jordan, euros, "2026-11-12", -5000, "LENDER")
-	decode(t, callTool(t, c.cs, "link_transaction", map[string]any{"action": "payment", "transaction_id": paid, "target_account_id": loan}), &struct{}{})
+	decode(t, callTool(t, c.cs, "link_transaction", map[string]any{"action": "payment", "transaction_id": paid, "target_account_id": loan, "arrived": "54.00"}), &struct{}{})
 
 	ofBill := func() []historyEntryOut {
 		var out getBillOut

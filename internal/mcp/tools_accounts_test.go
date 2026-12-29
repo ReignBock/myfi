@@ -512,6 +512,23 @@ func TestLinkTransactionTool(t *testing.T) {
 	}
 	h.wantAI("account_history", "link")
 
+	// A card in another currency counts what arrived there.
+	abroad := h.card(f.jordan)
+	if _, err := h.DB.Exec(context.Background(), `update accounts set currency = 'EUR' where id = $1`, abroad); err != nil {
+		t.Fatal(err)
+	}
+	toEuros := map[string]any{"action": "payment", "transaction_id": h.entry(f.jordan, checking, "2026-11-13", -5400, "Card payment"), "target_account_id": abroad}
+	wantError(t, link(toEuros), "arrived: Enter the amount that arrived, in EUR.")
+	toEuros["arrived"] = "50.00"
+	decode(t, link(toEuros), &out)
+	var counted int64
+	if err := h.DB.QueryRow(context.Background(), `select counted_cents from payment_links where target_account_id = $1`, abroad).Scan(&counted); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Linked || counted != 5000 {
+		t.Errorf("payment in euros = %+v, counts for %d", out, counted)
+	}
+
 	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "scheduled_on": "2026-11-05"}), "bill_id: Choose the bill.")
 	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "bill_id": f.bill}), "scheduled_on: Choose the due date.")
 	wantError(t, link(map[string]any{"action": "payment", "transaction_id": moveIn, "target_account_id": card}),

@@ -26,6 +26,7 @@
 	// with the typed extra and rate; nothing is saved.
 	let {
 		accountId,
+		currency,
 		loan,
 		loanError,
 		details,
@@ -39,6 +40,7 @@
 		transactions
 	}: {
 		accountId: number;
+		currency: string;
 		loan: Loan | undefined;
 		loanError: unknown;
 		details: Details | undefined;
@@ -96,7 +98,7 @@
 
 {#if loan && details}
 	<Figures>
-		{#each loanFigures(loan, details) as f (f.label)}
+		{#each loanFigures(loan, details, currency) as f (f.label)}
 			<Figure {...f} />
 		{/each}
 	</Figures>

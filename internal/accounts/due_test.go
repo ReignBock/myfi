@@ -70,8 +70,8 @@ func (f *dueFixture) balance(acct int64, on string, cents money.Cents) {
 // source sign: a payment out of checking is negative.
 func (f *dueFixture) payment(target int64, by money.PersonID, on string, amount money.Cents) {
 	f.t.Helper()
-	f.exec(`insert into payment_links (target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, $4, 'Payment', 'Checking')`, target, int64(by), day(on), int64(amount))
+	f.exec(`insert into payment_links (target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
+		values ($1, $2, $3, $4, 'Payment', 'Checking', abs($4::bigint))`, target, int64(by), day(on), int64(amount))
 }
 
 func (f *dueFixture) days(who money.PersonID, d ...int) {

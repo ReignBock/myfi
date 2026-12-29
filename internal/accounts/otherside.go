@@ -90,7 +90,7 @@ func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 	return s.linkSides(ctx, tx, actor, t, half, automatic)
 }
 
-// linkSides links two real transactions of opposite amounts as a transfer,
+// linkSides links two real transactions, money out and money in, as a transfer,
 // and as a payment when the money goes into a card, loan or promotion. The
 // caller holds both accounts' locks, and before them those of lockAccountBills,
 // and has checked edit rights.
@@ -111,7 +111,7 @@ func (s *Service) linkSides(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	if !paymentKind(to.kind) {
 		return nil
 	}
-	return s.linkPaymentTx(ctx, tx, actor, out.ID, out.AccountID, in.AccountID, automatic)
+	return s.linkPaymentTx(ctx, tx, actor, out.ID, out.AccountID, in.AccountID, nil, automatic)
 }
 
 // autoArrived links the posted synced transaction t to the manually added one

@@ -233,10 +233,10 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 
 // linkRows are the transactions that pay due dates and split transactions, as
 // rows of bill_links: those, and the payments linked to an account whose payment
-// a group splits.
+// a group splits, each with what arrived.
 const linkRows = `(select id, entry_id, bill_due_id, transaction_id, automatic, snap_posted_on, snap_amount_cents, snap_description,
 		snap_account_name, owner_sees from bill_links
-	union all select id, null, bill_due_id, transaction_id, automatic, snap_posted_on, snap_amount_cents, snap_description,
+	union all select id, null, bill_due_id, transaction_id, automatic, snap_posted_on, -counted_cents, snap_description,
 		snap_account_name, false from payment_links where bill_due_id is not null)`
 
 // linkOfEntry is the SQL test that link l is one of entry $1: to its due date,

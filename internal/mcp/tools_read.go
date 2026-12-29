@@ -816,7 +816,7 @@ type predictionOut struct {
 type paymentOut struct {
 	TransactionID *int64 `json:"transaction_id,omitempty"`
 	PostedOn      string `json:"posted_on" jsonschema:"YYYY-MM-DD"`
-	Amount        string `json:"amount" jsonschema:"dollars paid, positive"`
+	Amount        string `json:"amount" jsonschema:"what arrived, positive, in this account's currency"`
 	Description   string `json:"description"`
 	AccountName   string `json:"account_name" jsonschema:"the account the payment came from"`
 	Automatic     bool   `json:"automatic" jsonschema:"true when auto-confirm made the link"`

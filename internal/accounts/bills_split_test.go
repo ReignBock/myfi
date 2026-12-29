@@ -859,7 +859,7 @@ func TestSplitTransactionChecks(t *testing.T) {
 		t.Fatalf("no such transaction = %v", err)
 	}
 	payment := f.dinner()
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payment, f.visa()))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payment, f.visa(), nil))
 	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, payment, alone(in)); conflictReason(err) != "This transaction is already linked." {
 		t.Fatalf("a card payment = %v", err)
 	}

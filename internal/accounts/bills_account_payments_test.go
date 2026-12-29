@@ -348,7 +348,7 @@ func TestCorrectedAmountKeepsASettledEntry(t *testing.T) {
 	f.syncAgain()
 	tx := f.scalar(`select id from transactions where simplefin_id = 'h1'`)
 	if f.count(`payment_links where transaction_id = $1`, tx) == 0 {
-		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan))
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil))
 	}
 	f.wantEntries(bill, "2026-11-20 185000/185000 Jordan")
 	f.moveTo("2026-12-02")
@@ -499,7 +499,7 @@ func TestAccountBillTwoPaymentsAtOnce(t *testing.T) {
 	f.check(err)
 	done := make(chan error, len(txs))
 	for _, tx := range txs {
-		go func() { done <- f.svc.LinkPayment(f.ctx, f.jordan, tx, loan) }()
+		go func() { done <- f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil) }()
 	}
 	f.waitForLock()
 	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) < 2; i++ {

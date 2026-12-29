@@ -737,7 +737,7 @@ func (s *Service) autoLink(ctx context.Context, p money.PersonID, t Transaction,
 		case TargetBill:
 			return s.linkToDueTx(ctx, tx, &p, t.ID, t.AccountID, c.ID, true)
 		case TargetPayment:
-			return s.linkPaymentTx(ctx, tx, p, t.ID, t.AccountID, c.ID, true)
+			return s.linkPaymentTx(ctx, tx, p, t.ID, t.AccountID, c.ID, nil, true)
 		}
 		return fmt.Errorf("no automatic link for %s", c.Kind)
 	}))
@@ -1056,10 +1056,12 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 				key = &autoKey{AutoBill, p.bill.ID}
 			}
 		case TargetPayment:
-			if err := s.linkPaymentTx(ctx, tx, actor, txID, acct, target, false); err != nil {
-				return err
+			err := s.linkPaymentTx(ctx, tx, actor, txID, acct, target, nil, false)
+			if v := (*ValidationError)(nil); errors.As(err, &v) && v.Field == arrivedField {
+				// The accounts no longer have the same currency.
+				return &ConflictError{Reason: reasonGone}
 			}
-			if err := oneCurrency(ctx, tx, acct, target); err != nil {
+			if err != nil {
 				return err
 			}
 			key = &autoKey{AutoAccount, target}
@@ -1125,7 +1127,7 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 	return err
 }
 
-// oneCurrency refuses a suggested payment or transfer between accounts that no longer
+// oneCurrency refuses a suggested transfer between accounts that no longer
 // have the same currency. The caller holds the locks of both, and rolls its link back.
 func oneCurrency(ctx context.Context, tx pgx.Tx, a, b int64) error {
 	var n int

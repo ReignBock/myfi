@@ -391,6 +391,40 @@ test('undo an automatic link', async ({ page }, info) => {
 	expect(list.some((x) => x.transactionId === auto.id)).toBe(true);
 });
 
+test('link a payment to a card in another currency', async ({ page }, info) => {
+	await signInNew(page, info, 'Link abroad');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const since = addDays(today, -40);
+	const checking = await manualAccount(page.request, 'Paying checking', 'checking', 300000, since);
+	await manualAccount(page.request, 'Lisbon card', 'card', -50000, since);
+	await entry(page.request, checking.id, today, -5400, 'CARD PAYMENT');
+	// The bank sets an account's currency, so the answers are changed here.
+	await page.context().route(/\/api\/v1\/accounts$/, async (route) => {
+		const response = await route.fetch();
+		const got = (await response.json()) as { name: string }[];
+		await route.fulfill({
+			response,
+			json: got.map((a) => (a.name === 'Lisbon card' ? { ...a, currency: 'EUR' } : a))
+		});
+	});
+
+	await page.goto(`/accounts/${checking.id}`);
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	await rowAction(transactions, 'CARD PAYMENT', 'Link');
+	const below = rowBelow(transactionRow(transactions, 'CARD PAYMENT'));
+	await below.getByLabel('A payment to a card, loan or promotion').check();
+	await below.getByLabel('Account').selectOption({ label: 'Lisbon card' });
+	const amount = below.getByLabel('Amount that arrived');
+	await expect(below).toContainText('EUR');
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(amount).toHaveAttribute('aria-invalid', 'true');
+	await amount.fill('54');
+	const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/links'));
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	expect((await sent).postDataJSON()).toMatchObject({ kind: 'payment', arrivedCents: 5400 });
+	await expect(below.getByRole('definition').filter({ hasText: /^Lisbon card/ })).toBeVisible();
+});
+
 test('link a card payment', async ({ page }, info) => {
 	await signInNew(page, info, 'Link payment');
 	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));

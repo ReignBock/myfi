@@ -211,7 +211,7 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
 		return f, loan, bill, func(on string, amount money.Cents) (int64, error) {
 			tx := f.tx(joint, on, -amount, "HOME LENDER")
-			return tx, f.svc.LinkPayment(f.ctx, f.casey, tx, loan)
+			return tx, f.svc.LinkPayment(f.ctx, f.casey, tx, loan, nil)
 		}
 	}
 	t.Run("each due date has its payer", func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		_, err := casey("2026-10-13", 90000)
 		f.check(err)
 		tx := f.tx(f.everyday, "2026-10-14", -95000, "HOME LENDER")
-		if r := conflictReason(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan)); r != splits.ReasonOneOwner {
+		if r := conflictReason(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil)); r != splits.ReasonOneOwner {
 			t.Fatalf("reason = %q", r)
 		}
 		f, loan, _, casey = setup(t)

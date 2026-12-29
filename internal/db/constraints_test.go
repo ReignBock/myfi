@@ -258,16 +258,16 @@ func TestPaymentLinkKeepsSnapshotWhenTransactionIsRemoved(t *testing.T) {
 		 values (1, 1, 'B', 'Hand', 'checking', true), (2, 1, 'B', 'Card', 'card', true)`,
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
 		 values (1, 1, '2026-01-01', -100, 'Pay', 'manual')`,
-		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		 values (1, 2, 1, false, '2026-01-01', -100, 'Pay', 'Hand')`,
+		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
+		 values (1, 2, 1, false, '2026-01-01', -100, 'Pay', 'Hand', 100)`,
 	}
 	for _, q := range setup {
 		if _, err := pool.Exec(ctx, q); err != nil {
 			t.Fatalf("setup %q: %v", q, err)
 		}
 	}
-	dup := `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values (1, 2, 1, false, '2026-01-01', -100, 'Pay', 'Hand')`
+	dup := `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
+		values (1, 2, 1, false, '2026-01-01', -100, 'Pay', 'Hand', 100)`
 	if _, err := pool.Exec(ctx, dup); err == nil {
 		t.Error("second link of one transaction succeeded, want a unique violation")
 	}

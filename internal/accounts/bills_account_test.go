@@ -52,7 +52,7 @@ func (f *linkFixture) splitHomeLoan() (loan, bill int64) {
 func (f *linkFixture) pay(account int64, on string, amount money.Cents) int64 {
 	f.t.Helper()
 	tx := f.tx(f.everyday, on, -amount, "HOME LENDER")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, account))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, account, nil))
 	return tx
 }
 
@@ -473,7 +473,7 @@ func TestAccountBillSplitFromAPaidDate(t *testing.T) {
 	other := g.homeLoan()
 	g.share(other, g.riley, accounts.RightsEdit)
 	hers := g.syncedAccount(g.riley, accounts.KindChecking, "Hers")
-	g.check(g.svc.LinkPayment(g.ctx, g.riley, g.tx(hers, "2026-12-10", -mortgagePayment, "HOME LENDER"), other))
+	g.check(g.svc.LinkPayment(g.ctx, g.riley, g.tx(hers, "2026-12-10", -mortgagePayment, "HOME LENDER"), other, nil))
 	if _, err := g.svc.SplitBill(g.ctx, g.jordan, g.billOf(other), g.halves("2026-12-15")); conflictReason(err) == "" {
 		t.Fatalf("err = %v", err)
 	}
@@ -488,7 +488,7 @@ func TestAccountBillSplitTakesEachPayer(t *testing.T) {
 	f.share(loan, f.casey, accounts.RightsEdit)
 	joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
 	for _, on := range []string{"2026-11-10", "2026-12-10"} {
-		f.check(f.svc.LinkPayment(f.ctx, f.casey, f.tx(joint, on, -mortgagePayment, "HOME LENDER"), loan))
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, f.tx(joint, on, -mortgagePayment, "HOME LENDER"), loan, nil))
 	}
 	bill := f.billOf(loan)
 	f.split(f.jordan, bill, f.halves("2026-11-15"))
@@ -504,13 +504,13 @@ func TestAccountBillPayer(t *testing.T) {
 	f.share(loan, f.riley, accounts.RightsEdit)
 	hers := f.syncedAccount(f.riley, accounts.KindChecking, "Hers")
 	joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
-	err := f.svc.LinkPayment(f.ctx, f.riley, f.tx(hers, "2026-12-10", -mortgagePayment, "HOME LENDER"), loan)
+	err := f.svc.LinkPayment(f.ctx, f.riley, f.tx(hers, "2026-12-10", -mortgagePayment, "HOME LENDER"), loan, nil)
 	if r := conflictReason(err); !strings.Contains(r, "member of the group") {
 		t.Fatalf("Riley pays: %v", err)
 	}
-	f.check(f.svc.LinkPayment(f.ctx, f.casey, f.tx(joint, "2026-12-10", -90000, "HOME LENDER"), loan))
+	f.check(f.svc.LinkPayment(f.ctx, f.casey, f.tx(joint, "2026-12-10", -90000, "HOME LENDER"), loan, nil))
 	f.wantEntries(bill, "2026-12-15 185000/- Casey")
-	err = f.svc.LinkPayment(f.ctx, f.jordan, f.tx(f.everyday, "2026-12-10", -95000, "HOME LENDER"), loan)
+	err = f.svc.LinkPayment(f.ctx, f.jordan, f.tx(f.everyday, "2026-12-10", -95000, "HOME LENDER"), loan, nil)
 	if r := conflictReason(err); r != splits.ReasonOneOwner {
 		t.Fatalf("Jordan pays the rest: %v", err)
 	}

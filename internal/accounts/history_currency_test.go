@@ -109,7 +109,7 @@ func TestLinkHistoryNamesTheTransactionsCurrency(t *testing.T) {
 	euros := f.inEuros()
 	loan := f.loan(f.jordan, "Car loan", 20, 5000)
 	tx := f.tx(euros, "2026-11-12", -5000, "LENDER")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, ptr[money.Cents](5400)))
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
 	for place, list := range map[string][]accounts.HistoryEntry{"loan": f.history(loan), "euros": f.history(euros), "feed": plainFeed(f.feed(f.jordan), accounts.FeedAccount)} {
 		if got := amountIn(t, f.change(list, accounts.ActionLink).After, "amountCents"); got != "-5000 EUR" {

@@ -42,7 +42,7 @@ func TestTransactionLinkSummaries(t *testing.T) {
 	inTx := f.tx(visa, "2026-11-12", 5000, "PAYMENT THANK YOU")
 	plain := f.tx(f.everyday, "2026-11-12", -300, "COFFEE")
 	f.check(f.linkEntry(f.jordan, billTx, b.ID))
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa, nil))
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	f.share(f.everyday, f.riley, accounts.RightsView)
 
@@ -127,7 +127,7 @@ func TestPaymentLinks(t *testing.T) {
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
 	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa, nil))
 	f.share(visa, f.casey, accounts.RightsView)
 
 	got, err := f.svc.PaymentLinks(f.ctx, f.jordan, visa)
@@ -216,7 +216,7 @@ func TestHistoryHidesOtherAccounts(t *testing.T) {
 	visa := f.card(f.jordan, "Visa", 10)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa, nil))
 	outTx := f.tx(f.everyday, "2026-11-12", -2000, "TO SAVINGS")
 	inTx := f.tx(savings, "2026-11-12", 2000, "FROM CHECKING")
 	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, outTx, inTx))
@@ -332,12 +332,12 @@ func TestPaymentLinksInBalance(t *testing.T) {
 	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
 	f.check(err)
 	paired := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paired, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paired, card, nil))
 	if n := f.count(`transfer_pairs where in_transaction_id = $1`, entry.ID); n != 1 {
 		t.Fatal("the manually added payment was not paired")
 	}
 	alone := f.tx(f.everyday, "2026-11-12", -4500, "STORE CARD ONLINE")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, alone, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, alone, card, nil))
 
 	got, err := f.svc.PaymentLinks(f.ctx, f.jordan, card)
 	f.check(err)
@@ -347,7 +347,7 @@ func TestPaymentLinksInBalance(t *testing.T) {
 
 	visa := f.visa()
 	pay := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, visa, nil))
 	got, err = f.svc.PaymentLinks(f.ctx, f.jordan, visa)
 	f.check(err)
 	if len(got) != 1 || got[0].InBalance {

@@ -85,7 +85,7 @@ func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow,
 	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions
 			where account_id = $1 and source = 'manual' and posted_on > $2 and posted_on <= $3
 		union all
-		select l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
+		select l.snap_posted_on, l.counted_cents from payment_links l
 			left join transactions t on t.id = l.transaction_id
 			where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 			  and l.snap_posted_on > $2 and l.snap_posted_on <= $3

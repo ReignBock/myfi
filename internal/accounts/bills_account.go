@@ -445,7 +445,7 @@ func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, er
 			(select count(*) from payment_links l where l.bill_due_id = d.id),
 			(select coalesce(min(a.owner_id), 0) from payment_links l join transactions t on t.id = l.transaction_id
 				join accounts a on a.id = t.account_id where l.bill_due_id = d.id),
-			(select coalesce(sum(abs(l.snap_amount_cents)), 0)::bigint from payment_links l where l.bill_due_id = d.id),
+			(select coalesce(sum(l.counted_cents), 0)::bigint from payment_links l where l.bill_due_id = d.id),
 			d.highest_cents, d.lower_on, d.higher_on, d.owed_cents, d.deleted_at is not null
 		from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1 order by d.scheduled_on`, billID)

@@ -5,6 +5,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
+	"github.com/ReignBock/myfi/internal/money"
 )
 
 func missing(field, what string) error {
@@ -40,7 +41,7 @@ func (s *Server) LinkTransaction(ctx context.Context, req gen.LinkTransactionReq
 		if b.TargetAccountId == nil {
 			return nil, missing("targetAccountId", "card, loan, or promotion")
 		}
-		err = s.Accounts.LinkPayment(ctx, me, tx, *b.TargetAccountId)
+		err = s.Accounts.LinkPayment(ctx, me, tx, *b.TargetAccountId, (*money.Cents)(b.ArrivedCents))
 	case gen.LinkInputKindTransfer:
 		if b.InTransactionId == nil {
 			return nil, missing("inTransactionId", "money in on the other account")

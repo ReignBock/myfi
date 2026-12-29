@@ -87,13 +87,14 @@ export function transferSince(d: string): string {
 }
 
 /**
- * Rows of another account that can be the other half of t's transfer: the
- * opposite amount, posted at most 3 days apart, in no transfer or bill.
+ * Rows of another account that can be the other half of t's transfer: money the
+ * other way, posted at most 3 days apart, in no transfer or bill. It is the same
+ * amount when both accounts are in one currency.
  */
-export function transferMatches<R extends Row>(t: Row, rows: R[]): R[] {
+export function transferMatches<R extends Row>(t: Row, rows: R[], oneCurrency: boolean): R[] {
 	return rows.filter(
 		(r) =>
-			r.amountCents === -t.amountCents &&
+			(oneCurrency ? r.amountCents === -t.amountCents : r.amountCents * t.amountCents < 0) &&
 			!r.pending &&
 			r.source !== 'expected' &&
 			Math.abs(day(r.postedOn) - day(t.postedOn)) <= transferDays * 86_400_000 &&

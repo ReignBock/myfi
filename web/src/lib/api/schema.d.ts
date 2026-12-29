@@ -4428,7 +4428,7 @@ export interface components {
             postedOn: string;
             /**
              * Format: int64
-             * @description The payment, positive cents.
+             * @description What arrived, positive cents in the currency of the account paid.
              * @example 50000
              */
             amountCents: number;
@@ -4521,7 +4521,13 @@ export interface components {
             targetAccountId?: number;
             /**
              * Format: int64
-             * @description The money in on another account, for a transfer.
+             * @description For a payment, what arrived, positive cents in the currency of `targetAccountId`. It is needed when that account is in another currency than the transaction's, unless the transaction is in a transfer with money in there: that amount counts. In one currency the payment counts for its own amount.
+             * @example 5400
+             */
+            arrivedCents?: number;
+            /**
+             * Format: int64
+             * @description The money in on another account, for a transfer. In one currency the two amounts are the same. Between two, each account has its own.
              */
             inTransactionId?: number;
         };

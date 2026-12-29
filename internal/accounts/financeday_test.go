@@ -133,7 +133,7 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	payTx := f.tx(checking, "2026-12-05", -30000, "Store card payment")
 	f.tx(checking, "2026-12-08", -1250, "Coffee")
 	f.tx(checking, "2026-12-15", -777, "After the period")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, card, nil))
 
 	rentType := f.billType("Rent", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
 	rent := f.oneTime(f.jordan, accounts.BillInput{Name: "Landlord", Expected: 200000, FirstOn: day("2026-12-03"), Actual: cents(200000)},

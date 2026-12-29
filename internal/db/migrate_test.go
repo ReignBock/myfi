@@ -23,18 +23,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 26 {
-		t.Fatalf("first Migrate version = %d, want 26", v)
+	if v != 27 {
+		t.Fatalf("first Migrate version = %d, want 27", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 26 {
-		t.Fatalf("second Migrate version = %d, want 26", v)
+	if v != 27 {
+		t.Fatalf("second Migrate version = %d, want 27", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -381,8 +381,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update recurring_bills set stopped_at = '2026-12-05T08:00:00Z' where id = 8`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.MigrateTo(ctx, pool, 25); err != nil {
-		t.Fatalf("migrate to 25: %v", err)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate: %v", err)
 	}
 	now := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
 	if _, err := splits.NewService(pool, time.UTC, func() time.Time { return now }).GenerateDue(ctx); err != nil {
@@ -405,8 +405,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 func TestGenerateOnConvertedBills(t *testing.T) {
 	ctx := context.Background()
 	pool := beforeBills(t)
-	if err := db.MigrateTo(ctx, pool, 25); err != nil {
-		t.Fatalf("migrate to 25: %v", err)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate: %v", err)
 	}
 	rows := func(where string) string {
 		t.Helper()
@@ -743,6 +743,44 @@ func TestMigrationAccountBills(t *testing.T) {
 		if got != want {
 			t.Errorf("%s\n= %q, want %q", sql, got, want)
 		}
+	}
+}
+
+// TestPaymentsCountWhatArrived: a payment within one currency counts for its own
+// amount, also once its account is gone. Between two, the money in of its transfer pair
+// on the account paid says what arrived, and without one nobody knows.
+func TestPaymentsCountWhatArrived(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 26); err != nil {
+		t.Fatalf("migrate to 26: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+			(1, 1, '', true, 'checking', 'Checking', 'USD'), (2, 1, '', true, 'checking', 'Lisbon', 'EUR'),
+			(3, 1, '', true, 'card', 'Visa', 'USD'), (4, 1, '', true, 'savings', 'Savings', 'USD')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
+			(10, 1, '2026-09-01', -5000, 'Visa', 'manual'), (11, 2, '2026-09-02', -5000, 'Visa', 'manual'), (12, 2, '2026-09-03', -5000, 'Visa', 'manual'),
+			(13, 2, '2026-09-04', -5000, 'Visa', 'manual'), (21, 3, '2026-09-02', 5400, 'Payment', 'manual'), (23, 4, '2026-09-04', 5300, 'Transfer', 'manual')`,
+		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (11, 21, 1, false), (13, 23, 1, false)`,
+		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+			select x.id, 3, 1, false, x.on_day::date, x.cents, 'Visa', 'From'
+			from (values (10, '2026-09-01', -5000), (11, '2026-09-02', -5000), (12, '2026-09-03', -5000), (13, '2026-09-04', -5000), (null, '2026-09-05', -700)) x(id, on_day, cents)`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 27); err != nil {
+		t.Fatalf("migrate to 27: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', coalesce(transaction_id, 0), counted_cents), ', ' order by snap_posted_on) from payment_links`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "10 5000, 11 5400, 12 0, 13 0, 0 700"; got != want {
+		t.Errorf("counted = %q, want %q", got, want)
 	}
 }
 

@@ -87,6 +87,15 @@ describe('loanFigures', () => {
 		expect(f.map((x) => x.tag)).toEqual([undefined, undefined, undefined, 'Estimate', undefined]);
 	});
 
+	it('is in the currency of the loan', () => {
+		const f = loanFigures(carLoan(), details, 'EUR');
+		expect([f[0]?.value, f[0]?.note, f[1]?.value]).toEqual([
+			'12,240.40 EUR',
+			'of 22,000.00 EUR borrowed',
+			'430.33 EUR'
+		]);
+	});
+
 	it('tags a predicted balance', () => {
 		const f = loanFigures({ ...carLoan(), balancePredicted: true }, details);
 		expect(f[0]?.tag).toBe('Estimate');
@@ -229,6 +238,12 @@ describe('cardFigures', () => {
 		expect(f.map((x) => x.label)).toEqual(['Owed', 'Next due', 'Last payment']);
 		expect(f.map((x) => x.value)).toEqual(['$320.10', '$45.00', '$200.00']);
 		expect(notes(f)).toEqual(['', 'Due Jan 15, 2027', 'Dec 10, 2026, from Everyday']);
+	});
+
+	it('shows the last payment in the currency of the card', () => {
+		const a = account({ kind: 'card', balanceCents: -32010, currency: 'EUR' });
+		const f = cardFigures(a, [], [pay('2026-12-10', 20000, 'Everyday')]);
+		expect(f[2]?.value).toBe('200.00 EUR');
 	});
 
 	it('says when the next amount due is overdue', () => {

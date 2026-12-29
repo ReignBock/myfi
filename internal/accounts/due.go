@@ -317,11 +317,11 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	}); err != nil {
 		return nil, nil, fmt.Errorf("read handled dues: %w", err)
 	}
-	// Each link counts once, by its size: the snapshot keeps the source's sign.
+	// Each link counts once, for what arrived.
 	// A link from an expected transaction counts for nothing. A manually added
 	// payment whose other side the bank has yet to report counts as linked
 	// (otherside.go): that side is already among the expected transactions.
-	if err := collect(ctx, q, `select l.snap_posted_on, abs(l.snap_amount_cents), l.id, coalesce(l.bill_due_id, 0), false from payment_links l
+	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false from payment_links l
 		left join transactions t on t.id = l.transaction_id
 		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 		union all

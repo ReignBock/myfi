@@ -203,7 +203,7 @@ func (p promoInfo) owedFrom(dueDay int, day, today time.Time) (owed money.Cents,
 // nothing.
 func linkedIn(ctx context.Context, q querier, accountID int64, from, through time.Time) (money.Cents, error) {
 	var paid int64
-	if err := q.QueryRow(ctx, `select coalesce(sum(abs(l.snap_amount_cents)), 0) from payment_links l
+	if err := q.QueryRow(ctx, `select coalesce(sum(l.counted_cents), 0) from payment_links l
 		left join transactions t on t.id = l.transaction_id
 		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 		  and l.snap_posted_on >= $2 and l.snap_posted_on <= $3`, accountID, from, through).Scan(&paid); err != nil {

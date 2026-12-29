@@ -75,7 +75,7 @@ func TestCardPaidEveryFinanceDay(t *testing.T) {
 
 	// Paid on Dec 22: both balances drop and nothing is asked for twice.
 	paid := f.tx(f.everyday, "2026-12-22", -50000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paid, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paid, visa, nil))
 	f.exec(`update account_balances set balance_cents = balance_cents - 50000 where account_id = $1 and day = '2026-12-22'`, f.everyday)
 	f.exec(`update account_balances set balance_cents = balance_cents + 50000 where account_id = $1 and day = '2026-12-22'`, visa)
 	p = f.mine()

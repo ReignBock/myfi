@@ -388,7 +388,7 @@ func TestSharedLinkedLate(t *testing.T) {
 		f.play(acct, "day 17, owes 700, pay 700, owes 0, day 24")
 		f.wantEntries(bill, "2026-11-25 70000/70000 Jordan")
 		tx := f.tx(joint, "2026-11-24", -20000, "HOME LENDER")
-		f.check(f.svc.LinkPayment(f.ctx, f.casey, tx, acct))
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, tx, acct, nil))
 		f.wantEntries(bill, "2026-11-25 70000/70000 Jordan")
 		f.wantNet(2026, 11, 35000, -35000)
 		if n := f.count(`payment_links where transaction_id = $1 and bill_due_id is null`, tx); n != 1 {

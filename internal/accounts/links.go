@@ -454,18 +454,23 @@ func (s *Service) createEntryFrom(ctx context.Context, tx pgx.Tx, actor money.Pe
 // unless the payment already is in one. A manual target's balance then
 // counts the payment once.
 //
+// arrived is what the payment counts for, in the currency of the target. Between two
+// currencies the person says it, unless the transaction is in a transfer pair with
+// money in on the target: that says it then. In one currency it is the transaction's
+// own amount, and arrived may be nil.
+//
 // While a group splits the target's payment, the transaction pays the oldest due
 // date of the split not paid in full, whose entry gets the amount due once it is.
 // The first payment makes the owner of its account the entry's payer: a
 // ConflictError when they are not in the group, or when an earlier payment of
 // the due date came from another person's account.
-func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, targetAccountID int64) error {
+func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, targetAccountID int64, arrived *money.Cents) error {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
 		return err
 	}
 	return fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		return s.linkPaymentTx(ctx, tx, actor, txID, acct, targetAccountID, false)
+		return s.linkPaymentTx(ctx, tx, actor, txID, acct, targetAccountID, arrived, false)
 	}))
 }
 
@@ -473,7 +478,7 @@ func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, t
 // marks a link myFi makes by itself for the actor, and the transfer pair it
 // brings. A caller that holds the lock of an account has called lockAccountBills
 // for the target before it. Errors of the splits package come back as they are.
-func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, targetAccountID int64, automatic bool) error {
+func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, targetAccountID int64, arrived *money.Cents, automatic bool) error {
 	if err := lockAccountBills(ctx, tx, targetAccountID); err != nil {
 		return err
 	}
@@ -516,9 +521,15 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 	if err != nil {
 		return err
 	}
+	counted, err := countsFor(ctx, tx, t, src, target, targetAccountID, arrived)
+	if err != nil {
+		return err
+	}
 	var linkID int64
-	if err := tx.QueryRow(ctx, `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount), t.Description, src.name).Scan(&linkID); err != nil {
+	if err := tx.QueryRow(ctx, `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents,
+			snap_description, snap_account_name, counted_cents)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount),
+		t.Description, src.name, int64(counted)).Scan(&linkID); err != nil {
 		return fmt.Errorf("link payment: %w", err)
 	}
 	if err := clearSuggestions(ctx, tx, txID); err != nil {
@@ -531,7 +542,7 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 		}
 	}
 	if !l.transfer {
-		if err := pairIncoming(ctx, tx, actor, t, acct, target.manual, targetAccountID, automatic); err != nil {
+		if err := pairIncoming(ctx, tx, actor, t, acct, target.manual, targetAccountID, counted, automatic); err != nil {
 			return err
 		}
 	}
@@ -539,9 +550,40 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 	return s.paySplit(ctx, tx, actor, targetAccountID, linkID)
 }
 
+// arrivedField names what arrived in a ValidationError.
+const arrivedField = "arrivedCents"
+
+// countsFor returns what the payment t from the account src counts for on the target
+// account, in the currency of that one: see LinkPayment.
+func countsFor(ctx context.Context, q querier, t Transaction, src, target linkAccount, targetAccountID int64, arrived *money.Cents) (money.Cents, error) {
+	if src.currency == target.currency {
+		if arrived != nil && *arrived != -t.Amount {
+			return 0, &ValidationError{Field: arrivedField, Message: "Both accounts are in " + src.currency + ", so the payment counts for its own amount."}
+		}
+		return -t.Amount, nil
+	}
+	var in int64
+	err := q.QueryRow(ctx, `select i.amount_cents from transfer_pairs p join transactions i on i.id = p.in_transaction_id
+		where p.out_transaction_id = $1 and i.account_id = $2`, t.ID, targetAccountID).Scan(&in)
+	switch {
+	case err == nil && arrived != nil && *arrived != money.Cents(in):
+		return 0, &ValidationError{Field: arrivedField, Message: "The transfer says another amount arrived."}
+	case err == nil:
+		return money.Cents(in), nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return 0, fmt.Errorf("read what arrived of transaction %d: %w", t.ID, err)
+	case arrived == nil:
+		return 0, &ValidationError{Field: arrivedField, Message: "Enter the amount that arrived, in " + target.currency + "."}
+	case *arrived < 1 || *arrived > money.MaxBillCents:
+		return 0, &ValidationError{Field: arrivedField, Message: "The amount must be 0.01 to 999,999,999.99."}
+	}
+	return *arrived, nil
+}
+
 // pairIncoming pairs the payment t of the account acct with the money in it makes
-// on the target account, when exactly one transaction there can be that.
-func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, acct int64, manual bool, targetAccountID int64, automatic bool) error {
+// on the target account, when exactly one transaction there can be that. counted is
+// what arrived.
+func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, acct int64, manual bool, targetAccountID int64, counted money.Cents, automatic bool) error {
 	// The money in is synced on a synced target and manually added on a manual
 	// one.
 	source := SourceSynced
@@ -555,7 +597,7 @@ func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transa
 		  and not exists (select 1 from bill_links b where b.transaction_id = t.id)
 		  and not exists (select 1 from payment_links pl where pl.transaction_id = t.id)
 		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
-		order by t.id limit 2`, targetAccountID, -int64(t.Amount), t.PostedOn, transferDays, source)
+		order by t.id limit 2`, targetAccountID, int64(counted), t.PostedOn, transferDays, source)
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
 	}
@@ -593,8 +635,9 @@ func pairTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, outID, o
 }
 
 // LinkTransfer marks two transactions as one transfer between two accounts:
-// outTxID is money out of one, inTxID the same amount into another, posted at
-// most 3 days apart. It needs edit rights on both accounts. Neither may be in
+// outTxID is money out of one, inTxID the money into another, posted at most 3 days
+// apart. In one currency the amounts are the same. Between two, each account has its
+// own, and a payment made of the money out must count for the money in. It needs edit rights on both accounts. Neither may be in
 // a bill link or another transfer pair. A transfer pair changes no total and
 // never counts as a payment.
 func (s *Service) LinkTransfer(ctx context.Context, actor money.PersonID, outTxID, inTxID int64) error {
@@ -631,8 +674,8 @@ func linkTransferTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, outTxI
 	if out.Amount >= 0 {
 		return &ValidationError{Field: "outTransactionId", Message: "Choose the money out first."}
 	}
-	if in.Amount != -out.Amount {
-		return &ValidationError{Field: "inTransactionId", Message: "The two amounts must match."}
+	if err := sameTransfer(ctx, tx, out, in); err != nil {
+		return err
 	}
 	if gap := in.PostedOn.Sub(out.PostedOn).Hours() / 24; gap > transferDays || gap < -transferDays {
 		return &ValidationError{Field: "inTransactionId", Message: "The two dates must be at most 3 days apart."}
@@ -647,6 +690,27 @@ func linkTransferTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, outTxI
 		}
 	}
 	return pairTransfer(ctx, tx, actor, outTxID, outAcct, inTxID, inAcct, false)
+}
+
+// sameTransfer checks that the amounts of the money out and in can be one transfer.
+func sameTransfer(ctx context.Context, q querier, out, in Transaction) error {
+	var one bool
+	var counted *int64
+	if err := q.QueryRow(ctx, `select (select currency from accounts where id = $1) = (select currency from accounts where id = $2),
+			(select counted_cents from payment_links where transaction_id = $3 and target_account_id = $2)`,
+		out.AccountID, in.AccountID, out.ID).Scan(&one, &counted); err != nil {
+		return fmt.Errorf("read the currencies of a transfer: %w", err)
+	}
+	bad := func(message string) error { return &ValidationError{Field: "inTransactionId", Message: message} }
+	switch {
+	case in.Amount <= 0:
+		return bad("Choose money into the other account.")
+	case one && in.Amount != -out.Amount:
+		return bad("The two amounts must match.")
+	case counted != nil && money.Cents(*counted) != in.Amount:
+		return bad("The payment says another amount arrived. Unlink the payment first.")
+	}
+	return nil
 }
 
 // Unlink removes a transaction's links: its link to a bill, its match to an

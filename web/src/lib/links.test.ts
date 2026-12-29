@@ -236,7 +236,16 @@ describe('transferMatches', () => {
 			row(6, 49999, '2026-12-05'),
 			row(7, -50000, '2026-12-05')
 		];
-		expect(transferMatches(out, rows).map((r) => r.id)).toEqual([2, 3]);
+		expect(transferMatches(out, rows, true).map((r) => r.id)).toEqual([2, 3]);
+	});
+
+	it('takes any money the other way between two currencies', () => {
+		const rows = [
+			row(2, 54000, '2026-12-05'),
+			row(3, -54000, '2026-12-05'),
+			row(4, 54000, '2026-12-09')
+		];
+		expect(transferMatches(out, rows, false).map((r) => r.id)).toEqual([2]);
 	});
 
 	it('leaves out pending, expected, and rows in a transfer or bill already', () => {
@@ -247,11 +256,11 @@ describe('transferMatches', () => {
 			row(5, 50000, '2026-12-05', 'synced', false, [{ kind: 'bill', automatic: false }]),
 			row(6, 50000, '2026-12-05', 'manual', false, [{ kind: 'payment', automatic: false }])
 		];
-		expect(transferMatches(out, rows).map((r) => r.id)).toEqual([6]);
+		expect(transferMatches(out, rows, true).map((r) => r.id)).toEqual([6]);
 	});
 
 	it('works from the money in side too', () => {
-		expect(transferMatches(row(1, 700), [row(2, -700)]).map((r) => r.id)).toEqual([2]);
+		expect(transferMatches(row(1, 700), [row(2, -700)], true).map((r) => r.id)).toEqual([2]);
 	});
 });
 

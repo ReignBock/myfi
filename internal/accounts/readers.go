@@ -304,7 +304,7 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 }
 
 // PaymentLink is a payment linked to a card, loan or promotion account, as
-// one person sees it. Amount is the payment, positive. AccountName is the
+// one person sees it. Amount is what arrived, positive. AccountName is the
 // paying account's shown name, or its name when it was removed.
 // TransactionID is the paying transaction, only for people who can edit
 // the paying account; nil otherwise and once that account is removed.
@@ -333,7 +333,7 @@ func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accoun
 			link PaymentLink
 			acct *int64
 		}
-		rows, err := tx.Query(ctx, `select l.snap_posted_on, abs(l.snap_amount_cents), l.snap_description,
+		rows, err := tx.Query(ctx, `select l.snap_posted_on, l.counted_cents, l.snap_description,
 				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, t.account_id,
 				target.connection_id is null and (t.id is null or t.source <> 'expected')
 				  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id

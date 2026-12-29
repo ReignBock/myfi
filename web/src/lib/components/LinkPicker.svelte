@@ -24,6 +24,8 @@
 		transferSince,
 		type LinkKind
 	} from '#lib/links.ts';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { parseDollars } from '#lib/money.ts';
 	import { formatMoney } from '#lib/overview.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -81,6 +83,8 @@
 	let scheduledOn = $state<string | null>(null);
 	let targetAccountId = $state<number | null>(null);
 	let otherId = $state<number | null>(null);
+	let arrived = $state('');
+	let arrivedError = $state('');
 
 	let busy = $state(false);
 	let error = $state('');
@@ -190,6 +194,7 @@
 	});
 	let billCut = $state(false);
 	let dueCut = $state(false);
+	let matchCut = $state(false);
 
 	// The most pages read per account when looking for the other half.
 	const maxPages = 5;
@@ -214,15 +219,26 @@
 					cursor = page.nextCursor;
 					if (!cursor) break;
 				}
-				return transferMatches(t, rows).map((row) => ({ row, account }));
+				return transferMatches(t, rows, account.currency === currency).map((row) => ({
+					row,
+					account
+				}));
 			})
 		);
 		if (s !== seq) return;
-		matches = found.flat();
+		// Another currency offers more than the one that fits, so it comes last.
+		const other = (m: { account: Account }) => Number(m.account.currency !== currency);
+		matches = found.flat().sort((a, b) => other(a) - other(b));
 		otherId = matches[0]?.row.id ?? null;
 	}
 
 	const payTargets = $derived((accounts ?? []).filter((a) => owedKinds.has(a.kind)));
+	// The account paid, when it is a payment and in another currency than the transaction.
+	const abroad = $derived(
+		kind === 'payment'
+			? payTargets.find((a) => a.id === targetAccountId && a.currency !== currency)
+			: undefined
+	);
 
 	function linkBody(): { id: number; body: LinkInput } | null {
 		switch (kind) {
@@ -237,6 +253,11 @@
 				return { id: t.id, body: { kind: 'bill', billId: choice.billId, scheduledOn } };
 			case 'payment':
 				if (targetAccountId == null) return null;
+				if (abroad) {
+					const p = parseDollars(arrived);
+					if ('error' in p) return null;
+					return { id: t.id, body: { kind: 'payment', targetAccountId, arrivedCents: p.cents } };
+				}
 				return { id: t.id, body: { kind: 'payment', targetAccountId } };
 			case 'transfer':
 				if (otherId == null) return null;
@@ -255,6 +276,14 @@
 	async function link(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy) return;
+		arrivedError = '';
+		if (abroad) {
+			const p = parseDollars(arrived);
+			if ('error' in p) {
+				arrivedError = p.error;
+				return;
+			}
+		}
 		const req = linkBody();
 		if (!req) return;
 		busy = true;
@@ -278,8 +307,15 @@
 		}
 	}
 
+	const match = $derived(matches?.find((m) => m.row.id === otherId));
+
+	/** What tells matches of one account apart. */
+	function matchWhen(m: { row: Transaction; account: Account }): string {
+		return `${formatDate(m.row.postedOn)}, ${formatMoney(m.row.amountCents, m.account.currency)}`;
+	}
+
 	function matchText(m: { row: Transaction; account: Account }): string {
-		return `${m.account.shownName}: ${m.row.description}, ${formatDate(m.row.postedOn)}, ${formatMoney(m.row.amountCents, currency)}`;
+		return `${m.account.shownName}: ${m.row.description}, ${matchWhen(m)}`;
 	}
 </script>
 
@@ -381,29 +417,48 @@
 						</select>
 					{/snippet}
 				</Field>
+				{#if abroad}
+					<Field label="Amount that arrived" unit={moneyUnit(abroad.currency)} error={arrivedError}>
+						{#snippet input({ id, describedby, invalid })}
+							<input
+								{id}
+								type="text"
+								inputmode="decimal"
+								autocomplete="off"
+								bind:value={arrived}
+								aria-describedby={describedby}
+								aria-invalid={invalid}
+							/>
+						{/snippet}
+					</Field>
+				{/if}
 			{/if}
 		{:else if !matches}
 			<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
 		{:else if matches.length === 0}
 			<p class="muted">
-				No account you can edit has {formatMoney(-t.amountCents, currency)} within {transferDays} days
-				of this one.
+				No account you can edit has a matching transaction within {transferDays} days of this one.
 			</p>
 		{:else}
 			<Field label="Matching transaction">
 				{#snippet input({ id })}
-					<select {id} bind:value={otherId}>
+					<select
+						{id}
+						bind:value={otherId}
+						{@attach cutShort(match ? matchText(match) : null, (cut) => (matchCut = cut))}
+					>
 						{#each matches ?? [] as m (m.row.id)}
 							<option value={m.row.id}>{matchText(m)}</option>
 						{/each}
 					</select>
 				{/snippet}
 			</Field>
+			{#if match && matchCut}<p class="when">{matchWhen(match)}</p>{/if}
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		<div class="buttons">
 			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
-			<Button type="submit" needsConnection disabled={busy || !linkBody()}>
+			<Button type="submit" needsConnection disabled={busy || (!abroad && !linkBody())}>
 				{busy ? 'Linking' : 'Link'}
 			</Button>
 		</div>

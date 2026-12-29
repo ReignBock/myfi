@@ -199,8 +199,8 @@ func TestAcceptAlreadyLinked(t *testing.T) {
 	s := f.only(f.jordan, tx)
 	// Linked meanwhile by a path that left the suggestion.
 	loan := f.mortgageLoan()
-	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, '2026-11-01', -150000, 'MORTGAGE PMT', 'Everyday')`, tx, loan, int64(f.jordan))
+	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents)
+		values ($1, $2, $3, '2026-11-01', -150000, 'MORTGAGE PMT', 'Everyday', 150000)`, tx, loan, int64(f.jordan))
 	if err := f.svc.Accept(f.ctx, f.jordan, s.ID); conflictReason(err) != "This transaction is already linked." {
 		t.Fatalf("Accept = %v", err)
 	}
@@ -405,7 +405,7 @@ func TestUnlinkedStaysUnlinked(t *testing.T) {
 		f.balance(card, "2026-10-15", -50000)
 		f.trust(f.jordan, accounts.AutoAccount, card)
 		tx := f.tx(f.everyday, "2026-11-14", -50000, "ONLINE PAYMENT")
-		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, card))
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, card, nil))
 		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
 		if n := f.count(`suggestions where transaction_id = $1`, tx); n != 1 {
 			t.Errorf("%d suggestions right after Unlink, want 1", n)
@@ -608,7 +608,7 @@ func TestSuggestInOneCurrency(t *testing.T) {
 					t.Errorf("%d links and streaks after the refusal", n)
 				}
 				if kind == accounts.TargetPayment {
-					f.check(f.svc.LinkPayment(f.ctx, f.jordan, out, other))
+					f.check(f.svc.LinkPayment(f.ctx, f.jordan, out, other, ptr[money.Cents](190000)))
 				} else {
 					f.check(f.svc.LinkTransfer(f.ctx, f.jordan, out, arrived))
 				}
@@ -787,7 +787,7 @@ func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
 	f.balance(card, "2026-10-15", -50000)
 	first := f.tx(f.everyday, "2026-11-01", -1000, "PLATINUM AUTOPAY")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card, nil))
 	f.trust(f.jordan, accounts.AutoAccount, card)
 
 	grocer := f.tx(f.everyday, "2026-11-13", -4500, "DEBIT CARD PURCHASE GROCER")
@@ -965,7 +965,7 @@ func TestSuggestionPaymentPartlyPaid(t *testing.T) {
 	f.balance(card, "2026-11-01", -50000)
 	// One payment covers November and $10 of December.
 	first := f.tx(f.everyday, "2026-11-20", -51000, "SAPPHIRE PART")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card, nil))
 	named := f.tx(f.everyday, "2026-11-29", -1234, "SAPPHIRE AUTOPAY")
 	f.suggestRun(f.jordan)
 

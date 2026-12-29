@@ -26,7 +26,7 @@ type accountPayment struct {
 func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]accountPayment, error) {
 	rows, err := q.Query(ctx, `select l.id, coalesce(a.owner_id, 0),
 			a.id is null or exists (select 1 from group_members m where m.group_id = $2 and m.person_id = a.owner_id),
-			l.snap_posted_on, abs(l.snap_amount_cents), coalesce(l.bill_due_id, 0)
+			l.snap_posted_on, l.counted_cents, coalesce(l.bill_due_id, 0)
 		from payment_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
 		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group)

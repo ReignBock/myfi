@@ -262,7 +262,7 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 				return err
 			}
 		case paymentKind(other.kind):
-			if err := s.linkPaymentTx(ctx, tx, actor, out.ID, accountID, otherID, false); err != nil {
+			if err := s.linkPaymentTx(ctx, tx, actor, out.ID, accountID, otherID, nil, false); err != nil {
 				return err
 			}
 		default:
@@ -290,7 +290,7 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 
 // pairLinkedPayment pairs a manually added payment into a manual card, loan or
 // promotion with the payment linked to that account, as LinkPayment does the
-// other way round: exactly one linked payment of the opposite amount, posted at
+// other way round: exactly one linked payment that counts for its amount, posted at
 // most 3 days apart and in no transfer pair. The account then counts the
 // payment once, whichever is entered first. The pair takes the payment link's
 // automatic flag. It needs edit rights on the payment's account; without them
@@ -301,9 +301,9 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 		automatic bool
 	}
 	rows, err := tx.Query(ctx, `select t.id, t.account_id, pl.automatic from payment_links pl join transactions t on t.id = pl.transaction_id
-		where pl.target_account_id = $1 and t.amount_cents = $2 and abs(t.posted_on - $3::date) <= $4
+		where pl.target_account_id = $1 and pl.counted_cents = $2 and abs(t.posted_on - $3::date) <= $4
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		order by t.id limit 2`, in.AccountID, -int64(in.Amount), in.PostedOn, transferDays)
+		order by t.id limit 2`, in.AccountID, int64(in.Amount), in.PostedOn, transferDays)
 	if err != nil {
 		return fmt.Errorf("find the linked payment: %w", err)
 	}

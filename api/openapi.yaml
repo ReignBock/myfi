@@ -8323,7 +8323,7 @@ components:
         amountCents:
           type: integer
           format: int64
-          description: The payment, positive cents.
+          description: What arrived, positive cents in the currency of the account paid.
           example: 50000
         description:
           type: string
@@ -8466,10 +8466,22 @@ components:
           type: integer
           format: int64
           description: The card, loan or promotion paid.
+        arrivedCents:
+          type: integer
+          format: int64
+          description: >-
+            For a payment, what arrived, positive cents in the currency of
+            `targetAccountId`. It is needed when that account is in another
+            currency than the transaction's, unless the transaction is in a
+            transfer with money in there: that amount counts. In one currency the
+            payment counts for its own amount.
+          example: 5400
         inTransactionId:
           type: integer
           format: int64
-          description: The money in on another account, for a transfer.
+          description: >-
+            The money in on another account, for a transfer. In one currency the
+            two amounts are the same. Between two, each account has its own.
     Suggestion:
       type: object
       required:
