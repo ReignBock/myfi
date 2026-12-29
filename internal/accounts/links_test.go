@@ -875,3 +875,41 @@ func TestEntryPairsOnlyWithEditOnSource(t *testing.T) {
 		t.Fatalf("history of the source = %v, want %v", a, before)
 	}
 }
+
+// TestUnlinkLocksBothAccounts: an unlink writes on both accounts, so it takes them in the
+// order of their IDs before it removes anything, as a sync and a correction do.
+func TestUnlinkLocksBothAccounts(t *testing.T) {
+	for name, link := range map[string]func(f *linkFixture, out, card int64) error{
+		"a payment": func(f *linkFixture, out, card int64) error { return f.svc.LinkPayment(f.ctx, f.jordan, out, card, nil) },
+		"a transfer": func(f *linkFixture, out, card int64) error {
+			return f.svc.LinkTransfer(f.ctx, f.jordan, out, f.tx(card, "2026-11-05", 5000, "THANK YOU"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			card := f.visa()
+			from := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint") // its ID comes after the card's
+			out := f.tx(from, "2026-11-04", -5000, "VISA")
+			f.check(link(f, out, card))
+			tx, err := f.db.Begin(f.ctx)
+			f.check(err)
+			defer func() { _ = tx.Rollback(f.ctx) }()
+			_, err = tx.Exec(f.ctx, `select 1 from accounts where id = $1 for update`, card)
+			f.check(err)
+			done := make(chan error, 1)
+			go func() { done <- f.svc.Unlink(f.ctx, f.jordan, out) }()
+			f.waitForLock()
+			for _, taken := range []string{`select 1 from accounts where id = $1 for update nowait`, `select 1 from payment_links where transaction_id = $2 and $1 > 0 for update nowait`} {
+				args := []any{from, out}
+				if !strings.Contains(taken, "$2") {
+					args = args[:1]
+				}
+				if _, err := tx.Exec(f.ctx, taken, args...); err != nil {
+					t.Fatalf("%s: %v", taken, err)
+				}
+			}
+			f.check(tx.Commit(f.ctx))
+			f.check(<-done)
+		})
+	}
+}

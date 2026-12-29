@@ -861,24 +861,34 @@ func pairedPaymentSource(ctx context.Context, q querier, txID, acct int64) (int6
 	return src, nil
 }
 
-// lockForUnlink locks acct, and the account of a paired payment into it
-// (pairedPaymentSource), in ID order. The actor needs edit rights on acct as
-// lockForEdit checks, and on the payment's account, whose payment link the
-// unlink removes too: without them it is ErrForbidden.
+// lockForUnlink locks, in ID order, every account that unlinking the transaction of acct
+// writes on: acct, the other side of its transfer pair, and the accounts that its
+// payment, or the one paired with it, goes from and to. The actor needs edit rights on
+// acct as lockForEdit checks, and on the account of a paired payment
+// (pairedPaymentSource), whose payment link the unlink removes too: without them it is
+// ErrForbidden.
 func lockForUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) error {
-	src, err := pairedPaymentSource(ctx, tx, txID, acct)
+	rows, err := tx.Query(ctx, `with sides as (
+			select $1::bigint as id
+			union select out_transaction_id from transfer_pairs where in_transaction_id = $1
+			union select in_transaction_id from transfer_pairs where out_transaction_id = $1)
+		select t.account_id from sides join transactions t on t.id = sides.id
+		union select l.target_account_id from sides join payment_links l on l.transaction_id = sides.id`, txID)
 	if err != nil {
+		return fmt.Errorf("read the accounts of a link: %w", err)
+	}
+	involved, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return fmt.Errorf("read the accounts of a link: %w", err)
+	}
+	if err := lockAccounts(ctx, tx, append(involved, acct)...); err != nil {
 		return err
 	}
-	if src == 0 {
-		return lockForEdit(ctx, tx, actor, acct)
-	}
-	for _, id := range []int64{min(acct, src), max(acct, src)} {
-		if _, err := tx.Exec(ctx, `select id from accounts where id = $1 for update`, id); err != nil {
-			return fmt.Errorf("lock account %d: %w", id, err)
-		}
-	}
 	if err := lockForEdit(ctx, tx, actor, acct); err != nil {
+		return err
+	}
+	src, err := pairedPaymentSource(ctx, tx, txID, acct)
+	if err != nil || src == 0 {
 		return err
 	}
 	have, err := rightsOn(ctx, tx, actor, src)
