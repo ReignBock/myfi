@@ -282,6 +282,10 @@ func (d splitDue) paidUp() bool {
 	return d.Closed || d.links > 0 && d.Expected != nil && d.paid >= *d.Expected
 }
 
+// hidden reports whether the balance never gave the due date an amount: the ones before
+// it take all that the account owes. It is stored for a payment that is linked late.
+func (d splitDue) hidden() bool { return d.gone && d.was.Expected == nil }
+
 // open reports whether the due date still waits for money.
 func (d splitDue) open() bool { return !d.gone && !d.settled && d.Actual == nil && !d.Closed }
 
@@ -380,6 +384,9 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 			d.Expected = &d.share.amount
 		}
 		if d.gone {
+			if d.hidden() && !has && p.det != nil {
+				d.share = shareAmount{}
+			}
 			continue
 		}
 		if !has && !d.kept() && p.det != nil && !d.was.ScheduledOn.Before(window) && !d.was.ScheduledOn.After(through) {
@@ -398,7 +405,13 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		}
 	}
 	for i, it := range items {
-		if pair[i] >= 0 || it.Amount == 0 {
+		if pair[i] >= 0 {
+			continue
+		}
+		if it.Amount == 0 {
+			if it.share != nil && it.share.highest != nil && *it.share.highest > 0 {
+				stored = append(stored, splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn}, covered: true, listed: true, payoff: it.Payoff, gone: true, share: *it.share})
+			}
 			continue
 		}
 		if !shared.covers(it.DueOn) {
@@ -605,6 +618,14 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 			}
 		}
 		if d.share.highest != nil && *d.share.highest > 0 {
+			if d.ID == 0 {
+				if d.On.After(lastOfMonth(s.today())) && d.start.After(s.today().AddDate(0, 0, shareWait)) {
+					continue // not stored yet
+				}
+				if err := tx.QueryRow(ctx, `insert into bill_dues (bill_id, scheduled_on, due_on) values ($1, $2, $2) returning id`, b.ID, d.ScheduledOn).Scan(&d.ID); err != nil {
+					return fmt.Errorf("make a due date of bill %d: %w", b.ID, err)
+				}
+			}
 			if d.share.same(d.wasShare) {
 				continue
 			}

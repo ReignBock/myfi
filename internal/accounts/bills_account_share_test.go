@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // splitSynced makes a synced account of Jordan's that owes $1,000, split with Casey
@@ -408,6 +409,20 @@ func TestSharedLinkedLate(t *testing.T) {
 	})
 }
 
+// owesJordan returns what Casey owes Jordan over all months.
+func (f *linkFixture) owesJordan() money.Cents {
+	f.t.Helper()
+	var n money.Cents
+	for m := (months.Month{Year: 2026, Month: time.October}); m != (months.Month{Year: 2027, Month: time.March}); m = m.Next() {
+		for _, b := range f.month(m.Year, m.Month).Balances {
+			if b.Person == f.casey {
+				n -= b.Net
+			}
+		}
+	}
+	return n
+}
+
 // TestSharedEndOfLoan: the last payments of a loan or promotion share what the lender
 // asked for, whatever is paid beyond it, linked weeks late, or done in between.
 func TestSharedEndOfLoan(t *testing.T) {
@@ -415,7 +430,9 @@ func TestSharedEndOfLoan(t *testing.T) {
 		return accounts.Details{DueDay: due, PaymentCents: cents(10000), PromoEndOn: ptr(day(end)), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
 	}
 	monthly := accounts.Details{DueDay: 25, RateBP: 600, PaymentCents: cents(60000), TermMonths: ptr(360)}
-	interest := []string{"2026-11-25 40000/40000 Jordan", "2026-12-25 500/500 Jordan"}
+	extra := accounts.Details{DueDay: 16, RateBP: 600, PaymentCents: cents(40000), TermMonths: ptr(360)}
+	interest := []string{"2026-11-25 40500/40500 Jordan"}
+	last := []string{"2026-11-16 40000/40000 Jordan", "2026-12-16 40000/40000 Jordan", "2027-01-16 20000/20000 Jordan"}
 	both := []string{"2026-11-16 10000/10000 Jordan", "2026-11-28 90000/90000 Jordan"}
 	payoff := func(amount string) []string { return []string{"2026-11-28 " + amount + "/" + amount + " Jordan"} }
 	for name, c := range map[string]struct {
@@ -445,12 +462,26 @@ func TestSharedEndOfLoan(t *testing.T) {
 			"day 16, owes 400, day 24, day 26, owes 5, dec 14, dec 25, dec 26, owes 0, pay 400 2026-11-26, pay 5 2026-12-26", interest},
 		"interest paid a month later, linked weeks late": {accounts.KindLoan, monthly, "2026-11-25",
 			"day 16, owes 400, day 24, day 26, owes 5, dec 14, dec 25, dec 26, owes 0, dec 38, pay 400 2026-11-26, pay 5 2026-12-26", interest},
+		"two extra payments, weeks late": {accounts.KindLoan, extra, "2026-11-16",
+			"day 16, owes 600, dec 12, dec 16, owes 200, dec 17, owes 0, dec 28, pay 400 2026-11-16, pay 400 2026-12-16, pay 200 2026-12-17", last},
+		"the last payment linked first, weeks late": {accounts.KindLoan, extra, "2026-11-16",
+			"day 16, owes 600, dec 12, dec 16, owes 200, dec 17, owes 0, dec 28, pay 200 2026-12-17, pay 400 2026-11-16, pay 400 2026-12-16", last},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newCorrectionFixture(t)
 			acct, bill := f.splitSynced(c.kind, c.details, c.from)
 			f.play(acct, c.events+", dec 40")
 			f.wantEntries(bill, c.want...)
+			var shared money.Cents
+			for _, e := range c.want {
+				var on, payer string
+				var asked, paid money.Cents
+				f.must(fmt.Sscanf(e, "%s %d/%d %s", &on, &asked, &paid, &payer))
+				shared += paid
+			}
+			if got := f.owesJordan(); got != shared/2 {
+				t.Fatalf("Casey owes %d, want half of %d", got, shared)
+			}
 		})
 	}
 }
