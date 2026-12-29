@@ -581,6 +581,33 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.wantPays(loan, append([]string{"2026-10-14 for none"}, paid...)...)
 		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Casey", "2026-12-15 185000/185000 Jordan")
 	})
+	// Jordan pays October and December, and Casey November. Her payment of the 20th is left
+	// over, and gets December free when he unlinks it. Only December linked again takes it
+	// back.
+	t.Run("nor when a payment of theirs got another month free", func(t *testing.T) {
+		for _, day := range []string{"2026-11-20", "2026-12-10"} {
+			f, loan, bill, casey := setup(t)
+			must := func(tx int64, err error) int64 {
+				t.Helper()
+				f.check(err)
+				return tx
+			}
+			october := f.pay(loan, "2026-10-14", mortgagePayment)
+			must(casey("2026-11-14", mortgagePayment))
+			december := f.pay(loan, "2026-12-14", mortgagePayment)
+			must(casey("2026-12-20", mortgagePayment))
+			f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-11-14 for 2026-11-15", "2026-12-14 for 2026-12-15", "2026-12-20 for none")
+			f.check(f.svc.Unlink(f.ctx, f.jordan, december))
+			f.check(f.svc.Unlink(f.ctx, f.jordan, october))
+			must(casey(day, mortgagePayment))
+			hers := []string{"2026-10-15 185000/185000 Casey", "2026-11-15 185000/185000 Casey", "2026-12-15 185000/185000 Casey"}
+			f.wantEntries(bill, hers...)
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, october, loan, nil))
+			if got := f.entryAmounts(bill); !slices.Equal(got, hers) {
+				t.Fatalf("her third payment of %s: entries = %q", day, got)
+			}
+		}
+	})
 	t.Run("a payment that gives way goes to a month that is open", func(t *testing.T) {
 		f, loan, bill, casey := setup(t)
 		first, err := casey("2026-10-05", 100000)
@@ -725,7 +752,7 @@ func TestSharedTwoPayers(t *testing.T) {
 	if _, err := fmt.Sscanf(os.Getenv("MYFI_TEST_TWO_PAYER_PART"), "%d/%d", &part, &parts); err != nil {
 		part, parts = 0, 1
 	}
-	seeds := []int64{302, 408, 455, 507, 562, 684, 711, 902, 916, 1065, 1075, 1378, 1649, 1887, 2107, 2516, 2974}
+	seeds := []int64{302, 408, 455, 507, 562, 636, 684, 711, 902, 916, 1065, 1075, 1378, 1649, 1887, 2071, 2107, 2516, 2794, 2974, 3918}
 	for seed := range runs {
 		if !slices.Contains(seeds, seed) {
 			seeds = append(seeds, seed)
@@ -743,10 +770,11 @@ type twoPayerPayment struct {
 	tx, from int64
 	who      money.PersonID
 	linked   bool
-	ever     bool   // it was linked before
-	got      string // how it got its due date, if not by a person's link: free or moved
-	wasOn    int64  // the due date it was unlinked from, 0 for none
-	linkedAt int    // the step of its last link
+	ever     bool    // it was linked before
+	got      string  // how it got its due date, if not by a person's link: free or moved
+	wasOn    int64   // the due date it was unlinked from, 0 for none
+	had      []int64 // the due dates it has had
+	linkedAt int     // the step of its last link
 }
 
 // twoPayerLinks is what the payments of the loan pay at one moment.
@@ -913,8 +941,13 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			return err
 		}
 		firm := func(tx int64) bool {
-			i := slices.IndexFunc(ps, func(q *twoPayerPayment) bool { return q.tx == tx })
-			return ps[i].got != "free"
+			q := ps[slices.IndexFunc(ps, func(q *twoPayerPayment) bool { return q.tx == tx })]
+			due := was.due[tx]
+			return q.got != "free" || now.due[tx] == due ||
+				!slices.ContainsFunc(ps, func(o *twoPayerPayment) bool { return now.due[o.tx] == due && slices.Contains(o.had, due) })
+		}
+		for _, q := range ps {
+			q.had = append(q.had, was.due[q.tx])
 		}
 		note := func() {
 			for _, q := range ps {
@@ -1014,6 +1047,7 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 		noLess(name, f.jordan, was, now, nil)
 		noLess(name, f.casey, was, now, nil)
 		for _, q := range ps {
+			q.had = append(q.had, was.due[q.tx])
 			switch a, b := was.due[q.tx], now.due[q.tx]; {
 			case b == 0:
 				q.got = ""

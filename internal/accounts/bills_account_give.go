@@ -405,11 +405,11 @@ func (p accountPlan) arrange(start []splitDue, pays []accountPayment, at placed)
 // that was unlinked from a due date gets that one back if it can: see giveBack. Nobody
 // has less for that than before the link. Its own payer has no less in total or in due
 // dates that are paid in full. Each other person has no less in total, but for what
-// their payments paid that got a due date free. Else all go by date with it, when nobody
-// has less that way than before the link: see byDate. Else each stays, and it goes to
-// the oldest due date open to it. When another person pays that one, it is refused,
-// unless again says that it was linked to the account before: then it passes that due
-// date by, as fill has it.
+// their payments paid that got a due date free and give it back now. Else all go by
+// date with it, when nobody has less that way than before the link: see byDate. Else
+// each stays, and it goes to the oldest due date open to it. When another person pays
+// that one, it is refused, unless again says that it was linked to the account before:
+// then it passes that due date by, as fill has it.
 func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l accountPayment, again bool) (placed, error) {
 	if i := slices.IndexFunc(l.had, func(h hadDue) bool { return h.how == unlinked }); i >= 0 {
 		if got := p.giveBack(start, pays, at, l, l.had[i].due, l.had[i].seq); got != nil {
@@ -419,10 +419,11 @@ func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l a
 			lost := slices.ContainsFunc(pays, func(o accountPayment) bool { return got[o.id] < 0 && after[o.id] < 0 && o.named().how == gotMoved })
 			now := p.credits(start, pays, after)
 			full := p.paidInFull(l.payer)
-			// What a payment paid that got its due date free does not count as its payer's.
+			// What a payment paid that got its due date free, and gives it back now, does not
+			// count as its payer's.
 			firm := maps.Clone(at)
 			for _, o := range pays {
-				if o.named().how == gotFree {
+				if o.named().how == gotFree && got[o.id] < 0 && after[o.id] != at[o.id] {
 					firm[o.id] = -1
 				}
 			}
