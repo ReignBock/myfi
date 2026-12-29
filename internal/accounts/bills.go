@@ -35,7 +35,6 @@ const (
 )
 
 const (
-	amountMessage     = "The amount must be 1 cent to $999,999,999.99."
 	reasonStopped     = "This bill is stopped, so it cannot change."
 	reasonBillPaid    = "This bill is already paid. Change the date on its due date instead."
 	reasonDateTaken   = "This bill has another due date on that day. Choose another day."
@@ -237,7 +236,7 @@ func checkGroup(id int64) error {
 
 func checkAmount(c *money.Cents, field string) error {
 	if c != nil && (*c < 1 || *c > money.MaxBillCents) {
-		return &ValidationError{Field: field, Message: amountMessage}
+		return &ValidationError{Field: field, Message: money.AmountRange}
 	}
 	return nil
 }

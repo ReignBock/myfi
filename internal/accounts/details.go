@@ -171,7 +171,7 @@ func (d Details) validate(kind string) (Details, error) {
 			continue
 		}
 		if c.v != nil && (*c.v < 1 || *c.v > money.MaxBillCents) {
-			return bad(c.field, "Enter an amount from $0.01 to $999,999,999.99.")
+			return bad(c.field, money.AmountRange)
 		}
 	}
 	if d.MinPaymentBP != nil && (*d.MinPaymentBP < 1 || *d.MinPaymentBP > money.Whole) {
@@ -585,7 +585,7 @@ type promotionChangeRecord struct {
 // days.
 func checkPromotionSettings(purchase money.Cents, payoffDays *int, purchaseOn, endOn time.Time) error {
 	if purchase < 1 || purchase > money.MaxBillCents {
-		return &ValidationError{Field: "purchaseCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return &ValidationError{Field: "purchaseCents", Message: money.AmountRange}
 	}
 	if payoffDays != nil && (*payoffDays < 1 || *payoffDays > maxPayoffDays) {
 		return &ValidationError{Field: "payoffDays", Message: "Enter 1 to 1095 days."}
@@ -636,13 +636,13 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 		return Promotion{}, &ValidationError{Field: "endOn", Message: "The end date comes after the purchase date."}
 	}
 	if in.PaymentCents < 0 || in.PaymentCents > money.MaxBillCents {
-		return Promotion{}, &ValidationError{Field: "paymentCents", Message: "Enter an amount from $0 to $999,999,999.99."}
+		return Promotion{}, &ValidationError{Field: "paymentCents", Message: money.AmountRangeZero}
 	}
 	if in.PostPromoRateBP < 0 || in.PostPromoRateBP > money.MaxRateBP {
 		return Promotion{}, &ValidationError{Field: "postPromoRateBp", Message: "Enter a rate from 0% to 100%."}
 	}
 	if in.Balance < 1 || in.Balance > money.MaxBillCents {
-		return Promotion{}, &ValidationError{Field: "balanceCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return Promotion{}, &ValidationError{Field: "balanceCents", Message: money.AmountRange}
 	}
 	if err := checkPromotionSettings(in.PurchaseCents, in.PayoffDays, purchase, end); err != nil {
 		return Promotion{}, err

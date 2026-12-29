@@ -438,7 +438,7 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 			return false, &ValidationError{Field: "onDay", Message: "The date cannot be in the future."}
 		}
 		if balance < -money.MaxBillCents || balance > money.MaxBillCents {
-			return false, &ValidationError{Field: "balanceCents", Message: "Enter an amount up to $999,999,999.99."}
+			return false, &ValidationError{Field: "balanceCents", Message: "Enter an amount up to 999,999,999.99."}
 		}
 		if promotionID != nil && balance > 0 {
 			return false, &ValidationError{Field: "balanceCents", Message: "Enter what the promotion still owes."}

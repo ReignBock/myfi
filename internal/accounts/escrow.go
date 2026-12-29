@@ -111,7 +111,7 @@ func (s *Service) SetEscrow(ctx context.Context, actor money.PersonID, accountID
 			return false, &ValidationError{Field: "fromOn", Message: "Enter the date the amount starts."}
 		}
 		if amount < 1 || amount > money.MaxBillCents {
-			return false, &ValidationError{Field: "amountCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+			return false, &ValidationError{Field: "amountCents", Message: money.AmountRange}
 		}
 		if err := checkLoan(ctx, tx, accountID); err != nil {
 			return false, err

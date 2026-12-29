@@ -29,6 +29,14 @@ const Whole BasisPoints = 10000
 // MaxBillCents is the largest bill: $999,999,999.99.
 const MaxBillCents Cents = 99_999_999_999
 
+// The words for an amount that is too small or too large. They name no currency: the
+// field shows its own.
+const (
+	AmountLimits    = "0.01 to 999,999,999.99"
+	AmountRange     = "Enter an amount from " + AmountLimits + "."
+	AmountRangeZero = "Enter an amount from 0 to 999,999,999.99."
+)
+
 // ErrPortions means the portions are not valid.
 var ErrPortions = errors.New("portions must be 0 to 10000 each, one per person, and add up to 10000")
 

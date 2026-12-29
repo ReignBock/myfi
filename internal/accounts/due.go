@@ -640,7 +640,7 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 			return &ValidationError{Field: "dueOn", Message: "Choose one of the card's due dates."}
 		}
 		if amount != nil && (*amount < 1 || *amount > money.MaxBillCents) {
-			return &ValidationError{Field: "amountCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+			return &ValidationError{Field: "amountCents", Message: money.AmountRange}
 		}
 		var cur *int64
 		err = tx.QueryRow(ctx, `select amount_cents from planned_payments where account_id = $1 and due_on = $2`, accountID, on).Scan(&cur)

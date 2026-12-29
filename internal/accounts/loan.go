@@ -85,7 +85,7 @@ type SavingsChoice struct {
 // a loan with details is a ConflictError.
 func (s *Service) LoanFor(ctx context.Context, actor money.PersonID, accountID int64, extra *money.Cents, savingsRate *money.RateBP) (LoanSummary, error) {
 	if extra != nil && (*extra < 1 || *extra > money.MaxBillCents) {
-		return LoanSummary{}, &ValidationError{Field: "extraCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return LoanSummary{}, &ValidationError{Field: "extraCents", Message: money.AmountRange}
 	}
 	if savingsRate != nil && (*savingsRate < 0 || *savingsRate > money.MaxRateBP) {
 		return LoanSummary{}, &ValidationError{Field: "savingsRateBp", Message: "Enter a rate from 0% to 100%."}

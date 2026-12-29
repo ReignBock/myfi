@@ -184,7 +184,7 @@ func DueTotal(ctx context.Context, q querier, dueID int64) (*money.Cents, error)
 
 func checkLinkedTotal(total money.Cents) error {
 	if total < 1 || total > money.MaxBillCents {
-		return &ConflictError{Reason: "The linked transactions must total 1 cent to $999,999,999.99."}
+		return &ConflictError{Reason: "The linked transactions must total " + money.AmountLimits + "."}
 	}
 	return nil
 }

@@ -83,7 +83,7 @@ func (in EntryInput) validate() (EntryInput, error) {
 		return in, &ValidationError{Field: "postedOn", Message: "Enter the date."}
 	}
 	if in.Amount == 0 || in.Amount < -money.MaxBillCents || in.Amount > money.MaxBillCents {
-		return in, &ValidationError{Field: "amountCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return in, &ValidationError{Field: "amountCents", Message: money.AmountRange}
 	}
 	in.Description = strings.TrimSpace(in.Description)
 	if n := utf8.RuneCountInString(in.Description); n < 1 || n > maxDescription {

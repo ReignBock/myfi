@@ -67,7 +67,7 @@ func (in PaySourceInput) validate() (PaySourceInput, error) {
 		return bad("name", "A name is 1 to 60 characters.")
 	}
 	if in.Amount < 1 || in.Amount > money.MaxBillCents {
-		return bad("amountCents", "Enter an amount from $0.01 to $999,999,999.99.")
+		return bad("amountCents", money.AmountRange)
 	}
 	validDay := func(d int) bool { return d >= 1 && d <= 31 }
 	switch in.Schedule {

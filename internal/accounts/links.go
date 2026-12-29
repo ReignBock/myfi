@@ -604,7 +604,7 @@ func countsFor(ctx context.Context, q querier, t Transaction, src, target linkAc
 	case arrived == nil:
 		return 0, &ValidationError{Field: arrivedField, Message: "Enter the amount that arrived, in " + target.currency + "."}
 	case *arrived < 1 || *arrived > money.MaxBillCents:
-		return 0, &ValidationError{Field: arrivedField, Message: "The amount must be 0.01 to 999,999,999.99."}
+		return 0, &ValidationError{Field: arrivedField, Message: money.AmountRange}
 	}
 	return *arrived, nil
 }

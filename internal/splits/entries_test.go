@@ -419,7 +419,7 @@ func TestAmountBounds(t *testing.T) {
 		in := b.input(t, "2026-11-05")
 		in.Actual = a
 		_, err := f.enter(b.jordan, b.group.ID, in)
-		wantConflict(t, err, "The linked transactions must total 1 cent to $999,999,999.99.")
+		wantConflict(t, err, "The linked transactions must total 0.01 to 999,999,999.99.")
 	}
 	for _, a := range []money.Cents{1, money.MaxBillCents} {
 		in := b.input(t, "2026-11-05")

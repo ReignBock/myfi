@@ -407,7 +407,7 @@ func TestSaveEntryTool(t *testing.T) {
 
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "0", "description": "Nothing"}),
-		"amount: Enter an amount from $0.01 to $999,999,999.99.")
+		"amount: Enter an amount from 0.01 to 999,999,999.99.")
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "--5", "description": "Typo"}),
 		"amount: Write the amount in dollars, like 1234.56 or -1234.56.")

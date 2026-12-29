@@ -334,7 +334,7 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 		return err
 	}
 	if amount != nil && (*amount < 0 || *amount > money.MaxBillCents) {
-		return &ValidationError{Field: "spendingAmountCents", Message: "Enter an amount from $0 to $999,999,999.99."}
+		return &ValidationError{Field: "spendingAmountCents", Message: money.AmountRangeZero}
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requirePerson(ctx, tx, actor); err != nil {
