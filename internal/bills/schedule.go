@@ -30,8 +30,27 @@ type Schedule struct {
 	From      *time.Time
 }
 
+// dateOf returns the calendar day of t at 00:00 UTC.
+func dateOf(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// days returns s with each of its times as a calendar day.
+func (s Schedule) days() Schedule {
+	s.First = dateOf(s.First)
+	for _, t := range []**time.Time{&s.StoppedOn, &s.From} {
+		if *t != nil {
+			day := dateOf(**t)
+			*t = &day
+		}
+	}
+	return s
+}
+
 // start is the date before which there is no due date.
 func (s Schedule) start() time.Time {
+	s = s.days()
 	if s.From != nil && s.From.After(s.First) {
 		return *s.From
 	}
@@ -56,6 +75,7 @@ func (r Repeat) period(d time.Time) time.Time {
 // later that is not before First. Otherwise the due date keeps its date, so a
 // change never makes it overdue. For Never it is First, whatever the day.
 func (s Schedule) Moves(on, today time.Time) time.Time {
+	s, on, today = s.days(), dateOf(on), dateOf(today)
 	in := months.Of(on)
 	switch s.Repeat {
 	case Yearly:
@@ -71,6 +91,7 @@ func (s Schedule) Moves(on, today time.Time) time.Time {
 
 // Dates returns the due dates from from to to, both included, in order.
 func (s Schedule) Dates(from, to time.Time) []time.Time {
+	s, from, to = s.days(), dateOf(from), dateOf(to)
 	if s.From != nil && from.Before(*s.From) {
 		from = *s.From
 	}
@@ -88,7 +109,8 @@ func (s Schedule) Dates(from, to time.Time) []time.Time {
 
 // Next returns the first due date after after, if there is one.
 func (s Schedule) Next(after time.Time) (time.Time, bool) {
-	from := after.AddDate(0, 0, 1)
+	s = s.days()
+	from := dateOf(after).AddDate(0, 0, 1)
 	// The search starts where the dates do, however far ahead that is.
 	if from.Before(s.First) {
 		from = s.First
@@ -109,11 +131,13 @@ func (s Schedule) Next(after time.Time) (time.Time, bool) {
 // yearly one two in a year. The new repeat decides the period, which is the
 // day of lastKept for Never. A nil lastKept starts at first.
 func (s Schedule) Moved(first time.Time, r Repeat, lastKept *time.Time) Schedule {
+	first = dateOf(first)
 	s.First, s.Repeat, s.From = first, r, nil
+	s = s.days()
 	if lastKept == nil {
 		return s
 	}
-	next := r.period(*lastKept) // the first day after lastKept's period
+	next := r.period(dateOf(*lastKept)) // the first day after lastKept's period
 	switch r {
 	case Monthly:
 		next = next.AddDate(0, 1, 0)

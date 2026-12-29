@@ -75,6 +75,16 @@ func TestDates(t *testing.T) {
 			from: "2027-01-01", to: "2027-04-30",
 			want: []string{"2027-02-28", "2027-03-31", "2027-04-30"},
 		},
+		{
+			name: "stopped before First",
+			s:    Schedule{First: date("2027-03-10"), Repeat: Monthly, StoppedOn: dayPtr("2027-02-01")},
+			from: "2027-01-01", to: "2027-12-31",
+		},
+		{
+			name: "From after the stop",
+			s:    Schedule{First: date("2027-01-10"), Repeat: Monthly, From: dayPtr("2027-05-01"), StoppedOn: dayPtr("2027-03-01")},
+			from: "2027-01-01", to: "2027-12-31",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -150,6 +160,39 @@ func TestNext(t *testing.T) {
 	}
 }
 
+// TestScheduleCountsDays: the time of day and the zone of a time never matter, only its
+// calendar day.
+func TestScheduleCountsDays(t *testing.T) {
+	west := time.FixedZone("west", -5*60*60)
+	at := func(s string, hour int) time.Time {
+		d := date(s)
+		return time.Date(d.Year(), d.Month(), d.Day(), hour, 30, 0, 0, west)
+	}
+	stop, from := at("2027-04-15", 23), at("2027-02-15", 23)
+	s := Schedule{First: at("2027-01-15", 23), Repeat: Monthly, From: &from, StoppedOn: &stop}
+	if got, want := texts(s.Dates(at("2027-01-01", 1), at("2027-12-31", 1))), []string{"2027-02-15", "2027-03-15"}; !slices.Equal(got, want) {
+		t.Errorf("Dates = %v, want %v", got, want)
+	}
+	if got, want := texts(s.Dates(at("2027-02-15", 1), at("2027-04-14", 1))), []string{"2027-02-15", "2027-03-15"}; !slices.Equal(got, want) {
+		t.Errorf("Dates = %v, want %v", got, want)
+	}
+	if got, ok := s.Next(at("2027-02-15", 23)); !ok || !got.Equal(date("2027-03-15")) {
+		t.Errorf("Next = %v, %t", got, ok)
+	}
+	if got := s.start(); !got.Equal(date("2027-02-15")) {
+		t.Errorf("start = %v", got)
+	}
+	today := at("2027-03-15", 23)
+	if got := s.Moves(date("2027-03-20"), today); !got.Equal(date("2027-03-15")) {
+		t.Errorf("Moves = %v, want today", got)
+	}
+	kept := at("2027-03-31", 23)
+	moved := s.Moved(at("2027-04-01", 1), Monthly, &kept)
+	if !moved.First.Equal(date("2027-04-01")) || moved.From != nil {
+		t.Errorf("Moved = %+v, want April 1 and no From", moved)
+	}
+}
+
 func TestMoved(t *testing.T) {
 	old := Schedule{First: date("2026-10-05"), Repeat: Monthly, From: dayPtr("2026-11-01")}
 	tests := []struct {
@@ -189,6 +232,12 @@ func TestMoved(t *testing.T) {
 			first: "2027-09-01", repeat: Yearly, lastKept: dayPtr("2027-03-05"),
 			from: "2027-01-01", to: "2029-12-31",
 			want: []string{"2028-09-01", "2029-09-01"},
+		},
+		{
+			name:  "yearly, first past the kept year, starts at first",
+			first: "2028-02-01", repeat: Yearly, lastKept: dayPtr("2027-03-05"),
+			from: "2027-01-01", to: "2029-12-31",
+			want: []string{"2028-02-01", "2029-02-01"},
 		},
 		{
 			name:  "never, later in the kept month, keeps its date",
