@@ -358,10 +358,10 @@ func (s *Service) followAmounts(ctx context.Context, of followed) error {
 	rows, err := s.db.Query(ctx, `select t.id, t.account_id, d.id, d.bill_id
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join bill_dues d on d.id = l.bill_due_id
-		where (a.connection_id = $1 or `+paysGroup+`) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents
+		where ($3 or a.connection_id = $1 or `+paysGroup+`) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents
 		  and d.deleted_at is null and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
 			where e.bill_due_id = d.id and e.deleted_at is null)
-		order by t.id`, of.connection, of.group)
+		order by t.id`, of.args()...)
 	if err != nil {
 		return fmt.Errorf("list corrected payments: %w", err)
 	}
@@ -381,7 +381,7 @@ func (s *Service) followAmounts(ctx context.Context, of followed) error {
 			return err
 		})
 		if errors.Is(err, splits.ErrSplitChanged) {
-			continue // the next sync tries again
+			continue // the next sync or the daily run tries again
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("transaction %d: %w", p.tx, err))
@@ -399,10 +399,10 @@ func (s *Service) followAlone(ctx context.Context, of followed) error {
 	rows, err := s.db.Query(ctx, `select t.id, t.account_id, e.group_id, e.id
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join split_entries e on e.id = l.entry_id
-		where (a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents and e.deleted_at is null
+		where ($3 or a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents and e.deleted_at is null
 		  and (a.currency = 'USD' or t.amount_cents >= 0)
 		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
-		order by t.id`, of.connection, of.group)
+		order by t.id`, of.args()...)
 	if err != nil {
 		return fmt.Errorf("list corrected split transactions: %w", err)
 	}

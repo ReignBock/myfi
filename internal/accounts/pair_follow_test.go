@@ -204,6 +204,42 @@ func TestTransferOfTwoBanks(t *testing.T) {
 	}
 }
 
+// TestTransferHistoryStartsFromTheLastCorrection: a correction that leaves a transfer in
+// place is the start of the line that says why it came apart later.
+func TestTransferHistoryStartsFromTheLastCorrection(t *testing.T) {
+	t.Run("a typed side that followed", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")
+		typed := f.typedOn(jar, 5000)
+		f.sendOn(-5000)
+		f.check(f.svc.LinkTransfer(f.ctx, f.jordan, f.scalar(`select id from transactions where simplefin_id = 'm1'`), typed))
+		f.sendOn(-5500)
+		f.wantPair("corrected", 1, typed, 5500, jar, 105500)
+		f.inCurrency("EUR")
+		f.wantPair("in euros", 0, typed, 5500, jar, 105500)
+		if got, want := f.lastChange(jar), "-5500 USD, 5500 USD arrived > -5500 EUR, 5500 USD arrived"; got != want {
+			t.Errorf("history = %q, want %q", got, want)
+		}
+	})
+	t.Run("two banks", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		f.conns[f.jordan] = f.conn
+		jar := f.syncedAccount(f.jordan, accounts.KindSavings, "Bank jar")
+		in := f.tx(jar, "2026-11-15", 5000, "FROM CHECKING")
+		f.sendOn(-5000)
+		f.check(f.svc.LinkTransfer(f.ctx, f.jordan, f.scalar(`select id from transactions where simplefin_id = 'm1'`), in))
+		f.exec(`update transactions set amount_cents = 5500 where id = $1`, in)
+		f.sendOn(-5500)
+		if n := f.count(`transfer_pairs`); n != 1 {
+			t.Fatalf("a new amount: %d transfer pairs, want 1", n)
+		}
+		f.sendOn(5500)
+		if got, want := f.lastChange(jar), "-5500 USD, 5500 USD arrived > 5500 USD, 5500 USD arrived"; got != want {
+			t.Errorf("history = %q, want %q", got, want)
+		}
+	})
+}
+
 // TestReversedPaymentWithATypedSide: history says what the bank changed, also of a payment
 // or a transfer with a side that someone typed.
 func TestReversedPaymentWithATypedSide(t *testing.T) {

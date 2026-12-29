@@ -55,18 +55,25 @@ func scanLinkedPayment(r pgx.CollectableRow) (linkedPayment, error) {
 }
 
 // followed is whose payments follow what a bank corrected: those from and to the accounts
-// of a connection, or, with a group instead, those that pay its entries.
-type followed struct{ connection, group int64 }
+// of a connection, those that pay the entries of a group, or all of them.
+type followed struct {
+	connection, group int64
+	all               bool
+}
 
-// ofFollowed is the SQL test, with a followed as $1 and $2, for the payment l from
+// args are the arguments of ofFollowed.
+func (of followed) args() []any { return []any{of.connection, of.group, of.all} }
+
+// ofFollowed is the SQL test, with a followed as $1 to $3, for the payment l from
 // account a to account b.
-const ofFollowed = `(a.connection_id = $1 or b.connection_id = $1 or ` + paysGroup + `)`
+const ofFollowed = `($3 or a.connection_id = $1 or b.connection_id = $1 or ` + paysGroup + `)`
 
 // paysGroup is the SQL test that the payment l pays an entry of the group $2.
 const paysGroup = `exists (select 1 from split_entries e where e.bill_due_id = l.bill_due_id and e.group_id = $2 and e.deleted_at is null)`
 
 // followQuietly runs one of the functions that follow a bank's corrections and logs a
-// failure: the next sync tries again. what names it in the log.
+// failure. The next sync of that bank tries again, and so does the daily run
+// (FollowCorrections). what names it in the log.
 func (s *Service) followQuietly(ctx context.Context, what string, of followed, follow func(context.Context, followed) error) {
 	if err := follow(ctx, of); err != nil && ctx.Err() == nil {
 		s.log.LogAttrs(ctx, slog.LevelError, what+" failed",
@@ -78,7 +85,19 @@ func (s *Service) followQuietly(ctx context.Context, what string, of followed, f
 // corrected while a month was settled, for splits.AccountBills. A disconnected bank has
 // no next sync that would.
 func (s *Service) MonthReopened(ctx context.Context, groupID int64) {
-	of := followed{group: groupID}
+	s.follow(ctx, followed{group: groupID})
+}
+
+// FollowCorrections brings every payment, transfer and transaction split alone in line
+// with what the banks say now, but for those of settled months. It looks for each one
+// that differs, so it finishes what a sync or a reopened month left undone, whether or
+// not that was logged, also for a bank that is disconnected since. The scheduler runs it
+// once a day.
+func (s *Service) FollowCorrections(ctx context.Context) {
+	s.follow(ctx, followed{all: true})
+}
+
+func (s *Service) follow(ctx context.Context, of followed) {
 	s.followQuietly(ctx, "correcting transfers", of, s.followPairs)
 	s.followQuietly(ctx, "correcting payments of accounts", of, s.followPayments)
 	s.followQuietly(ctx, "correcting payments", of, s.followAmounts)
@@ -89,7 +108,7 @@ func (s *Service) MonthReopened(ctx context.Context, groupID int64) {
 // with them. It looks for every payment that differs, so it also finishes what an earlier
 // run did not. A failure for one does not stop the others.
 func (s *Service) followPayments(ctx context.Context, of followed) error {
-	rows, err := s.db.Query(ctx, linkedPayments+` and `+ofFollowed+` order by l.id`, of.connection, of.group)
+	rows, err := s.db.Query(ctx, linkedPayments+` and `+ofFollowed+` order by l.id`, of.args()...)
 	if err != nil {
 		return fmt.Errorf("list corrected payments: %w", err)
 	}

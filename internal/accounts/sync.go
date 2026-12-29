@@ -226,11 +226,18 @@ func (s *Service) SyncNow(ctx context.Context, actor money.PersonID, connID int6
 
 // RunScheduler ticks now and then every tick until ctx ends. Each tick runs
 // the daily sync of every connection that is due, and one backfill request
-// for each connection that has history left to read.
+// for each connection that has history left to read. The first tick of each
+// day, and of the run, also finishes the corrections that were left undone
+// (FollowCorrections).
 func (s *Service) RunScheduler(ctx context.Context, tick time.Duration) {
 	t := time.NewTicker(tick)
 	defer t.Stop()
+	var followedOn time.Time
 	for {
+		if today := s.today(); !today.Equal(followedOn) {
+			followedOn = today
+			s.FollowCorrections(ctx)
+		}
 		s.tick(ctx)
 		select {
 		case <-ctx.Done():

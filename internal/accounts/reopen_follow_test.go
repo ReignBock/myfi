@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -121,5 +122,46 @@ func TestReopenFollowsTheBank(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestDailyRunFinishesAReopenedMonth: a correction that fails while a month is reopened
+// is made by the daily run, also when the bank is disconnected by then.
+func TestDailyRunFinishesAReopenedMonth(t *testing.T) {
+	for name, c := range map[string]struct{ connected, scheduler bool }{
+		"connected": {true, false}, "disconnected": {false, false}, "by the scheduler": {false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCorrectionFixture(t)
+			loan, bill := f.splitHomeLoan()
+			_, correct := f.bankPayment("2026-12-10", -mortgagePayment, loan)
+			f.settleMonth(2026, time.December)
+			correct(-100000)
+			if !c.connected {
+				f.check(f.svc.Disconnect(f.ctx, f.jordan, f.conn))
+			}
+			// The correction is made to fail.
+			f.exec(`create function made_to_fail() returns trigger language plpgsql as $$ begin raise exception 'made to fail'; end $$`)
+			f.exec(`create trigger made_to_fail before update on payment_links for each row execute function made_to_fail()`)
+			_, err := f.sp.ReopenMonth(f.ctx, f.casey, f.group, months.Month{Year: 2026, Month: time.December})
+			f.check(err)
+			f.wantPayments("reopened", loan, mortgagePayment)
+			f.exec(`drop trigger made_to_fail on payment_links`)
+			if c.scheduler {
+				ctx, stop := context.WithCancel(f.ctx)
+				defer stop()
+				go f.svc.RunScheduler(ctx, time.Hour)
+				for range 100 {
+					if f.scalar(`select counted_cents from payment_links where target_account_id = $1`, loan) == 100000 {
+						break
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			} else {
+				f.svc.FollowCorrections(f.ctx)
+			}
+			f.wantPayments("the daily run", loan, 100000)
+			f.wantEntries(bill, "2026-12-15 185000/- Jordan")
+		})
 	}
 }

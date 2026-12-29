@@ -49,11 +49,29 @@ func scanTypedPair(r pgx.CollectableRow) (typedPair, error) {
 // counts once, and takes apart the transfers that no longer hold. Like followPayments,
 // which corrects the payments among them, it also finishes what an earlier run did not.
 func (s *Service) followPairs(ctx context.Context, of followed) error {
-	return errors.Join(s.followTyped(ctx, of), s.endTransfers(ctx, of.connection))
+	return errors.Join(s.followTyped(ctx, of), s.endTransfers(ctx, of), s.noteAmounts(ctx, of))
+}
+
+// noteAmounts stores the amounts of the transfers that a correction left in place: those
+// of two banks whose money still goes that way, and those in one currency whose sides
+// agree. A later line in history then starts from them.
+func (s *Service) noteAmounts(ctx context.Context, of followed) error {
+	if _, err := s.db.Exec(ctx, `update transfer_pairs x
+		set out_cents = o.amount_cents, out_currency = a.currency, in_cents = i.amount_cents, in_currency = b.currency
+		from transactions o join accounts a on a.id = o.account_id, transactions i join accounts b on b.id = i.account_id
+		where o.id = x.out_transaction_id and i.id = x.in_transaction_id
+		  and (x.out_cents, x.out_currency, x.in_cents, x.in_currency) is distinct from (o.amount_cents, a.currency, i.amount_cents, b.currency)
+		  and o.amount_cents < 0 and i.amount_cents > 0
+		  and ((o.source, i.source) = ('synced', 'synced') or a.currency = b.currency and o.amount_cents = -i.amount_cents)
+		  and ($3 or $1 in (a.connection_id, b.connection_id)
+			or exists (select 1 from payment_links l where l.transaction_id = o.id and `+paysGroup+`))`, of.args()...); err != nil {
+		return fmt.Errorf("note corrected transfers: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) followTyped(ctx context.Context, of followed) error {
-	rows, err := s.db.Query(ctx, typedPairs+` and `+ofFollowed+` order by o.id`, of.connection, of.group)
+	rows, err := s.db.Query(ctx, typedPairs+` and `+ofFollowed+` order by o.id`, of.args()...)
 	if err != nil {
 		return fmt.Errorf("list corrected transfers: %w", err)
 	}
@@ -189,10 +207,10 @@ func scanEndedTransfer(r pgx.CollectableRow) (endedTransfer, error) {
 	return t, err
 }
 
-// endTransfers takes apart the transfers with a connection's accounts that no longer hold,
-// so a person can correct the side they typed.
-func (s *Service) endTransfers(ctx context.Context, connID int64) error {
-	rows, err := s.db.Query(ctx, endedTransfers+` and $1 in (a.connection_id, b.connection_id) order by o.id`, connID)
+// endTransfers takes apart the transfers with a connection's accounts, or all, that no
+// longer hold, so a person can correct the side they typed. They pay no entry of a group.
+func (s *Service) endTransfers(ctx context.Context, of followed) error {
+	rows, err := s.db.Query(ctx, endedTransfers+` and ($2 or $1 in (a.connection_id, b.connection_id)) order by o.id`, of.connection, of.all)
 	if err != nil {
 		return fmt.Errorf("list ended transfers: %w", err)
 	}
