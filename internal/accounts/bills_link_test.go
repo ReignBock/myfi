@@ -84,7 +84,8 @@ func TestLinkAndAcceptTogether(t *testing.T) {
 	f.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values ($1, $2, 'bill', $3, 90)`,
 		accepted, int64(f.jordan), f.dueID(b.ID, "2026-11-20"))
 	id := f.only(f.jordan, accepted).ID
-	f.exec(`update transactions set amount_cents = -10 where id = $1`, accepted) // so the other is the only fit
+	// So the other is the only fit.
+	f.exec(`update transactions set amount_cents = -10 where id = $1`, accepted)
 	f.tx(f.everyday, "2026-11-15", -20000, "PLUMBER CO")
 	errs := make(chan error, 2)
 	go func() { errs <- f.svc.SuggestAfterSync(f.ctx, f.conns[f.jordan]) }()

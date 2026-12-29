@@ -35,8 +35,8 @@ type Item struct {
 // The kinds of Item.
 const (
 	ItemDue      = "due"      // an amount due or a loan payment; RefID is its account
-	ItemBill     = "bill"     // a whole bill; RefID is the split entry, 0 for none yet and for a private bill
-	ItemShare    = "share"    // a person's share of a split bill; RefID is the split entry, 0 for none yet
+	ItemBill     = "bill"     // a whole bill; RefID is the split entry, 0 for none and a private bill
+	ItemShare    = "share"    // a share of a split bill; RefID is the split entry, 0 for none yet
 	ItemExpected = "expected" // an expected transaction, whose ID is RefID
 	ItemPay      = "pay"      // pay; RefID is the pay source
 	ItemSpending = "spending" // the spending amount; RefID is 0

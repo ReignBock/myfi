@@ -27,7 +27,7 @@ type shareAmount struct {
 	amount    money.Cents  // 0 when nothing is due
 	highest   *money.Cents // the most it can be, nil to work the amount out anew: see shareFacts.most
 	highestOn *time.Time   // the day highest was worked out: see early
-	unraised  *money.Cents // the amount before a payment raised it, until the balance confirms the raise
+	unraised  *money.Cents // the amount before a payment raised it, until the balance confirms it
 	owed      *money.Cents // what the account owed when it was last worked out, nil to compare anew
 	// The first day the result was lower than the amount, and the first day it was
 	// higher with no payment linked. Of one paid in full, the first day the account was

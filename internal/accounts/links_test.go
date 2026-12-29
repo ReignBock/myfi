@@ -888,7 +888,8 @@ func TestUnlinkLocksBothAccounts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
 			card := f.visa()
-			from := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint") // its ID comes after the card's
+			// Its ID comes after the card's.
+			from := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 			out := f.tx(from, "2026-11-04", -5000, "VISA")
 			f.check(link(f, out, card))
 			tx, err := f.db.Begin(f.ctx)
