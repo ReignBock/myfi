@@ -107,8 +107,8 @@ func (s *Service) CreateEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 
 // EntryChange is what a member of the group can correct on an entry. A nil field
 // stays as it is. Another BillTypeID with Portions nil gives the entry that type's
-// percentages, and with TypePortions so does the type it has. Name and Comment are only for a transaction split alone: any other
-// entry has those of its due date.
+// percentages, and with TypePortions so does the type it has. Name and Comment are only for
+// a transaction split alone: any other entry has those of its due date.
 type EntryChange struct {
 	BillTypeID    *int64
 	Payer         *money.PersonID

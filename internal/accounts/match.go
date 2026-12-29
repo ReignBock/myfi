@@ -306,7 +306,8 @@ const (
 )
 
 // MatchUpdate is one person's answer to a match. Acknowledge is Got it. Amount
-// answers the offer for a repeating bill: AmountChange or AmountKeep. A comment on the transaction says why it differs.
+// answers the offer for a repeating bill: AmountChange or AmountKeep. A comment on the
+// transaction says why it differs.
 type MatchUpdate struct {
 	Acknowledge bool
 	Amount      *string

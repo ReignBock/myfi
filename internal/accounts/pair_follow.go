@@ -46,8 +46,8 @@ func scanTypedPair(r pgx.CollectableRow) (typedPair, error) {
 
 // followPairs gives the manually added sides of transfers with a connection's accounts, or
 // of the payments of a group's entries, the amounts that the bank says now, so the money
-// counts once, and takes apart the transfers that no longer hold. Like followPayments, which corrects the payments among
-// them, it also finishes what an earlier run did not.
+// counts once, and takes apart the transfers that no longer hold. Like followPayments,
+// which corrects the payments among them, it also finishes what an earlier run did not.
 func (s *Service) followPairs(ctx context.Context, of followed) error {
 	return errors.Join(s.followTyped(ctx, of), s.endTransfers(ctx, of.connection))
 }

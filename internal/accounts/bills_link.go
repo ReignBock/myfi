@@ -347,9 +347,9 @@ func (s *Service) openAgain(ctx context.Context, tx pgx.Tx, p payable, total *mo
 
 // followAmounts brings the payments of due dates from a connection's accounts, and the
 // transactions split alone there, or those of a group's entries, in line with the amounts
-// the bank gives now, but for those of settled months. It looks for every one that differs, not only those of the
-// last sync, so it also finishes what an earlier run did not. A failure for one does not
-// stop the others.
+// the bank gives now, but for those of settled months. It looks for every one that differs,
+// not only those of the last sync, so it also finishes what an earlier run did not. A
+// failure for one does not stop the others.
 func (s *Service) followAmounts(ctx context.Context, of followed) error {
 	if s.splits == nil {
 		return nil

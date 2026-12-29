@@ -387,8 +387,8 @@ func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, es
 }
 
 // plausibleInterest reports whether interest from two balances is within 15%
-// of a month's interest on the balance before. Days in a month move real interest by about 10%; a balance that misses a payment
-// moves it much further.
+// of a month's interest on the balance before. Days in a month move real interest by about
+// 10%; a balance that misses a payment moves it much further.
 func plausibleInterest(interest, expected money.Cents) bool {
 	diff := interest - expected
 	if diff < 0 {

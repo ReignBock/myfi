@@ -280,9 +280,10 @@ type TransactionSplit struct {
 //
 // It needs edit rights on the transaction's account and membership of the group,
 // and to move the split to another group, membership of both. The first group's
-// entry is then deleted, and the new one keeps its name and comment. An entry in a settled month does not change. A
-// transaction that pays a bill, or has any other link, is a ConflictError, and so
-// is a new split of one in another currency: groups count in US dollars.
+// entry is then deleted, and the new one keeps its name and comment. An entry in a settled
+// month does not change. A transaction that pays a bill, or has any other link, is a
+// ConflictError, and so is a new split of one in another currency: groups count in US
+// dollars.
 func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, txID int64, in TransactionSplit) (EntryView, error) {
 	var out EntryView
 	var groups []int64

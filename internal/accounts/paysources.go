@@ -21,8 +21,8 @@ import (
 // month for monthly and semimonthly pay and Day2 the second day of semimonthly
 // pay, Day1 before Day2; unused days are 0. StoppedOn, when set, is the first
 // day without pay. ClosedDay is what a pay date on a weekend or bank holiday
-// does: budget.ClosedBefore, ClosedAfter or ClosedKeep. Amount is positive. AskFrom is the first pay date myFi asks
-// about when no deposit arrives.
+// does: budget.ClosedBefore, ClosedAfter or ClosedKeep. Amount is positive. AskFrom is the
+// first pay date myFi asks about when no deposit arrives.
 type PaySource struct {
 	ID         int64
 	AccountID  int64

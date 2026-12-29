@@ -483,7 +483,8 @@ func scanTransaction(row pgx.Row) (Transaction, error) {
 // Transactions lists an account's transactions, newest first: synced,
 // pending, manually added and expected, each with its Source and its links as
 // the actor sees them. Among them are the due dates of billRows, each last on its
-// day. since, when set, keeps only those posted on or after that day. Anyone who can see the account can read them.
+// day. since, when set, keeps only those posted on or after that day. Anyone who can see
+// the account can read them.
 func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time) ([]Transaction, error) {
 	var out []Transaction
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {

@@ -174,17 +174,16 @@ type BillCandidate struct {
 //   - PayDue: a card, loan or promotion amount due, in Due. Amount is Due.Amount;
 //     Covered, Overdue and Predicted are the Due's.
 //   - PayBill: one due date of any other bill. BillID is the bill and ScheduledOn the due date's
-//     day on its schedule, both nil for a transaction split alone. Expected means it has no actual amount yet, and
-//     Overdue that its date has passed without one. Covered means a transaction
-//     is linked to it, or that a loan or promotion payment is paid. The part of
-//     such a payment already made is not in Amount when the panel pays the whole.
-//     A split one has Bill. Amount is what this panel pays: the whole bill when
-//     its paying account is in the panel, else the viewer's share. Share is the
-//     panel members' share. One of a group the viewer is not in has no Bill, no
-//     BillID and no Share, and its Name is LabelSplitBill.
-//     A private one has no Bill. AccountID is the account it is paid from, 0 for
-//     none. Once paid, Transaction is its newest payment from the panel, Match how its
-//     payments compare with it, and Amount what the panel paid.
+//     day on its schedule, both nil for a transaction split alone. Expected means it has no
+//     actual amount yet, and Overdue that its date has passed without one. Covered means a
+//     transaction is linked to it, or that a loan or promotion payment is paid. The part of
+//     such a payment already made is not in Amount when the panel pays the whole. A split
+//     one has Bill. Amount is what this panel pays: the whole bill when its paying account
+//     is in the panel, else the viewer's share. Share is the panel members' share. One of a
+//     group the viewer is not in has no Bill, no BillID and no Share, and its Name is
+//     LabelSplitBill. A private one has no Bill. AccountID is the account it is paid from,
+//     0 for none. Once paid, Transaction is its newest payment from the panel, Match how
+//     its payments compare with it, and Amount what the panel paid.
 //   - PayExpected: an expected transaction, in Transaction. Amount is its size.
 //     Overdue means its date has passed and it is neither matched nor handled.
 //     Expected is always true.
@@ -202,9 +201,9 @@ type BillCandidate struct {
 //
 // Amounts are positive. Name is the account name, the payee or the
 // description. RefKind, RefID and BillID are the Kind, RefID and BillID of the
-// look-ahead item for the same thing (budget.Item), so the two can be linked. A bill not made yet and a private bill
-// have RefID 0 and are named by BillID; an anonymous bill has neither. An item with
-// a Match has no RefKind: it is not in the look-ahead.
+// look-ahead item for the same thing (budget.Item), so the two can be linked. A bill not
+// made yet and a private bill have RefID 0 and are named by BillID; an anonymous bill has
+// neither. An item with a Match has no RefKind: it is not in the look-ahead.
 type PayItem struct {
 	Kind          string
 	On            time.Time
@@ -229,8 +228,8 @@ type PayItem struct {
 
 // FinanceDay builds the actor's finance day on the finance day on, or on the
 // latest finance day before it; nil means the current finance day. A finance
-// day after the upcoming one is a ValidationError on "on". The actor's own finance days decide, on shared
-// panels too. Past finance days are worked out from today's data with the
+// day after the upcoming one is a ValidationError on "on". The actor's own finance days
+// decide, on shared panels too. Past finance days are worked out from today's data with the
 // spending amounts in effect then, and have no look-ahead.
 func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time.Time) (FinanceDay, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {

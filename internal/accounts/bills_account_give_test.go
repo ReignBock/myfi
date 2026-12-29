@@ -450,8 +450,8 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 // the bank corrects them, and months are settled and opened again. A payment counts for
 // nobody only when no due date is open to it, one person pays each due date, no payment
 // loses its due date to a change of the other person's while both pay, and one person
-// has as many paid in full as before when the other's last payment goes. A settled month stays, and a
-// payment that is unlinked and linked again gives back the state before.
+// has as many paid in full as before when the other's last payment goes. A settled month
+// stays, and a payment that is unlinked and linked again gives back the state before.
 func TestSharedTwoPayers(t *testing.T) {
 	for seed := range int64(40) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { sharedTwoPayers(t, seed) })
