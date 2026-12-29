@@ -402,11 +402,11 @@ func (p accountPlan) arrange(start []splitDue, pays []accountPayment, at placed)
 
 // add gives the payment l, which was just linked, a due date beside those in at. One
 // that was unlinked from a due date gets that one back if it can: see giveBack. Its own
-// payer never has less for that than before the link. Else all go by date with it, when
-// nobody has less that way than before the link: see byDate. Else each stays, and it
-// goes to the oldest due date open to it. When another person pays that one, it is
-// refused, unless again says that it was linked to the account before: then it passes
-// that due date by, as fill has it.
+// payer never has less for that than before the link, in total or in due dates that are
+// paid in full. Else all go by date with it, when nobody has less that way than before
+// the link: see byDate. Else each stays, and it goes to the oldest due date open to it.
+// When another person pays that one, it is refused, unless again says that it was
+// linked to the account before: then it passes that due date by, as fill has it.
 func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l accountPayment, again bool) (placed, error) {
 	if i := slices.IndexFunc(l.had, func(h hadDue) bool { return h.how == unlinked }); i >= 0 {
 		if got := p.giveBack(start, pays, at, l, l.had[i].due, l.had[i].seq); got != nil {
@@ -414,7 +414,10 @@ func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l a
 			// all stay, and l goes like a new payment.
 			after := p.arrange(start, pays, got)
 			lost := slices.ContainsFunc(pays, func(o accountPayment) bool { return got[o.id] < 0 && after[o.id] < 0 && o.named().how == gotMoved })
-			if !lost && p.credits(start, pays, after)[l.payer] >= p.credits(start, pays, at)[l.payer] {
+			now := p.credits(start, pays, after)[l.payer]
+			full := p.paidInFull(l.payer)
+			was := p.credits(start, pays, at)[l.payer]
+			if !lost && now >= was && full >= p.paidInFull(l.payer) {
 				return got, nil
 			}
 		}
@@ -472,6 +475,18 @@ func (p accountPlan) credit() map[int64]money.Cents {
 		}
 	}
 	return out
+}
+
+// paidInFull returns how many due dates the payments of who reach the amount of, as the
+// due dates have them now.
+func (p accountPlan) paidInFull(who int64) int {
+	n := 0
+	for _, d := range p.dues {
+		if d.takes() && d.links > 0 && d.payer == who && d.Expected != nil && d.paid >= *d.Expected {
+			n++
+		}
+	}
+	return n
 }
 
 // byDate gives out the payments that have a due date in at, and the payment added, by

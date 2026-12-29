@@ -683,7 +683,7 @@ func TestSharedTwoPayers(t *testing.T) {
 	if _, err := fmt.Sscanf(os.Getenv("MYFI_TEST_TWO_PAYER_PART"), "%d/%d", &part, &parts); err != nil {
 		part, parts = 0, 1
 	}
-	seeds := []int64{902, 1075, 1887, 2107}
+	seeds := []int64{455, 711, 902, 1075, 1378, 1649, 1887, 2107, 2516, 2974}
 	for seed := range runs {
 		if !slices.Contains(seeds, seed) {
 			seeds = append(seeds, seed)
