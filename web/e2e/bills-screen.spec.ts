@@ -1142,6 +1142,131 @@ test('a bill in another currency shows no dollars on other screens', async ({ pa
 	await expect(list).not.toContainText('$', { useInnerText: true });
 });
 
+/** The bank sets an account's currency, so the answers that name one are changed here. */
+async function inEuros(page: Page, name: string) {
+	await page.context().route(/\/api\/v1\/(accounts(\/\d+)?|bills\/\d+)$/, async (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		const response = await route.fetch();
+		const change = (v: { name: string }) =>
+			v.name === name
+				? JSON.parse(JSON.stringify(v).replaceAll('"currency":"USD"', '"currency":"EUR"'))
+				: v;
+		const got = await response.json();
+		await route.fulfill({ response, json: Array.isArray(got) ? got.map(change) : change(got) });
+	});
+}
+
+test('an amount never goes to an account in another currency', async ({ page }, info) => {
+	await signInNew(page, info, 'Bill two currencies');
+	const today = await todayOf(page.request);
+	const home = await addCash(page.request, 'Home cash', today);
+	const lisbon = await addCash(page.request, 'Lisbon cash', today);
+	const bill = await ok<{ id: number }>(
+		await page.request.post('/api/v1/bills', {
+			headers: origin,
+			data: {
+				name: 'Phone',
+				expectedCents: 6500,
+				firstOn: today,
+				repeat: 'monthly',
+				paidFromAccountId: home.id
+			}
+		})
+	);
+	await inEuros(page, 'Lisbon cash');
+	await page.goto(`/bills/${bill.id}`);
+	await menuItem(page, 'Edit');
+	const edit = page.getByRole('dialog', { name: 'Edit bill' });
+	const amount = edit.getByLabel('Amount');
+	const from = edit.getByLabel('Paid from', { exact: true });
+	await expect(amount).toHaveValue('65.00');
+	await from.selectOption({ label: 'Lisbon cash' });
+	await expect(amount).toHaveValue('');
+	await expect(edit).toContainText('EUR');
+	await edit.getByRole('button', { name: 'Save' }).click();
+	await expect(edit.getByText('Enter an amount like 12.50.')).toBeVisible();
+	await amount.fill('45');
+	await from.selectOption({ label: 'Home cash' });
+	await expect(amount).toHaveValue('65.00');
+	// Without an account the bill stays in the currency it has.
+	await from.selectOption({ index: 0 });
+	await expect(amount).toHaveValue('65.00');
+	await from.selectOption({ label: 'Lisbon cash' });
+	await expect(amount).toHaveValue(/^45(\.00)?$/);
+	const sent = page.waitForRequest((r) => r.method() === 'PUT');
+	await edit.getByRole('button', { name: 'Save' }).click();
+	expect((await sent).postDataJSON()).toMatchObject({
+		expectedCents: 4500,
+		paidFromAccountId: lisbon.id
+	});
+
+	// A new bill that is already paid has two amounts.
+	await page.goto('/add');
+	const main = page.getByRole('main');
+	await main.getByLabel('Amount', { exact: true }).fill('12');
+	await main.getByLabel('Already paid').check();
+	await main.getByLabel('Actual amount').fill('13');
+	await main.getByLabel('Paid from', { exact: true }).selectOption({ label: 'Lisbon cash' });
+	await expect(main.getByLabel('Amount', { exact: true })).toHaveValue('');
+	await expect(main.getByLabel('Actual amount')).toHaveValue('');
+	await main.getByLabel('Paid from', { exact: true }).selectOption({ label: 'Home cash' });
+	await expect(main.getByLabel('Amount', { exact: true })).toHaveValue('12.00');
+	await expect(main.getByLabel('Actual amount')).toHaveValue(/^13(\.00)?$/);
+
+	// What is typed on an account is in its currency.
+	await page.goto(`/accounts/${lisbon.id}`);
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	const adding = page.getByRole('dialog', { name: 'Add a transaction' });
+	await expect(adding).toContainText('EUR');
+	await expect(adding).not.toContainText('$', { useInnerText: true });
+});
+
+test('a new name leaves the euros of a bill without an account', async ({ page }, info) => {
+	await signInNew(page, info, 'Bill lost euros');
+	const today = await todayOf(page.request);
+	await addCash(page.request, 'Home cash', today);
+	const bill = await addOwn(page.request, 'Lisbon rent', 6500, today);
+	await inEuros(page, 'Lisbon rent');
+	await page.goto(`/bills/${bill.id}`);
+	await menuItem(page, 'Edit');
+	const edit = page.getByRole('dialog', { name: 'Edit bill' });
+	await expect(edit.getByLabel('Amount')).toHaveValue('65.00');
+	await expect(edit).toContainText('EUR');
+	await expect(edit).not.toContainText('$', { useInnerText: true });
+	await edit.getByLabel('Name').fill('Lisbon flat');
+	const sent = page.waitForRequest((r) => r.method() === 'PUT');
+	await edit.getByRole('button', { name: 'Save' }).click();
+	const body = (await sent).postDataJSON();
+	expect(body).toMatchObject({ name: 'Lisbon flat', expectedCents: 6500 });
+	expect(body).not.toHaveProperty('paidFromAccountId');
+});
+
+test('a refused expected amount stays typed beside its reason', async ({ page }, info) => {
+	await signInNew(page, info, 'Bill refused amount');
+	const today = await todayOf(page.request);
+	const bill = await addOwn(page.request, 'Phone', 6500, today);
+	const detail = 'Once it is not paid, this due date is in US dollars, as its bill is.';
+	await page.context().route(/\/bills\/\d+\/dues\//, (route) =>
+		route.fulfill({
+			status: 422,
+			contentType: 'application/problem+json',
+			body: JSON.stringify({
+				title: 'Unprocessable Entity',
+				status: 422,
+				field: 'expectedCents',
+				detail
+			})
+		})
+	);
+	await page.goto(`/bills/${bill.id}`);
+	const main = page.getByRole('main');
+	await rowAction(page.getByRole('region', { name: 'Payments' }), longDay(today), 'Edit');
+	await main.getByLabel('Expected amount').fill('81');
+	await main.getByRole('button', { name: 'Save' }).click();
+	await expect(main.getByLabel('Expected amount')).toHaveAccessibleDescription(detail);
+	await expect(main.getByLabel('Expected amount')).toHaveValue('81.00');
+});
+
 test('money in another currency goes to no group', async ({ page }, info) => {
 	const name = await signInNew(page, info, 'Bill euro links');
 	const today = await todayOf(page.request);

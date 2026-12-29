@@ -12,6 +12,7 @@ import {
 	leftToPayThisMonth,
 	otherCurrencies,
 	mergeBillForm,
+	mergeSums,
 	moneyUnit,
 	newSplit,
 	offersAmount,
@@ -396,13 +397,37 @@ describe('billForm', () => {
 		});
 		const b = detail({ repeat: 'never', expectedCents: undefined, dues: [paid] });
 		expect(billForm(b, today).amount).toBe('91.20');
+		// What was paid in another currency is no amount of this bill.
+		const euros = { ...b, dues: [{ ...paid, currency: 'EUR' }] };
+		expect(billForm(euros, today).amount).toBe('');
 	});
 
 	it('keeps what was typed over a bill that changed meanwhile', () => {
 		const shown = billForm(detail(), today);
-		const typed = { ...shown, amount: '150' };
+		const typed = { ...shown, date: '2027-01-25' };
 		const fresh = billForm(detail({ name: 'Utilities', revision: 4 }), today);
-		expect(mergeBillForm(typed, shown, fresh)).toEqual({ ...fresh, amount: '150' });
+		expect(mergeBillForm(typed, shown, fresh)).toEqual({ ...fresh, date: '2027-01-25' });
+	});
+});
+
+describe('mergeSums', () => {
+	const sum = (amount: string) => ({ amount, actual: '' });
+	const shown = { USD: sum('65.00') };
+
+	it('keeps an amount that was typed, and takes the new one for one that was not', () => {
+		const fresh = { USD: sum('70.00') };
+		expect(mergeSums({ USD: sum('150') }, shown, fresh)).toEqual({ USD: sum('150') });
+		expect(mergeSums(shown, shown, fresh)).toEqual(fresh);
+	});
+
+	it('moves no amount to the currency that the bill has now', () => {
+		const fresh = { EUR: sum('45.00') };
+		expect(mergeSums(shown, shown, fresh)).toEqual(fresh);
+		expect(mergeSums({ USD: sum('150') }, shown, fresh)).toEqual({
+			USD: sum('150'),
+			EUR: sum('45.00')
+		});
+		expect(mergeSums({ ...shown, EUR: sum('50') }, shown, fresh)).toEqual({ EUR: sum('50') });
 	});
 });
 

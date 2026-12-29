@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { entryInput, type EntryForm, type OtherAccount, type payoffEntry } from '#lib/account.ts';
+	import { moneyUnit } from '#lib/bills.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -20,6 +21,7 @@
 	// clears the form; oncancel, when given, adds a Cancel button.
 	let {
 		initial,
+		currency,
 		submitLabel,
 		busyLabel,
 		clearOnSave = false,
@@ -29,6 +31,8 @@
 		oncancel
 	}: {
 		initial: EntryForm;
+		/** What the account is in. */
+		currency: string;
 		/** The button's words, which can follow what is typed. */
 		submitLabel: string | ((form: EntryForm) => string);
 		busyLabel: string;
@@ -102,7 +106,7 @@
 		{/snippet}
 	</Field>
 	<div class="row">
-		<Field label="Amount" unit="$" error={errors.amount}>
+		<Field label="Amount" unit={moneyUnit(currency)} error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

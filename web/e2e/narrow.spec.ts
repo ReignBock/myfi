@@ -124,7 +124,14 @@ test("an open transaction's forms fit beside the sidebar", async ({ page }, info
 			firstOn: me.today,
 			paidFromAccountId: cash.id
 		});
-	for (const width of [320, 768, 820]) {
+	await add(page.request, '/bills', {
+		name: 'Gas',
+		expectedCents: 8500,
+		repeat: 'monthly',
+		firstOn: me.today,
+		paidFromAccountId: cash.id
+	});
+	for (const width of [320, 390, 768, 820]) {
 		await page.setViewportSize({ width, height: 800 });
 		await page.goto(`/accounts/${cash.id}`);
 		const below = await openRow(list, 'PAYPAL*EXAMPLESTREAMINGCOMPANY');
@@ -134,12 +141,16 @@ test("an open transaction's forms fit beside the sidebar", async ({ page }, info
 			label: await below.getByRole('option', { name: /^County Water, monthly/ }).innerText()
 		});
 		await expect(below.getByLabel('Due date')).toBeVisible();
-		await expect(below.getByText(/^Monthly on the/)).toBeVisible({ visible: width < 480 });
+		// A line under a box says what the box cuts off, and nothing that it shows.
+		await expect(below.getByText(/^Monthly on the/)).toBeVisible({ visible: width < 390 });
 		await expect(below.getByText('Expected $12,345.67, not paid yet', { exact: true })).toBeVisible(
-			{
-				visible: width < 480
-			}
+			{ visible: width < 480 }
 		);
+		await below.getByLabel('Bill', { exact: true }).selectOption({ label: 'Gas' });
+		await expect(below.getByLabel('Due date')).toContainText('expected $85, not paid yet');
+		await expect(below.getByText('Expected $85, not paid yet', { exact: true })).toBeVisible({
+			visible: width < 390
+		});
 		expect.soft(await past(page), `the picker at ${width}`).toBeLessThanOrEqual(0);
 	}
 });

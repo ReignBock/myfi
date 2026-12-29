@@ -916,6 +916,7 @@
 							date: today,
 							repeat: 'none'
 						}}
+						currency={account!.currency}
 						submitLabel={addLabel}
 						busyLabel="Adding"
 						clearOnSave

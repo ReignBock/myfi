@@ -151,6 +151,7 @@ The confidence rules do not change. Only what a transaction links to does.
 - A transaction still links whole, to one bill. For a split mortgage that one link pays the due date, lowers the loan and fills the entry.
 - A member can link a transaction of their own account by hand to an unpaid entry of a split that ended, though they cannot open its bill. Link offers the entry by its name and its group. The bill's present name stays hidden **(Claude's call)**.
 - A linked transaction carries the kind of what it pays: a bill, private or split, has the bill's words and tag. A transaction split alone is a split. "Expected transaction" is only for deposits and transfers. The link says whether its bill can be split, and never says so for a card **(Claude's call)**.
+- A payment or a transfer is suggested, and links on its own, only between accounts of one currency. The same number in two currencies is not the same money. By hand it links across currencies **(Claude's call)**.
 - The 1% rule, the question after a larger difference, undo, and rejected suggestions work as today for private bills. A split bill offers its new amount after any difference, as today.
 - The question reads "Is this your City Utilities bill?" for every entered bill. The name opens the bill's page. For an account bill it stays "Is this a payment to Car loan?".
 - A transaction that matches nothing offers **Make a bill**. The form opens with the name, amount, date and account filled in and Repeat on Monthly. Saving links the transaction to the first due date.

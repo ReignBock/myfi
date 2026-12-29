@@ -993,6 +993,7 @@
 								{#if editing === t.id}
 									<EntryForm
 										initial={entryFormOf(t)}
+										{currency}
 										submitLabel="Save"
 										busyLabel="Saving"
 										onsubmit={(input) => save(t, input)}

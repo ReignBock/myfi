@@ -8,6 +8,8 @@
 	import Button from '#lib/components/Button.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Page from '#lib/components/Page.svelte';
+	import { lateAnswers } from '#lib/late.ts';
+	import { onScreen } from '#lib/onScreen.ts';
 	import { kindLabel } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 
@@ -30,6 +32,8 @@
 	let date = $state('');
 	let errors = $state<Record<string, string>>({});
 	let busy = $state(false);
+	const here = onScreen();
+	const late = lateAnswers();
 
 	$effect(() => {
 		void loadMe()
@@ -51,6 +55,8 @@
 		startingOn: 'date'
 	};
 
+	const unsaved = 'The account could not be added. Try again.';
+
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy) return;
@@ -69,10 +75,11 @@
 					body: { name: trimmed, kind, startingBalanceCents: balance.cents, startingOn: date }
 				})
 			);
-			await goto(resolve('/(app)/accounts/[id]', { id: String(a.id) }));
+			if (here()) await goto(resolve('/(app)/accounts/[id]', { id: String(a.id) }));
 		} catch (err) {
+			if (late.lost(err, unsaved, trimmed)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, 'The account could not be added. Try again.');
+			const text = problemText(err, unsaved);
 			errors = { [field ?? 'top']: text };
 		} finally {
 			busy = false;

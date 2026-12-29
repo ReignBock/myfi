@@ -4,6 +4,7 @@
 	import { lateAnswers } from '#lib/late.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, owedKinds } from '#lib/account.ts';
+	import { cutShort } from '#lib/cutShort.ts';
 	import type { BillDue, BillSummary } from '#lib/bills.ts';
 	import {
 		billChoiceText,
@@ -162,7 +163,7 @@
 	const value = $derived(
 		!choice ? null : 'billId' in choice ? `bill-${choice.billId}` : `entry-${choice.entryId}`
 	);
-	// What tells the choice apart, which a narrow screen cuts off its box.
+	// What tells the choice apart, shown under a box that is too narrow for it.
 	const when = $derived.by(() => {
 		const c = choice;
 		if (!c || !bills) return null;
@@ -175,6 +176,20 @@
 	});
 
 	const due = $derived(dues?.find((d) => d.scheduledOn === scheduledOn));
+
+	// The text that the bill's box shows, and whether each box cuts its text off.
+	const chosen = $derived.by(() => {
+		const c = choice;
+		if (!c) return null;
+		if ('entryId' in c) {
+			const entry = entries.find((e) => e.entryId === c.entryId);
+			return entry ? entryChoiceText(entry) : null;
+		}
+		const bill = bills?.find((b) => b.id === c.billId);
+		return bill ? billChoiceText(bill, bills ?? []) : null;
+	});
+	let billCut = $state(false);
+	let dueCut = $state(false);
 
 	// The most pages read per account when looking for the other half.
 	const maxPages = 5;
@@ -302,7 +317,12 @@
 			{:else}
 				<Field label="Bill">
 					{#snippet input({ id })}
-						<select {id} {value} onchange={(e) => pick(e.currentTarget.value)}>
+						<select
+							{id}
+							{value}
+							onchange={(e) => pick(e.currentTarget.value)}
+							{@attach cutShort(chosen, (cut) => (billCut = cut))}
+						>
 							{#each bills ?? [] as b (b.id)}
 								<option value="bill-{b.id}">{billChoiceText(b, bills ?? [])}</option>
 							{/each}
@@ -312,7 +332,7 @@
 						</select>
 					{/snippet}
 				</Field>
-				{#if when}<p class="when">{when}</p>{/if}
+				{#if when && billCut}<p class="when">{when}</p>{/if}
 				{#if choice && 'entryId' in choice}
 					<!-- An entry is one payment: it has no due dates to choose from. -->
 				{:else if duesFailure != null}
@@ -332,14 +352,18 @@
 				{:else}
 					<Field label="Due date">
 						{#snippet input({ id })}
-							<select {id} bind:value={scheduledOn}>
+							<select
+								{id}
+								bind:value={scheduledOn}
+								{@attach cutShort(due ? dueChoiceText(due) : null, (cut) => (dueCut = cut))}
+							>
 								{#each dues ?? [] as d (d.scheduledOn)}
 									<option value={d.scheduledOn}>{dueChoiceText(d)}</option>
 								{/each}
 							</select>
 						{/snippet}
 					</Field>
-					{#if due}<p class="when">{dueStands(due)}</p>{/if}
+					{#if due && dueCut}<p class="when">{dueStands(due)}</p>{/if}
 				{/if}
 			{/if}
 		{:else if kind === 'payment'}
@@ -427,15 +451,9 @@
 		width: 100%;
 		min-height: 44px;
 	}
-	/* Such a box has no room for it. */
 	.when {
 		color: var(--muted);
 		font-size: var(--text-sm);
-	}
-	@media (min-width: 480px) {
-		.when {
-			display: none;
-		}
 	}
 	.picker :global(.line) {
 		height: var(--space-5);

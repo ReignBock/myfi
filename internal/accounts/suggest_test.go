@@ -558,6 +558,54 @@ func TestTransferSuggestion(t *testing.T) {
 	}
 }
 
+// TestSuggestInOneCurrency: the same number in two currencies is not the same money, so a
+// payment or a transfer is suggested, and links by itself, only in one currency. By hand
+// it links in any.
+func TestSuggestInOneCurrency(t *testing.T) {
+	for _, from := range []string{"USD", "EUR"} {
+		to := map[string]string{"USD": "EUR", "EUR": "USD"}[from]
+		for _, kind := range []string{accounts.TargetPayment, accounts.TargetTransfer} {
+			t.Run(kind+" from "+from, func(t *testing.T) {
+				f := newLinkFixture(t)
+				var other, out int64
+				if kind == accounts.TargetPayment {
+					other = f.mortgageLoan()
+					out = f.tx(f.everyday, "2026-11-01", -180000, "MORTGAGE PMT")
+				} else {
+					other = f.syncedAccount(f.jordan, accounts.KindSavings, "Rainy Day")
+					out = f.tx(f.everyday, "2026-11-03", -20000, "TRANSFER TO RAINY DAY")
+					f.tx(other, "2026-11-04", 20000, "TRANSFER FROM EVERYDAY")
+				}
+				in := func(account int64, currency string) {
+					f.exec(`update accounts set currency = $2 where id = $1`, account, currency)
+				}
+				in(f.everyday, from)
+				in(other, to)
+				f.exec(`insert into auto_confirm (person_id, target_kind, target_id, streak, "on") values ($1, 'account', $2, 3, true)`, int64(f.jordan), other)
+				f.suggestRun(f.jordan)
+				if n := f.count(`suggestions`) + f.count(`payment_links`) + f.count(`transfer_pairs`); n != 0 {
+					t.Fatalf("%d suggestions and links between two currencies", n)
+				}
+
+				in(other, from)
+				f.exec(`delete from auto_confirm`)
+				f.suggestRun(f.jordan)
+				if s := f.only(f.jordan, out); s.TargetKind != kind || s.Currency != from {
+					t.Fatalf("in one currency: %+v", s)
+				}
+				// One that was stored does not show once a bank says another currency.
+				in(other, to)
+				if got := f.suggestions(f.jordan); len(got) != 0 {
+					t.Errorf("after the bank's change: %+v", got)
+				}
+				if kind == accounts.TargetPayment {
+					f.check(f.svc.LinkPayment(f.ctx, f.jordan, out, other))
+				}
+			})
+		}
+	}
+}
+
 func TestCardPaymentSuggestsPaymentOnly(t *testing.T) {
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()

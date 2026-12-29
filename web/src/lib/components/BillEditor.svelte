@@ -9,13 +9,16 @@
 		dateWindow,
 		maxName,
 		mergeBillForm,
+		mergeSums,
 		moneyUnit,
 		payingAccounts,
 		toBillInput,
 		validateBill,
 		type BillDetail,
+		type BillFields,
 		type BillFormState,
-		type BillSummary
+		type BillSummary,
+		type Sums
 	} from '#lib/bills.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import { focusProblem } from '#lib/formProblems.ts';
@@ -85,8 +88,18 @@
 			? billOfTransaction(transaction, me.today)
 			: billForm(bill ?? null, me.today, startSplit || (accounts.length === 0 && groups.length > 0))
 	);
-	let shown = $state.raw<BillFormState>(start);
-	let form = $state<BillFormState>({ ...start });
+	// The fields of a form, and its amounts in the currency they are in.
+	function parts(f: BillFormState, currency = 'USD'): { fields: BillFields; sums: Sums } {
+		const { amount, actual, ...fields } = f;
+		return { fields, sums: { [currency]: { amount, actual } } };
+	}
+	const first = untrack(() => {
+		const paidFrom = accounts.find((a) => a.id === transaction?.accountId);
+		return parts(start, bill?.currency ?? paidFrom?.currency);
+	});
+	let shown = $state.raw(first);
+	let form = $state<BillFields>({ ...first.fields });
+	let sums = $state.raw<Sums>(first.sums);
 	let errors = $state<Record<string, string>>({});
 	let saving = $state(false);
 	let formEl = $state<HTMLFormElement>();
@@ -107,19 +120,23 @@
 	);
 
 	// The account that pays sets the currency, except of a bill that a group splits.
+	// Without an account a bill stays in the one it has.
 	const currency = $derived(
-		picks && !base?.split
-			? (choices.find((a) => a.id === picked)?.currency ?? 'USD')
-			: (base?.currency ?? 'USD')
+		(picks && !base?.split && choices.find((a) => a.id === picked)?.currency) ||
+			(base?.currency ?? 'USD')
 	);
+	const sum = $derived(sums[currency] ?? { amount: '', actual: '' });
 
 	// Groups count in US dollars.
 	const foreign = $derived(currency !== 'USD');
 
 	// What was paid follows the amount until the person types another.
-	function typeAmount(value: string) {
-		if (form.actual === form.amount) form.actual = value;
-		form.amount = value;
+	function typeAmount(amount: string) {
+		type({ amount, actual: sum.actual === sum.amount ? amount : sum.actual });
+	}
+
+	function type(typed: Partial<Sums[string]>) {
+		sums = { ...sums, [currency]: { ...sum, ...typed } };
 	}
 
 	async function showErrors() {
@@ -132,7 +149,8 @@
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (saving) return;
-		errors = validateBill(form);
+		const filled = { ...form, ...sum };
+		errors = validateBill(filled);
 		if (Object.keys(errors).length > 0) {
 			void showErrors();
 			return;
@@ -140,7 +158,7 @@
 		saving = true;
 		// An account the person cannot pick goes back as it was shown.
 		const pick = picks ? picked : (base?.paidFromAccountId ?? null);
-		const body = toBillInput({ ...form, paidFromAccountId: pick });
+		const body = toBillInput({ ...filled, paidFromAccountId: pick });
 		try {
 			const saved = base
 				? await call(api.PUT('/bills/{billId}', { params: { path: { billId: base.id } }, body }))
@@ -152,7 +170,7 @@
 							})
 						)
 					: await call(api.POST('/bills', { body }));
-			await told.saved(saved, form);
+			await told.saved(saved, filled);
 			if (late.shown()) ondone?.();
 		} catch (err) {
 			if (await told.lost(err, unsaved)) return;
@@ -184,8 +202,9 @@
 				api.GET('/bills/{billId}', { params: { path: { billId: old.id } } })
 			);
 			if (fresh.revision === old.revision) return;
-			const next = billForm(fresh, me.today);
-			form = mergeBillForm(form, shown, next);
+			const next = parts(billForm(fresh, me.today), fresh.currency);
+			form = mergeBillForm(form, shown.fields, next.fields);
+			sums = mergeSums(sums, shown.sums, next.sums);
 			shown = next;
 			base = fresh;
 			await told.stale?.();
@@ -224,7 +243,7 @@
 				type="text"
 				inputmode="decimal"
 				autocomplete="off"
-				bind:value={() => form.amount, typeAmount}
+				bind:value={() => sum.amount, typeAmount}
 				aria-describedby={describedby}
 				aria-invalid={invalid}
 			/>
@@ -281,7 +300,7 @@
 			<input
 				type="checkbox"
 				bind:checked={form.paid}
-				onchange={() => (form.actual = form.paid ? form.amount : '')}
+				onchange={() => type({ actual: form.paid ? sum.amount : '' })}
 			/>
 			Already paid
 		</label>
@@ -293,7 +312,7 @@
 						type="text"
 						inputmode="decimal"
 						autocomplete="off"
-						bind:value={form.actual}
+						bind:value={() => sum.actual, (actual) => type({ actual })}
 						aria-describedby={describedby}
 						aria-invalid={invalid}
 					/>

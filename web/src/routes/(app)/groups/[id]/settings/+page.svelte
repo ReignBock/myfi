@@ -16,6 +16,7 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { maxName, nameError } from '#lib/groupSettings.ts';
 	import { lateAnswers } from '#lib/late.ts';
+	import { onScreen } from '#lib/onScreen.ts';
 	import { loadMe, type Me } from '#lib/session.ts';
 
 	type Group = components['schemas']['Group'];
@@ -108,9 +109,12 @@
 		}
 	}
 
-	async function left() {
+	const here = onScreen();
+
+	/** After the person left the group with this ID: on to Splits, unless they went elsewhere. */
+	async function left(id: number) {
 		await invalidateAll();
-		await goto(resolve('/(app)/splits'));
+		if (here() && id === groupId) await goto(resolve('/(app)/splits'));
 	}
 </script>
 

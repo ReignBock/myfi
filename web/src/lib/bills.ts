@@ -332,8 +332,9 @@ export function billForm(b: BillDetail | null, today: string, splitOn = false): 
 	}
 	const date = formDate(b, today);
 	const repeat = b.repeat ?? 'never';
-	// A bill that was paid without an expected amount shows what was paid.
-	const cents = b.expectedCents ?? lastPaid(b.dues)?.actualCents;
+	// A bill that was paid without an expected amount shows what was paid in its currency.
+	const paid = lastPaid(b.dues.filter((d) => d.currency === b.currency));
+	const cents = b.expectedCents ?? paid?.actualCents;
 	return {
 		name: b.name,
 		amount: cents != null ? centsToInput(cents) : '',
@@ -368,18 +369,31 @@ export function billOfTransaction(
 	};
 }
 
+/** The amounts of a form in one currency, as typed. */
+export type Sum = Pick<BillFormState, 'amount' | 'actual'>;
 /**
- * The form after someone else changed the bill: what the person typed stays,
+ * The amounts of a form by currency. One never goes to another currency, and each
+ * is there again when its currency is.
+ */
+export type Sums = Record<string, Sum>;
+export type BillFields = Omit<BillFormState, keyof Sum>;
+
+/**
+ * The amounts after someone else changed the bill: those that the person typed, and
+ * the new ones. shown is what the form opened with.
+ */
+export function mergeSums(typed: Sums, shown: Sums, fresh: Sums): Sums {
+	const kept = Object.entries(typed).filter(([c, s]) => s.amount !== (shown[c]?.amount ?? ''));
+	return { ...fresh, ...Object.fromEntries(kept) };
+}
+
+/**
+ * The other fields after someone else changed the bill: what the person typed stays,
  * and the rest takes the new values. shown is the form as it opened.
  */
-export function mergeBillForm(
-	typed: BillFormState,
-	shown: BillFormState,
-	fresh: BillFormState
-): BillFormState {
+export function mergeBillForm(typed: BillFields, shown: BillFields, fresh: BillFields): BillFields {
 	const out = { ...fresh };
 	if (typed.name !== shown.name) out.name = typed.name;
-	if (typed.amount !== shown.amount) out.amount = typed.amount;
 	if (typed.date !== shown.date) out.date = typed.date;
 	if (typed.repeat !== shown.repeat) out.repeat = typed.repeat;
 	if (typed.paidFromAccountId !== shown.paidFromAccountId)

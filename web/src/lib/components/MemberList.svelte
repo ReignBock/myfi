@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { maxMembers } from '#lib/groupSettings.ts';
 	import Avatar from './Avatar.svelte';
 	import Button from './Button.svelte';
@@ -24,8 +25,8 @@
 		group: Group;
 		meId: number | undefined;
 		onchange: (g: Group) => void;
-		/** Runs after the signed-in person removed themselves. */
-		onleft: () => void;
+		/** Runs with the group's ID after the signed-in person removed themselves. */
+		onleft: (groupId: number) => void;
 	} = $props();
 
 	const uid = $props.id();
@@ -36,6 +37,7 @@
 	let adding = $state(false);
 	let addError = $state('');
 	let added = $state<string | null>(null);
+	const late = lateAnswers();
 
 	$effect(() => {
 		untrack(() => void loadPeople());
@@ -77,10 +79,11 @@
 			added = person?.name ?? 'The new member';
 			onchange(g);
 		} catch (err) {
-			addError =
+			const text =
 				err instanceof ApiError && (err.status === 422 || err.status === 409)
 					? (err.problem.detail ?? err.problem.title)
 					: 'The member could not be added. Try again.';
+			if (!late.said(text, person?.name)) addError = text;
 		} finally {
 			adding = false;
 		}
@@ -98,15 +101,16 @@
 	async function confirmRemove(): Promise<string | void> {
 		if (!target) return;
 		const p = target;
+		const groupId = group.id;
 		try {
 			const g = await call(
 				api.DELETE('/groups/{groupId}/members/{personId}', {
-					params: { path: { groupId: group.id, personId: p.id } }
+					params: { path: { groupId, personId: p.id } }
 				})
 			);
 			added = null;
 			if (p.id === meId) {
-				onleft();
+				onleft(groupId);
 				return;
 			}
 			onchange(g);

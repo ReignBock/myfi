@@ -10,11 +10,12 @@ import {
 	signInNew,
 	transactionRow
 } from './helpers';
-import { ok, origin, ownGroup } from './seed';
+import { closeSeeds, ok, origin, ownGroup, seedGroup } from './seed';
 
 // An answer can come after its popup closed, after another one opened, or after
 // the person left. It closes nothing else, and a failure is still said.
 test.beforeEach(({ context }) => readyToHold(context));
+test.afterEach(closeSeeds);
 
 function addDays(d: string, days: number): string {
 	const t = new Date(`${d}T00:00:00Z`);
@@ -653,4 +654,130 @@ test('the page has the place for what fails before it is said', async ({ page },
 	await page.getByRole('main').getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(place).toHaveText('');
 	expect(await status!.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test('two reads of one payment open one popup', async ({ page }, info) => {
+	const s = await spender(page, info, 'Split read twice');
+	const a = await s.split(s.coffee.id);
+	const splits = `/splits?group=${s.group.id}&month=${s.today.slice(0, 7)}`;
+	await page.goto(splits);
+	const row = page.getByRole('link', { name: 'COFFEE SHOP' });
+	await expect(row).toBeVisible();
+	const path = new RegExp(`/entries/${a.entryId}$`);
+	const read = await hold(page, 'GET', path);
+	let answers = 0;
+	page.on('response', (r) => (answers += path.test(r.url()) ? 1 : 0));
+	await follow(page, `${splits}&entry=${a.entryId}`);
+	await read.answered;
+	await page.goBack();
+	await expect(page).not.toHaveURL(/entry=/);
+	await page.goForward();
+	await expect(page).toHaveURL(/entry=/);
+	await read.release();
+	await expect.poll(() => answers).toBe(2);
+	await page.waitForTimeout(300);
+	await expect(page.getByRole('dialog', { name: 'COFFEE SHOP' })).toBeVisible();
+	await expect(page).toHaveURL(/entry=/);
+});
+
+test('leaving a group late takes nobody away from another screen', async ({
+	page,
+	browser
+}, info) => {
+	const s = await seedGroup(page, browser, info, 'Late leaving');
+	const path = `/api/v1/groups/${s.groupId}`;
+	// Only a member without a percentage can leave.
+	const archived = await page.request.post(`${path}/bill-types/${s.billTypeId}/archive`, {
+		headers: origin
+	});
+	expect(archived.ok(), await archived.text()).toBe(true);
+	await page.goto(`/groups/${s.groupId}/settings`);
+	const own = page.getByRole('listitem').filter({ hasText: '(you)' });
+	await own.getByRole('button', { name: /^Remove/ }).click();
+	const dialog = page.locator('dialog[open]');
+	const held = await hold(page, 'DELETE', new RegExp(`${path}/members/${s.jordanId}$`));
+	await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+	await held.answered;
+	await escape(page, dialog);
+	await follow(page, '/income');
+	const heading = page.getByRole('heading', { name: 'Income', level: 1 });
+	await expect(heading).toBeVisible();
+	await held.release();
+	await page.waitForTimeout(500);
+	await expect(page).toHaveURL(/\/income$/);
+	await expect(heading).toBeVisible();
+});
+
+test('a late answer about a member stays with its own group', async ({ page, browser }, info) => {
+	const s = await seedGroup(page, browser, info, 'Late members');
+	const made = await Promise.all(
+		['one', 'two'].map((n) =>
+			post(page, '/groups', { name: `Late members ${n} ${info.project.name}` })
+		)
+	);
+	const [one, two] = [made[0]!.id, made[1]!.id];
+	const add = async (id: number, fails: boolean) => {
+		await page.goto(`/groups/${id}/settings`);
+		await page.getByLabel('Person to add').selectOption(String(s.caseyId));
+		const path = new RegExp(`/groups/${id}/members$`);
+		const held = await hold(page, 'POST', path, fails);
+		await page.getByRole('button', { name: 'Add member' }).click();
+		await held.answered;
+		await follow(page, `/groups/${two}/settings`);
+		await expect(
+			page.getByRole('heading', { name: `Late members two ${info.project.name}`, level: 1 })
+		).toBeVisible();
+		await held.release();
+		await page.context().unroute(path);
+	};
+	await add(one, false);
+	await page.waitForTimeout(300);
+	await expect(
+		page.getByRole('heading', { name: `Late members two ${info.project.name}`, level: 1 })
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(1);
+
+	// One that failed is said there, with the person's name.
+	const third = await post(page, '/groups', { name: `Late members three ${info.project.name}` });
+	await add(third.id, true);
+	await expect(said(page, 'Casey: The member could not be added. Try again.')).toBeVisible();
+});
+
+test('a late new account or group takes nobody away from another screen', async ({
+	page
+}, info) => {
+	await signInNew(page, info, 'Late new');
+	const heading = page.getByRole('heading', { name: 'Income', level: 1 });
+	const forms = [
+		{
+			path: '/accounts/new',
+			label: 'Name',
+			save: 'Add account',
+			api: /\/api\/v1\/accounts$/,
+			failed: 'Late one: The account could not be added. Try again.'
+		},
+		{
+			path: '/groups/new',
+			label: 'Group name',
+			save: 'Create',
+			api: /\/api\/v1\/groups$/,
+			failed: 'Late one: The group could not be created. Try again.'
+		}
+	];
+	for (const f of forms)
+		for (const fails of [false, true]) {
+			await page.goto(f.path);
+			await page.getByLabel(f.label, { exact: true }).fill('Late one');
+			if (f.path === '/accounts/new') await page.getByLabel(/^Starting balance/).fill('10');
+			const held = await hold(page, 'POST', f.api, fails);
+			await page.getByRole('main').getByRole('button', { name: f.save }).click();
+			await held.answered;
+			await follow(page, '/income');
+			await expect(heading).toBeVisible();
+			await held.release();
+			await page.context().unroute(f.api);
+			await page.waitForTimeout(300);
+			await expect(page).toHaveURL(/\/income$/);
+			await expect(said(page, f.failed)).toHaveCount(fails ? 1 : 0);
+		}
 });

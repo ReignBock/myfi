@@ -31,12 +31,13 @@ import (
 //   - bill: a due date of a bill that waits for a payment (dueCandidates).
 //     Money out only, and only in the bill's currency. A private one is at
 //     most 7 days away, with the amount within 20% of it.
-//   - payment: a card, loan or promotion the person can edit, with an amount
-//     due that is not covered or handled. Money out only, and only with the
-//     exact amount due or a description signal.
+//   - payment: a card, loan or promotion the person can edit, in the
+//     transaction's currency, with an amount due that is not covered or
+//     handled. Money out only, and only with the exact amount due or a
+//     description signal.
 //   - transfer: money in on another account the person can edit, the same
-//     amount, at most 3 days apart, in no transfer pair or bill link. Money
-//     out only. An account with a payment candidate at or above the
+//     amount in the same currency, at most 3 days apart, in no transfer pair
+//     or bill link. Money out only. An account with a payment candidate at or above the
 //     threshold gives no transfer candidate: accepting the payment pairs
 //     the transfer too.
 //   - expected: an expected transaction of the same account, the same sign,
@@ -197,10 +198,11 @@ func autoLinkable(t match.Txn, c candidate) bool {
 // payTarget is a card, loan or promotion a person can edit, with its open
 // amounts due.
 type payTarget struct {
-	id    int64
-	name  string
-	items []Due
-	past  []string
+	id       int64
+	name     string
+	currency string
+	items    []Due
+	past     []string
 }
 
 // suggestAfterSync suggests links for the posted transactions of a
@@ -512,7 +514,8 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 }
 
 // paymentCandidates returns, for each card, loan or promotion p can edit
-// other than t's own account, its open amount due nearest t's date.
+// other than t's own account and in its currency, its open amount due nearest
+// t's date.
 func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.PersonID, t Transaction, cache *suggestCache) ([]candidate, error) {
 	targets, ok := cache.payments[p]
 	if !ok {
@@ -522,9 +525,13 @@ func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.Pers
 		}
 		cache.payments[p] = targets
 	}
+	var currency string
+	if err := q.QueryRow(ctx, `select currency from accounts where id = $1`, t.AccountID).Scan(&currency); err != nil {
+		return nil, fmt.Errorf("read the currency of account %d: %w", t.AccountID, err)
+	}
 	var out []candidate
 	for _, pt := range targets {
-		if pt.id == t.AccountID {
+		if pt.id == t.AccountID || pt.currency != currency {
 			continue
 		}
 		best := nearestDue(pt.items, t.PostedOn)
@@ -546,18 +553,22 @@ func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.Pers
 // payTargets reads the cards, loans and promotions p can edit, each with its
 // amounts due, as p sees them, that are not covered or handled.
 func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) ([]payTarget, error) {
-	rows, err := q.Query(ctx, `select a.id from accounts a
+	rows, err := q.Query(ctx, `select a.id, a.currency from accounts a
 		left join account_shares s on s.account_id = a.id and s.person_id = $1
 		where a.removed_at is null and a.kind = any($2) and (a.owner_id = $1 or (s.rights = 'edit' and not a.hidden))
 		order by a.id`, int64(p), []string{KindCard, KindLoan, KindPromotion})
 	if err != nil {
 		return nil, fmt.Errorf("list payment candidates: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	targets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (payTarget, error) {
+		var pt payTarget
+		err := r.Scan(&pt.id, &pt.currency)
+		return pt, err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list payment candidates: %w", err)
 	}
-	if len(ids) == 0 {
+	if len(targets) == 0 {
 		return nil, nil
 	}
 	days, err := financeDaysOf(ctx, q, p)
@@ -565,14 +576,14 @@ func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) (
 		return nil, err
 	}
 	var out []payTarget
-	for _, id := range ids {
-		if ok, err := canEdit(ctx, q, p, id); err != nil || !ok {
+	for _, pt := range targets {
+		if ok, err := canEdit(ctx, q, p, pt.id); err != nil || !ok {
 			if err != nil {
 				return nil, err
 			}
 			continue
 		}
-		a, err := s.readDueAccount(ctx, q, id)
+		a, err := s.readDueAccount(ctx, q, pt.id)
 		if err != nil {
 			return nil, err
 		}
@@ -580,12 +591,12 @@ func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) (
 		if err != nil {
 			return nil, err
 		}
-		pt := payTarget{id: id, name: a.name, items: openDue(items)}
+		pt.name, pt.items = a.name, openDue(items)
 		if len(pt.items) == 0 {
 			continue
 		}
 		if pt.past, err = collectStrings(ctx, q, `select snap_description from payment_links
-			where target_account_id = $1 order by at desc, id desc limit $2`, id, pastDescriptions); err != nil {
+			where target_account_id = $1 order by at desc, id desc limit $2`, pt.id, pastDescriptions); err != nil {
 			return nil, err
 		}
 		out = append(out, pt)
@@ -619,12 +630,13 @@ func nearestDue(items []Due, on time.Time) *Due {
 }
 
 // transferCandidates returns the money in, on other accounts p can edit,
-// that could be t's other half. Accounts in skip give none.
+// that could be t's other half, in its currency. Accounts in skip give none.
 func transferCandidates(ctx context.Context, q querier, p money.PersonID, t Transaction, skip map[int64]bool) ([]candidate, error) {
 	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on, coalesce(a.display_name, a.name)
 		from transactions t join accounts a on a.id = t.account_id
 		where t.account_id <> $1 and t.amount_cents = $2 and not t.pending and t.source <> 'expected'
 		  and abs(t.posted_on - $3::date) <= $4 and a.removed_at is null
+		  and a.currency = (select o.currency from accounts o where o.id = $1)
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 		  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
 		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
@@ -840,7 +852,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 
 // describeTarget fills in what g links to: its name, date and amount, and
 // for a bill what describeBill adds. It reports false when the
-// actor could no longer link to the target.
+// actor could no longer link to the target, or it is in another currency.
 func (s *Service) describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Suggestion, dues *dueCache) (bool, error) {
 	var err error
 	var on time.Time
@@ -853,9 +865,9 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 		if ok, err = canEdit(ctx, q, actor, g.TargetID); err != nil || !ok {
 			return false, err
 		}
-		var kind string
-		err = q.QueryRow(ctx, `select coalesce(display_name, name), kind from accounts where id = $1`, g.TargetID).Scan(&g.TargetName, &kind)
-		if err == nil && !paymentKind(kind) {
+		var kind, currency string
+		err = q.QueryRow(ctx, `select coalesce(display_name, name), kind, currency from accounts where id = $1`, g.TargetID).Scan(&g.TargetName, &kind, &currency)
+		if err == nil && (!paymentKind(kind) || currency != g.Currency) {
 			return false, nil
 		}
 		if err == nil {
@@ -865,10 +877,10 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 		var acct int64
 		err = q.QueryRow(ctx, `select t.account_id, coalesce(a.display_name, a.name), t.posted_on, t.amount_cents
 			from transactions t join accounts a on a.id = t.account_id
-			where t.id = $1 and not t.pending and t.source <> 'expected'
+			where t.id = $1 and a.currency = $2 and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID).
+			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID, g.Currency).
 			Scan(&acct, &g.TargetName, &on, &amount)
 		if err == nil {
 			var ok bool

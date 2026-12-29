@@ -275,7 +275,8 @@
 	}
 
 	async function openEntry(groupId: number, id: number) {
-		if (opened && named(opened) && entryPopup?.isOpen()) return;
+		const shows = () => opened !== null && named(opened) && !!entryPopup?.isOpen();
+		if (shows()) return;
 		const still = () => group?.id === groupId && entryId === id;
 		let read: OpenEntry;
 		try {
@@ -289,7 +290,8 @@
 			replace(groupId, month ?? undefined);
 			return;
 		}
-		if (!still()) return;
+		// Another read of the same payment can have opened it.
+		if (!still() || shows()) return;
 		if (popupOpen()) {
 			replace(groupId, month ?? undefined);
 			return;

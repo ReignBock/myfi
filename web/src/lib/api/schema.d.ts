@@ -4548,7 +4548,7 @@ export interface components {
              */
             amountCents: number;
             /**
-             * @description The currency of the transaction's account. A bill's amounts are in it too.
+             * @description The currency of every amount here, that of the transaction's account.
              * @example USD
              */
             currency: string;

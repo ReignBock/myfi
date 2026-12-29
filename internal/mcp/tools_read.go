@@ -124,7 +124,7 @@ type attentionOut struct {
 
 	Name        string `json:"name,omitempty" jsonschema:"due (a payoff inside a card), difference, latePay, link and bill: what it is about"`
 	On          string `json:"on,omitempty" jsonschema:"due, latePay and bill: when it was due; difference and link: when the transaction posted, YYYY-MM-DD"`
-	Expected    string `json:"expected,omitempty" jsonschema:"difference: dollars expected; amount is what the charge was"`
+	Expected    string `json:"expected,omitempty" jsonschema:"difference: the amount expected, in currency; amount is what the charge was"`
 	Payoff      bool   `json:"payoff,omitempty" jsonschema:"due: true for a 0% promotion's payoff"`
 	Count       int    `json:"count,omitempty" jsonschema:"predictions: how many balances to confirm"`
 	BillID      *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
@@ -1093,8 +1093,8 @@ type suggestionOut struct {
 	AccountID     int64  `json:"account_id"`
 	AccountName   string `json:"account_name"`
 	PostedOn      string `json:"posted_on" jsonschema:"YYYY-MM-DD"`
-	Amount        string `json:"amount" jsonschema:"dollars with the bank's sign: negative is money out"`
-	Currency      string `json:"currency" jsonschema:"the currency of the transaction's account; a bill's amounts are in it too, and they are dollars only when it is USD"`
+	Amount        string `json:"amount" jsonschema:"in currency, with the bank's sign: negative is money out"`
+	Currency      string `json:"currency" jsonschema:"the currency of every amount here, that of the transaction's account"`
 	Description   string `json:"description"`
 	TargetKind    string `json:"target_kind" jsonschema:"bill, payment, transfer, or expected"`
 	TargetID      int64  `json:"target_id" jsonschema:"the bill's due date, the account paid, the money in of a transfer, the expected transaction, or the pay source"`
@@ -1105,9 +1105,9 @@ type suggestionOut struct {
 	GroupID       *int64 `json:"group_id,omitempty" jsonschema:"the bill's group"`
 	GroupName     string `json:"group_name,omitempty" jsonschema:"the bill's group's name"`
 	TargetOn      string `json:"target_on,omitempty" jsonschema:"YYYY-MM-DD: the bill's date, the due date the payment would count toward, the money in's date, or the expected transaction's date; missing for a payment whose account has no open amount due"`
-	TargetAmount  string `json:"target_amount,omitempty" jsonschema:"positive dollars: the bill's total (actual when known, else expected), the amount due on target_on, the money in, or the expected amount"`
-	Share         string `json:"share,omitempty" jsonschema:"positive dollars: your share of the bill's total"`
-	Paid          string `json:"paid,omitempty" jsonschema:"positive dollars: how much of the amount due on target_on is paid already"`
+	TargetAmount  string `json:"target_amount,omitempty" jsonschema:"positive, in currency: the bill's total (actual when known, else expected), the amount due on target_on, the money in, or the expected amount"`
+	Share         string `json:"share,omitempty" jsonschema:"positive, in currency: your share of the bill's total"`
+	Paid          string `json:"paid,omitempty" jsonschema:"positive, in currency: how much of the amount due on target_on is paid already"`
 	Score         int    `json:"score" jsonschema:"how well the transaction fits, higher is better"`
 }
 
