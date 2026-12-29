@@ -450,7 +450,8 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Plan a payment",
 		InputSchema: planPaymentSchema,
-		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
+		Description: "Works on one due date, or one 0% promotion, of an account (account_id from overview). Every action but " +
+			"dismiss_warning needs due_on, from get_account. " +
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
 			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
@@ -503,7 +504,7 @@ type saveEntryIn struct {
 	PostedOn       string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
 	Amount         string `json:"amount,omitempty" jsonschema:"add, add_expected and update: in the account's currency, with the bank's sign: negative is money out, such as -45.99"`
 	Description    string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
-	Repeat         string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; leave out for none when adding and to keep it when changing"`
+	Repeat         string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; add: only none; leave out for none when adding and to keep it when changing"`
 }
 
 type saveEntryOut struct {
@@ -513,7 +514,7 @@ type saveEntryOut struct {
 }
 
 var saveEntryActions = actionsOf[saveEntryIn](
-	action{"add", "account_id other_account_id posted_on amount description"},
+	action{"add", "account_id other_account_id posted_on amount description repeat"},
 	action{"add_expected", "account_id posted_on amount description repeat"},
 	action{"update", "transaction_id posted_on amount description repeat"},
 	action{"delete", "transaction_id"},

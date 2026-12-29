@@ -315,7 +315,7 @@ var saveBillActions = actionsOf[saveBillIn](
 	action{"stop", "bill_id"},
 	action{"delete", "bill_id"},
 	action{"move_to_account", "bill_id account_id"},
-)
+).pointing("change", "group_id bill_type_id payer_id portions", "To change the running split, use save_split with split_bill.")
 
 var saveBillSchema = saveBillActions.schema(map[string][]string{
 	"repeat": {string(bills.Never), string(bills.Monthly), string(bills.Yearly)},
@@ -337,7 +337,7 @@ func registerSaveBill(s *sdk.Server, e env, t Tool) {
 			"action add needs name, expected, first_on and repeat. Give transaction_id to make the bill from a transaction that " +
 			"pays its first due date, or actual when that is paid already. Give group_id, bill_type_id and payer_id, and portions " +
 			"for other percentages than the bill type's, to split it with a group at once, in US dollars only. " +
-			"action change needs bill_id and revision; what you leave out stays as it is. A new amount, first_on or repeat " +
+			"action change needs bill_id and revision; what you leave out stays as it is. The split changes with save_split. A new amount, first_on or repeat " +
 			"applies to unpaid due dates of today or later. An account in another currency changes the bill's currency: give " +
 			"expected in that currency, and every unpaid due date takes it, overdue ones too. " +
 			"action change_due changes one due date alone (bill_id and scheduled_on), and what you leave out stays. A bill with " +

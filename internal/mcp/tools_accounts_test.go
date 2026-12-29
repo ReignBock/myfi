@@ -839,14 +839,11 @@ func descriptions(path string, schema any, out map[string]string) {
 	}
 }
 
-// A finance day is when a person does their finances, not a payday. The tool
-// text says so, in the help page's words, and never ties finance days to being
-// paid.
-func TestFinanceDaysAreNotPaydays(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.person(oidctest.Jordan, true, true)
-	res, err := h.writer(oidctest.Jordan).ListTools(context.Background(), nil)
+// toolTexts has the description of every tool, by its name, and of every field that it
+// takes and returns, by path.
+func toolTexts(t *testing.T, cs *sdk.ClientSession) map[string]string {
+	t.Helper()
+	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -865,6 +862,44 @@ func TestFinanceDaysAreNotPaydays(t *testing.T) {
 			descriptions(tool.Name+"."+name, s, texts)
 		}
 	}
+	return texts
+}
+
+// TestHistorySaysNotKnown: every tool that returns history says what to do with an older
+// amount whose currency is not known.
+func TestHistorySaysNotKnown(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.person(oidctest.Jordan, true, true)
+	texts := toolTexts(t, h.writer(oidctest.Jordan))
+	seen := map[string]bool{}
+	for path := range texts {
+		tool, field, _ := strings.Cut(path, ".output.")
+		if !strings.HasSuffix(field, ".via_ai") {
+			continue
+		}
+		seen[tool] = true
+		for _, name := range []string{"before", "after"} {
+			if d := texts[strings.TrimSuffix(path, "via_ai")+name]; !strings.Contains(d, `"not known"`) || !strings.Contains(d, "never guess it") {
+				t.Errorf("%s: %s = %q", tool, name, d)
+			}
+		}
+	}
+	for _, tool := range []string{"get_history", "get_bill"} {
+		if !seen[tool] {
+			t.Errorf("%s has no history", tool)
+		}
+	}
+}
+
+// A finance day is when a person does their finances, not a payday. The tool
+// text says so, in the help page's words, and never ties finance days to being
+// paid.
+func TestFinanceDaysAreNotPaydays(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.person(oidctest.Jordan, true, true)
+	texts := toolTexts(t, h.writer(oidctest.Jordan))
 	const meaning = "sit down and do your finances"
 	for _, path := range []string{"set_finance_days", "set_finance_days.input.properties.days"} {
 		if !strings.Contains(texts[path], meaning) {

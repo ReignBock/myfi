@@ -137,7 +137,7 @@ func TestBillTools(t *testing.T) {
 	c.refused("save_bill", map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "actual": "5"},
 		"actual: Action change does not take this argument. It is for add and change_due.")
 	c.refused("save_bill", map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "payer_id": jordan},
-		"payer_id: Action change does not take this argument. It is for add and change_due.")
+		"payer_id: Action change does not take this argument. It is for add and change_due. To change the running split, use save_split with split_bill.")
 
 	// One due date alone.
 	due := func(args map[string]any) *billDueOut {

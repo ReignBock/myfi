@@ -934,6 +934,11 @@ describe('a bill', () => {
 		expect(line('bill.changed', older, { ...older, expectedCents: 125050 })).toBe(
 			'Changed Power (Bill): Expected amount 65 (currency not known) > 1,250.50 (currency not known)'
 		);
+		// One record alone without a currency does not say that the amount changed.
+		const flat = { ...power, name: 'Flat power' };
+		const renamed = 'Changed Flat power (Bill): Name Power > Flat power';
+		expect(line('bill.changed', power, { ...flat, currency: undefined })).toBe(renamed);
+		expect(line('bill.changed', older, flat)).toBe(renamed);
 	});
 
 	it('opens the bill alone for a due date that was removed', () => {

@@ -458,6 +458,8 @@
 		try {
 			left = await call(api.DELETE('/bills/{billId}/split', at(billId)));
 		} catch (e) {
+			// Someone else ended it: the page shows the bill without it.
+			if (e instanceof ApiError && e.status === 409) await reload(v);
 			return failed(v, e, 'The split could not be ended. Try again.');
 		}
 		if (left) await reload(v);
@@ -485,6 +487,8 @@
 			);
 			await showSaved(v, o);
 		} catch (err) {
+			// The split ended meanwhile: the page behind the form shows the bill without it.
+			if (shows(o) && err instanceof ApiError && err.status === 409) await reload(v);
 			const text = await refused(v, o, err, 'Paid from could not be saved. Try again.');
 			if (!text) return;
 			errors = { paidFromAccountId: text };

@@ -486,15 +486,20 @@ func matchPay(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, acct,
 	if err := clearSuggestions(ctx, tx, txID); err != nil {
 		return err
 	}
-	return record(ctx, tx, acct, actor, ActionPayMatched, payDateRecord{Name: p.Name, On: on.Format("2006-01-02"), Amount: p.Amount},
-		matchedRecord{TransactionID: txID})
+	return record(ctx, tx, acct, actor, ActionPayMatched, payDateRecordOf(p, on), matchedRecord{TransactionID: txID})
 }
 
-// payDateRecord is a pay date as history stores it.
+// payDateRecord is a pay date as history stores it. Pay is in US dollars, whatever its
+// account is in since.
 type payDateRecord struct {
-	Name   string      `json:"name"`
-	On     string      `json:"payOn"`
-	Amount money.Cents `json:"amountCents"`
+	Name     string      `json:"name"`
+	On       string      `json:"payOn"`
+	Amount   money.Cents `json:"amountCents"`
+	Currency string      `json:"currency"`
+}
+
+func payDateRecordOf(p PaySource, on time.Time) payDateRecord {
+	return payDateRecord{Name: p.Name, On: on.Format("2006-01-02"), Amount: p.Amount, Currency: usd}
 }
 
 // PayAnswer says what happened to one date of a pay source: the deposit it
@@ -547,7 +552,7 @@ func (s *Service) AnswerPay(ctx context.Context, actor money.PersonID, id int64,
 		if err != nil {
 			return err
 		}
-		return recordBudget(ctx, tx, set, actor, ActionPayMissed, nil, payDateRecord{Name: p.Name, On: on.Format("2006-01-02"), Amount: p.Amount})
+		return recordBudget(ctx, tx, set, actor, ActionPayMissed, nil, payDateRecordOf(p, on))
 	})
 }
 

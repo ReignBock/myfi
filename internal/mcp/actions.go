@@ -23,12 +23,14 @@ type actionSet[In any] struct {
 	optional map[string]int
 	order    []string
 	action   int // the index of the action argument
+	// pointers has, by action and argument, what a refusal of the argument adds.
+	pointers map[[2]string]string
 }
 
 // actionsOf makes the actions of a tool. It panics on an argument that In does not have
 // and on an optional one that no action takes. Made once at start.
 func actionsOf[In any](list ...action) actionSet[In] {
-	a := actionSet[In]{list: list, optional: map[string]int{}, action: -1}
+	a := actionSet[In]{list: list, optional: map[string]int{}, action: -1, pointers: map[[2]string]string{}}
 	t := reflect.TypeFor[In]()
 	for i := range t.NumField() {
 		name, rest, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
@@ -54,6 +56,15 @@ func actionsOf[In any](list ...action) actionSet[In] {
 		if len(a.taking(name)) == 0 {
 			panic("mcp: no action of " + t.Name() + " takes " + name)
 		}
+	}
+	return a
+}
+
+// pointing makes the refusal of each of args, with spaces between them, end with text when
+// the action does not take it: where to make that change instead.
+func (a actionSet[In]) pointing(action, args, text string) actionSet[In] {
+	for arg := range strings.FieldsSeq(args) {
+		a.pointers[[2]string{action, arg}] = " " + text
 	}
 	return a
 }
@@ -99,7 +110,8 @@ func (a actionSet[In]) check(in In) error {
 	takes := strings.Fields(a.list[i].takes)
 	for _, arg := range a.order {
 		if !v.Field(a.optional[arg]).IsZero() && !slices.Contains(takes, arg) {
-			return toolMessage(fmt.Sprintf("%s: Action %s does not take this argument. It is for %s.", arg, name, listed(a.taking(arg), "and")))
+			return toolMessage(fmt.Sprintf("%s: Action %s does not take this argument. It is for %s.%s",
+				arg, name, listed(a.taking(arg), "and"), a.pointers[[2]string{name, arg}]))
 		}
 	}
 	return nil

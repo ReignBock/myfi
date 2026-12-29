@@ -1208,8 +1208,8 @@ type historyEntryOut struct {
 	EntryID   *int64         `json:"entry_id,omitempty" jsonschema:"with group_id: the payment of a group's month that changed, which get_month takes"`
 	BillID    *int64         `json:"bill_id,omitempty" jsonschema:"the bill it is about, when you can see that bill"`
 	Month     string         `json:"month,omitempty" jsonschema:"YYYY-MM"`
-	Before    map[string]any `json:"before,omitempty" jsonschema:"the record before the change"`
-	After     map[string]any `json:"after,omitempty" jsonschema:"the record after the change"`
+	Before    map[string]any `json:"before,omitempty" jsonschema:"the record before the change. Its amounts are in the currency beside them. An older record can have currency \"not known\": say so, and never guess it"`
+	After     map[string]any `json:"after,omitempty" jsonschema:"the record after the change, with amounts as in before: say when a currency is \"not known\", and never guess it"`
 }
 
 type getHistoryIn struct {
@@ -1245,7 +1245,7 @@ func registerGetHistory(s *sdk.Server, e env, t Tool) {
 			"Give only one of them. " +
 			"Each entry says who made the change, whether an AI app made it, and the record before and after. " +
 			"In records, amounts are text such as \"138.40\", in the currency that the record names, and rates and shares are percent " +
-			"strings in fields ending in Percent. An older record can have currency \"not known\": say so, and never guess it. A bill's own changes are in get_bill with history.",
+			"strings in fields ending in Percent. A bill's own changes are in get_bill with history.",
 	}, e.getHistory)
 }
 

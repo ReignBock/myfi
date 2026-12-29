@@ -613,10 +613,9 @@ func renameIDs(raw json.RawMessage) (json.RawMessage, error) {
 
 // nameLinked adds to a link, unlink or recurring.paidfrom record the words
 // its IDs stand for: the transaction's description and amount, with the currency of
-// its account, and the
-// name of the bill, as payee. It runs after hideHistoryDetails has
-// removed the IDs the reader may not see, so it names nothing hidden. What
-// no longer exists stays unnamed.
+// its account, and the name of the bill, as payee. It runs after hideHistoryDetails
+// has removed the IDs the reader may not see, so it names nothing hidden. What no
+// longer exists stays unnamed.
 func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return raw, nil

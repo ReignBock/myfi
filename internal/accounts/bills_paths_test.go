@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,11 +21,21 @@ const (
 	stopInstead   = "This bill has a payment, so it cannot be deleted. Stop it instead."
 )
 
-// TestNoAmountOfferInAnotherCurrency: a payment in dollars never becomes the amount
-// of a bill that is in euros since.
+// TestNoAmountOfferInAnotherCurrency: a payment never becomes the amount of a bill in
+// another currency: a bill that is in euros since, or a payment whose bank corrected its
+// account.
 func TestNoAmountOfferInAnotherCurrency(t *testing.T) {
 	const on = "2026-10-10"
+	corrected := func(f *linkFixture, in accounts.BillInput) (int64, int64) {
+		bill, card := f.addBill(f.jordan, in).ID, f.syncedAccount(f.jordan, accounts.KindCard, "Card")
+		tx := f.tx(card, on, -9500, "PHONE CO")
+		f.linkDue(f.jordan, tx, bill, on)
+		f.exec(`update accounts set currency = 'EUR' where id = $1`, card)
+		return bill, tx
+	}
 	for name, pay := range map[string]func(f *linkFixture) (bill, tx int64){
+		"corrected, no account":      func(f *linkFixture) (int64, int64) { return corrected(f, phone(on)) },
+		"corrected, another account": func(f *linkFixture) (int64, int64) { return corrected(f, f.paidFrom(phone(on), f.everyday)) },
 		"after a split": func(f *linkFixture) (int64, int64) {
 			bill, entry := f.endedPhone()
 			tx := f.tx(f.everyday, on, -9500, "PHONE CO")
@@ -44,11 +55,15 @@ func TestNoAmountOfferInAnotherCurrency(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
 			bill, tx := pay(f)
-			if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.State != accounts.MatchDifferent || m.AmountOffer {
+			acct, was := f.scalar(`select account_id from transactions where id = $1`, tx), "EUR"
+			if strings.HasPrefix(name, "corrected") {
+				was = "USD"
+			}
+			if m := f.matchOf(f.jordan, acct, tx); m == nil || m.State != accounts.MatchDifferent || m.AmountOffer {
 				t.Errorf("before Got it: %+v", m)
 			}
 			f.check(f.svc.AnswerDifference(f.ctx, f.jordan, tx, accounts.MatchUpdate{Acknowledge: true}))
-			if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.State != accounts.MatchDone || m.AmountOffer {
+			if m := f.matchOf(f.jordan, acct, tx); m == nil || m.State != accounts.MatchDone || m.AmountOffer {
 				t.Errorf("after Got it: %+v", m)
 			}
 			for _, answer := range []string{accounts.AmountChange, accounts.AmountKeep} {
@@ -56,7 +71,7 @@ func TestNoAmountOfferInAnotherCurrency(t *testing.T) {
 					t.Errorf("%s = %v", answer, err)
 				}
 			}
-			if v, _ := f.readBill(f.jordan, bill); v.Currency != "EUR" || *v.Expected != 6500 {
+			if v, _ := f.readBill(f.jordan, bill); v.Currency != was || *v.Expected != 6500 {
 				t.Errorf("the bill expects %d %s", *v.Expected, v.Currency)
 			}
 		})

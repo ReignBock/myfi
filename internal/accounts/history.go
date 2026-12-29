@@ -58,7 +58,8 @@ type HistoryEntry struct {
 
 // record writes a history row in tx, so the change and its record commit
 // together. before and after are stored as JSON; nil stores null. A record with an
-// amount says that it is in the currency the account has now.
+// amount that names no currency gets the one the account has now, so a record whose
+// amount is not the account's own names it: a bill's, or pay's.
 func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.PersonID, action string, before, after any) error {
 	var actorID *int64
 	if actor != nil {
@@ -83,8 +84,8 @@ func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.Person
 	return nil
 }
 
-// inCurrencyOf gives the records that hold an amount the currency of an account. Each
-// is JSON, or nil.
+// inCurrencyOf gives the records that hold an amount and name no currency that of an
+// account. Each is JSON, or nil.
 func inCurrencyOf(ctx context.Context, q querier, accountID int64, records ...*string) error {
 	var currency string
 	for _, r := range records {

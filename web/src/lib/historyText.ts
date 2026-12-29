@@ -195,9 +195,13 @@ function same(key: string, a: unknown, b: unknown): boolean {
 // the words for it, and how its value reads.
 type Fields = [key: string, field: string, read: Read][];
 
-/** Each field that differs between two records. The same number in another currency does. */
+/**
+ * Each field that differs between two records. The same number in another currency does,
+ * when both records name theirs.
+ */
 function diff(fields: Fields, before: Rec, after: Rec): FieldChange[] {
-	const moved = !same('currency', before.currency, after.currency);
+	const [was, is] = [before.currency, after.currency];
+	const moved = !!was && !!is && was !== is;
 	const changed = (key: string) =>
 		!same(key, before[key], after[key]) || (moved && key.endsWith('Cents') && isInt(after[key]));
 	return fields

@@ -1777,6 +1777,58 @@ test('a late save of a split transaction leaves the next screen alone', async ({
 	await staysOnIncome(page, saved);
 });
 
+test('a split that ended elsewhere leaves the page', async ({ page }, info) => {
+	const name = await signInNew(page, info, 'Split gone');
+	const today = await todayOf(page.request);
+	const me = await ok<{ person: { id: number } }>(await page.request.get('/api/v1/me'));
+	const group = await ownGroup(page.request, name);
+	const types = await ok<{ id: number }[]>(
+		await page.request.get(`/api/v1/groups/${group.id}/bill-types`)
+	);
+	const loan = await addLoan(page.request, 'Canoe loan', today);
+	const list = await ok<{ id: number; accountId?: number }[]>(
+		await page.request.get('/api/v1/bills')
+	);
+	const id = list.find((b) => b.accountId === loan.id)!.id;
+	const bill = await ok<{ dues: { scheduledOn: string }[] }>(
+		await page.request.get(`/api/v1/bills/${id}`)
+	);
+	const url = `/api/v1/bills/${id}/split`;
+	const split = page.getByRole('region', { name: 'Split' });
+	const message = 'No group splits this bill.';
+	const shownSplit = async () => {
+		await ok(
+			await page.request.put(url, {
+				headers: origin,
+				data: {
+					groupId: group.id,
+					billTypeId: types[0]!.id,
+					payerId: me.person.id,
+					fromOn: bill.dues[0]!.scheduledOn
+				}
+			})
+		);
+		await page.goto(`/bills/${id}`);
+		await expect(split).toBeVisible();
+	};
+
+	await shownSplit();
+	await page.getByRole('button', { name: 'End split' }).click();
+	await ok(await page.request.delete(url, { headers: origin }));
+	const asking = page.getByRole('dialog', { name: 'End this split?' });
+	await asking.getByRole('button', { name: 'End split' }).click();
+	await expect(asking.getByRole('alert')).toHaveText(message);
+	await expect(split).toHaveCount(0);
+
+	await shownSplit();
+	await menuItem(page, 'Paid from');
+	const from = page.getByRole('dialog', { name: 'Paid from' });
+	await ok(await page.request.delete(url, { headers: origin }));
+	await from.getByRole('button', { name: 'Save' }).click();
+	await expect(from.getByText(message)).toBeVisible();
+	await expect(split).toHaveCount(0);
+});
+
 test('Split this bill from a transaction says why it cannot', async ({ page }, info) => {
 	const t = await twoBills(page, info, 'Split why');
 	await page.goto(`/bills/${t.beta.id}?open=split`);

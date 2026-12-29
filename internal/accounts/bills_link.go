@@ -775,11 +775,13 @@ func (s *Service) seesPrivate(ctx context.Context, q querier, actor money.Person
 // dueMatch is how the payments of a private due date compare with it, for one of
 // its links, with what an answer needs. asks says the link is the newest of its
 // due date, later that the bill has a newer one on any due date, and foreign that
-// the due date is in another currency than the bill.
+// the due date, or the account of a payment of it, is in another currency than the
+// bill, which is in currency.
 type dueMatch struct {
 	ExpectedMatch
 	acknowledged, asks, later, repeats, foreign bool
 	answer                                      *string
+	currency                                    string
 	edit                                        bool // the actor can edit the bill
 }
 
@@ -791,7 +793,8 @@ type dueMatch struct {
 func (s *Service) dueMatches(ctx context.Context, q querier, actor money.PersonID, txIDs []int64) (map[int64]dueMatch, error) {
 	type row struct {
 		tx, bill int64
-		currency string // of the due date, "" for the bill's
+		due      string   // the currency of the due date, "" for the bill's
+		paid     []string // those of the accounts its payments are from
 		dueMatch
 	}
 	rows, err := q.Query(ctx, `select l.transaction_id, b.id, l.automatic, l.acknowledged_at is not null, l.amount_answer,
@@ -799,7 +802,9 @@ func (s *Service) dueMatches(ctx context.Context, q querier, actor money.PersonI
 			b.repeat, b.repeat <> 'never' and b.stopped_on is null,
 			not exists (select 1 from bill_links n where n.bill_due_id = d.id and (n.at, n.id) > (l.at, l.id)),
 			exists (select 1 from bill_links n join bill_dues o on o.id = n.bill_due_id where o.bill_id = b.id and (n.at, n.id) > (l.at, l.id)),
-			coalesce(d.currency, '')
+			coalesce(d.currency, ''),
+			array(select distinct a.currency from bill_links x join transactions t on t.id = x.transaction_id join accounts a on a.id = t.account_id
+				where x.bill_due_id = d.id)
 		from bill_links l join bill_dues d on d.id = l.bill_due_id join bills b on b.id = d.bill_id
 		where l.transaction_id = any($1) and d.expected_cents is not null and not `+sharedDue, txIDs)
 	if err != nil {
@@ -809,7 +814,7 @@ func (s *Service) dueMatches(ctx context.Context, q querier, actor money.PersonI
 		var x row
 		var repeat bills.Repeat
 		err := r.Scan(&x.tx, &x.bill, &x.Automatic, &x.acknowledged, &x.answer, &x.Description, &x.ExpectedOn, &x.Expected, &x.Actual,
-			&repeat, &x.repeats, &x.asks, &x.later, &x.currency)
+			&repeat, &x.repeats, &x.asks, &x.later, &x.due, &x.paid)
 		x.Bill = true
 		x.Repeat, x.Difference = repeatOf(repeat), x.Actual-x.Expected
 		return x, err
@@ -839,7 +844,9 @@ func (s *Service) dueMatches(ctx context.Context, q querier, actor money.PersonI
 		if !v.see {
 			continue
 		}
-		x.foreign = dueCurrency(bills.Due{Currency: x.currency}, false, v.currency) != v.currency
+		x.currency = v.currency
+		x.foreign = dueCurrency(bills.Due{Currency: x.due}, false, v.currency) != v.currency ||
+			slices.ContainsFunc(x.paid, func(c string) bool { return c != v.currency })
 		open := x.repeats && !x.later && !x.foreign && x.answer == nil
 		x.State = matchState(x.Actual, x.Expected, x.acknowledged || !x.asks, open)
 		x.edit, x.Undoable = v.edit, v.edit
@@ -856,8 +863,8 @@ func (s *Service) dueMatches(ctx context.Context, q querier, actor money.PersonI
 //
 // Got it on a payment as expected is a ValidationError on "acknowledge", and
 // again does nothing. An amount answer needs Got it, here or earlier, a bill that
-// repeats and is not stopped, its newest payment, a due date in the bill's currency,
-// and no earlier answer: otherwise a ConflictError. AmountChange sets the bill's
+// repeats and is not stopped, its newest payment, a due date and payments in the bill's
+// currency, and no earlier answer: otherwise a ConflictError. AmountChange sets the bill's
 // expected amount to the total of the due date's payments, by the rules of
 // UpdateBill, and AmountKeep leaves it. A transaction that pays no private due date
 // the actor sees is a ConflictError.
@@ -976,8 +983,8 @@ func (s *Service) answerAmount(ctx context.Context, tx pgx.Tx, actor money.Perso
 		return fmt.Errorf("answer the amount of a payment: %w", err)
 	}
 	return record(ctx, tx, acct, &actor, ActionMatchAmount,
-		matchRecord{TransactionID: txID, OwnBillID: &b.ID, Amount: &was},
-		matchRecord{TransactionID: txID, OwnBillID: &b.ID, Answer: stored, Amount: &is})
+		matchRecord{TransactionID: txID, OwnBillID: &b.ID, Amount: &was, Currency: m.currency},
+		matchRecord{TransactionID: txID, OwnBillID: &b.ID, Answer: stored, Amount: &is, Currency: m.currency})
 }
 
 // paidPrivately returns the bill whose private due date a transaction pays, or 0.

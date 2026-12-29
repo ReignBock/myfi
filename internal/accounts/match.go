@@ -314,12 +314,13 @@ type MatchUpdate struct {
 
 // matchRecord is what the match.* history actions record. TransactionID is
 // the matched transaction; OwnBillID the bill an amount answer is about. Answer
-// is "changed" or "kept", Amount the expected amount.
+// is "changed" or "kept", and Amount the bill's expected amount, in its Currency.
 type matchRecord struct {
 	TransactionID int64        `json:"transactionId"`
 	OwnBillID     *int64       `json:"ownBillId,omitempty"`
 	Answer        string       `json:"answer,omitempty"`
 	Amount        *money.Cents `json:"amountCents,omitempty"`
+	Currency      string       `json:"currency,omitempty"`
 }
 
 // UpdateMatch records a person's answers to the match on txID. For a payment of a

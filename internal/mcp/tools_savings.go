@@ -253,7 +253,8 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Change a savings account's rate or interest",
 		InputSchema: saveSavingsSchema,
-		Description: "Changes a savings account (account_id from overview). action set_rate sets the rate from " +
+		Description: "Changes the rate and interest of savings accounts, and hides warnings about savings. set_rate, remove_rate, " +
+			"set_interest_pick, clear_interest_pick and dismiss_rate_warning need account_id, from overview. action set_rate sets the rate from " +
 			"from_on: rate is the APY in percent, such as \"4.10\"; a row on the same date is replaced, and a " +
 			"future date is allowed. action remove_rate removes the row from from_on. action set_interest_pick " +
 			"picks the bank's interest payment on a synced account (transaction_id from list_transactions): " +
