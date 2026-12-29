@@ -163,7 +163,7 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill,
 		if !ok || !keep(x.split, portions) {
 			continue
 		}
-		bt, err := loadBillTypeIn(ctx, tx, x.split.GroupID, x.split.BillTypeID)
+		bt, err := s.loadBillTypeIn(ctx, tx, x.split.GroupID, x.split.BillTypeID)
 		if err != nil {
 			return nil, err
 		}

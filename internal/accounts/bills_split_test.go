@@ -1560,7 +1560,8 @@ func TestViewsNamePeople(t *testing.T) {
 }
 
 // TestBillTypeUseCount: a type counts each split a person made once. A bill's
-// entries add nothing, and a deleted bill takes its split with it.
+// entries add nothing, and a deleted bill takes its split with it. A split with no
+// entries left, which makes none, does not count.
 func TestBillTypeUseCount(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
@@ -1580,4 +1581,18 @@ func TestBillTypeUseCount(t *testing.T) {
 	uses(2)
 	f.check(f.svc.DeleteBill(f.ctx, f.jordan, *once.BillID))
 	uses(1)
+	// Only a deleted entry is left of a bill due once.
+	gone := f.oneTime(f.jordan, accounts.BillInput{Name: "Repair", Expected: 5000, FirstOn: day("2026-11-20")}, sp)
+	uses(2)
+	f.exec(`update split_entries set deleted_at = now() where id = $1`, gone.ID)
+	uses(1)
+	// A split that ended counts for what it left: the paid month.
+	power := f.scalar(`select id from bills where expected_cents = 9000`)
+	f.exec(`update bill_dues set actual_cents = 9000 where bill_id = $1 and scheduled_on = '2026-09-20'`, power)
+	f.exec(`update split_entries e set actual_cents = 9000 from bill_dues d where d.id = e.bill_due_id and d.bill_id = $1 and d.scheduled_on = '2026-09-20'`, power)
+	_, err := f.svc.EndBillSplit(f.ctx, f.casey, power)
+	f.check(err)
+	uses(1)
+	f.exec(`update split_entries set deleted_at = now() where deleted_at is null`)
+	uses(0)
 }

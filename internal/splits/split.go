@@ -271,9 +271,9 @@ func (s *Service) setSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	}
 	var bt BillType
 	if cur != nil && cur.BillTypeID == in.BillTypeID {
-		bt, err = loadBillTypeIn(ctx, tx, in.GroupID, in.BillTypeID)
+		bt, err = s.loadBillTypeIn(ctx, tx, in.GroupID, in.BillTypeID)
 	} else {
-		bt, err = billTypeFor(ctx, tx, in.GroupID, in.BillTypeID)
+		bt, err = s.billTypeFor(ctx, tx, in.GroupID, in.BillTypeID)
 	}
 	if err != nil {
 		return Split{}, err

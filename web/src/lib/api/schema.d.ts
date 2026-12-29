@@ -2272,7 +2272,7 @@ export interface components {
             portions: components["schemas"]["Portion"][];
             archived: boolean;
             /**
-             * @description How many splits a person gave this type. The split of a bill counts once, however often the bill repeats, and so does each transaction split alone.
+             * @description How many splits a person gave this type. The split of a bill counts once, however often the bill repeats, and so does each transaction split alone. One that has no entries left, and makes none, does not count.
              * @example 3
              */
             useCount: number;

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -17,7 +18,8 @@ import (
 // BillType is a kind of bill with default percentages that a new bill
 // copies. Portions are ordered by person ID. UseCount is how often a
 // person chose the type for a split: each split of a bill counts once, however often
-// the bill repeats, and so does each transaction split alone. An archived type is
+// the bill repeats, and so does each transaction split alone. One that has no entries
+// left, and makes none, does not count. An archived type is
 // read-only.
 type BillType struct {
 	ID, GroupID int64
@@ -34,7 +36,7 @@ func (s *Service) ListBillTypes(ctx context.Context, actor money.PersonID, group
 	var out []BillType
 	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
 		var err error
-		out, err = listBillTypes(ctx, tx, groupID)
+		out, err = s.listBillTypes(ctx, tx, groupID)
 		return err
 	})
 	return out, err
@@ -67,7 +69,7 @@ func (s *Service) CreateBillType(ctx context.Context, actor money.PersonID, grou
 		if err := insertPortions(ctx, tx, id, p); err != nil {
 			return err
 		}
-		bt, err = loadBillType(ctx, tx, id)
+		bt, err = s.loadBillType(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -85,7 +87,7 @@ func (s *Service) CreateBillType(ctx context.Context, actor money.PersonID, grou
 func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, groupID, id int64, name string, p []money.Portion) (BillType, error) {
 	var bt BillType
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
-		cur, err := loadBillTypeIn(ctx, tx, groupID, id)
+		cur, err := s.loadBillTypeIn(ctx, tx, groupID, id)
 		if err != nil {
 			return err
 		}
@@ -114,7 +116,7 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 		if err := s.followPortions(ctx, tx, id, cur.Portions, p); err != nil {
 			return err
 		}
-		bt, err = loadBillType(ctx, tx, id)
+		bt, err = s.loadBillType(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -160,7 +162,7 @@ func (s *Service) followPortions(ctx context.Context, tx pgx.Tx, billTypeID int6
 // is ErrNotFound.
 func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, groupID, id int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
-		bt, err := loadBillTypeIn(ctx, tx, groupID, id)
+		bt, err := s.loadBillTypeIn(ctx, tx, groupID, id)
 		if err != nil {
 			return err
 		}
@@ -246,11 +248,20 @@ func insertPortions(ctx context.Context, tx pgx.Tx, id int64, p []money.Portion)
 	return nil
 }
 
-const billTypeSelect = `
+// billTypeSelect returns the SQL that selects bill types on the day today. The split of a
+// bill counts while it has entries to make, or an entry that is not deleted. A later split
+// of the bill has those of its due dates.
+func billTypeSelect(today time.Time) string {
+	return `
 	select bt.id, bt.group_id, bt.name, bt.archived_at is not null,
-		(select count(*) from bill_splits sp where sp.bill_type_id = bt.id)
+		(select count(*) from bill_splits sp join bills b on b.id = sp.bill_id
+			where sp.bill_type_id = bt.id and (sp.ended_on is null and ` + owesEntries(today) + `
+				or exists (select 1 from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null and e.group_id = sp.group_id
+					where d.bill_id = b.id and sp.from_on <= d.scheduled_on and not exists (select 1 from bill_splits o
+						where o.bill_id = b.id and o.id > sp.id and o.from_on <= d.scheduled_on))))
 			+ (select count(*) from split_entries e where e.bill_type_id = bt.id and e.deleted_at is null and e.bill_due_id is null)
 	from bill_types bt`
+}
 
 func scanBillType(row pgx.CollectableRow) (BillType, error) {
 	var bt BillType
@@ -260,8 +271,8 @@ func scanBillType(row pgx.CollectableRow) (BillType, error) {
 
 // loadBillTypeIn loads a bill type that must belong to the group, else
 // ErrNotFound.
-func loadBillTypeIn(ctx context.Context, q querier, groupID, id int64) (BillType, error) {
-	bt, err := loadBillType(ctx, q, id)
+func (s *Service) loadBillTypeIn(ctx context.Context, q querier, groupID, id int64) (BillType, error) {
+	bt, err := s.loadBillType(ctx, q, id)
 	if err != nil {
 		return BillType{}, err
 	}
@@ -271,8 +282,8 @@ func loadBillTypeIn(ctx context.Context, q querier, groupID, id int64) (BillType
 	return bt, nil
 }
 
-func loadBillType(ctx context.Context, q querier, id int64) (BillType, error) {
-	rows, err := q.Query(ctx, billTypeSelect+` where bt.id = $1`, id)
+func (s *Service) loadBillType(ctx context.Context, q querier, id int64) (BillType, error) {
+	rows, err := q.Query(ctx, billTypeSelect(s.today())+` where bt.id = $1`, id)
 	if err != nil {
 		return BillType{}, fmt.Errorf("load bill type %d: %w", id, err)
 	}
@@ -289,8 +300,8 @@ func loadBillType(ctx context.Context, q querier, id int64) (BillType, error) {
 	return bt, nil
 }
 
-func listBillTypes(ctx context.Context, q querier, groupID int64) ([]BillType, error) {
-	rows, err := q.Query(ctx, billTypeSelect+` where bt.group_id = $1
+func (s *Service) listBillTypes(ctx context.Context, q querier, groupID int64) ([]BillType, error) {
+	rows, err := q.Query(ctx, billTypeSelect(s.today())+` where bt.group_id = $1
 		order by bt.archived_at is not null, 5 desc, bt.name, bt.id`, groupID)
 	if err != nil {
 		return nil, fmt.Errorf("list bill types: %w", err)

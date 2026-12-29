@@ -66,7 +66,7 @@ type EntryInput struct {
 // The type must be an active type of the group, and the payer a member. The caller
 // has called LockGroupForLink, and links the transaction.
 func (s *Service) CreateEntry(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, in EntryInput) (Entry, error) {
-	bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
+	bt, err := s.billTypeFor(ctx, tx, groupID, in.BillTypeID)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -137,9 +137,9 @@ func (s *Service) ChangeEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 	if in.BillTypeID != nil && (in.TypePortions || *in.BillTypeID != cur.BillTypeID) {
 		var bt BillType
 		if *in.BillTypeID == cur.BillTypeID {
-			bt, err = loadBillTypeIn(ctx, tx, groupID, cur.BillTypeID)
+			bt, err = s.loadBillTypeIn(ctx, tx, groupID, cur.BillTypeID)
 		} else {
-			bt, err = billTypeFor(ctx, tx, groupID, *in.BillTypeID)
+			bt, err = s.billTypeFor(ctx, tx, groupID, *in.BillTypeID)
 		}
 		if err != nil {
 			return Entry{}, err
@@ -266,8 +266,8 @@ func CheckName(name string) (string, error) {
 
 // billTypeFor loads a bill type an entry may take: an active type of the
 // group. Anything else is a ValidationError on "billTypeId".
-func billTypeFor(ctx context.Context, tx pgx.Tx, groupID, id int64) (BillType, error) {
-	bt, err := loadBillTypeIn(ctx, tx, groupID, id)
+func (s *Service) billTypeFor(ctx context.Context, tx pgx.Tx, groupID, id int64) (BillType, error) {
+	bt, err := s.loadBillTypeIn(ctx, tx, groupID, id)
 	if errors.Is(err, ErrNotFound) || err == nil && bt.Archived {
 		return BillType{}, &ValidationError{Field: "billTypeId", Message: "Choose an active bill type of the group."}
 	}
