@@ -672,8 +672,8 @@ func followOnly(ctx context.Context, tx pgx.Tx, e Entry) error {
 // amounts and comment. A new date moves the entry to the first unsettled month
 // on or after it. payer, when set, becomes the entry's payer and must be a
 // member of the group, else a ConflictError. The entry remembers who it was before the
-// first one, and without payer gets them back once its due date has no payment left. An entry in a settled month never
-// changes: a ConflictError. A due date with no entry, or a deleted one, has
+// first one, and without payer gets them back as payerBack says. An entry in a settled
+// month never changes: a ConflictError. A due date with no entry, or a deleted one, has
 // nothing to bring in line, and an entry already in line stays as it is. actor
 // is nil when no person made the change.
 func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, dueID int64, payer *money.PersonID) error {
@@ -722,14 +722,18 @@ func rememberPayer(ctx context.Context, tx pgx.Tx, id int64, payer *money.Person
 }
 
 // payerBack returns who the payer of an entry was before its due date had payments, once
-// it has none any more, and forgets it. It is nil when there is none, or when they have
-// left the group since.
+// it has none any more, and forgets it. On a bill that a person entered, the amount must
+// be gone too: one that stays after an unlink is what that payer paid. It is nil when
+// there is nobody to give back, or when they have left the group since.
 func payerBack(ctx context.Context, tx pgx.Tx, id int64) (*money.PersonID, error) {
 	var before int64
 	var member bool
 	err := tx.QueryRow(ctx, `update split_entries e set payer_before_id = null from split_entries was
 		where e.id = $1 and was.id = e.id and e.payer_before_id is not null
 		  and not exists (select 1 from payment_links l where l.bill_due_id = e.bill_due_id and l.counted_cents > 0)
+		  and not exists (select 1 from bill_links l where l.bill_due_id = e.bill_due_id)
+		  and exists (select 1 from bill_dues d join bills b on b.id = d.bill_id
+			where d.id = e.bill_due_id and (b.account_id is not null or d.actual_cents is null))
 		returning was.payer_before_id,
 			exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = was.payer_before_id)`, id).Scan(&before, &member)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !member {

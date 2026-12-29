@@ -194,7 +194,8 @@ func checkLinkedTotal(total money.Cents) error {
 // actual amount is the total of the links' amounts, turned positive. With
 // none, the actual amount stays as it was and can be typed again. payer,
 // when set, becomes the entry's payer and must be a member of the group:
-// otherwise a ConflictError. The revision goes up, because the entry's links
+// otherwise a ConflictError. The entry remembers who it was before, for
+// SyncEntry. The revision goes up, because the entry's links
 // changed. A changed entry is recorded in the history, and so is one that
 // lost its last link.
 func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, entryID int64, payer *money.PersonID) (Entry, error) {
@@ -226,6 +227,11 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 			return Entry{}, err
 		}
 		v.payer = *payer
+		if *payer != cur.Payer {
+			if err := rememberPayer(ctx, tx, entryID, &cur.Payer); err != nil {
+				return Entry{}, err
+			}
+		}
 	}
 	// Losing its last link changes the entry even when its amount and payer
 	// stay: the amount can be typed again.

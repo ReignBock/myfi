@@ -1012,6 +1012,90 @@ func TestCorrectedSplitPaymentToMoneyIn(t *testing.T) {
 	}
 }
 
+// TestCorrectedPaymentGivesThePayerBack: the first payment makes its account's owner the
+// payer. Once a correction or a person takes the amount away too, the entry has the
+// payer from before again.
+func TestCorrectedPaymentGivesThePayerBack(t *testing.T) {
+	setup := func(t *testing.T, in accounts.BillInput) (f *linkFixture, bill, tx int64, correct func(tx int64, amount money.Cents)) {
+		f = newLinkFixture(t)
+		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
+		in.Expected = 4000
+		bill = f.addBill(f.jordan, in).ID
+		f.split(f.jordan, bill, f.halves("2026-11-14"))
+		tx = f.tx(joint, "2026-11-14", -4000, "PHONE CO")
+		f.linkDue(f.casey, tx, bill, "2026-11-14")
+		f.wantEntries(bill, "2026-11-14 4000/4000 Casey")
+		f.wantNet(2026, 11, -2000, 2000)
+		return f, bill, tx, func(tx int64, amount money.Cents) {
+			t.Helper()
+			f.exec(`update transactions set amount_cents = $2 where id = $1`, tx, int64(amount))
+			f.check(f.svc.FollowAmounts(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, joint)))
+		}
+	}
+	const unpaid, closed = "2026-11-14 4000/- Jordan", "2026-11-14 4000/4000 Jordan"
+	another := accounts.DueInput{Closed: ptr(true)}
+	for name, in := range map[string]accounts.BillInput{"monthly": phone("2026-11-14"), "once": plumber("2026-11-14")} {
+		t.Run(name, func(t *testing.T) {
+			f, bill, tx, correct := setup(t, in)
+			correct(tx, 100)
+			f.wantEntries(bill, unpaid)
+			h, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 50)
+			f.check(err)
+			if e := h.Entries[0]; e.Actor != nil || e.Kind != splits.KindBillUpdated || rec(t, e.Before, "payerId") != float64(f.casey) ||
+				rec(t, e.After, "payerId") != float64(f.jordan) || rec(t, e.After, "actualCents") != nil {
+				t.Fatalf("history = %s > %s by %v", e.Before, e.After, e.Actor)
+			}
+			f.must(f.changeDue(f.jordan, bill, "2026-11-14", another))
+			f.wantEntries(bill, closed)
+			f.wantNet(2026, 11, 2000, -2000)
+		})
+	}
+	t.Run("one of two payments", func(t *testing.T) {
+		f, bill, tx, correct := setup(t, phone("2026-11-14"))
+		second := f.tx(f.scalar(`select account_id from transactions where id = $1`, tx), "2026-11-15", -1000, "PHONE CO")
+		f.linkDue(f.casey, second, bill, "2026-11-14")
+		correct(tx, 100)
+		f.wantEntries(bill, "2026-11-14 4000/1000 Casey")
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Comment: ptr("Late")}))
+		f.wantEntries(bill, "2026-11-14 4000/1000 Casey")
+		correct(second, 100)
+		f.wantEntries(bill, unpaid)
+	})
+	t.Run("a payer someone typed", func(t *testing.T) {
+		f, bill, tx, correct := setup(t, phone("2026-11-14"))
+		f.check(f.svc.Unlink(f.ctx, f.casey, tx))
+		f.wantEntries(bill, "2026-11-14 4000/4000 Casey")
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Comment: ptr("Cash")}))
+		f.wantEntries(bill, "2026-11-14 4000/4000 Casey")
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Split: splits.EntryChange{Payer: &f.jordan}}))
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}}))
+		f.linkDue(f.casey, tx, bill, "2026-11-14")
+		correct(tx, 100)
+		f.wantEntries(bill, "2026-11-14 4000/- Casey")
+	})
+	t.Run("unlinked, then not paid", func(t *testing.T) {
+		f, bill, tx, _ := setup(t, phone("2026-11-14"))
+		f.check(f.svc.Unlink(f.ctx, f.casey, tx))
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{ClearActual: ptr(true)}))
+		f.wantEntries(bill, unpaid)
+	})
+	t.Run("paid before the split", func(t *testing.T) {
+		f := newLinkFixture(t)
+		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
+		f.share(joint, f.jordan, accounts.RightsEdit)
+		bill := f.addBill(f.jordan, phone("2026-11-14")).ID
+		tx := f.tx(joint, "2026-11-14", -6500, "PHONE CO")
+		f.linkDue(f.jordan, tx, bill, "2026-11-14")
+		f.split(f.jordan, bill, f.halves("2026-11-14"))
+		f.wantEntries(bill, "2026-11-14 6500/6500 Casey")
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Comment: ptr("Late")}))
+		f.wantEntries(bill, "2026-11-14 6500/6500 Casey")
+		f.exec(`update transactions set amount_cents = 0 where id = $1`, tx)
+		f.check(f.svc.FollowAmounts(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, joint)))
+		f.wantEntries(bill, "2026-11-14 6500/- Jordan")
+	})
+}
+
 // TestCorrectedSplitPaymentKeeps: a settled entry never changes, and an amount that a
 // person typed stays.
 func TestCorrectedSplitPaymentKeeps(t *testing.T) {
