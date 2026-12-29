@@ -554,7 +554,7 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 	follow := func(from int64) error {
 		return f.svc.FollowPayments(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, from))
 	}
-	settled := 0
+	var settled []months.Month
 	for range 14 {
 		n := r.Intn(12)
 		if n < 5 || len(ps) == 0 {
@@ -583,18 +583,19 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			amount := amounts[r.Intn(len(amounts))]
 			f.exec(`update transactions set amount_cents = $2 where id = $1`, p.tx, -int64(amount))
 			try(p, fmt.Sprint("correct to ", amount), func() error { return follow(p.from) })
-		case n == 10 && settled < len(toSettle):
-			m := toSettle[settled]
+		case n == 10 && len(settled) < len(toSettle):
+			m := toSettle[len(settled)]
 			if _, err := f.sp.SettleMonth(f.ctx, f.jordan, f.group, m, f.month(m.Year, m.Month).Version); err == nil {
-				settled++
+				settled = append(settled, m)
 				log = append(log, fmt.Sprint("settle ", m))
 			}
 			kept = inSettled()
-		case n == 11 && settled > 0:
-			settled--
-			_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, toSettle[settled])
+		case n == 11 && len(settled) > 0:
+			m := settled[len(settled)-1]
+			settled = settled[:len(settled)-1]
+			_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, m)
 			f.check(err)
-			log = append(log, fmt.Sprint("open ", toSettle[settled]))
+			log = append(log, fmt.Sprint("open ", m))
 			kept = inSettled()
 			f.check(errors.Join(follow(f.everyday), follow(joint))) // what waited for it
 		}
