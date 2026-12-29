@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/accounts"
@@ -325,6 +326,127 @@ func TestOtherSideLinkedByHand(t *testing.T) {
 		}
 		if d := f.dueOn(f.dueFor(f.jordan, loan), "2026-12-15"); d.Paid != mortgagePayment {
 			t.Fatalf("due = %+v", d)
+		}
+	})
+}
+
+// TestTypedPaymentFindsItsRecord: a payment typed on the loan from Everyday and the
+// bank's record of it count once within 7 days, whichever was linked first, and again
+// after an unlink. Of several, the nearest is the one.
+func TestTypedPaymentFindsItsRecord(t *testing.T) {
+	const half, owed money.Cents = 92500, 25000000
+	setup := func(t *testing.T) (f *linkFixture, loan, bill int64, typed func(on string) accounts.Transaction) {
+		f = newLinkFixture(t)
+		loan, bill = f.splitHomeLoan()
+		f.today("2026-12-14")
+		return f, loan, bill, func(on string) accounts.Transaction {
+			f.t.Helper()
+			out, err := f.svc.AddEntryBetween(f.ctx, f.jordan, loan, f.everyday, accounts.EntryInput{PostedOn: day(on), Amount: half, Description: "To the lender"})
+			f.check(err)
+			return out
+		}
+	}
+	once := func(f *linkFixture, loan, bill int64) {
+		f.t.Helper()
+		f.wantOnePayment(loan, bill, half)
+		if got := f.account(f.jordan, loan).Balance; got != half-owed {
+			f.t.Fatalf("balance = %d, want %d", got, half-owed)
+		}
+		want := []payRow{{Kind: accounts.PayBill, On: "2026-12-15", Name: "Mortgage", Amount: half, Share: half, Expected: true}}
+		if got := payRows(f.panelDay(f.financeDay(f.jordan, ""), f.jordan).ToPay); !slices.Equal(got, want) {
+			f.t.Fatalf("Finance day = %+v, want %+v", got, want)
+		}
+	}
+	t.Run("typed last", func(t *testing.T) {
+		for _, on := range []string{"2026-12-03", "2026-12-06", "2026-12-14"} {
+			f, loan, bill, typed := setup(t)
+			f.pay(loan, "2026-12-10", half)
+			typed(on)
+			once(f, loan, bill)
+		}
+	})
+	t.Run("typed last, too many days apart", func(t *testing.T) {
+		f, loan, _, typed := setup(t)
+		f.pay(loan, "2026-12-10", half)
+		typed("2026-12-02")
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Fatalf("%d transfer pairs, want 0", n)
+		}
+	})
+	t.Run("typed last, on the loan alone", func(t *testing.T) {
+		f, loan, _, _ := setup(t)
+		f.pay(loan, "2026-12-10", half)
+		f.entry(loan, "2026-12-06", half, "Typed")
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Fatalf("%d transfer pairs, want 0", n)
+		}
+	})
+	t.Run("the nearest of two", func(t *testing.T) {
+		f, loan, bill, typed := setup(t)
+		f.pay(loan, "2026-12-06", half)
+		near := f.pay(loan, "2026-12-10", half)
+		e := typed("2026-12-09")
+		if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, near, e.ID); n != 1 {
+			t.Fatal("the typed payment is not with the nearest one")
+		}
+		_, dues := f.readBill(f.jordan, bill)
+		if d := dues[0]; d.Status != accounts.BillPaid || len(d.Links) != 2 {
+			t.Fatalf("the bill = %+v", d)
+		}
+		if d := f.dueOn(f.dueFor(f.jordan, loan), "2026-12-15"); d.Paid != 2*half {
+			t.Fatalf("due = %+v", d)
+		}
+		if got := f.account(f.jordan, loan).Balance; got != 2*half-owed {
+			t.Fatalf("balance = %d, want %d", got, 2*half-owed)
+		}
+		if n := f.count(`transactions where source = 'expected'`); n != 0 {
+			t.Fatalf("%d expected transactions, want 0", n)
+		}
+	})
+	t.Run("unlinked and linked again", func(t *testing.T) {
+		f, loan, bill, typed := setup(t)
+		typed("2026-12-09")
+		tx := f.pay(loan, "2026-12-13", half)
+		once(f, loan, bill)
+		for range 2 {
+			f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil))
+			once(f, loan, bill)
+		}
+	})
+	t.Run("linked again with a corrected amount", func(t *testing.T) {
+		f, loan, bill, typed := setup(t)
+		e := typed("2026-12-09")
+		tx := f.pay(loan, "2026-12-13", half)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+		f.exec(`update transactions set amount_cents = -92750 where id = $1`, tx)
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil))
+		f.wantOnePayment(loan, bill, 92750)
+		if got := f.scalar(`select amount_cents from transactions where id = $1`, e.ID); got != 92750 {
+			t.Fatalf("the typed side is %d", got)
+		}
+	})
+	t.Run("the nearest of two typed ones, linked again", func(t *testing.T) {
+		f, loan, _, typed := setup(t)
+		first, second := typed("2026-12-04"), typed("2026-12-09")
+		a, b := f.pay(loan, "2026-12-03", half), f.pay(loan, "2026-12-11", half)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, a))
+		f.check(f.svc.Unlink(f.ctx, f.jordan, b))
+		for _, p := range [][2]int64{{b, second.ID}, {a, first.ID}} {
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, p[0], loan, nil))
+			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, p[0], p[1]); n != 1 {
+				t.Fatalf("payment %d is not with %d", p[0], p[1])
+			}
+		}
+	})
+	t.Run("from another account, linked again", func(t *testing.T) {
+		f, loan, _, typed := setup(t)
+		typed("2026-12-09")
+		f.check(f.svc.Unlink(f.ctx, f.jordan, f.pay(loan, "2026-12-13", half)))
+		other := f.tx(f.syncedAccount(f.jordan, accounts.KindChecking, "Joint"), "2026-12-13", -half, "HOME LENDER")
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, other, loan, nil))
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Fatal("two payments became one")
 		}
 	})
 }

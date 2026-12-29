@@ -300,21 +300,26 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 
 // pairLinkedPayment pairs a manually added payment into a manual card, loan or
 // promotion with the payment linked to that account, as LinkPayment does the
-// other way round: exactly one linked payment that counts for its amount, posted at
-// most 3 days apart and in no transfer pair. The account then counts the
-// payment once, whichever is entered first. The pair takes the payment link's
-// automatic flag. It needs edit rights on the payment's account; without them
-// the entry stays unpaired. from is the account the payment is from, 0 for any. It
-// reports whether it paired.
+// other way round: one that counts for its amount and is in no transfer pair. from is
+// the account the person says it is from: then it is the nearest one from there, posted
+// at most expectedDays apart. With 0 for none it is the only one from any account,
+// at most transferDays apart. The account then counts the payment once, whichever is
+// entered first. The pair takes the payment link's automatic flag. It needs edit rights
+// on the payment's account; without them the entry stays unpaired. It reports whether
+// it paired.
 func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction, from int64) (bool, error) {
 	type match struct {
 		id, acct  int64
 		automatic bool
 	}
+	days := transferDays
+	if from != 0 {
+		days = expectedDays
+	}
 	rows, err := tx.Query(ctx, `select t.id, t.account_id, pl.automatic from payment_links pl join transactions t on t.id = pl.transaction_id
 		where pl.target_account_id = $1 and pl.counted_cents = $2 and abs(t.posted_on - $3::date) <= $4 and $5::bigint in (0, t.account_id)
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		order by t.id limit 2`, in.AccountID, int64(in.Amount), in.PostedOn, transferDays, from)
+		order by abs(t.posted_on - $3::date), t.id limit 2`, in.AccountID, int64(in.Amount), in.PostedOn, days, from)
 	if err != nil {
 		return false, fmt.Errorf("find the linked payment: %w", err)
 	}
@@ -326,7 +331,7 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 	if err != nil {
 		return false, fmt.Errorf("find the linked payment: %w", err)
 	}
-	if len(found) != 1 {
+	if len(found) == 0 || len(found) > 1 && from == 0 {
 		return false, nil
 	}
 	m := found[0]

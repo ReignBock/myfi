@@ -611,8 +611,8 @@ func countsFor(ctx context.Context, q querier, t Transaction, src, target linkAc
 }
 
 // pairIncoming pairs the payment t of the account acct with the money in it makes
-// on the target account. That is the nearest one typed there that expects its other side
-// on acct, else the one transaction that can be it. counted is what arrived. A payment
+// on the target account. That is the nearest one typed there whose other side is on acct
+// (otherSideOn), else the one transaction that can be it. counted is what arrived. A payment
 // that a person links is also the other side of the only typed one within 1% of it,
 // which gets its amount.
 func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, acct int64, manual bool, targetAccountID int64, counted money.Cents, automatic bool) error {
@@ -622,14 +622,12 @@ func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transa
 	if manual {
 		source = SourceManual
 	}
-	rows, err := tx.Query(ctx, `select t.id, e.id is not null from transactions t left join transactions e on e.other_side_id = t.id
-		where t.account_id = $1 and t.amount_cents = $2 and t.source = $5 and not t.pending
-		  and (e.id is null and abs(t.posted_on - $3::date) <= $4 or e.account_id = $6 and abs(e.posted_on - $3::date) <= $7)
-		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		  and not exists (select 1 from bill_links b where b.transaction_id = t.id)
-		  and not exists (select 1 from payment_links pl where pl.transaction_id = t.id)
-		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
-		order by e.id is null, abs(e.posted_on - $3::date), t.id limit 2`, targetAccountID, int64(counted), t.PostedOn, transferDays, source, acct, expectedDays)
+	rows, err := tx.Query(ctx, `select t.id, w.day is not null from transactions t left join lateral `+otherSideOn+` w on true
+		where t.account_id = $1 and t.amount_cents = $3 and t.source = $6 and not t.pending
+		  and (abs(w.day - $4::date) <= $7 or w.day is null and abs(t.posted_on - $4::date) <= $5
+			and not exists (select 1 from transactions e where e.other_side_id = t.id))
+		  and `+noLinks+`
+		order by w.day is null, abs(w.day - $4::date), t.id limit 2`, targetAccountID, acct, int64(counted), t.PostedOn, transferDays, source, expectedDays)
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
 	}

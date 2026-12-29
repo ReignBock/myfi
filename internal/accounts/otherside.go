@@ -111,17 +111,26 @@ func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 // link to match the two.
 const nearBP money.BasisPoints = 100
 
-// nearlyWaits returns the manually added transaction on the target account that expects
-// its other side on t's account, at most expectedDays from t and within nearBP of its
+// otherSideOn selects the day that the other side of the manually added transaction t is
+// due on the account $2: that of its expected side, or its own when the two were a
+// transfer before that a person or a bank undid. It selects nothing for another account.
+const otherSideOn = `(select e.posted_on as day from transactions e where e.other_side_id = t.id and e.account_id = $2
+	union all select t.posted_on where t.source = 'manual'
+		and not exists (select 1 from transactions e where e.other_side_id = t.id)
+		and exists (select 1 from account_history h join transactions o on o.id = (h.before->>'transactionId')::bigint
+			where h.account_id = t.account_id and h.action = 'unlink' and h.before->>'kind' = 'transfer'
+			  and (h.before->>'inTransactionId')::bigint = t.id and o.account_id = $2))`
+
+// nearlyWaits returns the manually added transaction on the target account whose other
+// side is on t's account (otherSideOn), at most expectedDays from t and within nearBP of its
 // amount. nil means none or several, or two currencies.
 func nearlyWaits(ctx context.Context, tx pgx.Tx, t Transaction, targetAccountID int64) (*Transaction, error) {
 	if one, err := sameCurrency(ctx, tx, t.AccountID, targetAccountID); err != nil || !one {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions h where h.account_id = $1
-		and exists (select 1 from transactions e where e.other_side_id = h.id and e.account_id = $2 and abs(e.posted_on - $3::date) <= $4)
-		and not exists (select 1 from transfer_pairs p where h.id in (p.out_transaction_id, p.in_transaction_id))
-		order by h.id for update`, targetAccountID, t.AccountID, t.PostedOn, expectedDays)
+	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions t where t.account_id = $1
+		and exists (select 1 from `+otherSideOn+` w where abs(w.day - $3::date) <= $4)
+		and `+noLinks+` order by t.id for update`, targetAccountID, t.AccountID, t.PostedOn, expectedDays)
 	if err != nil {
 		return nil, fmt.Errorf("list what waits for the other side: %w", err)
 	}
