@@ -414,9 +414,8 @@ func TestSharedEndOfLoan(t *testing.T) {
 	promo := func(due int, end string) accounts.Details {
 		return accounts.Details{DueDay: due, PaymentCents: cents(10000), PromoEndOn: ptr(day(end)), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
 	}
-	loan := func(payment money.Cents) accounts.Details {
-		return accounts.Details{DueDay: 16, RateBP: 600, PaymentCents: &payment, TermMonths: ptr(360)}
-	}
+	monthly := accounts.Details{DueDay: 25, RateBP: 600, PaymentCents: cents(60000), TermMonths: ptr(360)}
+	interest := []string{"2026-11-25 40000/40000 Jordan", "2026-12-25 500/500 Jordan"}
 	both := []string{"2026-11-16 10000/10000 Jordan", "2026-11-28 90000/90000 Jordan"}
 	payoff := func(amount string) []string { return []string{"2026-11-28 " + amount + "/" + amount + " Jordan"} }
 	for name, c := range map[string]struct {
@@ -442,12 +441,10 @@ func TestSharedEndOfLoan(t *testing.T) {
 			"day 16, owes 0, day 18, details 1, day 20, pay 1000 2026-11-17", payoff("100000")},
 		"the split made again after a part": {accounts.KindPromotion, promo(10, "2026-11-30"), "2026-11-28",
 			"day 17, owes 700, day 19, again 28, day 27, pay 300 2026-11-17, pay 700, owes 0", payoff("100000")},
-		"two extra payments, weeks late": {accounts.KindLoan, loan(40000), "2026-11-16",
-			"day 16, owes 600, dec 12, dec 16, owes 200, dec 17, owes 0, dec 28, pay 400 2026-11-16, pay 400 2026-12-16, pay 200 2026-12-17, dec 35",
-			[]string{"2026-11-16 40000/40000 Jordan", "2026-12-16 40000/40000 Jordan", "2027-01-16 20000/20000 Jordan"}},
-		"the last payment linked first, weeks late": {accounts.KindLoan, loan(40000), "2026-11-16",
-			"day 16, owes 600, dec 12, dec 16, owes 200, dec 17, owes 0, dec 28, pay 200 2026-12-17, pay 400 2026-11-16, pay 400 2026-12-16, dec 35",
-			[]string{"2026-11-16 40000/40000 Jordan", "2026-12-16 40000/40000 Jordan", "2027-01-16 20000/20000 Jordan"}},
+		"interest paid a month later, linked together": {accounts.KindLoan, monthly, "2026-11-25",
+			"day 16, owes 400, day 24, day 26, owes 5, dec 14, dec 25, dec 26, owes 0, pay 400 2026-11-26, pay 5 2026-12-26", interest},
+		"interest paid a month later, linked weeks late": {accounts.KindLoan, monthly, "2026-11-25",
+			"day 16, owes 400, day 24, day 26, owes 5, dec 14, dec 25, dec 26, owes 0, dec 38, pay 400 2026-11-26, pay 5 2026-12-26", interest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newCorrectionFixture(t)

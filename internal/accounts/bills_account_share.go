@@ -25,7 +25,7 @@ const shareWait = 7
 type shareAmount struct {
 	amount    money.Cents  // 0 when nothing is due
 	highest   *money.Cents // the most it can be, nil to work the amount out anew: see shareFacts.most
-	highestOn *time.Time   // the day highest was worked out: see early
+	highestOn *time.Time   // the day highest is from: see early
 	unraised  *money.Cents // the amount before a payment raised it, until the balance confirms the raise
 	owed      *money.Cents // what the account owed when it was last worked out, nil to compare anew
 	// The first day the result was lower than the amount, and the first day it was
@@ -135,7 +135,7 @@ func (a shareAmount) raise(to money.Cents) shareAmount {
 }
 
 // early returns what the payments links pay that are dated before the most the due date
-// can be was worked out: the balance could have them already then, with nothing linked.
+// can be is from: the balance could have them already then, with nothing linked.
 func (a shareAmount) early(links []paymentLink) money.Cents {
 	var n money.Cents
 	for _, l := range links {
@@ -279,21 +279,17 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		}
 		comes := result(private+taken, linked)
 		now := shareAmount{owed: &owed}
-		// A hidden one is worked out anew until its payments count, and shows at once.
-		hidden := k >= 0 && row.hidden() && row.links == 0
 		switch {
-		case k < 0 || hidden && today.Before(startOf(d.DueOn, days, det)):
-			now.amount = max(0, comes)
-			if known && owed <= 0 {
-				now.amount = d.Amount // its payment came first: the finance day still had it
+		case k < 0:
+			now.amount, now.highestOn = max(0, comes), &today
+			if known && owed <= 0 { // its payment came first: the finance day still had it
+				start := startOf(d.DueOn, days, det)
+				now.amount, now.highestOn = d.Amount, &start
 			}
 			highest := max(now.amount, result(0, linked))
-			now.highest, now.highestOn = &highest, &today
+			now.highest = &highest
 		case row.Closed:
 			now = row.share
-		case hidden && comes > 0:
-			now = row.share
-			now.owed, now.amount, now.higherOn, now.lowerOn = &owed, comes, nil, nil
 		default:
 			var overpaid money.Cents
 			if i == newest && known {

@@ -363,7 +363,7 @@ func TestSharedTwoPayers(t *testing.T) {
 	amounts := []money.Cents{10000, 85000, 100000, mortgagePayment}
 	for seed := range int64(30) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
-			r := rand.New(rand.NewSource(seed))
+			r := rand.New(rand.NewSource(seed)) //nolint:gosec // the same orders on every run
 			f := newLinkFixture(t)
 			loan, bill := f.autumnLoan()
 			f.share(loan, f.casey, accounts.RightsEdit)
