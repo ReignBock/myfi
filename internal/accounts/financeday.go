@@ -728,7 +728,7 @@ func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 
 // toPay lists panel i's step 3: amounts due that belong to the finance day and
 // older ones still overdue; the bills that land in the panel from On to the day
-// before Next, and older ones still owing (placedBill.owing); and money-out
+// before Next, and older ones not paid yet (placedBill.paid); and money-out
 // expected transactions in that time plus those overdue; and matches and paid
 // private bills whose expected date is in that time, plus older ones still
 // different or waiting on their offer. Handled amounts due are left out. Everything listed and not
@@ -766,11 +766,11 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 			day, _ := financeday.For(pl.Date, b.days)
 			before, coming = !day.After(b.fd.On), day.Equal(b.fd.On)
 		}
-		owing := b.owing(pl) && before && (earlier || coming)
-		if !owing && (pl.anon || !pl.linked || !coming) {
+		owing := !pl.paid() && before && (earlier || coming)
+		if !owing && (pl.anon || !pl.paid() || !coming) {
 			continue
 		}
-		item := PayItem{Kind: PayBill, On: pl.Date, Name: LabelSplitBill, Amount: pl.pays, Covered: pl.linked,
+		item := PayItem{Kind: PayBill, On: pl.Date, Name: LabelSplitBill, Amount: pl.pays, Covered: pl.paid(),
 			Overdue: pl.Actual == nil && pl.Date.Before(b.today), Expected: pl.Actual == nil, RefKind: pl.kind, RefID: pl.ref()}
 		if !pl.anon {
 			item.Name = pl.Payee

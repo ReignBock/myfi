@@ -15,7 +15,7 @@ import (
 //
 // Pay counts while it is expected (expectedPayOf): what arrived is in today's
 // cash, and pay up to payLateDays days late comes in today. A bill counts only
-// while the panel still owes it (placedBill.owing): an owing bill dated
+// until it is paid (placedBill.paid): an unpaid bill dated
 // before today, overdue, comes off today. Amounts due count what is still
 // unpaid; loan and promotion payments go on at each later due date from their
 // details, never more than is owed when the balance is known. A loan's payment
@@ -139,7 +139,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		}
 	}
 	for _, pl := range b.bills {
-		if pl.panel != i || pl.pays <= 0 || !b.owing(pl) || pl.Date.After(b.end) {
+		if pl.panel != i || pl.pays <= 0 || pl.paid() || pl.Date.After(b.end) {
 			continue
 		}
 		label := pl.Payee

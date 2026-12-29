@@ -81,18 +81,10 @@ func (pl placedBill) shown() splits.Entry {
 	return e
 }
 
-// owing reports whether the panel still owes the bill: nothing is linked to it,
-// and it is dated on or after the finance day, or it has no actual amount yet.
-// A bill with an actual amount dated before the finance day is taken to be in
-// today's cash; the finance day before it listed it. On the upcoming finance
-// day the current one decides: what is dated after it is not in today's cash
-// yet.
-func (b *dayBuilder) owing(pl placedBill) bool {
-	from := b.fd.On
-	if from.After(b.current) {
-		from = b.current
-	}
-	return !pl.linked && (!pl.Date.Before(from) || pl.Actual == nil)
+// paid reports whether the bill is paid: it has a payment, or a person marked it
+// paid with a typed amount or Paid another way. The panel owes any other bill.
+func (pl placedBill) paid() bool {
+	return pl.linked || pl.Actual != nil
 }
 
 // pickedBills returns the bills for which the payer of a split, running or

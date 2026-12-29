@@ -15,9 +15,10 @@ import (
 )
 
 // BillType is a kind of bill with default percentages that a new bill
-// copies. Portions are ordered by person ID. UseCount is the number of bills
-// of this type that are not deleted and do not come from a bill that repeats,
-// so it counts the types people choose. An archived type is read-only.
+// copies. Portions are ordered by person ID. UseCount is how often a
+// person chose the type for a split: each split of a bill counts once, however often
+// the bill repeats, and so does each transaction split alone. An archived type is
+// read-only.
 type BillType struct {
 	ID, GroupID int64
 	Name        string
@@ -247,8 +248,8 @@ func insertPortions(ctx context.Context, tx pgx.Tx, id int64, p []money.Portion)
 
 const billTypeSelect = `
 	select bt.id, bt.group_id, bt.name, bt.archived_at is not null,
-		(select count(*) from split_entries e where e.bill_type_id = bt.id and e.deleted_at is null and not exists (
-			select 1 from bill_dues d join bills b on b.id = d.bill_id where d.id = e.bill_due_id and b.repeat <> 'never'))
+		(select count(*) from bill_splits sp where sp.bill_type_id = bt.id)
+			+ (select count(*) from split_entries e where e.bill_type_id = bt.id and e.deleted_at is null and e.bill_due_id is null)
 	from bill_types bt`
 
 func scanBillType(row pgx.CollectableRow) (BillType, error) {

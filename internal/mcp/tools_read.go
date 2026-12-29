@@ -421,7 +421,7 @@ type billTypeOut struct {
 	Name     string       `json:"name"`
 	Portions []portionOut `json:"portions" jsonschema:"the default split of a new bill of this type"`
 	Archived bool         `json:"archived"`
-	UseCount int          `json:"use_count" jsonschema:"how many bills use this type"`
+	UseCount int          `json:"use_count" jsonschema:"how many splits use this type; the split of a bill that repeats counts once"`
 }
 
 type getGroupIn struct {

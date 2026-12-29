@@ -544,7 +544,7 @@ func TestKeptEntryStaysOnItsPanel(t *testing.T) {
 	onJoint := func(when string) {
 		t.Helper()
 		fd := f.financeDay(f.jordan, "")
-		want := []payRow{{Kind: accounts.PayBill, On: "2026-12-21", Name: "City Utilities", Amount: 14000, Share: 8400}}
+		want := []payRow{{Kind: accounts.PayBill, On: "2026-12-21", Name: "City Utilities", Amount: 14000, Share: 8400, Covered: true}}
 		if got := payRows(f.panelDay(fd, f.jordan, f.riley).ToPay); !slices.Equal(got, want) {
 			t.Fatalf("%s: the joint panel = %+v, want %+v", when, got, want)
 		}
@@ -552,10 +552,9 @@ func TestKeptEntryStaysOnItsPanel(t *testing.T) {
 			t.Fatalf("%s: Jordan's own panel = %+v", when, payRows(got))
 		}
 		agree(t, fd)
-		// Riley is outside the group.
-		want = []payRow{{Kind: accounts.PayBill, On: "2026-12-21", Name: accounts.LabelSplitBill, Amount: 14000}}
-		if got := payRows(f.panelDay(f.financeDay(f.riley, ""), f.jordan, f.riley).ToPay); !slices.Equal(got, want) {
-			t.Fatalf("%s: Riley's = %+v, want %+v", when, got, want)
+		// Riley is outside the group, and sees one only while it is to pay.
+		if got := payRows(f.panelDay(f.financeDay(f.riley, ""), f.jordan, f.riley).ToPay); len(got) != 0 {
+			t.Fatalf("%s: Riley's = %+v", when, got)
 		}
 	}
 	onJoint("while it is split")
@@ -608,7 +607,8 @@ func (f *linkFixture) billMoney(bill int64, whole money.Cents, members ...money.
 }
 
 // TestUnlinkedBillCountsOnce: a payment moves a due date from the look-ahead to
-// Bills, and an unlink moves it back, with the transaction as spending.
+// Bills. An unlink moves a private one back, with the transaction as spending. A split
+// one keeps its amount and stays paid.
 func TestUnlinkedBillCountsOnce(t *testing.T) {
 	for name, c := range map[string]struct {
 		share         bool
@@ -636,9 +636,54 @@ func TestUnlinkedBillCountsOnce(t *testing.T) {
 				t.Fatalf("paid = %+v, want %+v", got, paid)
 			}
 			f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
-			if got := f.billMoney(b.ID, 13840, f.jordan, f.riley); got != open {
-				t.Fatalf("after the unlink = %+v, want %+v", got, open)
+			undone := open
+			if c.share {
+				undone = paid
+				undone.Spending = 13840
 			}
+			if got := f.billMoney(b.ID, 13840, f.jordan, f.riley); got != undone {
+				t.Fatalf("after the unlink = %+v, want %+v", got, undone)
+			}
+		})
+	}
+}
+
+// TestBillPaidByHandIsCovered: a due date that a person marked paid, with a typed
+// amount or Paid another way, is covered and takes nothing off the cash any more.
+// Its share still counts under Bills. Undone, it is owed once again.
+func TestBillPaidByHandIsCovered(t *testing.T) {
+	for name, c := range map[string]struct {
+		pay, undo accounts.DueInput
+		amount    money.Cents
+	}{
+		"typed amount":     {accounts.DueInput{Actual: ptr[money.Cents](13000)}, accounts.DueInput{ClearActual: ptr(true)}, 13000},
+		"Paid another way": {accounts.DueInput{Closed: ptr(true)}, accounts.DueInput{Closed: ptr(false)}, 13840},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			joint := f.jointDay()
+			b := f.addBill(f.jordan, f.shared(f.paidFrom(utilities("2026-12-21"), joint)))
+			// The panel's cash on the next finance day, and what is safe to spend.
+			cash := func() [2]money.Cents {
+				t.Helper()
+				p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.riley)
+				return [2]money.Cents{pointAt(t, p.LookAhead.Points, "2027-01-01").Balance, p.After.Balance}
+			}
+			open := billMoney{Items: 1, Ahead: -13840, Bills: 8304, PaysWhole: true}
+			check := func(when string, whole money.Cents, want billMoney, left money.Cents) {
+				t.Helper()
+				if got := f.billMoney(b.ID, whole, f.jordan, f.riley); got != want {
+					t.Fatalf("%s = %+v, want %+v", when, got, want)
+				}
+				if got := cash(); got != [2]money.Cents{left, left} {
+					t.Fatalf("%s, the cash = %v, want %d", when, got, left)
+				}
+			}
+			check("unpaid", 13840, open, 100000-13840)
+			f.must(f.changeDue(f.jordan, b.ID, "2026-12-21", c.pay))
+			check("paid", c.amount, billMoney{Items: 1, Bills: c.amount * 6 / 10, Covered: true, PaysWhole: true}, 100000)
+			f.must(f.changeDue(f.jordan, b.ID, "2026-12-21", c.undo))
+			check("undone", 13840, open, 100000-13840)
 		})
 	}
 }

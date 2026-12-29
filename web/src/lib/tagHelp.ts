@@ -23,7 +23,7 @@ const byWord: Record<string, string> = {
 	'Not paid yet':
 		'No payment counts toward this amount. One counts once its transaction is linked.',
 	'Part paid': 'The payments linked so far. The rest of the amount is still to pay.',
-	Covered: 'The payments linked to this amount add up to all of it.',
+	Covered: 'This is paid in full, by linked payments or as marked on its bill.',
 	AI: 'An AI app connected to myFi made this change for the person named.',
 	'Access removed': 'This person is signed out and cannot sign in. Their bills and history stay.'
 };
@@ -58,7 +58,7 @@ const byLink: Record<components['schemas']['LinkSummary']['kind'], string> = {
 	transfer: 'This transaction and one on another account are the same money, moved between them.',
 	expected:
 		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.',
-	pay: 'This deposit is pay you set up on the finance day screen. It counts toward the finance day of its pay date.'
+	pay: 'This deposit is pay you set up on Income. It counts toward the finance day of its pay date.'
 };
 
 /** The tip for a link's kind tag. */

@@ -46,6 +46,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - An entry's actual amount is the sum of its linked transactions. For a loan or promotion it is at most the amount due, and the rest is not shared.
 - An entry of a loan or promotion counts toward settling once its due date is paid in full or handled.
 - What one person's payments pay of a split loan never falls because of what another person links, unlinks or has corrected. A payment that is not needed counts for nobody.
+- On Finance day a bill is covered once it is paid: by a transaction, a typed amount or Paid another way. Then it does not come off the look-ahead (`TestBillPaidByHandIsCovered`).
 - A settled entry keeps its amount and its links. A bank's correction reaches it when the month is reopened.
 - An amount and its currency are one value. A number never moves to another currency. Only US dollars can be split, and a transaction links to a bill only in the bill's currency.
 - The same payment typed and reported by the bank counts once. The two pair when they are within 1% (`money.Within`) and nothing else fits as well.

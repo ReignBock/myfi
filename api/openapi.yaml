@@ -1044,7 +1044,7 @@ paths:
       summary: Remove an account
       description: >-
         Removes the account from myFi, with its transactions, balances,
-        shares, details and history. Transactions linked to shared bills or
+        shares, details and history. Transactions linked to split bills or
         as payments stay on those as a record: date, amount, description and
         the account's name. Only the owner can remove it.
       tags:
@@ -5068,8 +5068,9 @@ components:
         useCount:
           type: integer
           description: >-
-            How many bills of this type have not been deleted and do not come
-            from a bill that repeats.
+            How many splits a person gave this type. The split of a bill counts
+            once, however often the bill repeats, and so does each transaction
+            split alone.
           example: 3
     BillTypeInput:
       type: object
@@ -9998,7 +9999,9 @@ components:
           $ref: "#/components/schemas/ExpectedMatch"
         covered:
           type: boolean
-          description: Paid in full, a transaction is linked to the bill, or matched.
+          description: >-
+            Paid in full, matched, or a bill that is paid: it has a transaction,
+            a typed actual amount, or the mark Paid another way.
         overdue:
           type: boolean
           description: The date passed and it is neither covered nor marked paid another way.

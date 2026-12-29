@@ -1523,3 +1523,25 @@ func TestViewsNamePeople(t *testing.T) {
 		t.Errorf("a bill of one's own names %+v", v.People)
 	}
 }
+
+// TestBillTypeUseCount: a type counts each split a person made once. A bill's
+// entries add nothing, and a deleted bill takes its split with it.
+func TestBillTypeUseCount(t *testing.T) {
+	f := newLinkFixture(t)
+	uses := func(want int) {
+		t.Helper()
+		list, err := f.sp.ListBillTypes(f.ctx, f.jordan, f.group)
+		f.check(err)
+		if i := slices.IndexFunc(list, func(bt splits.BillType) bool { return bt.ID == f.electric }); list[i].UseCount != want {
+			t.Fatalf("use count = %d, want %d", list[i].UseCount, want)
+		}
+	}
+	sp := splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan}
+	uses(0)
+	f.monthly(f.jordan, "Power", 9000, "2026-09-20", sp)
+	uses(1)
+	once := f.oneTime(f.jordan, accounts.BillInput{Name: "Repair", Expected: 5000, FirstOn: day("2026-11-20")}, sp)
+	uses(2)
+	f.check(f.svc.DeleteBill(f.ctx, f.jordan, *once.BillID))
+	uses(1)
+}

@@ -118,7 +118,8 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	deleted := f.bill(g.ID, rent.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	f.exec(`update split_entries set deleted_at = now() where id = $1`, deleted)
 	f.bill(g.ID, power.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
-	// Entries of a bill that repeats do not count: Rent would lead with them.
+	// The split of a bill that repeats counts once, not for each month: Rent would
+	// lead with its entries.
 	rentPlan := f.repeating(g.ID, rent.ID, "Landlord", jordan, "2026-09-01")
 	if _, err := f.svc.GenerateDue(f.ctx); err != nil {
 		t.Fatal(err)
@@ -141,12 +142,12 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	for _, bt := range list {
 		got = append(got, bt.Name)
 	}
-	// Water has 2 uses, Power 1, Rent 0 (its own bill is deleted and its
-	// bills that repeat do not count), then archived Cable.
+	// Water has 2 uses, Power 1, Rent 1 (the bill that repeats; the other is
+	// deleted), then archived Cable.
 	if want := []string{"Water", "Power", "Rent", "Cable"}; !slices.Equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
-	if !list[3].Archived || list[3].UseCount != 3 || list[0].Archived || list[2].UseCount != 0 {
+	if !list[3].Archived || list[3].UseCount != 3 || list[0].Archived || list[2].UseCount != 1 {
 		t.Fatalf("list = %+v", list)
 	}
 	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, old.ID, "Cable TV", halves(jordan, casey))
