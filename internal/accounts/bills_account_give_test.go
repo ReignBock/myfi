@@ -511,8 +511,10 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			"an entry has another payer": `split_entries e join bill_dues d on d.id = e.bill_due_id left join payment_links l on l.bill_due_id = d.id
 				left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
 				where d.bill_id = $1 and e.deleted_at is null and e.payer_id <> coalesce(a.owner_id, (select owner_id from bills where id = $1))`,
+			"a group shares more than was paid": `split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1 and e.deleted_at is null
+				and e.actual_cents > (select coalesce(sum(counted_cents), 0) from payment_links l where l.bill_due_id = d.id)`,
 		} {
-			if n := f.count(sql, bill); n != 0 && !ends {
+			if n := f.count(sql, bill); n != 0 {
 				t.Fatalf("%s\nlog %s\nstate %q", fault, strings.Join(log, "\n    "), out)
 			}
 		}
@@ -547,7 +549,7 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			where l.target_account_id = $1 and a.owner_id = $2`, loan, int64(p.who)) == 0 {
 			// One person's payments start over by date: they can move to an older due
 			// date, and one can be more than is due.
-			if now := paidBy(p.who); len(now) < len(paid) && !ends {
+			if now := paidBy(p.who); len(now) < len(paid) {
 				t.Fatalf("paid in full: %q, before %q\nlog %s", now, paid, strings.Join(log, "\n    "))
 			}
 			return
@@ -613,7 +615,6 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			f.check(err)
 			log = append(log, fmt.Sprint("open ", m))
 			kept = inSettled()
-			f.check(errors.Join(follow(f.everyday), follow(joint))) // what waited for it
 		}
 	}
 	for _, p := range ps {
