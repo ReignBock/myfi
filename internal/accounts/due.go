@@ -81,8 +81,8 @@ type Due struct {
 	shared bool
 	dueID  int64
 	share  *shareAmount
-	// counted are the parts of payments that Paid is made of, for a due date that
-	// nobody shares.
+	// counted are the parts of payments that Paid is made of. For a due date that a
+	// group shares it has only those on their way.
 	counted []countedPayment
 }
 

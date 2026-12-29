@@ -270,6 +270,8 @@ type splitDue struct {
 	raised   bool // a payment gives it a higher amount again
 	listed   bool // the account has it among its amounts due
 	payoff   bool
+	onWay    []countedPayment // typed on the account, and yet to be linked
+	paying   bool             // paid in full with those
 	given    []accountPayment // its payments, as accountPlan gives them out
 }
 
@@ -362,6 +364,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 	for k := range stored {
 		d := &stored[k]
 		it, has := of[k]
+		d.onWay, d.paying = it.counted, it.Covered
 		d.listed, d.payoff = has, it.Payoff || payoff != nil && d.ScheduledOn.Equal(*payoff)
 		if !d.covered || d.settled {
 			continue
@@ -398,7 +401,8 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 			p.privateStarts = append(p.privateStarts, startOf(it.DueOn, days, p.det))
 			continue
 		}
-		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.Amount, Closed: it.Handled}, covered: true, listed: true, payoff: it.Payoff}
+		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.Amount, Closed: it.Handled}, covered: true, listed: true, payoff: it.Payoff,
+			onWay: it.counted, paying: it.Covered}
 		if it.share != nil {
 			d.share = *it.share
 		}
@@ -907,7 +911,7 @@ func (s *Service) followSplit(ctx context.Context, accountID int64) (int, error)
 // first: every one so far, and the next. A private bill has them by the viewer's
 // finance days, and one with the running split sp by its payer's. It checks no
 // rights: the caller leaves out what the viewer may not see, and fills in entries
-// and the links of the stored ones.
+// and the linked payments of the stored ones. These have only those on their way.
 func (s *Service) accountDues(ctx context.Context, q querier, viewer money.PersonID, b bills.Bill, sp *splits.Split) ([]BillDue, error) {
 	if sp != nil {
 		viewer = sp.Payer
@@ -921,7 +925,11 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	if err != nil {
 		return nil, err
 	}
-	paid, err := countedLinks(ctx, q, *b.AccountID, p.private)
+	items := slices.Clone(p.private)
+	for _, d := range p.dues {
+		items = append(items, Due{counted: d.onWay})
+	}
+	paid, err := countedLinks(ctx, q, *b.AccountID, items)
 	if err != nil {
 		return nil, err
 	}
@@ -938,10 +946,15 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 		}
 		out = append(out, x)
 	}
-	for _, d := range p.dues {
-		if !d.gone {
-			out = append(out, BillDue{Due: d.Due, Status: statusOf(d.Due, false, today), Payoff: d.payoff, listed: d.listed})
+	for i, d := range p.dues {
+		if d.gone {
+			continue
 		}
+		if d.paying && d.Actual == nil {
+			// Paid for the person, as DueFor has it. The entry waits for the bank.
+			d.Actual = d.Expected
+		}
+		out = append(out, BillDue{Due: d.Due, Status: statusOf(d.Due, false, today), Links: paid[len(p.private)+i], Payoff: d.payoff, listed: d.listed})
 	}
 	slices.SortStableFunc(out, func(a, b BillDue) int { return cmp.Or(a.On.Compare(b.On), a.ScheduledOn.Compare(b.ScheduledOn)) })
 	if sp == nil {

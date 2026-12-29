@@ -589,7 +589,7 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 	}
 	for i := range dues {
 		if dues[i].ID != 0 {
-			dues[i].Links = links[dues[i].ID]
+			dues[i].Links = append(links[dues[i].ID], dues[i].Links...)
 		}
 		dues[i].Can.Handle = have.atLeast(RightsEdit) && s.canHandle(terms, dues[i])
 		if v.Expected == nil && (dues[i].Status == BillOverdue || dues[i].Status == BillNotPaid) {

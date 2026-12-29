@@ -118,9 +118,32 @@ func TestSharedPaymentOnItsWay(t *testing.T) {
 	if rows := payRows(p.ToPay); slices.ContainsFunc(rows, func(r payRow) bool { return r.Kind == accounts.PayBill && !r.Covered }) {
 		t.Fatalf("to pay = %+v", rows)
 	}
+	// The bill lists it too, for everyone in the group, on the due date it goes to.
+	bill := f.billOf(loan)
+	for _, who := range []money.PersonID{f.jordan, f.casey} {
+		_, dues := f.readBill(who, bill)
+		d := dues[slices.IndexFunc(dues, func(d accounts.BillDue) bool { return d.On.Equal(day("2026-12-15")) })]
+		if len(d.Links) != 1 || d.Links[0].Amount != -mortgagePayment || d.Links[0].Description != "Payment" || d.Status != accounts.BillPaid || d.Left != 0 || d.Can.Handle {
+			t.Errorf("%d sees %+v", who, d)
+		}
+	}
+	f.wantEntries(bill, "2026-12-15 185000/- Jordan")
 	f.today("2026-12-16")
 	if got := f.billAlerts(f.jordan); len(got) != 0 {
 		t.Fatalf("alerts = %+v", got)
+	}
+}
+
+// TestSharedPartOnItsWay: a part on its way leaves the rest to pay, and is listed after
+// a payment that is linked.
+func TestSharedPartOnItsWay(t *testing.T) {
+	f := newLinkFixture(t)
+	loan, bill := f.splitHomeLoan()
+	f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, loan, f.everyday, accounts.EntryInput{PostedOn: day("2026-12-09"), Amount: 60000, Description: "On its way"}))
+	f.pay(loan, "2026-12-10", 100000)
+	_, dues := f.readBill(f.jordan, bill)
+	if d := dues[0]; len(d.Links) != 2 || d.Links[0].Amount != -100000 || d.Links[1].Amount != -60000 || d.Status != accounts.BillNotPaid || d.Left != 25000 {
+		t.Fatalf("due = %+v", d)
 	}
 }
 
