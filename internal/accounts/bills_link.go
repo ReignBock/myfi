@@ -345,10 +345,11 @@ func (s *Service) openAgain(ctx context.Context, tx pgx.Tx, p payable, total *mo
 	return s.makeEntry(ctx, tx, p.bill, p.split, d)
 }
 
-// followAmounts brings the payments of due dates from a connection's accounts in line
-// with the amounts the bank gives now, but for those of settled months. It looks for
-// every payment that differs, not only those of the last sync, so it also finishes
-// what an earlier run did not. A failure for one does not stop the others.
+// followAmounts brings the payments of due dates from a connection's accounts, and the
+// transactions split alone there, in line with the amounts the bank gives now, but for
+// those of settled months. It looks for every one that differs, not only those of the
+// last sync, so it also finishes what an earlier run did not. A failure for one does not
+// stop the others.
 func (s *Service) followAmounts(ctx context.Context, connID int64) error {
 	if s.splits == nil {
 		return nil
@@ -389,7 +390,85 @@ func (s *Service) followAmounts(ctx context.Context, connID int64) error {
 			s.matchBill(ctx, p.bill)
 		}
 	}
+	return errors.Join(append(errs, s.followAlone(ctx, connID))...)
+}
+
+// followAlone is followAmounts for the transactions split alone.
+func (s *Service) followAlone(ctx context.Context, connID int64) error {
+	type part struct{ Tx, Acct, Group, Entry int64 }
+	rows, err := s.db.Query(ctx, `select t.id, t.account_id, e.group_id, e.id
+		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+		join split_entries e on e.id = l.entry_id
+		where a.connection_id = $1 and a.removed_at is null and t.amount_cents <> l.snap_amount_cents and e.deleted_at is null
+		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
+		order by t.id`, connID)
+	if err != nil {
+		return fmt.Errorf("list corrected split transactions: %w", err)
+	}
+	ps, err := pgx.CollectRows(rows, pgx.RowToStructByPos[part])
+	if err != nil {
+		return fmt.Errorf("list corrected split transactions: %w", err)
+	}
+	var errs []error
+	for _, p := range ps {
+		unlinked := false
+		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			var err error
+			unlinked, err = s.followEntry(ctx, tx, p.Tx, p.Acct, p.Group, p.Entry)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("transaction %d: %w", p.Tx, err))
+		} else if unlinked {
+			// As after Unlink.
+			s.suggestQuietly(ctx, p.Tx)
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// followEntry gives the entry of a transaction split alone the amount that the
+// transaction has now. The percentages stay, and so does an amount that a person typed.
+// A transaction that is no longer money out is not split any more, and it reports true.
+func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group, entry int64) (bool, error) {
+	e, open, err := s.splits.LockOpenEntry(ctx, tx, group, entry)
+	if err != nil || !open {
+		return false, err
+	}
+	if err := lockAccount(ctx, tx, acct); err != nil {
+		return false, err
+	}
+	var amount, was, others int64
+	var automatic bool
+	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic, x.total, x.others from bill_links l join transactions t on t.id = l.transaction_id
+		cross join lateral (select -sum(o.snap_amount_cents)::bigint total, count(*) - 1 others from bill_links o where o.entry_id = l.entry_id) x
+		where t.id = $1 and l.entry_id = $2 and t.amount_cents <> l.snap_amount_cents`, txID, entry).Scan(&amount, &automatic, &was, &others)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read a corrected split transaction: %w", err)
+	}
+	unlink := amount >= 0
+	if unlink {
+		_, err = tx.Exec(ctx, `delete from bill_links where transaction_id = $1`, txID)
+	} else {
+		_, err = tx.Exec(ctx, `update bill_links set snap_amount_cents = $2 where transaction_id = $1`, txID, amount)
+	}
+	if err != nil {
+		return false, fmt.Errorf("correct a split transaction: %w", err)
+	}
+	switch typed := e.Actual != nil && int64(*e.Actual) != was; {
+	case typed:
+	case unlink && others == 0:
+		err = s.splits.RemoveEntry(ctx, tx, nil, group, entry)
+	default:
+		err = s.splits.FollowTransactions(ctx, tx, e)
+	}
+	if err != nil || !unlink {
+		return false, err
+	}
+	return true, record(ctx, tx, acct, nil, ActionUnlink, linkRecord{Kind: linkBill, TransactionID: txID, Automatic: automatic, GroupID: &group, BillID: &entry}, nil)
 }
 
 // followAmountsQuietly runs followAmounts and logs a failure: the next sync tries

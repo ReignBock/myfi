@@ -1134,6 +1134,93 @@ func TestCorrectedSplitPaymentKeeps(t *testing.T) {
 	})
 }
 
+// aloneCorrection is a correctionFixture with a dinner of $60 at the bank that Jordan
+// split alone, in halves with Casey.
+func aloneCorrection(t *testing.T) (f *correctionFixture, tx int64, correct func(money.Cents)) {
+	t.Helper()
+	f = newCorrectionFixture(t)
+	dinner := func(amount money.Cents) simplefin.Transaction {
+		return simplefin.Transaction{ID: "d1", Posted: start.Add(9 * time.Hour), Amount: amount, Description: "THAI PALACE"}
+	}
+	f.bank.AddTransaction("a1", dinner(-6000))
+	f.syncAgain()
+	tx = f.scalar(`select id from transactions where simplefin_id = 'd1'`)
+	in := f.halves("2026-01-01")
+	in.Portions = []money.Portion{{Person: f.jordan, BP: 2500}, {Person: f.casey, BP: 7500}}
+	f.splitTx(f.jordan, tx, in)
+	f.wantNet(2026, 11, 4500, -4500)
+	return f, tx, func(to money.Cents) {
+		f.t.Helper()
+		f.bank.RemoveTransaction("a1", "d1")
+		f.bank.AddTransaction("a1", dinner(to))
+		f.syncAgain()
+	}
+}
+
+// TestCorrectedTransactionSplitAlone: the entry of a transaction split alone has the
+// amount that the bank gives now, with the same percentages.
+func TestCorrectedTransactionSplitAlone(t *testing.T) {
+	amount := `select coalesce(max(actual_cents), 0) from split_entries where deleted_at is null and bill_due_id is null`
+	t.Run("another amount", func(t *testing.T) {
+		f, _, correct := aloneCorrection(t)
+		correct(-6500)
+		if got := f.scalar(amount); got != 6500 {
+			t.Fatalf("the entry has %d", got)
+		}
+		f.wantNet(2026, 11, 4875, -4875)
+		h, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 50)
+		f.check(err)
+		if last := h.Entries[0]; last.Actor != nil || last.Kind != splits.KindBillUpdated || rec(t, last.Before, "actualCents") != 6000.0 || rec(t, last.After, "actualCents") != 6500.0 {
+			t.Fatalf("history = %+v", last)
+		}
+		f.syncAgain()
+		again, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 50)
+		f.check(err)
+		if len(again.Entries) != len(h.Entries) {
+			t.Fatal("a sync with the same amount changed the entry")
+		}
+	})
+	t.Run("no longer money out", func(t *testing.T) {
+		for _, to := range []money.Cents{0, 6000} {
+			f, tx, correct := aloneCorrection(t)
+			correct(to)
+			if n := f.count(`split_entries where deleted_at is null and bill_due_id is null`); n != 0 || f.count(`bill_links where transaction_id = $1`, tx) != 0 {
+				t.Fatalf("%d: %d entries", to, n)
+			}
+			f.wantNet(2026, 11, 0, 0)
+			h := f.history(f.acct)
+			if last := h[len(h)-1]; last.Action != accounts.ActionUnlink || last.ActorID != nil || rec(t, last.Before, "transactionId") != float64(tx) {
+				t.Fatalf("history = %+v", last)
+			}
+		}
+	})
+	t.Run("a settled month", func(t *testing.T) {
+		f, _, correct := aloneCorrection(t)
+		f.moveTo("2026-12-02")
+		f.settleMonth(2026, time.November)
+		correct(-6500)
+		if got := f.scalar(amount); got != 6000 {
+			t.Fatalf("the settled entry has %d", got)
+		}
+		_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
+		f.check(err)
+		f.syncAgain()
+		if got := f.scalar(amount); got != 6500 {
+			t.Fatalf("the month is open again: %d", got)
+		}
+	})
+	t.Run("a typed amount", func(t *testing.T) {
+		f, _, correct := aloneCorrection(t)
+		f.exec(`update split_entries set actual_cents = 7000 where bill_due_id is null`)
+		for _, to := range []money.Cents{-6500, -6800} {
+			correct(to)
+			if got := f.scalar(amount); got != 7000 {
+				t.Fatalf("the typed amount is %d", got)
+			}
+		}
+	})
+}
+
 // TestCorrectionFinishedByTheNextSync: a correction that failed after the account
 // was stored is made by the next sync, though the bank sends nothing new.
 func TestCorrectionFinishedByTheNextSync(t *testing.T) {

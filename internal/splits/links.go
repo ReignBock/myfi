@@ -3,6 +3,7 @@ package splits
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -130,6 +131,20 @@ func (s *Service) LockEntryForLink(ctx context.Context, tx pgx.Tx, actor money.P
 	return e, err
 }
 
+// LockOpenEntry is LockEntryForLink for a change that myFi makes by itself. It
+// reports false for an entry that is gone or in a settled month.
+func (s *Service) LockOpenEntry(ctx context.Context, tx pgx.Tx, groupID, entryID int64) (Entry, bool, error) {
+	if err := lockGroup(ctx, tx, groupID); err != nil {
+		return Entry{}, false, err
+	}
+	e, _, err := s.editableEntry(ctx, tx, groupID, entryID)
+	var conflict *ConflictError
+	if errors.Is(err, ErrNotFound) || errors.As(err, &conflict) {
+		return Entry{}, false, nil
+	}
+	return e, err == nil, err
+}
+
 // LinkedToDue returns what the transactions linked to a due date give its entry
 // in the group: the owner of their accounts as its payer, and their total as its
 // amount. Both are nil without a link, and the owner is once the accounts are
@@ -236,6 +251,22 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 	// Losing its last link changes the entry even when its amount and payer
 	// stay: the amount can be typed again.
 	return s.updateEntry(ctx, tx, &actor, cur, v, n == 0)
+}
+
+// FollowTransactions gives cur, an entry that LockOpenEntry returned, the total of the
+// transactions split alone in it. The history names no person.
+func (s *Service) FollowTransactions(ctx context.Context, tx pgx.Tx, cur Entry) error {
+	_, total, err := linkedTotal(ctx, tx, cur.ID)
+	if err != nil {
+		return err
+	}
+	if err := checkLinkedTotal(total); err != nil {
+		return err
+	}
+	v := valuesOf(cur)
+	v.actual = &total
+	_, err = s.updateEntry(ctx, tx, nil, cur, v, false)
+	return err
 }
 
 // linkRows are the transactions that pay due dates and split transactions, as
