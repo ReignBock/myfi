@@ -14,6 +14,7 @@ import {
 	mergeBillForm,
 	mergeSums,
 	moneyUnit,
+	commentsShared,
 	newSplit,
 	offersAmount,
 	overdueTotal,
@@ -543,6 +544,21 @@ describe('split form', () => {
 			],
 			fromOn: '2027-01-21'
 		});
+	});
+
+	it('says that the group will see comments', () => {
+		const dues = [
+			due('2026-12-15', 100, { comment: 'Late fee' }),
+			due('2026-11-15', 100),
+			due('2026-10-15', 100, { comment: 'Two months' })
+		];
+		expect(commentsShared(dues, '2026-10-15')).toBe(
+			'The group will see the comments on 2 due dates.'
+		);
+		expect(commentsShared(dues, '2026-11-15')).toMatch(
+			/^The group will see the comment on .*15.*\.$/
+		);
+		expect(commentsShared(dues, '2026-12-16')).toBeUndefined();
 	});
 
 	it('shows the split a bill has, with its own percentages', () => {

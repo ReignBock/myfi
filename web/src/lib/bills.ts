@@ -250,6 +250,15 @@ export function newSplit(
 	};
 }
 
+/** What a new split from the due date fromOn on tells the group of the comments there. */
+export function commentsShared(dues: BillDue[], fromOn: string): string | undefined {
+	const on = dues.filter((d) => d.comment && d.scheduledOn >= fromOn);
+	if (on.length === 0) return undefined;
+	return on.length === 1
+		? `The group will see the comment on ${formatDate(on[0]!.dueOn)}.`
+		: `The group will see the comments on ${on.length} due dates.`;
+}
+
 /** The split form for the split a bill has. */
 export function splitFormOf(
 	s: BillSplit,

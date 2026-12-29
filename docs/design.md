@@ -74,7 +74,7 @@ Success means the family uses it. When a family member wants a change, the owner
 **Who sees and changes a bill**
 
 - A bill that is not split belongs to its owner. People who can see its Paid from account see it, and people who can edit that account can change it.
-- Members of the group see a split bill from the first due date that the group shares: its name, due dates, amounts, split and linked transactions. They can all change an entered one. Of an account's bill they can change the split only, and they never see the balance, rate or term.
+- Members of the group see a split bill from the first due date that the group shares: its name, due dates, amounts, comments, split and linked transactions. The split form says so when a due date it covers has a comment. They can all change an entered one. Of an account's bill they can change the split only, and they never see the balance, rate or term.
 - Any member can read, change and remove the entry of a transaction split alone, or of a split that ended, while its month is not settled. A due date whose entry a member removed belongs to the owner alone, and no split that is running takes it again.
 - Someone who sees the paying account but is not in the group reads "Split bill", the date and the amount.
 - The payer alone picks Paid from while a bill is split, and only people who can see that account are told which it is. A new payer starts with their own default paying account. When the split ends, the owner's pick applies again.

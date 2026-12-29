@@ -4,6 +4,7 @@
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
+		commentsShared,
 		newSplit,
 		splitFormOf,
 		statusWords,
@@ -210,7 +211,11 @@
 			{/snippet}
 		</Field>
 		{#if !current && dues}
-			<Field label="First due date to split" error={errors.fromOn}>
+			<Field
+				label="First due date to split"
+				error={errors.fromOn}
+				note={commentsShared(dues, split.fromOn)}
+			>
 				{#snippet input({ id, describedby, invalid })}
 					<select
 						{id}

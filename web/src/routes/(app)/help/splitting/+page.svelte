@@ -79,7 +79,9 @@
 
 	<h2>What the group sees</h2>
 	<ul>
-		<li>The bill's name, due dates, amounts, and split, from the first due date it shares.</li>
+		<li>
+			The bill's name, due dates, amounts, comments, and split, from the first due date it shares.
+		</li>
 		<li>Each linked payment: its date, amount, description, and account name.</li>
 	</ul>
 	<p>The group sees nothing else of the account. It never sees a loan's balance or rate.</p>

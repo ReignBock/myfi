@@ -198,9 +198,18 @@ test('split a bill, then end the split', async ({ page, browser }, info) => {
 	);
 	const name = `Water ${s.name}`;
 	const bill = await addOwn(page.request, name, 6000, s.today);
+	await ok(
+		await page.request.patch(`/api/v1/bills/${bill.id}/dues/${s.today}`, {
+			headers: origin,
+			data: { comment: 'Leak in the garden' }
+		})
+	);
 	await page.goto(`/bills/${bill.id}`);
 	await page.getByRole('button', { name: 'Split this bill' }).click();
 	const popup = page.getByRole('dialog', { name: 'Split this bill' });
+	await expect(popup.getByLabel('First due date to split')).toHaveAccessibleDescription(
+		`The group will see the comment on ${longDay(s.today)}.`
+	);
 	await popup.getByLabel('Group', { exact: true }).selectOption({ label: s.name });
 	await popup.getByLabel('Paid by').selectOption({ label: 'Jordan' });
 	await popup.getByRole('button', { name: 'Save' }).click();

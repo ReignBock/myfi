@@ -56,7 +56,7 @@ The bill you added stops. Its split goes on with the account, from the oldest un
 
 ## What the group sees
 
-- The bill's name, due dates, amounts, and split, from the first due date it shares.
+- The bill's name, due dates, amounts, comments, and split, from the first due date it shares.
 - Each linked payment: its date, amount, description, and account name.
 
 The group sees nothing else of the account. It never sees a loan's balance or rate.
