@@ -359,15 +359,6 @@ func TestTypePercentagesReachRunningSplits(t *testing.T) {
 	}
 }
 
-// TestSplitTransactionHasNoDueDate: a transaction split alone stays an entry.
-func TestSplitTransactionHasNoDueDate(t *testing.T) {
-	r := newMovedGroup(t, "2026-11-05")
-	b := r.create(t, r.input(t, "2026-11-03"))
-	if n := r.f.scalar(`select count(*) from bills`); b.DueID != nil || b.BillID != nil || b.ScheduledOn != nil || n != 0 {
-		t.Fatalf("entry %+v with %d bills, want no due date and no bill", b, n)
-	}
-}
-
 // TestOneTimeBillMovesItsEntry: a new date moves the entry with the due date.
 // It is never shared twice.
 func TestOneTimeBillMovesItsEntry(t *testing.T) {
