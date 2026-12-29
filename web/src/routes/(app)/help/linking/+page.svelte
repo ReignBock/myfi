@@ -80,6 +80,10 @@
 		direction, since each bank reports its own.
 	</p>
 	<p>The two are then one transfer.</p>
+	<p>
+		Between two currencies, myFi unlinks the two when the bank later changes its side and you added
+		the other one manually. Correct the amount you added, then link them again.
+	</p>
 
 	<h2>Unlink</h2>
 	<p>

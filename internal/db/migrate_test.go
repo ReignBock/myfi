@@ -23,18 +23,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 35 {
-		t.Fatalf("first Migrate version = %d, want 35", v)
+	if v != 36 {
+		t.Fatalf("first Migrate version = %d, want 36", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 35 {
-		t.Fatalf("second Migrate version = %d, want 35", v)
+	if v != 36 {
+		t.Fatalf("second Migrate version = %d, want 36", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -953,6 +953,40 @@ func TestExpectedSidesOfTransfers(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestTransfersKnowTheirAmounts: each side of a transfer is as it is now, in the currency
+// of its account.
+func TestTransfersKnowTheirAmounts(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 35); err != nil {
+		t.Fatalf("migrate to 35: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+			(1, 1, '', true, 'checking', 'Lisbon', 'EUR'), (2, 1, '', true, 'savings', 'Jar', 'USD')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
+			(10, 1, '2026-09-01', -5000, 'To the jar', 'manual'), (11, 1, '2026-09-02', 700, 'From the jar', 'manual'), (12, 1, '2026-09-03', -900, 'Shop', 'manual'),
+			(20, 2, '2026-09-01', 5400, 'From Lisbon', 'manual'), (21, 2, '2026-09-02', -750, 'To Lisbon', 'manual')`,
+		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (10, 20, 1, false), (21, 11, 1, true)`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 36); err != nil {
+		t.Fatalf("migrate to 36: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', out_transaction_id, out_cents, out_currency, in_transaction_id, in_cents, in_currency, automatic), ', '
+		order by out_transaction_id) from transfer_pairs`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "10 -5000 EUR 20 5400 USD f, 21 -750 USD 11 700 EUR t"; got != want {
+		t.Errorf("transfers = %q, want %q", got, want)
 	}
 }
 

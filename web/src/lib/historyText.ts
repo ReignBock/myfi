@@ -609,17 +609,28 @@ function arrived(v: unknown, r: Rec): string | null {
 	return isInt(v) && currency && !own ? formatMoney(v, currency) : null;
 }
 
-/** A linked payment whose bank changed its amount, or whose account changed its currency. */
+/**
+ * A linked payment or transfer whose bank changed its amount, or whose account changed its
+ * currency.
+ */
 function paymentTold(before: Rec, after: Rec, names: HistoryNames): Told {
 	const paid: Read = (v, r) => (isInt(v) ? money(Math.abs(v), r) : null);
 	const what = text(after.description);
-	const [was, is] = [before, after].map((r) => arrived(r.arrivedCents, r));
+	const link = after.kind === 'transfer' ? linkNames.transfer! : linkNames.payment!;
+	// In one currency what arrived is the amount, unless one of the two banks took it back.
+	const onlyArrived =
+		before.amountCents === after.amountCents && before.currency === after.currency;
+	const [was, is] = [before, after].map((r) =>
+		onlyArrived && isInt(r.arrivedCents) && text(r.arrivedCurrency)
+			? formatMoney(r.arrivedCents, r.arrivedCurrency as string)
+			: arrived(r.arrivedCents, r)
+	);
 	const pays = isInt(after.targetAccountId) ? names.accounts?.get(after.targetAccountId) : null;
 	return {
 		action: 'Changed',
-		what: what ?? 'Payment',
+		what: what ?? link,
 		...(what || pays
-			? { kind: `${what ? 'Payment' : ''}${what && pays ? ' to ' : ''}${pays ?? ''}` }
+			? { kind: `${what ? link : ''}${what && pays ? ' to ' : ''}${pays ?? ''}` }
 			: {}),
 		changes: [
 			...diff([['amountCents', 'Amount', paid]], before, after),

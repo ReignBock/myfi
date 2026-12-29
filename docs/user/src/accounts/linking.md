@@ -50,6 +50,8 @@ When the account is in another currency, enter the Amount that arrived, in that 
 
 When both accounts sync, one payment shows twice: out of one account and into the other. Choose A transfer and the Matching transaction. myFi lists matches with the same amount in the other direction, within 3 days. An account in another currency lists every amount in the other direction, since each bank reports its own.
 
+Between two currencies, myFi unlinks the two when the bank later changes its side and you added the other one manually. Correct the amount you added, then link them again.
+
 ## Unlink
 
 Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink next to the link. The transaction goes back to Suggestions, and myFi does not link it automatically again.

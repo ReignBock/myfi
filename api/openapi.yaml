@@ -8382,7 +8382,8 @@ components:
             record has `access` and `changes`. A `details.set` record has
             `paidFromHidden` in place of `paidFromAccountId` when the caller
             cannot see the paying account. A `payment.changed` record is a
-            linked payment whose amount or currency the bank changed. A
+            linked payment, or a transfer with `kind` transfer, whose amount or
+            currency the bank changed. A
             payment's record has `arrivedCents` and `arrivedCurrency`, what
             it counts for on the account paid, unless that is not known. A
             `link` or `unlink` record also

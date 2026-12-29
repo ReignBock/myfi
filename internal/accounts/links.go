@@ -36,8 +36,8 @@ import (
 const (
 	ActionLink   = "link"
 	ActionUnlink = "unlink"
-	// ActionPaymentChanged is a linked payment whose bank changed its amount, or whose
-	// accounts changed their currency.
+	// ActionPaymentChanged is a linked payment or transfer whose bank changed its amount,
+	// or whose accounts changed their currency.
 	ActionPaymentChanged = "payment.changed"
 )
 
@@ -74,8 +74,9 @@ type linkRecord struct {
 	InTransactionID *int64 `json:"inTransactionId,omitempty"`
 	Automatic       bool   `json:"automatic"`
 	// What a payment moved and what it counts for, as it was linked. Without
-	// ArrivedCents nobody knew what arrived. The other kinds have none: their
-	// transaction says it.
+	// ArrivedCents nobody knew what arrived. A transfer that a bank corrected has the
+	// amounts of its two sides here. The other records have none: their transaction
+	// says it.
 	AmountCents     *money.Cents `json:"amountCents,omitempty"`
 	Currency        string       `json:"currency,omitempty"`
 	ArrivedCents    *money.Cents `json:"arrivedCents,omitempty"`
@@ -665,7 +666,9 @@ func paymentKind(kind string) bool {
 // that a manually added half still expects goes, whoever can edit its account: it is here
 // now.
 func pairTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, outID, outAcct, inID, inAcct int64, automatic bool) error {
-	if _, err := tx.Exec(ctx, `insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values ($1, $2, $3, $4)`,
+	if _, err := tx.Exec(ctx, `insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic, out_cents, out_currency, in_cents, in_currency)
+		select o.id, i.id, $3, $4, o.amount_cents, a.currency, i.amount_cents, b.currency
+		from transactions o join accounts a on a.id = o.account_id, transactions i join accounts b on b.id = i.account_id where o.id = $1 and i.id = $2`,
 		outID, inID, int64(actor), automatic); err != nil {
 		return fmt.Errorf("link transfer: %w", err)
 	}

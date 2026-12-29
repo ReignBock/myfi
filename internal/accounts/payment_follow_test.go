@@ -243,6 +243,25 @@ func TestCorrectedPaymentAcrossCurrencies(t *testing.T) {
 		correct(-6000)
 		f.wantPayments("corrected", card, 5400)
 	})
+	t.Run("taken back by the card's bank", func(t *testing.T) {
+		for _, now := range []int64{0, -5400} {
+			f := newCorrectionFixture(t)
+			f.inCurrency("EUR")
+			f.conns[f.jordan] = f.conn
+			card := f.syncedAccount(f.jordan, accounts.KindCard, "Visa")
+			in := f.tx(card, "2026-11-15", 5400, "THANK YOU")
+			f.euroPayment(card, 5400)
+			f.exec(`update transactions set amount_cents = 5500 where id = $1`, in)
+			f.syncAgain()
+			f.wantPayments("corrected", card, 5500)
+			f.exec(`update transactions set amount_cents = $2 where id = $1`, in, now)
+			f.syncAgain()
+			f.wantPayments("taken back", card)
+			if got, want := f.lastChange(card), "-5000 EUR, 5500 USD arrived > -5000 EUR"; got != want {
+				t.Errorf("history = %q, want %q", got, want)
+			}
+		}
+	})
 }
 
 // euroPayment is bankPayment of 50.00 euros on 2026-11-15, of which arrived reached target.

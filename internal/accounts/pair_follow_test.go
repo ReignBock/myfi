@@ -120,3 +120,155 @@ func TestCorrectedPairInASettledMonth(t *testing.T) {
 	typed(190000)
 	f.wantPayments("reopened", loan, 190000)
 }
+
+// sendOn has the bank report the transaction m1 of 2026-11-15 with an amount.
+func (f *correctionFixture) sendOn(amount money.Cents) {
+	f.t.Helper()
+	f.bank.RemoveTransaction("a1", "m1")
+	tx := f.charged("m1", amount)
+	tx.Posted = day("2026-11-15").Add(12 * time.Hour)
+	f.bank.AddTransaction("a1", tx)
+	f.syncAgain()
+}
+
+// TestCorrectedTransferBetweenCurrencies: a side that someone typed is what the bank's
+// amount was worth, so a correction takes the two apart, and the person can correct it.
+func TestCorrectedTransferBetweenCurrencies(t *testing.T) {
+	for name, c := range map[string]struct {
+		bank, typed, corrected money.Cents
+		want                   string
+	}{
+		"money out of the bank": {-5000, 5400, -6000, "-5000 EUR, 5400 USD arrived > -6000 EUR, 5400 USD arrived"},
+		"money into the bank":   {5000, -5400, 6000, "-5400 USD, 5000 EUR arrived > -5400 USD, 6000 EUR arrived"},
+		"money that came back":  {-5000, 5400, 5000, "-5000 EUR, 5400 USD arrived > 5000 EUR, 5400 USD arrived"},
+		"money that never came": {5000, -5400, 0, "-5400 USD, 5000 EUR arrived > -5400 USD"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCorrectionFixture(t)
+			f.inCurrency("EUR")
+			jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")
+			typed := f.typedOn(jar, c.typed)
+			f.sendOn(c.bank)
+			out, in := f.scalar(`select id from transactions where simplefin_id = 'm1'`), typed
+			if c.bank > 0 {
+				out, in = in, out
+			}
+			f.check(f.svc.LinkTransfer(f.ctx, f.jordan, out, in))
+			f.syncAgain()
+			f.wantPair("nothing new", 1, typed, int64(c.typed), jar, int64(100000+c.typed))
+			f.sendOn(c.corrected)
+			f.wantPair("corrected", 0, typed, int64(c.typed), jar, int64(100000+c.typed))
+			for _, account := range []int64{f.acct, jar} {
+				if got := f.lastChange(account); got != c.want {
+					t.Errorf("account %d: %q, want %q", account, got, c.want)
+				}
+				if h := f.change(f.history(account), accounts.ActionUnlink); h.ActorID != nil {
+					t.Errorf("person %d unlinked it", *h.ActorID)
+				}
+			}
+			f.must(f.svc.UpdateEntry(f.ctx, f.jordan, typed, accounts.EntryInput{PostedOn: day("2026-11-15"), Amount: c.typed * 2, Description: "Typed"}))
+		})
+	}
+}
+
+// TestTransferPutBetweenCurrencies: the bank's new currency for an account does the same.
+func TestTransferPutBetweenCurrencies(t *testing.T) {
+	f := newCorrectionFixture(t)
+	jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")
+	typed := f.typedOn(jar, 5000)
+	f.sendOn(-5000)
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, f.scalar(`select id from transactions where simplefin_id = 'm1'`), typed))
+	f.inCurrency("EUR")
+	f.wantPair("in euros", 0, typed, 5000, jar, 105000)
+	if got, want := f.lastChange(jar), "-5000 USD, 5000 USD arrived > -5000 EUR, 5000 USD arrived"; got != want {
+		t.Errorf("history = %q, want %q", got, want)
+	}
+}
+
+// TestTransferOfTwoBanks: each bank says its own amount, so a correction of one changes
+// nothing, unless the money no longer went that way.
+func TestTransferOfTwoBanks(t *testing.T) {
+	f := newCorrectionFixture(t)
+	f.inCurrency("EUR")
+	f.conns[f.jordan] = f.conn
+	jar := f.syncedAccount(f.jordan, accounts.KindSavings, "Bank jar")
+	in := f.tx(jar, "2026-11-15", 5400, "FROM CHECKING")
+	f.sendOn(-5000)
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, f.scalar(`select id from transactions where simplefin_id = 'm1'`), in))
+	f.sendOn(-6000)
+	if n := f.count(`transfer_pairs`); n != 1 {
+		t.Fatalf("a new amount: %d transfer pairs, want 1", n)
+	}
+	f.sendOn(6000)
+	if n := f.count(`transfer_pairs`); n != 0 {
+		t.Fatalf("money in: %d transfer pairs, want 0", n)
+	}
+}
+
+// TestReversedPaymentWithATypedSide: history says what the bank changed, also of a payment
+// or a transfer with a side that someone typed.
+func TestReversedPaymentWithATypedSide(t *testing.T) {
+	t.Run("a payment", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+		typed := f.typedOn(card, 5000)
+		_, correct := f.bankPayment("2026-11-15", -5000, card)
+		correct(5000)
+		f.wantPair("money in", 0, typed, 5000, card, -95000)
+		f.wantPayments("money in", card)
+		for _, account := range []int64{f.acct, card} {
+			if got, want := f.lastChange(account), "-5000 USD, 5000 USD arrived > 5000 USD"; got != want {
+				t.Errorf("account %d: %q, want %q", account, got, want)
+			}
+		}
+	})
+	t.Run("a payment that the card's bank takes back", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 100000, "2026-10-25")
+		f.exec(`update accounts set kind = 'card' where id = $1`, f.acct)
+		typed := f.typedOn(cash, -5000)
+		f.sendOn(5000)
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, typed, f.acct, nil))
+		if n := f.count(`transfer_pairs`); n != 1 {
+			t.Fatalf("%d transfer pairs, want 1", n)
+		}
+		f.sendOn(-5000)
+		f.wantPayments("taken back", f.acct)
+		if got, want := f.lastChange(cash), "-5000 USD, 5000 USD arrived > -5000 USD"; got != want {
+			t.Errorf("history = %q, want %q", got, want)
+		}
+	})
+	t.Run("a transfer", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")
+		typed := f.typedOn(jar, 5000)
+		f.sendOn(-5000)
+		f.check(f.svc.LinkTransfer(f.ctx, f.jordan, f.scalar(`select id from transactions where simplefin_id = 'm1'`), typed))
+		f.sendOn(5000)
+		f.wantPair("money in", 0, typed, 5000, jar, 105000)
+		if got, want := f.lastChange(jar), "-5000 USD, 5000 USD arrived > 5000 USD"; got != want {
+			t.Errorf("history = %q, want %q", got, want)
+		}
+	})
+}
+
+// TestTransferHistoryHidesTheOtherSide: someone who sees one account reads its amount only.
+func TestTransferHistoryHidesTheOtherSide(t *testing.T) {
+	f := newCorrectionFixture(t)
+	f.inCurrency("EUR")
+	jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")
+	typed := f.typedOn(jar, 5400)
+	f.sendOn(-5000)
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, f.scalar(`select id from transactions where simplefin_id = 'm1'`), typed))
+	f.sendOn(-6000)
+	for account, want := range map[int64]string{jar: "hidden, 5400 USD arrived > hidden, 5400 USD arrived", f.acct: "-5000 EUR > -6000 EUR"} {
+		f.exec(`delete from account_shares`)
+		f.check(f.svc.Share(f.ctx, f.jordan, account, f.casey, accounts.RightsView))
+		h, err := f.svc.History(f.ctx, f.casey, account)
+		f.check(err)
+		c := f.change(h, accounts.ActionPaymentChanged)
+		if got := amountsOf(t, c.Before) + " > " + amountsOf(t, c.After); got != want {
+			t.Errorf("account %d: %q, want %q", account, got, want)
+		}
+	}
+}

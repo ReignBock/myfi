@@ -548,6 +548,45 @@ describe('historyRow for an account', () => {
 			'Changed Payment (Savings): Amount that arrived $50 > $55'
 		],
 		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{ kind: 'payment', description: 'VISA', amountCents: -5000, currency: 'USD' },
+			'Changed VISA (Payment): Amount that arrived $50 > -'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'transfer',
+				description: 'TO THE JAR',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'transfer',
+				description: 'TO THE JAR',
+				amountCents: -6000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			'Changed TO THE JAR (Transfer): Amount 50 EUR > 60 EUR'
+		],
+		[
+			'payment.changed',
+			{ kind: 'transfer', arrivedCents: 5000, arrivedCurrency: 'EUR' },
+			{ kind: 'transfer', arrivedCents: 6000, arrivedCurrency: 'EUR' },
+			'Changed Transfer: Amount that arrived 50 EUR > 60 EUR'
+		],
+		[
 			'link',
 			undefined,
 			{ kind: 'bill', description: 'POWER CO', amountCents: -18000, payee: 'Electric' },

@@ -23,8 +23,8 @@ type linkedPayment struct {
 
 // linkedPayments selects payments l that differ from their transactions t, unless a
 // settled month holds them. What a payment counts for is its own amount in one
-// currency. Between two it is the money in of its transfer when a bank reported that.
-// What a person said, typed as that money in or when they linked the payment, holds
+// currency. Between two it is the money in of its transfer when a bank reported that, and
+// nobody knows it once that bank says that nothing arrived. What a person said, typed as that money in or when they linked the payment, holds
 // for the amount they said it of.
 const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0), l.automatic,
 		l.snap_amount_cents, coalesce(l.snap_currency, ''), l.counted_cents, l.counted_currency,
@@ -33,9 +33,9 @@ const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_
 	join accounts a on a.id = t.account_id and a.removed_at is null
 	join accounts p on p.id = l.target_account_id and p.removed_at is null
 	cross join lateral (select case when a.currency = p.currency then greatest(-t.amount_cents, 0)
-		else coalesce((select i.amount_cents from transfer_pairs x join transactions i on i.id = x.in_transaction_id
-				where x.out_transaction_id = t.id and i.account_id = p.id and i.amount_cents > 0
-				  and (i.source = 'synced' or t.amount_cents = l.snap_amount_cents)),
+		else coalesce((select greatest(i.amount_cents, 0) from transfer_pairs x join transactions i on i.id = x.in_transaction_id
+				where x.out_transaction_id = t.id and i.account_id = p.id
+				  and (i.source = 'synced' or i.amount_cents > 0 and t.amount_cents = l.snap_amount_cents)),
 			(select l.counted_cents where t.amount_cents = l.snap_amount_cents and l.snap_currency <> l.counted_currency
 				and (l.snap_currency, l.counted_currency) = (a.currency, p.currency)), 0) end as counted) n
 	where ((t.amount_cents, n.counted, p.currency) <> (l.snap_amount_cents, l.counted_cents, l.counted_currency)

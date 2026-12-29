@@ -491,9 +491,10 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 			return nil, fmt.Errorf("read history value: %w", err)
 		}
 		changed := false
-		// A payment has the amounts it moved: its own, and what arrived.
+		// A payment and a transfer have the amounts they moved: the money out, and what
+		// arrived.
 		var paid, arrived []string
-		if string(m["kind"]) == `"`+linkPayment+`"` {
+		if kind := string(m["kind"]); kind == `"`+linkPayment+`"` || kind == `"`+linkTransfer+`"` {
 			paid, arrived = []string{"amountCents", "currency"}, []string{"arrivedCents", "arrivedCurrency"}
 		}
 		for _, d := range []struct {
@@ -505,7 +506,7 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 			{"ownBillId", ownBill, []string{"amountCents", "currency"}},
 			{"targetAccountId", canSee, arrived},
 			{"transactionId", canSeeTx, paid},
-			{"inTransactionId", canSeeTx, nil},
+			{"inTransactionId", canSeeTx, arrived},
 			{"paidFromAccountId", canSee, nil},
 			{"recurringBillId", openBill, nil},
 		} {
