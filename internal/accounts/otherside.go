@@ -111,26 +111,25 @@ func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 // link to match the two.
 const nearBP money.BasisPoints = 100
 
-// otherSideOn selects the day that the other side of the manually added transaction t is
-// due on the account $2: that of its expected side, or its own when the two were a
-// transfer before that a person or a bank undid. It selects nothing for another account.
-const otherSideOn = `(select e.posted_on as day from transactions e where e.other_side_id = t.id and e.account_id = $2
-	union all select t.posted_on where t.source = 'manual'
-		and not exists (select 1 from transactions e where e.other_side_id = t.id)
-		and exists (select 1 from account_history h join transactions o on o.id = (h.before->>'transactionId')::bigint
-			where h.account_id = t.account_id and h.action = 'unlink' and h.before->>'kind' = 'transfer'
-			  and (h.before->>'inTransactionId')::bigint = t.id and o.account_id = $2))`
+// otherSideOn selects the day of the other side of the manually added transaction t when
+// the transaction $2 can be it: the day of the side that t expects on the account of $2,
+// or that of $2 itself when the two were a transfer before, which was undone (former).
+const otherSideOn = `(select e.posted_on as day, false as former from transactions e join transactions o on o.account_id = e.account_id
+		where e.other_side_id = t.id and o.id = $2
+	union all select o.posted_on, true from transactions o where o.id = $2 and t.source = 'manual'
+		and exists (select 1 from account_history h where h.account_id = t.account_id and h.action = 'unlink' and h.before->>'kind' = 'transfer'
+			and h.before->>'transactionId' = o.id::text and h.before->>'inTransactionId' = t.id::text))`
 
 // nearlyWaits returns the manually added transaction on the target account whose other
-// side is on t's account (otherSideOn), at most expectedDays from t and within nearBP of its
-// amount. nil means none or several, or two currencies.
+// side t can be (otherSideOn), at most expectedDays from t and within nearBP of its amount.
+// nil means none or several, or two currencies.
 func nearlyWaits(ctx context.Context, tx pgx.Tx, t Transaction, targetAccountID int64) (*Transaction, error) {
 	if one, err := sameCurrency(ctx, tx, t.AccountID, targetAccountID); err != nil || !one {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions t where t.account_id = $1
 		and exists (select 1 from `+otherSideOn+` w where abs(w.day - $3::date) <= $4)
-		and `+noLinks+` order by t.id for update`, targetAccountID, t.AccountID, t.PostedOn, expectedDays)
+		and `+noLinks+` order by t.id for update`, targetAccountID, t.ID, t.PostedOn, expectedDays)
 	if err != nil {
 		return nil, fmt.Errorf("list what waits for the other side: %w", err)
 	}

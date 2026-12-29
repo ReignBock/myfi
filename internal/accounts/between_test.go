@@ -426,17 +426,40 @@ func TestTypedPaymentFindsItsRecord(t *testing.T) {
 			t.Fatalf("the typed side is %d", got)
 		}
 	})
-	t.Run("the nearest of two typed ones, linked again", func(t *testing.T) {
+	t.Run("two weekly payments, linked again", func(t *testing.T) {
 		f, loan, _, typed := setup(t)
-		first, second := typed("2026-12-04"), typed("2026-12-09")
-		a, b := f.pay(loan, "2026-12-03", half), f.pay(loan, "2026-12-11", half)
+		first := typed("2026-12-02")
+		a := f.pay(loan, "2026-12-06", half)
+		second := typed("2026-12-09")
+		b := f.pay(loan, "2026-12-13", half)
 		f.check(f.svc.Unlink(f.ctx, f.jordan, a))
 		f.check(f.svc.Unlink(f.ctx, f.jordan, b))
-		for _, p := range [][2]int64{{b, second.ID}, {a, first.ID}} {
+		for _, p := range [][2]int64{{a, first.ID}, {b, second.ID}} {
 			f.check(f.svc.LinkPayment(f.ctx, f.jordan, p[0], loan, nil))
 			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, p[0], p[1]); n != 1 {
 				t.Fatalf("payment %d is not with %d", p[0], p[1])
 			}
+		}
+	})
+	t.Run("not one typed for the same day", func(t *testing.T) {
+		f, loan, _, typed := setup(t)
+		waits := typed("2026-12-04")
+		first := typed("2026-12-09")
+		tx := f.pay(loan, "2026-12-08", half)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+		f.must(f.svc.UpdateEntry(f.ctx, f.jordan, waits.ID, accounts.EntryInput{PostedOn: day("2026-12-08"), Amount: half, Description: "To the lender"}))
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil))
+		if n := f.count(`transfer_pairs where in_transaction_id = $1`, first.ID); n != 1 {
+			t.Fatal("the payment is not with the one it was with before")
+		}
+	})
+	t.Run("another week's payment after an unlink", func(t *testing.T) {
+		f, loan, _, typed := setup(t)
+		typed("2026-12-02")
+		f.check(f.svc.Unlink(f.ctx, f.jordan, f.pay(loan, "2026-12-01", half)))
+		f.pay(loan, "2026-12-08", half)
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Fatal("two payments became one")
 		}
 	})
 	t.Run("from another account, linked again", func(t *testing.T) {
