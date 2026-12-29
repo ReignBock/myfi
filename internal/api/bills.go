@@ -391,7 +391,7 @@ func (s *Server) SplitTransaction(ctx context.Context, req gen.SplitTransactionR
 	if err != nil {
 		return nil, err
 	}
-	return gen.SplitTransaction200JSONResponse(toSplitEntry(e)), nil
+	return gen.SplitTransaction200JSONResponse(toSplitEntry(e.Entry)), nil
 }
 
 // UnsplitTransaction deletes the split of a transaction.

@@ -346,7 +346,7 @@ func TestSplitBillPaidFrom(t *testing.T) {
 	t.Run("checks", func(t *testing.T) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, utilities("2026-11-21"))
-		if err := f.svc.SetSplitPaidFrom(f.ctx, f.jordan, b.ID, &f.everyday); !isNotFound(err) {
+		if err := f.svc.SetSplitPaidFrom(f.ctx, f.jordan, b.ID, &f.everyday); !errors.Is(err, accounts.ErrNotSplit) {
 			t.Fatalf("with no split = %v", err)
 		}
 		f.split(f.jordan, b.ID, f.halves("2026-11-21"))
@@ -416,7 +416,7 @@ func TestEndSplitKeepsPaidEntries(t *testing.T) {
 	}
 	f.moveTo("2027-01-05")
 	f.wantDues(f.jordan, b.ID, "2026-12-21 13840/13840 paid entry 2026-12-21 2026-12 13840/13840", "2027-01-21 13840 notPaid")
-	if _, err := f.svc.EndBillSplit(f.ctx, f.jordan, b.ID); !isNotFound(err) {
+	if _, err := f.svc.EndBillSplit(f.ctx, f.jordan, b.ID); !errors.Is(err, accounts.ErrNotSplit) {
 		t.Fatalf("a second end = %v", err)
 	}
 	// The same group can split it again.
@@ -562,8 +562,8 @@ func TestSplitRights(t *testing.T) {
 		who            func(f *linkFixture) money.PersonID
 		set, end, pick error
 	}{
-		"owner":                          {who: jordan, end: accounts.ErrNotFound, pick: accounts.ErrNotFound},
-		"owner outside the group":        {who: func(f *linkFixture) money.PersonID { f.leave(f.jordan); return f.jordan }, set: accounts.ErrNotFound, end: accounts.ErrNotFound, pick: accounts.ErrNotFound},
+		"owner":                          {who: jordan, end: accounts.ErrNotSplit, pick: accounts.ErrNotSplit},
+		"owner outside the group":        {who: func(f *linkFixture) money.PersonID { f.leave(f.jordan); return f.jordan }, set: accounts.ErrNotFound, end: accounts.ErrNotSplit, pick: accounts.ErrNotSplit},
 		"account viewer":                 {who: shared(accounts.RightsView), set: accounts.ErrForbidden, end: accounts.ErrForbidden, pick: accounts.ErrForbidden},
 		"account editor":                 {who: shared(accounts.RightsEdit), set: accounts.ErrForbidden, end: accounts.ErrForbidden, pick: accounts.ErrForbidden},
 		"account editor in the group":    {who: func(f *linkFixture) money.PersonID { f.share(f.everyday, f.casey, accounts.RightsEdit); return f.casey }, set: accounts.ErrForbidden, end: accounts.ErrForbidden, pick: accounts.ErrForbidden},
@@ -785,9 +785,9 @@ func alone(in splits.SplitInput) accounts.TransactionSplit {
 
 func (f *linkFixture) splitTx(who money.PersonID, tx int64, in splits.SplitInput) splits.Entry {
 	f.t.Helper()
-	b, err := f.svc.SplitTransaction(f.ctx, who, tx, alone(in))
+	v, err := f.svc.SplitTransaction(f.ctx, who, tx, alone(in))
 	f.check(err)
-	return b
+	return v.Entry
 }
 
 func TestSplitTransaction(t *testing.T) {
@@ -1444,5 +1444,82 @@ func TestSplitLoanInEuros(t *testing.T) {
 	}
 	if _, err := f.svc.SplitBill(f.ctx, f.jordan, bill, f.cabin("2026-11-20", f.jordan)); conflictReason(err) != "Only a payment in US dollars can be split." {
 		t.Errorf("a move to another group = %v", err)
+	}
+}
+
+// TestSplitBillKeepsTheRest: with KeepRest a change of a split names only what changes.
+// The bill as it is under the lock gives the rest.
+func TestSplitBillKeepsTheRest(t *testing.T) {
+	for name, first := range map[string]func(f *linkFixture) int64{
+		"entered bill":  func(f *linkFixture) int64 { return f.addBill(f.jordan, phone("2026-12-15")).ID },
+		"account's own": func(f *linkFixture) int64 { return f.billOf(f.homeLoan()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			id := first(f)
+			f.split(f.jordan, id, f.halves("2026-12-15"))
+			water := f.billType("Water", money.Portion{Person: f.jordan, BP: 7000}, money.Portion{Person: f.casey, BP: 3000})
+			want := func(what string, in splits.SplitInput, billType int64, payer money.PersonID, jordan money.BasisPoints) {
+				t.Helper()
+				in.KeepRest = true
+				sp := f.split(f.jordan, id, in).Split
+				if sp.GroupID != f.group || sp.BillTypeID != billType || sp.Payer != payer || sp.Portions[0].BP != jordan || !sp.FromOn.Equal(day("2026-12-15")) {
+					t.Errorf("%s = %+v", what, sp)
+				}
+			}
+			want("nothing", splits.SplitInput{}, f.electric, f.jordan, 5000)
+			want("the payer", splits.SplitInput{Payer: f.casey}, f.electric, f.casey, 5000)
+			want("another type brings its percentages", splits.SplitInput{GroupID: f.group, BillTypeID: water}, water, f.casey, 7000)
+			want("percentages", splits.SplitInput{Portions: []money.Portion{{Person: f.jordan, BP: 1000}, {Person: f.casey, BP: 9000}}}, water, f.casey, 1000)
+			want("the same type", splits.SplitInput{BillTypeID: water}, water, f.casey, 1000)
+
+			// Another group's split has nothing to keep.
+			in := splits.SplitInput{GroupID: f.cabin("2026-12-15", f.jordan).GroupID, KeepRest: true}
+			if _, err := f.svc.SplitBill(f.ctx, f.jordan, id, in); validationField(err) != "billTypeId" {
+				t.Errorf("another group = %v", err)
+			}
+		})
+	}
+	t.Run("no split", func(t *testing.T) {
+		f := newLinkFixture(t)
+		id := f.addBill(f.jordan, phone("2026-12-15")).ID
+		if _, err := f.svc.SplitBill(f.ctx, f.jordan, id, splits.SplitInput{KeepRest: true, FromOn: day("2026-12-15")}); validationField(err) != "groupId" {
+			t.Errorf("no group = %v", err)
+		}
+	})
+}
+
+// TestViewsNamePeople: every answer with a split names the payer and those with a
+// percentage, whom the reader may see through the group.
+func TestViewsNamePeople(t *testing.T) {
+	f := newLinkFixture(t)
+	want := func(what string, people []splits.Member) {
+		t.Helper()
+		var names []string
+		for _, p := range people {
+			names = append(names, p.Name)
+		}
+		slices.Sort(names)
+		if !slices.Equal(names, []string{"Casey", "Jordan"}) {
+			t.Errorf("%s names %v", what, names)
+		}
+	}
+	v := f.addBill(f.jordan, f.shared(phone("2026-11-20")))
+	want("a new bill", v.People)
+	want("a split bill", f.split(f.jordan, v.ID, f.halves("2026-11-20")).People)
+	list, err := f.svc.ListBills(f.ctx, f.casey)
+	f.check(err)
+	want("the list", list[0].People)
+	d, err := f.changeDue(f.casey, v.ID, "2026-11-20", accounts.DueInput{Actual: cents(6500)})
+	f.check(err)
+	want("a due date", d.People)
+	e, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.dinner(), alone(f.halves("2026-11-12")))
+	f.check(err)
+	want("a transaction", e.People)
+	if e.Opens.TransactionID == nil || len(e.Links) != 1 {
+		t.Errorf("a transaction opens %+v, links %+v", e.Opens, e.Links)
+	}
+	if v := f.addBill(f.jordan, phone("2026-12-20")); len(v.People) != 0 {
+		t.Errorf("a bill of one's own names %+v", v.People)
 	}
 }

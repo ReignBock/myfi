@@ -735,3 +735,13 @@ func TestGroupHistoryNamesOnlyBillsOneCanOpen(t *testing.T) {
 		t.Errorf("after the split, Jordan reads %d changes with the bill and %d without", named, unnamed)
 	}
 }
+
+// TestEntryDateIsNamedDate: a refused day names the field of an entry, not the one of a
+// due date.
+func TestEntryDateIsNamedDate(t *testing.T) {
+	f := newLinkFixture(t)
+	_, entry := f.endedPhone()
+	if _, err := f.changeEntry(f.casey, entry, accounts.EntryUpdate{On: ptr(day("2036-01-01"))}); validationField(err) != "date" {
+		t.Errorf("a far day = %v", err)
+	}
+}

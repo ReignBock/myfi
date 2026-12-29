@@ -383,7 +383,7 @@ export interface paths {
         };
         /**
          * List history
-         * @description Returns the recorded changes of the group, newest first: split bills, payments of its months, months settled or reopened, and changes to the group, its members and bill types. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a payment that myFi added to a month. `before` and `after` hold the record as it was stored, or null when the change has none. `bill.paid` is a payment added to a month for a due date that was paid before a group split it. The record of `bill.created`, `bill.paid`, `bill.updated` and `bill.deleted`, for a payment in a month, has `id`, `billTypeId`, `payee` (its name), `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment` and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`). A member record has `personId` and `name`. A bill type record has `id`, `name`, `portions` (a list of `personId` and `bp`), and `archived`. The kinds that start with `recurring` are in older changes only, for a bill that repeats: their record has `id`, `billTypeId`, `payee`, `payerId`, `expectedCents`, `dayOfMonth`, `startMonth`, and `stopped`. An `autoconfirm.set` record has `on`, `billId`, and `payee`. The record of `bill.added`, `bill.changed`, `bill.stopped` and `bill.removed`, for a bill the group splits, has `id`, `name`, `expectedCents`, `repeat`, `firstOn`, `stopped`, `billTypeId`, `payerId` and `portions`. A `bill.due` record, and that of `bill.dueremoved` for a due date taken out of the bill, has `billId`, `name`, `scheduledOn`, `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way) and `comment`. The ID of a bill is left out when the caller cannot open it. A group record has `name`. `viaAi` is true when an AI client made the change.
+         * @description Returns the recorded changes of the group, newest first: split bills, payments of its months, months settled or reopened, and changes to the group, its members and bill types. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a payment that myFi added to a month. `before` and `after` hold the record as it was stored, or null when the change has none. `bill.paid` is a payment added to a month for a due date that was paid before a group split it. The record of `bill.created`, `bill.paid`, `bill.updated` and `bill.deleted`, for a payment in a month, has `id`, `billTypeId`, `payee` (its name), `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment` and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`). A member record has `personId` and `name`. A bill type record has `id`, `name`, `portions` (a list of `personId` and `bp`), and `archived`. The kinds that start with `recurring` are in older changes only, for a bill that repeats: their record has `id`, `billTypeId`, `payee`, `payerId`, `expectedCents`, `dayOfMonth`, `startMonth`, and `stopped`. An `autoconfirm.set` record has `on`, `billId`, and `payee`. A record that holds an amount has `currency`, which is always `USD`. The record of `bill.added`, `bill.changed`, `bill.stopped` and `bill.removed`, for a bill the group splits, has `id`, `name`, `expectedCents`, `repeat`, `firstOn`, `stopped`, `billTypeId`, `payerId` and `portions`. A `bill.due` record, and that of `bill.dueremoved` for a due date taken out of the bill, has `billId`, `name`, `scheduledOn`, `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way) and `comment`. The ID of a bill is left out when the caller cannot open it. A group record has `name`. `viaAi` is true when an AI client made the change.
          */
         get: operations["listHistory"];
         put?: never;
@@ -1331,7 +1331,7 @@ export interface paths {
         post?: never;
         /**
          * End the split of a bill
-         * @description Ends the split. The bill goes on as its owner's. Payments with an actual amount and settled months stay split. The unpaid ones in other months do not. A bill that no group splits answers 404. The answer has no due dates: read the bill for those. 204 means that the change was made and the caller does not see the bill any longer.
+         * @description Ends the split. The bill goes on as its owner's. Payments with an actual amount and settled months stay split. The unpaid ones in other months do not. A bill that no group splits answers 409. The answer has no due dates: read the bill for those. 204 means that the change was made and the caller does not see the bill any longer.
          */
         delete: operations["endBillSplit"];
         options?: never;
@@ -1352,7 +1352,7 @@ export interface paths {
         get?: never;
         /**
          * Set the account a split bill is paid from
-         * @description Picks the account the caller pays a split bill from. Only the payer of the split can: 403 for anyone else who sees the bill. A bill that no group splits answers 404: change the bill instead. The bill's `revision` can go up: read the bill again before you change it.
+         * @description Picks the account the caller pays a split bill from. Only the payer of the split can: 403 for anyone else who sees the bill. A bill that no group splits answers 409: change the bill instead. The bill's `revision` can go up: read the bill again before you change it.
          */
         put: operations["setSplitPaidFrom"];
         post?: never;
@@ -1397,7 +1397,7 @@ export interface paths {
         };
         /**
          * List the history of a bill
-         * @description Returns a bill's changes that the caller can read, newest first. To read the next page, send `nextBefore` as `before`. The actions are `bill.added`, `bill.changed`, `bill.stopped`, `bill.removed`, `bill.due` and `bill.dueremoved`, a due date taken out of the bill. A bill record has `id`, `name`, `expectedCents`, `repeat`, `firstOn`, `stopped`, `paidFromAccountId` when the caller can see that account, and `split` with `groupId`, `firstOn`, `billTypeId`, `payerId` and `portions`. A record of a due date has `billId`, `name`, `scheduledOn`, `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way), `comment`, `currency` (of its amounts) and `split` with `groupId`, `billTypeId`, `payerId` and `portions`. A caller who sees the bill with `nameHidden` gets 403.
+         * @description Returns a bill's changes that the caller can read, newest first. To read the next page, send `nextBefore` as `before`. The actions are `bill.added`, `bill.changed`, `bill.stopped`, `bill.removed`, `bill.due` and `bill.dueremoved`, a due date taken out of the bill. A bill record has `id`, `name`, `expectedCents`, `currency` (of its amount; an older record can be without it, and it is not known then), `repeat`, `firstOn`, `stopped`, `paidFromAccountId` when the caller can see that account, and `split` with `groupId`, `firstOn`, `billTypeId`, `payerId` and `portions`. A record of a due date has `billId`, `name`, `scheduledOn`, `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way), `comment`, `currency` (of its amounts) and `split` with `groupId`, `billTypeId`, `payerId` and `portions`. A caller who sees the bill with `nameHidden` gets 403.
          */
         get: operations["listBillHistory"];
         put?: never;
@@ -2947,11 +2947,6 @@ export interface components {
              * @example City Utilities
              */
             name: string;
-            /**
-             * @description The currency of the bill's amounts.
-             * @example USD
-             */
-            currency: string;
         };
         /** @description What one person paid and owes in a month, from bills with an actual amount. */
         Balance: {
@@ -4463,7 +4458,7 @@ export interface components {
             viaAi: boolean;
             actor?: components["schemas"]["Person"];
             /**
-             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled; and for a bill the actions of `listBillHistory`. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`. A `details.set` record has `paidFromHidden` in place of `paidFromAccountId` when the caller cannot see the paying account. A `link` or `unlink` record also has the transaction's `description` and `amountCents` and the bill's name in `payee`, and a `recurring.paidfrom` record, for a new paying account of a split bill, has `billId` and that bill's name in `payee`, as they are now and when the caller can see them. `billId` is a bill and `entryId` a payment in a group's month.
+             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled; and for a bill the actions of `listBillHistory`. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`. A `details.set` record has `paidFromHidden` in place of `paidFromAccountId` when the caller cannot see the paying account. A `link` or `unlink` record also has the transaction's `description` and `amountCents` and the bill's name in `payee`, and a `recurring.paidfrom` record, for a new paying account of a split bill, has `billId` and that bill's name in `payee`, as they are now and when the caller can see them. `billId` is a bill and `entryId` a payment in a group's month. A record that holds an amount has its `currency`. An older record of an account or a bill can be without one: it is not known then.
              * @example details.set
              */
             action: string;
@@ -4678,7 +4673,10 @@ export interface components {
             /** @example Everyday */
             shownName: string;
             kind: components["schemas"]["AccountKind"];
-            /** @example USD */
+            /**
+             * @description What the account is in now. The amounts of a change are in the `currency` of its records.
+             * @example USD
+             */
             currency: string;
         };
         /** @description One recorded change, with the place it belongs to. */

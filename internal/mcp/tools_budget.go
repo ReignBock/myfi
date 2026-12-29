@@ -463,7 +463,7 @@ func (e env) budgetHistory(ctx context.Context, in getFinanceDayIn) (getFinanceD
 		})
 	}
 	out := getFinanceDayOut{Panels: []panelOut{}}
-	if out.History, err = accountEntries(hs, ""); err != nil {
+	if out.History, err = accountEntries(hs); err != nil {
 		return getFinanceDayOut{}, err
 	}
 	if len(hs) == limit {
@@ -514,8 +514,15 @@ type saveBudgetOut struct {
 	Answered  bool            `json:"answered,omitempty" jsonschema:"true after answer_pay"`
 }
 
-var saveBudgetSchema = enumSchema[saveBudgetIn](map[string][]string{
-	"action":     {"set", "add_pay", "update_pay", "remove_pay", "answer_pay"},
+var saveBudgetActions = actionsOf[saveBudgetIn](
+	action{"set", "members spending_amount default_account_id"},
+	action{"add_pay", "account_id name amount schedule day1 day2 start_on stopped_on closed_day"},
+	action{"update_pay", "pay_source_id name amount schedule day1 day2 start_on stopped_on closed_day"},
+	action{"remove_pay", "pay_source_id"},
+	action{"answer_pay", "pay_source_id pay_on transaction_id"},
+)
+
+var saveBudgetSchema = saveBudgetActions.schema(map[string][]string{
 	"schedule":   {budget.Weekly, budget.Biweekly, budget.Semimonthly, budget.Monthly},
 	"closed_day": {budget.ClosedBefore, budget.ClosedAfter, budget.ClosedKeep},
 })
@@ -525,7 +532,7 @@ var saveBudgetTool = Tool{Name: "save_budget",
 	Write: true, Register: registerSaveBudget}
 
 func registerSaveBudget(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Change a budget panel",
 		InputSchema: saveBudgetSchema,
 		Description: "Changes what the finance day's look-ahead plans with. A field left out never changes or " +
@@ -542,7 +549,7 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 			"pay_on, from late_pay): transaction_id for the deposit it arrived as, or none when it is not coming; " +
 			"link_transaction action unlink undoes a matched deposit. Amounts are dollar strings " +
 			"such as \"2500.00\".",
-	}, func(ctx context.Context, in saveBudgetIn) (saveBudgetOut, error) {
+	}, saveBudgetActions, func(ctx context.Context, in saveBudgetIn) (saveBudgetOut, error) {
 		switch in.Action {
 		case "set":
 			return e.setBudget(ctx, in)
@@ -586,7 +593,7 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 				return saveBudgetOut{}, err
 			}
 			return saveBudgetOut{Removed: true}, nil
-		case "answer_pay":
+		default: // answer_pay
 			if in.PaySourceID == 0 {
 				return saveBudgetOut{}, toolMessage("pay_source_id: Choose the pay source.")
 			}
@@ -601,7 +608,6 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 			}
 			return saveBudgetOut{Answered: true}, nil
 		}
-		return saveBudgetOut{}, badAction("set, add_pay, update_pay, remove_pay, or answer_pay")
 	})
 }
 

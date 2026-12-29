@@ -571,7 +571,7 @@ func TestSaveEntryRepeatAndHandled(t *testing.T) {
 		"transaction_id: Only an expected transaction can be marked paid another way.")
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-12", "amount": "-1", "description": "Gum", "repeat": "yearly"}),
-		"repeat: Only expected transactions repeat.")
+		"repeat: Action add does not take this argument. It is for add_expected and update.")
 	wantEnum(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
 		"posted_on": "2026-11-12", "amount": "-1", "description": "Gum", "repeat": "weekly"}), "repeat", "weekly")
 	wantError(t, callTool(t, h.writer(oidctest.Casey), "save_entry", map[string]any{"action": "handled",

@@ -843,13 +843,7 @@
 								}}
 							/>
 						{:else if panel === 'history'}
-							<PagedHistory
-								fetchPage={historyPage}
-								{version}
-								label="history"
-								linked={false}
-								currency={bill.currency}
-							/>
+							<PagedHistory fetchPage={historyPage} {version} label="history" linked={false} />
 						{/if}
 					{/key}
 				</div>

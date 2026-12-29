@@ -1167,8 +1167,8 @@ func registerListSuggestions(s *sdk.Server, e env, t Tool) {
 			"transaction is a bill, split or not (target_kind bill), a payment on one of your cards, loans or " +
 			"promotions (payment), the money out of a transfer between your accounts (transfer), or an expected " +
 			"transaction you entered (expected). Each gives the transaction and what it would link to: the target's " +
-			"date and amount, and for a split bill its group and your share. amount is a dollar string with the bank's " +
-			"sign: negative is money out. target_amount, share and paid are positive; for a payment, paid is how much of the amount due is paid already. Accept or reject one with " +
+			"date and amount, and for a split bill its group and your share. Amounts are text such as \"138.40\", in the " +
+			"currency beside them. amount has the bank's sign: negative is money out. target_amount, share and paid are positive; for a payment, paid is how much of the amount due is paid already. Accept or reject one with " +
 			"answer_suggestion.",
 	}, e.listSuggestions)
 }
@@ -1208,7 +1208,6 @@ type historyEntryOut struct {
 	EntryID   *int64         `json:"entry_id,omitempty" jsonschema:"with group_id: the payment of a group's month that changed, which get_month takes"`
 	BillID    *int64         `json:"bill_id,omitempty" jsonschema:"the bill it is about, when you can see that bill"`
 	Month     string         `json:"month,omitempty" jsonschema:"YYYY-MM"`
-	Currency  string         `json:"currency,omitempty" jsonschema:"the currency of the amounts in before and after, unless a record has its own; US dollars when missing"`
 	Before    map[string]any `json:"before,omitempty" jsonschema:"the record before the change"`
 	After     map[string]any `json:"after,omitempty" jsonschema:"the record after the change"`
 }
@@ -1245,8 +1244,8 @@ func registerGetHistory(s *sdk.Server, e env, t Tool) {
 			"every change you can see with everything, or your own profile changes (finance days) with none of them. " +
 			"Give only one of them. " +
 			"Each entry says who made the change, whether an AI app made it, and the record before and after. " +
-			"In records, amounts are text such as \"138.40\", in the entry's currency, and rates and shares are percent " +
-			"strings in fields ending in Percent. A bill's own changes are in get_bill with history.",
+			"In records, amounts are text such as \"138.40\", in the currency that the record names, and rates and shares are percent " +
+			"strings in fields ending in Percent. An older record can have currency \"not known\": say so, and never guess it. A bill's own changes are in get_bill with history.",
 	}, e.getHistory)
 }
 
@@ -1300,11 +1299,7 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 		// The service gives account history oldest first; every path here is
 		// newest first.
 		slices.Reverse(hs)
-		acct, err := e.d.Accounts.GetAccount(ctx, me, *in.AccountID)
-		if err != nil {
-			return getHistoryOut{}, err
-		}
-		if out.Entries, err = accountEntries(hs, acct.Currency); err != nil {
+		if out.Entries, err = accountEntries(hs); err != nil {
 			return getHistoryOut{}, err
 		}
 		return out, nil
@@ -1316,7 +1311,7 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 		if err != nil {
 			return getHistoryOut{}, err
 		}
-		if out.Entries, err = accountEntries(hs, ""); err != nil {
+		if out.Entries, err = accountEntries(hs); err != nil {
 			return getHistoryOut{}, err
 		}
 		if len(hs) > 0 {
@@ -1349,12 +1344,12 @@ func (e env) allHistory(ctx context.Context, cursor string, limit int) (getHisto
 		hs[i] = x.HistoryEntry
 	}
 	out := getHistoryOut{NextCursor: api.EncodeFeedCursor(page.Next)}
-	if out.Entries, err = accountEntries(hs, ""); err != nil {
+	if out.Entries, err = accountEntries(hs); err != nil {
 		return getHistoryOut{}, err
 	}
 	for i, x := range page.Entries {
 		o := &out.Entries[i]
-		o.EntryID, o.BillID, o.Currency = x.EntryID, x.Opens.BillID, x.Currency
+		o.EntryID, o.BillID = x.EntryID, x.Opens.BillID
 		if x.Month != nil {
 			o.Month = x.Month.String()
 		}
@@ -1388,11 +1383,11 @@ func namedPeople(people map[money.PersonID]string) []personOut {
 	return out
 }
 
-// accountEntries shows entries whose amounts are in currency, "" for US dollars.
-func accountEntries(hs []accounts.HistoryEntry, currency string) ([]historyEntryOut, error) {
+// accountEntries shows entries of any history but a group's.
+func accountEntries(hs []accounts.HistoryEntry) ([]historyEntryOut, error) {
 	out := make([]historyEntryOut, 0, len(hs))
 	for _, h := range hs {
-		x := historyEntryOut{ID: h.ID, At: h.At, Action: h.Action, ViaAI: h.ViaAI, Currency: currency}
+		x := historyEntryOut{ID: h.ID, At: h.At, Action: h.Action, ViaAI: h.ViaAI}
 		if h.ActorID != nil {
 			id := int64(*h.ActorID)
 			x.ActorID, x.ActorName = &id, h.ActorName
@@ -1424,8 +1419,8 @@ func records(before, after json.RawMessage) (map[string]any, map[string]any, err
 // stored in cents under keys ending in Cents (or "cents"), and rates and
 // shares in basis points under keys ending in Bp (or "bp"). Those become amounts
 // such as "138.40" under the key without Cents (or "amount") and percent strings
-// under ...Percent, so a model never reads cents as an amount. Numbers are read
-// exactly.
+// under ...Percent, so a model never reads cents as an amount. A record with an amount
+// that does not say its currency says that it is not known. Numbers are read exactly.
 func record(raw json.RawMessage) (map[string]any, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
@@ -1439,7 +1434,11 @@ func record(raw json.RawMessage) (map[string]any, error) {
 	if m == nil {
 		return nil, nil
 	}
-	return convertRecord(m).(map[string]any), nil
+	out := convertRecord(m).(map[string]any)
+	if _, ok := out["currency"]; !ok && splits.HasAmount(raw) {
+		out["currency"] = "not known"
+	}
+	return out, nil
 }
 
 func convertRecord(v any) any {

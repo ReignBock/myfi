@@ -5,12 +5,12 @@
 // Anything unexpected in a record reads as a generic change and never throws.
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
-import { exactDollars } from './expectedMatch.ts';
+import { exactMoney } from './expectedMatch.ts';
 import { panelTitle } from './financeDayScreen.ts';
 import { closedDayLabels, scheduleText } from './income.ts';
-import { formatBp, formatCents } from './money.ts';
+import { formatBp } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
-import { balanceText, formatMoney, kindLabel } from './overview.ts';
+import { formatMoney, kindLabel } from './overview.ts';
 import { formatApy } from './savings.ts';
 
 type Schemas = components['schemas'];
@@ -73,12 +73,11 @@ export type HistoryNames = {
 	/** The accounts the reader can see. */
 	accounts?: ReadonlyMap<number, string>;
 	selfId?: number;
-	/** What the amounts are in of a bill that its entry does not name. US dollars when left out. */
-	currency?: string;
 };
 
 type Rec = Record<string, unknown>;
-type Read = (v: unknown) => string | null;
+/** Reads a value of a record, which also says what its amounts are in. */
+type Read = (v: unknown, r: Rec) => string | null;
 
 function isRec(v: unknown): v is Rec {
 	return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -96,8 +95,19 @@ function count(v: unknown): string | null {
 	return isInt(v) ? String(v) : null;
 }
 
-function money(v: unknown): string | null {
-	return isInt(v) ? formatCents(v) : null;
+/**
+ * An amount in the currency its record names. An older record can be without one: the
+ * account or bill may have had another then, so the text says that it is not known.
+ */
+function money(v: unknown, r: Rec): string | null {
+	return isInt(v) ? inCurrency(v, r, formatMoney) : null;
+}
+
+function inCurrency(c: number, r: Rec, format: (c: number, currency: string) => string): string {
+	const currency = text(r.currency);
+	return currency
+		? format(c, currency)
+		: `${format(c, 'USD').replace('$', '')} (currency not known)`;
 }
 
 function rate(v: unknown): string | null {
@@ -185,17 +195,24 @@ function same(key: string, a: unknown, b: unknown): boolean {
 // the words for it, and how its value reads.
 type Fields = [key: string, field: string, read: Read][];
 
-/** Each field that differs between two records. */
+/** Each field that differs between two records. The same number in another currency does. */
 function diff(fields: Fields, before: Rec, after: Rec): FieldChange[] {
+	const moved = !same('currency', before.currency, after.currency);
+	const changed = (key: string) =>
+		!same(key, before[key], after[key]) || (moved && key.endsWith('Cents') && isInt(after[key]));
 	return fields
-		.filter(([key]) => !same(key, before[key], after[key]))
-		.map(([key, field, read]) => ({ field, from: read(before[key]), to: read(after[key]) }));
+		.filter(([key]) => changed(key))
+		.map(([key, field, read]) => ({
+			field,
+			from: read(before[key], before),
+			to: read(after[key], after)
+		}));
 }
 
 /** Each field a record has a value for. */
 function values(fields: Fields, r: Rec): FieldChange[] {
 	return fields.flatMap(([key, field, read]) => {
-		const to = read(r[key]);
+		const to = read(r[key], r);
 		return to === null ? [] : [{ field, from: null, to }];
 	});
 }
@@ -282,7 +299,6 @@ function billTold(
 ): Told | null {
 	const what = text(after?.name) ?? text(before?.name);
 	if (!what) return null;
-	const money: Read = (v) => (isInt(v) ? formatMoney(v, names.currency ?? 'USD') : null);
 	const from = before && withSplit(before, names);
 	const to = after && withSplit(after, names);
 	if (action === 'bill.due' || action === 'bill.dueremoved') {
@@ -381,7 +397,7 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 			const fields = billFields(names);
 			const changes = diff(fields, before, after);
 			// Older rows have recurringBillId, the bill that made the payment.
-			if (differsElsewhere(fields, ['id', 'recurringBillId'], before, after)) {
+			if (differsElsewhere(fields, ['id', 'recurringBillId', 'currency'], before, after)) {
 				changes.push({ field: 'Other details', from: null, to: null });
 			}
 			return told({ action: 'Changed', what: after.payee as string, kind: 'Bill', changes });
@@ -390,7 +406,11 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 			const list = Array.isArray(after?.transfers) ? after.transfers.filter(isRec) : [];
 			const who = person(names);
 			const changes = list.flatMap((t) => {
-				const [from, to, amount] = [who(t.fromPersonId), who(t.toPersonId), money(t.cents)];
+				const [from, to, amount] = [
+					who(t.fromPersonId, t),
+					who(t.toPersonId, t),
+					money(t.cents, after!)
+				];
 				return from && to && amount
 					? [{ field: `${from} paid ${to}`, from: null, to: amount }]
 					: [];
@@ -522,7 +542,7 @@ function detailFields(names: HistoryNames): Fields {
 		['postPromoRateBp', 'Rate after the promotion', rate],
 		['payoffDays', 'Days to pay off before the end', count],
 		// The server names a paying account the reader cannot see only as hidden.
-		['paidFrom', 'Paid from', (v) => (v === 'hidden' ? 'another account' : account(names)(v))]
+		['paidFrom', 'Paid from', (v, r) => (v === 'hidden' ? 'another account' : account(names)(v, r))]
 	];
 }
 
@@ -584,7 +604,7 @@ function linkTold(action: 'Linked' | 'Unlinked', r: Rec | null, names: HistoryNa
 	const link = linkNames[r.kind]!;
 	const what = text(r.description);
 	// How much moved: the name already says which way.
-	const amount = isInt(r.amountCents) ? money(Math.abs(r.amountCents)) : null;
+	const amount = isInt(r.amountCents) ? money(Math.abs(r.amountCents), r) : null;
 	const small = [
 		what && (amount ? `${link} of ${amount}` : link),
 		r.automatic === true && 'Automatic'
@@ -666,15 +686,13 @@ function accountTold(
 	after: Rec | null,
 	names: HistoryNames
 ): Told | null {
-	const kind = e.account?.kind ?? 'checking';
-	const currency = e.account?.currency ?? 'USD';
-	const balance: Read = (v) => (isInt(v) ? balanceText({ kind, balanceCents: v, currency }) : null);
+	const read = (f: Read, key: string, r: Rec | null) => (r ? f(r[key], r) : null);
 	const description = text(after?.description) ?? text(before?.description);
 	const name = text(after?.name) ?? text(before?.name);
 
 	switch (e.action) {
 		case 'account.created': {
-			const start = balance(after?.startingBalanceCents);
+			const start = read(money, 'startingBalanceCents', after);
 			const on = dateText(after?.startingOn);
 			return {
 				action: 'Added',
@@ -728,7 +746,7 @@ function accountTold(
 		case 'share.set':
 		case 'share.removed': {
 			const r = after ?? before;
-			const who = person(names)(r?.personId);
+			const who = read(person(names), 'personId', r);
 			if (!r || !who) return null;
 			const removed = e.action === 'share.removed';
 			return {
@@ -755,13 +773,8 @@ function accountTold(
 				kind: '0% promotion',
 				changes: values(
 					[
-						[
-							'balanceCents',
-							'Balance',
-							(v) =>
-								isInt(v) ? balanceText({ kind: 'promotion', balanceCents: v, currency }) : null
-						],
-						['purchaseCents', 'Purchase amount', (v) => (v === 0 ? null : money(v))],
+						['balanceCents', 'Balance', money],
+						['purchaseCents', 'Purchase amount', (v, r) => (v === 0 ? null : money(v, r))],
 						['purchaseOn', 'Purchased', dateText],
 						['endOn', 'Ends', dateText],
 						['paymentCents', 'Payment', money],
@@ -796,8 +809,8 @@ function accountTold(
 			return amountOf(
 				e.action === 'escrow.removed',
 				{ what: 'Escrow', kind: `From ${from}` },
-				money(before?.amountCents),
-				money(after?.amountCents)
+				read(money, 'amountCents', before),
+				read(money, 'amountCents', after)
 			);
 		}
 		case 'planned.set':
@@ -807,8 +820,8 @@ function accountTold(
 			return amountOf(
 				e.action === 'planned.removed',
 				{ what: 'Planned payment', kind: `Due ${due}` },
-				money(before?.amountCents),
-				money(after?.amountCents)
+				read(money, 'amountCents', before),
+				read(money, 'amountCents', after)
 			);
 		}
 		case 'due.handled': {
@@ -822,7 +835,7 @@ function accountTold(
 			};
 		}
 		case 'balance.confirmed': {
-			const to = balance(after?.balanceCents);
+			const to = read(money, 'balanceCents', after);
 			const on = dateText(after?.onDay);
 			if (!to || !on) return null;
 			return {
@@ -870,7 +883,7 @@ function accountTold(
 		case 'match.amount': {
 			const answer = after?.answer;
 			if (answer !== 'changed' && answer !== 'kept') return null;
-			const to = money(after?.amountCents);
+			const to = read(money, 'amountCents', after);
 			// The server leaves out the amount of a bill that the reader does not see.
 			if (!to) {
 				return {
@@ -880,7 +893,7 @@ function accountTold(
 				};
 			}
 			if (answer === 'changed') {
-				return setting('Expected amount', money(before?.amountCents), to);
+				return setting('Expected amount', read(money, 'amountCents', before), to);
 			}
 			return {
 				action: 'Confirmed',
@@ -901,7 +914,7 @@ function accountTold(
 			const days: Read = (v) =>
 				Array.isArray(v) && v.length > 0 && v.every(isInt) ? v.join(', ') : null;
 			if (!Array.isArray(after?.days) || !after.days.every(isInt)) return null;
-			return setting('Finance days', days(before?.days), days(after.days));
+			return setting('Finance days', read(days, 'days', before), read(days, 'days', after));
 		}
 		case 'aiaccess.set': {
 			if (typeof after?.access !== 'boolean' || typeof after.changes !== 'boolean') return null;
@@ -951,18 +964,18 @@ function accountTold(
 			return {
 				action: 'Changed',
 				what: description ?? 'Transaction',
-				kind: `${exactDollars(r.amountCents)}${on ? ` on ${on}` : ''}`,
+				kind: `${inCurrency(r.amountCents, r, exactMoney)}${on ? ` on ${on}` : ''}`,
 				changes: [
 					{ field: 'Counts as interest', from: yes(before?.interest), to: yes(after?.interest) }
 				]
 			};
 		}
 		case 'budget.amount': {
-			const to = money(after?.amountCents);
+			const to = read(money, 'amountCents', after);
 			if (!to) return null;
 			const from = dateText(after?.fromOn);
 			return {
-				...setting('Spending Budget', money(before?.amountCents), to),
+				...setting('Spending Budget', read(money, 'amountCents', before), to),
 				...(from ? { kind: `From ${from}` } : {})
 			};
 		}
@@ -970,16 +983,16 @@ function accountTold(
 			if (!after || !('defaultAccountId' in after)) return null;
 			return setting(
 				'Default paying account',
-				account(names)(before?.defaultAccountId),
-				account(names)(after.defaultAccountId)
+				read(account(names), 'defaultAccountId', before),
+				read(account(names), 'defaultAccountId', after)
 			);
 		case 'pay.added':
 		case 'pay.updated':
 		case 'pay.removed':
 			return payTold(e.action, before, after, names);
 		case 'recurring.paidfrom': {
-			const from = account(names)(before?.accountId);
-			const to = account(names)(after?.accountId);
+			const from = read(account(names), 'accountId', before);
+			const to = read(account(names), 'accountId', after);
 			if (!from && !to) return null;
 			return {
 				action: 'Changed',
@@ -1046,7 +1059,7 @@ export function historyRow(e: HistoryEntry, names: HistoryNames): HistoryRow {
 	const after = isRec(e.after) ? e.after : null;
 	const read = e.source === 'group' ? groupTold : accountTold;
 	const told: Told = (billActions.has(e.action)
-		? billTold(e.action, before, after, e.bill ? { ...names, currency: e.bill.currency } : names)
+		? billTold(e.action, before, after, names)
 		: read(e, before, after, names)) || {
 		action: 'Changed',
 		what: 'Other details',

@@ -197,7 +197,7 @@ func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (
 	case accounts.FeedAccount:
 		out.Source = gen.AllHistoryEntrySourceAccount
 		out.Account = &gen.HistoryAccount{Id: e.AccountID, ShownName: e.AccountName, Kind: gen.AccountKind(e.AccountKind),
-			Currency: e.Currency}
+			Currency: e.AccountCurrency}
 	case accounts.FeedBudget:
 		out.Source = gen.AllHistoryEntrySourcePanel
 		members := make([]gen.Person, 0, len(e.Members))
@@ -207,7 +207,7 @@ func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (
 		out.Members = &members
 	case accounts.FeedBill:
 		out.Source = gen.AllHistoryEntrySourceBill
-		out.Bill = &gen.HistoryBill{Id: e.BillID, Name: e.BillName, Currency: e.Currency}
+		out.Bill = &gen.HistoryBill{Id: e.BillID, Name: e.BillName}
 	default:
 		out.Source = gen.AllHistoryEntrySourceProfile
 	}

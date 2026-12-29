@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -61,11 +63,11 @@ type Event struct {
 // record writes e to the history in tx, so the change and its record commit
 // together.
 func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error {
-	before, err := jsonOrNull(e.Before)
+	before, err := storedRecord(e.Before)
 	if err != nil {
 		return err
 	}
-	after, err := jsonOrNull(e.After)
+	after, err := storedRecord(e.After)
 	if err != nil {
 		return err
 	}
@@ -84,6 +86,68 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error {
 		return fmt.Errorf("record %s: %w", e.Kind, err)
 	}
 	return nil
+}
+
+// storedRecord returns a record as history stores it. A group counts in US dollars.
+func storedRecord(v any) (*string, error) {
+	s, err := jsonOrNull(v)
+	if s == nil || err != nil {
+		return nil, err
+	}
+	raw, err := WithCurrency(json.RawMessage(*s), "USD")
+	if err != nil {
+		return nil, err
+	}
+	out := string(raw)
+	return &out, nil
+}
+
+// WithCurrency returns a history record that holds an amount with the currency of its
+// amounts, unless it names one. A record without an amount stays as it is.
+func WithCurrency(raw json.RawMessage, currency string) (json.RawMessage, error) {
+	if !HasAmount(raw) {
+		return raw, nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("read history value: %w", err)
+	}
+	if _, ok := m["currency"]; ok {
+		return raw, nil
+	}
+	b, err := json.Marshal(currency)
+	if err != nil {
+		return nil, fmt.Errorf("write history value: %w", err)
+	}
+	m["currency"] = b
+	if raw, err = json.Marshal(m); err != nil {
+		return nil, fmt.Errorf("write history value: %w", err)
+	}
+	return raw, nil
+}
+
+// HasAmount reports whether a history record is an object with an amount in it, at any
+// depth: a number under cents, or under a name that ends in Cents.
+func HasAmount(raw json.RawMessage) bool {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	return hasCents(m)
+}
+
+func hasCents(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			if _, number := x.(float64); number && (k == "cents" || strings.HasSuffix(k, "Cents")) || hasCents(x) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, hasCents)
+	}
+	return false
 }
 
 // jsonOrNull returns v as JSON text, or nil (SQL null) when v is nil or is

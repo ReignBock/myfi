@@ -55,6 +55,9 @@ type BillDue struct {
 	Payoff    bool        // of a promotion
 	Left      money.Cents // to pay, 0 once it is paid
 	Can       DueActions
+	// People are those that Entry names. Only UpdateDue fills them in: a BillView has
+	// those of all its due dates.
+	People []splits.Member
 
 	listed bool // among the amounts due of its account
 }
@@ -105,7 +108,7 @@ type BillActions struct {
 // there is none, and OverdueCount how many are overdue. Overdue is what is left to
 // pay of those, and LeftThisMonth of every one due by the end of this month. People
 // are those that Split and the entries name, and MoveTo the accounts that
-// MoveBillToAccount takes for the bill; only GetBill fills these in. Every amount
+// MoveBillToAccount takes for the bill, which only GetBill fills in. Every amount
 // is in Currency, except those of a due date in another, which is a shared one of a
 // split that ended: SharedOverdue and SharedLeft are what is left of these, in US
 // dollars. Past says that nothing is left to pay of a bill that is stopped
@@ -231,8 +234,7 @@ func (s *Service) GetBill(ctx context.Context, actor money.PersonID, id int64) (
 				return err
 			}
 		}
-		v.People, err = peopleOf(ctx, tx, v, dues)
-		return err
+		return nil
 	})
 	if err != nil {
 		return BillView{}, nil, fromBills(err)
@@ -717,7 +719,8 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 	}
 	slices.Sort(v.DueCurrencies)
 	v.Past = v.Next == nil && (b.Schedule.StoppedOn != nil || b.Schedule.Repeat == bills.Never)
-	return v, out, nil
+	v.People, err = peopleOf(ctx, q, v, out)
+	return v, out, err
 }
 
 // statusOf returns the status of a due date. linked says a transaction pays it.

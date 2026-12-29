@@ -440,17 +440,19 @@ func TestBillInAllHistory(t *testing.T) {
 			Source string `json:"source"`
 			ID     int64  `json:"id"`
 			Bill   *struct {
-				ID       int64  `json:"id"`
-				Name     string `json:"name"`
-				Currency string `json:"currency"`
+				ID   int64  `json:"id"`
+				Name string `json:"name"`
 			} `json:"bill"`
+			After struct {
+				Currency string `json:"currency"`
+			} `json:"after"`
 		} `json:"entries"`
 		NextCursor *string `json:"nextCursor"`
 	}
 	var one, two page
 	s.e.As(s.jordan).Do("GET", at("/history?limit=1"), nil).Decode(&one)
 	if len(one.Entries) != 1 || one.Entries[0].Source != "bill" || one.Entries[0].Bill == nil || one.Entries[0].Bill.ID != b.ID ||
-		one.Entries[0].Bill.Name != "Phone" || one.Entries[0].Bill.Currency != "EUR" || one.NextCursor == nil {
+		one.Entries[0].Bill.Name != "Phone" || one.Entries[0].After.Currency != "EUR" || one.NextCursor == nil {
 		t.Fatalf("page 1 = %+v", one)
 	}
 	res := s.e.As(s.jordan).Do("GET", at("/history?limit=1&cursor=%s", *one.NextCursor), nil)

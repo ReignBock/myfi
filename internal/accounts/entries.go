@@ -204,6 +204,10 @@ func (s *Service) ChangeEntry(ctx context.Context, actor money.PersonID, groupID
 		}
 		if st.bill != nil {
 			if err := s.changeEntryDue(ctx, tx, actor, st, in); err != nil {
+				var v *ValidationError
+				if errors.As(err, &v) && v.Field == "dueOn" { // which an entry calls its date
+					return &ValidationError{Field: "date", Message: v.Message}
+				}
 				return err
 			}
 		}

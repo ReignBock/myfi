@@ -793,7 +793,8 @@ paths:
         kinds that start with `recurring` are in older changes only, for a bill
         that repeats: their record has `id`, `billTypeId`, `payee`, `payerId`,
         `expectedCents`, `dayOfMonth`, `startMonth`, and `stopped`. An
-        `autoconfirm.set` record has `on`, `billId`, and `payee`.
+        `autoconfirm.set` record has `on`, `billId`, and `payee`. A record that
+        holds an amount has `currency`, which is always `USD`.
         The record of `bill.added`, `bill.changed`, `bill.stopped` and
         `bill.removed`, for a bill the group splits, has `id`, `name`,
         `expectedCents`, `repeat`, `firstOn`, `stopped`, `billTypeId`,
@@ -2990,7 +2991,7 @@ paths:
       description: >-
         Ends the split. The bill goes on as its owner's. Payments with an actual
         amount and settled months stay split. The unpaid ones in other months do
-        not. A bill that no group splits answers 404. The answer has no due
+        not. A bill that no group splits answers 409. The answer has no due
         dates: read the bill for those. 204 means that the change was made and
         the caller does not see the bill any longer.
       tags:
@@ -3031,7 +3032,7 @@ paths:
       description: >-
         Picks the account the caller pays a split bill from. Only the payer of
         the split can: 403 for anyone else who sees the bill. A bill that no
-        group splits answers 404: change the bill instead. The bill's `revision`
+        group splits answers 409: change the bill instead. The bill's `revision`
         can go up: read the bill again before you change it.
       tags:
         - accounts
@@ -3121,7 +3122,8 @@ paths:
         Returns a bill's changes that the caller can read, newest first. To read
         the next page, send `nextBefore` as `before`. The actions are
         `bill.added`, `bill.changed`, `bill.stopped`, `bill.removed`, `bill.due`
-        and `bill.dueremoved`, a due date taken out of the bill. A bill record has `id`, `name`, `expectedCents`, `repeat`,
+        and `bill.dueremoved`, a due date taken out of the bill. A bill record has `id`, `name`, `expectedCents`,
+        `currency` (of its amount; an older record can be without it, and it is not known then), `repeat`,
         `firstOn`, `stopped`, `paidFromAccountId` when the caller can see that
         account, and `split` with `groupId`, `firstOn`, `billTypeId`, `payerId`
         and `portions`. A record of a due date has `billId`, `name`, `scheduledOn`,
@@ -6049,7 +6051,6 @@ components:
       required:
         - id
         - name
-        - currency
       properties:
         id:
           type: integer
@@ -6059,10 +6060,6 @@ components:
           type: string
           description: The bill's name now.
           example: City Utilities
-        currency:
-          type: string
-          description: The currency of the bill's amounts.
-          example: USD
     Balance:
       type: object
       description: What one person paid and owes in a month, from bills with an actual amount.
@@ -8389,6 +8386,8 @@ components:
             new paying account of a split bill, has `billId` and that bill's
             name in `payee`, as they are now and when the caller can see them.
             `billId` is a bill and `entryId` a payment in a group's month.
+            A record that holds an amount has its `currency`. An older record of
+            an account or a bill can be without one: it is not known then.
           example: details.set
         before:
           type: object
@@ -8695,6 +8694,7 @@ components:
           $ref: "#/components/schemas/AccountKind"
         currency:
           type: string
+          description: What the account is in now. The amounts of a change are in the `currency` of its records.
           example: USD
     AllHistoryEntry:
       type: object

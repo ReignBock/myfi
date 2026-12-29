@@ -624,7 +624,7 @@ test('a bill in another currency never shows dollars', async ({ page }, info) =>
 		})
 	);
 	// The bank sets an account's currency, so the answers are changed here.
-	const amounts = /\/api\/v1\/((bills|accounts)(\/\d+)?$|bills\/\d+\/dues\/|history\b)/;
+	const amounts = /\/api\/v1\/((bills|accounts)(\/\d+)?$|bills\/\d+\/(dues\/|history\b)|history\b)/;
 	await page.context().route(amounts, async (route) => {
 		if (!['GET', 'PATCH'].includes(route.request().method())) return route.fallback();
 		const response = await route.fetch();

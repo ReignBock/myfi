@@ -57,7 +57,8 @@ type HistoryEntry struct {
 }
 
 // record writes a history row in tx, so the change and its record commit
-// together. before and after are stored as JSON; nil stores null.
+// together. before and after are stored as JSON; nil stores null. A record with an
+// amount says that it is in the currency the account has now.
 func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.PersonID, action string, before, after any) error {
 	var actorID *int64
 	if actor != nil {
@@ -72,9 +73,47 @@ func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.Person
 	if err != nil {
 		return err
 	}
+	if err := inCurrencyOf(ctx, tx, accountID, b, a); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after, via_ai)
 		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, accountID, actorID, action, b, a, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", action, err)
+	}
+	return nil
+}
+
+// inCurrencyOf gives the records that hold an amount the currency of an account. Each
+// is JSON, or nil.
+func inCurrencyOf(ctx context.Context, q querier, accountID int64, records ...*string) error {
+	var currency string
+	for _, r := range records {
+		if r == nil || !splits.HasAmount(json.RawMessage(*r)) {
+			continue
+		}
+		if currency == "" {
+			if err := q.QueryRow(ctx, `select currency from accounts where id = $1`, accountID).Scan(&currency); err != nil {
+				return fmt.Errorf("read the currency of account %d: %w", accountID, err)
+			}
+		}
+		raw, err := splits.WithCurrency(json.RawMessage(*r), currency)
+		if err != nil {
+			return err
+		}
+		*r = string(raw)
+	}
+	return nil
+}
+
+// inDollarsOnly gives the records of a group's or a panel's history that name no
+// currency for their amounts US dollars: neither ever has another.
+func inDollarsOnly(records ...*json.RawMessage) error {
+	for _, r := range records {
+		raw, err := splits.WithCurrency(*r, usd)
+		if err != nil {
+			return err
+		}
+		*r = raw
 	}
 	return nil
 }
@@ -137,22 +176,25 @@ func (s *Service) History(ctx context.Context, actor money.PersonID, accountID i
 
 // recordBudget writes a record into the history of the panel whose members
 // are members, in tx, creating the panel's budgets row when it has none. The
-// AI mark comes from the context, as in record.
+// AI mark comes from the context, as in record. A panel counts in US dollars.
 func recordBudget(ctx context.Context, tx pgx.Tx, members []money.PersonID, actor money.PersonID, action string, before, after any) error {
 	id, err := ensureBudget(ctx, tx, members)
 	if err != nil {
 		return err
 	}
-	b, err := jsonOrNull(before)
-	if err != nil {
-		return err
+	var rows [2]json.RawMessage
+	for i, v := range []any{before, after} {
+		if r, err := jsonOrNull(v); err != nil {
+			return err
+		} else if r != nil {
+			rows[i] = json.RawMessage(*r)
+		}
 	}
-	a, err := jsonOrNull(after)
-	if err != nil {
+	if err := inDollarsOnly(&rows[0], &rows[1]); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `insert into budget_history (budget_id, actor_id, action, before, after, via_ai)
-		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, id, int64(actor), action, b, a, origin.IsAI(ctx)); err != nil {
+		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, id, int64(actor), action, rows[0], rows[1], origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", action, err)
 	}
 	return nil
@@ -160,18 +202,22 @@ func recordBudget(ctx context.Context, tx pgx.Tx, members []money.PersonID, acto
 
 // billState is a bill with its running split, as history compares them. first is
 // the first date the split covers, and group and billType the names of what splits
-// it, all empty without a split.
+// it, all empty without a split. currency is that of the bill's amount.
 type billState struct {
 	bill            bills.Bill
 	split           *splits.Split
 	first           time.Time
 	group, billType string
+	currency        string
 }
 
 // billState returns the state of a bill in tx.
 func (s *Service) billState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split) (*billState, error) {
 	st := &billState{bill: b, split: sp}
 	var err error
+	if st.currency, err = currencyOf(ctx, tx, b, sp); err != nil {
+		return nil, err
+	}
 	if sp != nil {
 		if err := tx.QueryRow(ctx, `select g.name, t.name from split_groups g join bill_types t on t.group_id = g.id
 			where g.id = $1 and t.id = $2`, sp.GroupID, sp.BillTypeID).Scan(&st.group, &st.billType); err != nil {
@@ -198,6 +244,7 @@ type billRecord struct {
 	ID                int64        `json:"id"`
 	Name              string       `json:"name"`
 	ExpectedCents     *money.Cents `json:"expectedCents"`
+	Currency          string       `json:"currency"`
 	Repeat            bills.Repeat `json:"repeat"`
 	FirstOn           string       `json:"firstOn"`
 	Stopped           bool         `json:"stopped"`
@@ -236,7 +283,7 @@ func (st *billState) record() *billRecord {
 		return nil
 	}
 	b := st.bill
-	r := &billRecord{ID: b.ID, Name: b.Name, ExpectedCents: b.Expected, Repeat: b.Schedule.Repeat,
+	r := &billRecord{ID: b.ID, Name: b.Name, ExpectedCents: b.Expected, Currency: st.currency, Repeat: b.Schedule.Repeat,
 		FirstOn: b.Schedule.First.Format("2006-01-02"), Stopped: b.Schedule.StoppedOn != nil, PaidFromAccountID: b.PaidFrom}
 	if sp := st.split; sp != nil {
 		r.Split = &splitRecord{GroupID: sp.GroupID, GroupName: st.group, FirstOn: st.first.Format("2006-01-02"), BillTypeID: sp.BillTypeID,

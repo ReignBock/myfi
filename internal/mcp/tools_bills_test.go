@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -134,10 +135,9 @@ func TestBillTools(t *testing.T) {
 	c.refused("save_bill", map[string]any{"action": "change", "bill_id": b.ID, "name": "Late"},
 		"revision: Send the revision of the bill you were shown.")
 	c.refused("save_bill", map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "actual": "5"},
-		"actual: Enter the actual amount on the due date.")
-
+		"actual: Action change does not take this argument. It is for add and change_due.")
 	c.refused("save_bill", map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "payer_id": jordan},
-		"Change the split on its own, with save_split.")
+		"payer_id: Action change does not take this argument. It is for add and change_due.")
 
 	// One due date alone.
 	due := func(args map[string]any) *billDueOut {
@@ -168,7 +168,7 @@ func TestBillTools(t *testing.T) {
 		t.Errorf("next after the removed one = %+v", next)
 	}
 	c.refused("save_bill", map[string]any{"action": "remove_due", "bill_id": b.ID, "scheduled_on": "2026-11-10"},
-		toolText(t, callTool(t, c.cs, "save_bill", map[string]any{"action": "remove_due", "bill_id": b.ID, "scheduled_on": "2026-11-10"})))
+		"This due date is paid, so it cannot be removed.")
 	c.refused("save_bill", map[string]any{"action": "change_due", "bill_id": b.ID}, "scheduled_on: Choose the due date.")
 	c.refused("save_bill", map[string]any{"action": "change_due", "bill_id": b.ID, "scheduled_on": "2026-12-11"}, notFound)
 
@@ -285,20 +285,335 @@ func TestBillAmountStaysInItsCurrency(t *testing.T) {
 	if b.Currency != "EUR" || b.Expected != "60.00" || *b.PaidFromAccountID != euros {
 		t.Errorf("renamed = %+v", b)
 	}
-	var out getBillOut
-	decode(t, callTool(t, c.cs, "get_bill", map[string]any{"bill_id": b.ID, "history": true}), &out)
-	if out.History[0].Currency != "EUR" || out.History[0].After["expected"] != "60.00" {
-		t.Errorf("history = %+v", out.History[0])
+}
+
+func amountOf(r map[string]any, key string) string { return fmt.Sprint(r[key], " ", r["currency"]) }
+
+func (c tools) history(args map[string]any) []historyEntryOut {
+	c.t.Helper()
+	var out getHistoryOut
+	decode(c.t, callTool(c.t, c.cs, "get_history", args), &out)
+	return out.Entries
+}
+
+// oldest is the first change of a kind that a history lists newest first.
+func oldest(t *testing.T, list []historyEntryOut, action string) historyEntryOut {
+	t.Helper()
+	for _, e := range slices.Backward(list) {
+		if e.Action == action {
+			return e
+		}
 	}
-	var all getHistoryOut
-	decode(t, callTool(t, c.cs, "get_history", map[string]any{"everything": true}), &all)
-	i := slices.IndexFunc(all.Entries, func(e historyEntryOut) bool { return e.Action == "bill.changed" })
-	if i < 0 || all.Entries[i].Currency != "EUR" || *all.Entries[i].BillID != b.ID {
-		t.Errorf("everything = %+v", all.Entries)
+	t.Fatalf("no %s in %+v", action, list)
+	return historyEntryOut{}
+}
+
+// TestHistoryNamesEachCurrency: an amount in history has the currency it had then, and
+// an older record that does not say is not given today's.
+func TestHistoryNamesEachCurrency(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	checking := h.manual(f.jordan, "Everyday", accounts.KindChecking, 100000)
+	euros := h.manual(f.jordan, "Lisbon", accounts.KindChecking, 100000)
+	h.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	loan := h.loan(f.jordan)
+	c := h.tools(oidctest.Jordan)
+	b := *c.saveBill(map[string]any{"action": "add", "name": "Flat", "expected": "65", "first_on": "2026-11-20", "repeat": "monthly",
+		"paid_from_account_id": checking}).Bill
+	c.saveBill(map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "paid_from_account_id": euros, "expected": "60"})
+	paid := h.entry(f.jordan, euros, "2026-11-12", -5000, "LENDER")
+	decode(t, callTool(t, c.cs, "link_transaction", map[string]any{"action": "payment", "transaction_id": paid, "target_account_id": loan}), &struct{}{})
+
+	ofBill := func() []historyEntryOut {
+		var out getBillOut
+		decode(t, callTool(t, c.cs, "get_bill", map[string]any{"bill_id": b.ID, "history": true}), &out)
+		return out.History
 	}
-	decode(t, callTool(t, c.cs, "get_history", map[string]any{"account_id": euros}), &all)
-	if len(all.Entries) == 0 || all.Entries[0].Currency != "EUR" {
-		t.Errorf("account history = %+v", all.Entries)
+	everything := func() []historyEntryOut {
+		return slices.DeleteFunc(c.history(map[string]any{"everything": true}), func(e historyEntryOut) bool { return e.Where != "Flat" && e.Where != "Car loan" })
+	}
+	want := func(what string, r map[string]any, key, want string) {
+		t.Helper()
+		if got := amountOf(r, key); got != want {
+			t.Errorf("%s = %s, want %s", what, got, want)
+		}
+	}
+	for place, list := range map[string][]historyEntryOut{"bill": ofBill(), "everything": everything()} {
+		want(place+": added", oldest(t, list, "bill.added").After, "expected", "65.00 USD")
+		want(place+": before", oldest(t, list, "bill.changed").Before, "expected", "65.00 USD")
+		want(place+": after", oldest(t, list, "bill.changed").After, "expected", "60.00 EUR")
+	}
+	for place, list := range map[string][]historyEntryOut{"loan": c.history(map[string]any{"account_id": loan}), "everything": everything()} {
+		want(place+": link", oldest(t, list, "link").After, "amount", "-50.00 EUR")
+		want(place+": details", oldest(t, list, "details.set").After, "payment", "334.30 USD")
+	}
+	group := oldest(t, c.history(map[string]any{"group_id": f.group}), "bill.paid")
+	want("group", group.After, "actual", "123.45 USD")
+
+	for _, table := range []string{"account_history", "bill_history", "history"} {
+		h.exec(`update ` + table + ` set before = before - 'currency', after = after - 'currency'`)
+	}
+	want("an older bill", oldest(t, ofBill(), "bill.added").After, "expected", "65.00 not known")
+	want("an older change", oldest(t, everything(), "bill.added").After, "expected", "65.00 not known")
+	want("older details", oldest(t, c.history(map[string]any{"account_id": loan}), "details.set").After, "payment", "334.30 not known")
+	want("an older entry of a group", oldest(t, c.history(map[string]any{"group_id": f.group}), "bill.paid").After, "actual", "123.45 USD")
+}
+
+// TestChangeDueKeepsItsCurrency: a due date from a split that ended stays in dollars on a
+// bill in euros, and change_due reads its amounts so.
+func TestChangeDueKeepsItsCurrency(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	euros := h.manual(f.jordan, "Lisbon", accounts.KindChecking, 100000)
+	h.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	c := h.tools(oidctest.Jordan)
+	b := c.saveBill(map[string]any{"action": "add", "name": "Flat", "expected": "65", "actual": "65", "first_on": "2026-11-10", "repeat": "monthly",
+		"group_id": f.group, "bill_type_id": f.billType, "payer_id": f.jordan}).Bill
+	b = c.saveSplit(map[string]any{"action": "end_bill_split", "bill_id": b.ID}).Bill
+	c.saveBill(map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "paid_from_account_id": euros, "expected": "60"})
+	due := c.saveBill(map[string]any{"action": "change_due", "bill_id": b.ID, "scheduled_on": "2026-11-10", "actual": "62"}).Due
+	if due.Actual != "62.00" || due.Currency != "USD" {
+		t.Errorf("due date = %+v", due)
+	}
+	if got := c.bill(b.ID); got.Currency != "EUR" || got.Dues[0].Currency != "USD" || got.Dues[0].Actual != "62.00" || got.Dues[1].Currency != "EUR" {
+		t.Errorf("bill = %+v", got)
+	}
+	for _, arg := range []string{"expected", "actual"} {
+		if text := saveBillSchema.Properties[arg].Description; !strings.Contains(text, "in the due date's own currency") {
+			t.Errorf("%s = %s", arg, text)
+		}
+	}
+}
+
+// TestSplitAnswersNamePeople: every answer with a split names its people, as get_bill does.
+func TestSplitAnswersNamePeople(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	c := h.tools(oidctest.Jordan)
+	want := func(what, payer string, portions []portionOut) {
+		t.Helper()
+		var names []string
+		for _, p := range portions {
+			names = append(names, p.PersonName)
+		}
+		slices.Sort(names)
+		if payer != "Jordan" || !slices.Equal(names, []string{"Casey", "Jordan"}) {
+			t.Errorf("%s: %q pays, percentages of %v", what, payer, names)
+		}
+	}
+	b := c.saveBill(map[string]any{"action": "add", "name": "Flat", "expected": "65", "first_on": "2026-11-20", "repeat": "monthly",
+		"group_id": f.group, "bill_type_id": f.billType, "payer_id": f.jordan}).Bill
+	want("add", b.Split.PayerName, b.Split.Portions)
+	want("add, next", b.Next.Entry.PayerName, b.Next.Entry.Portions)
+	listed := c.bills()["Flat"]
+	want("list_bills", listed.Split.PayerName, listed.Split.Portions)
+	due := c.saveBill(map[string]any{"action": "change_due", "bill_id": b.ID, "scheduled_on": "2026-11-20", "expected": "70"}).Due
+	want("change_due", due.Entry.PayerName, due.Entry.Portions)
+	b = c.saveSplit(map[string]any{"action": "split_bill", "bill_id": b.ID, "portions": f.portions("40", "60")}).Bill
+	want("split_bill", b.Split.PayerName, b.Split.Portions)
+	dinner := h.entry(f.jordan, h.manual(f.jordan, "Everyday", accounts.KindChecking, 100000), "2026-11-12", -6000, "THAI PALACE")
+	e := c.saveSplit(map[string]any{"action": "split_transaction", "transaction_id": dinner, "group_id": f.group, "bill_type_id": f.billType}).Entry
+	want("split_transaction", e.PayerName, e.Portions)
+	if len(e.Links) != 1 || !slices.Contains(e.Can, "text") {
+		t.Errorf("split_transaction = %+v", e)
+	}
+}
+
+// TestSplitTransactionWithAnotherGroup: the payment leaves the first group's month, and
+// the name and comment stay unless others are given.
+func TestSplitTransactionWithAnotherGroup(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	c := h.tools(oidctest.Jordan)
+	cabin, err := h.Splits.CreateGroup(t.Context(), f.jordan, "Cabin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	food, err := h.Splits.CreateBillType(t.Context(), f.jordan, cabin.ID, "Food", []money.Portion{{Person: f.jordan, BP: 10000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dinner := h.entry(f.jordan, h.manual(f.jordan, "Everyday", accounts.KindChecking, 100000), "2026-11-12", -6000, "THAI PALACE")
+	split := map[string]any{"action": "split_transaction", "transaction_id": dinner, "group_id": f.group, "bill_type_id": f.billType}
+	if e := c.saveSplit(split).Entry; e.Name != "THAI PALACE" {
+		t.Errorf("without a name = %+v", e)
+	}
+	split["name"], split["comment"] = "Dinner", "Birthday"
+	c.saveSplit(split)
+	delete(split, "name")
+	delete(split, "comment")
+	if e := c.saveSplit(split).Entry; e.Name != "Dinner" || e.Comment != "Birthday" {
+		t.Errorf("again without a name = %+v", e)
+	}
+	inHouse := func() bool {
+		var month getMonthOut
+		decode(t, callTool(t, c.cs, "get_month", map[string]any{"group_id": f.group, "month": "2026-11"}), &month)
+		return slices.ContainsFunc(month.MonthView.Bills, func(e entryOut) bool { return e.Name == "Dinner" })
+	}
+	if !inHouse() {
+		t.Error("House does not have the dinner")
+	}
+	split["group_id"], split["bill_type_id"] = cabin.ID, food.ID
+	if e := c.saveSplit(split).Entry; e.GroupID != cabin.ID || e.Name != "Dinner" || inHouse() {
+		t.Errorf("in the other group = %+v, House still has it: %v", e, inHouse())
+	}
+}
+
+// TestDeleteAPaidBill: a paid bill that does not repeat goes once its payment is undone.
+// The refusal says what to undo.
+func TestDeleteAPaidBill(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	paid := h.entry(jordan, h.manual(jordan, "Everyday", accounts.KindChecking, 100000), "2026-11-12", -20000, "PLUMBER")
+	c := h.tools(oidctest.Jordan)
+	add := map[string]any{"action": "add", "name": "Plumber", "expected": "200", "first_on": "2026-11-12", "repeat": "never", "actual": "200"}
+	b := c.saveBill(add).Bill
+	gone := map[string]any{"action": "delete", "bill_id": b.ID}
+	c.refused("save_bill", gone, "This bill has an actual amount. Clear it, then delete the bill.")
+	c.saveBill(map[string]any{"action": "change_due", "bill_id": b.ID, "scheduled_on": "2026-11-12", "clear_actual": true})
+	if !c.saveBill(gone).Deleted {
+		t.Error("not deleted once cleared")
+	}
+	delete(add, "actual")
+	add["transaction_id"] = paid
+	gone["bill_id"] = c.saveBill(add).Bill.ID
+	c.refused("save_bill", gone, "A linked transaction pays this bill. Unlink it, then delete the bill.")
+	decode(t, callTool(t, c.cs, "link_transaction", map[string]any{"action": "unlink", "transaction_id": paid}), &struct{}{})
+	if !c.saveBill(gone).Deleted {
+		t.Error("not deleted once unlinked")
+	}
+}
+
+// TestMoveMarksOldDueDates: a loan's own due date in a month that stays on the entered
+// bill is marked paid another way. A bill with no account to move to has none in move_to.
+func TestMoveMarksOldDueDates(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	c := h.tools(oidctest.Jordan)
+	b := c.saveBill(map[string]any{"action": "add", "name": "Car", "expected": "334.30", "first_on": "2026-11-10", "repeat": "monthly", "actual": "334.30"}).Bill
+	if got := c.bill(b.ID); len(got.MoveTo) != 0 || !slices.Contains(got.Can, "move_to_account") {
+		t.Errorf("with no account: move to %+v, can %v", got.MoveTo, got.Can)
+	}
+	loan := h.loan(jordan)
+	h.exec(`update accounts set created_at = '2026-11-01' where id = $1`, loan)
+	moved := c.saveBill(map[string]any{"action": "move_to_account", "bill_id": b.ID, "account_id": loan}).Bill
+	dues := c.bill(moved.ID).Dues
+	if dues[0].ScheduledOn != "2026-11-10" || dues[0].Status != "handled" || slices.Contains(dues[0].Can, "handled") || dues[1].Status != "not_paid" {
+		t.Errorf("due dates = %+v", dues)
+	}
+	if old := c.bill(b.ID); old.StoppedOn == "" || len(old.Dues) != 1 || old.Dues[0].Actual != "334.30" {
+		t.Errorf("entered bill = %+v", old)
+	}
+}
+
+// TestHandleAnAccountsDueDate: can handled on the due date of an account's payment takes
+// the arguments its text names: account_id, due_on, and for a payoff also payoff and
+// promotion_id.
+func TestHandleAnAccountsDueDate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	card := h.card(jordan)
+	h.exec(`update accounts set created_at = '2026-10-01' where id = $1`, card)
+	if _, err := h.Accounts.AddPromotion(t.Context(), jordan, card, accounts.PromotionInput{Name: "Tires", PurchaseOn: day("2026-06-01"), EndOn: day("2026-11-20"),
+		PaymentCents: 5000, PostPromoRateBP: 2499, Balance: 20000, PurchaseCents: 60000, PayoffDays: ptr(10)}); err != nil {
+		t.Fatal(err)
+	}
+	h.exec(`update confirmed_balances set on_day = '2026-11-01' where promotion_id is not null`)
+	loan := h.loan(jordan)
+	h.exec(`update accounts set created_at = '2026-11-01' where id = $1`, loan)
+	c := h.tools(oidctest.Jordan)
+	kinds := map[bool]int{}
+	for _, b := range c.bills() {
+		for _, d := range c.bill(b.ID).Dues {
+			if !slices.Contains(d.Can, "handled") {
+				continue
+			}
+			kinds[d.Payoff]++
+			args := map[string]any{"action": "mark_handled", "account_id": *b.AccountID, "due_on": d.DueOn}
+			if d.Payoff {
+				args["payoff"], args["promotion_id"] = true, *d.PromotionID
+			}
+			decode(t, callTool(t, c.cs, "plan_payment", args), &struct{}{})
+			for _, now := range c.bill(b.ID).Dues {
+				if now.DueOn == d.DueOn && now.Payoff == d.Payoff && now.Status != "handled" {
+					t.Errorf("%s on %s = %+v", b.Name, d.DueOn, now)
+				}
+			}
+		}
+	}
+	if kinds[true] == 0 || kinds[false] == 0 {
+		t.Errorf("payoffs and payments that can be handled = %v", kinds)
+	}
+}
+
+// TestRefsThatNoToolTakes: an ID that no tool takes is left out, and a group's entry comes
+// with its group.
+func TestRefsThatNoToolTakes(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	c := h.tools(oidctest.Jordan)
+	phone := c.saveBill(map[string]any{"action": "add", "name": "Phone", "expected": "65", "first_on": "2026-11-14", "repeat": "never", "paid_from_account_id": s.checking}).Bill
+	g, err := h.Splits.CreateGroup(context.Background(), s.jordan, "House")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bt, err := h.Splits.CreateBillType(context.Background(), s.jordan, g.ID, "Water", []money.Portion{{Person: s.jordan, BP: 10000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	water := c.saveBill(map[string]any{"action": "add", "name": "Water Co", "expected": "45.50", "first_on": "2026-11-14", "repeat": "never",
+		"paid_from_account_id": s.checking, "group_id": g.ID, "bill_type_id": bt.ID, "payer_id": s.jordan}).Bill
+	h.exec(`delete from suggestions`)
+	h.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score)
+		select $1, $2, 'bill', d.id, 90 from bill_dues d where d.bill_id = $3`, h.entry(s.jordan, s.checking, "2026-11-01", -6000, "TRAM"), int64(s.jordan), phone.ID)
+	var got listSuggestionsOut
+	decode(t, callTool(t, c.cs, "list_suggestions", nil), &got)
+	if len(got.Suggestions) != 1 || got.Suggestions[0].TargetID != 0 || *got.Suggestions[0].BillID != phone.ID || got.Suggestions[0].ScheduledOn != "2026-11-14" {
+		t.Errorf("suggestions = %+v", got.Suggestions)
+	}
+	var fd getFinanceDayOut
+	decode(t, callTool(t, c.cs, "get_finance_day", nil), &fd)
+	i := slices.IndexFunc(fd.Panels, func(p panelOut) bool { return p.Mine })
+	found := map[int64]bool{}
+	for _, it := range fd.Panels[i].ToPay {
+		if it.BillID == nil {
+			continue
+		}
+		found[*it.BillID] = true
+		if it.RefID != 0 {
+			t.Errorf("pay item = %+v", it)
+		}
+	}
+	if !found[phone.ID] || !found[water.ID] {
+		t.Errorf("not every bill is to pay: %+v", fd.Panels[i].ToPay)
+	}
+}
+
+// TestGroupHistoryOpensItsEntries: group_id and entry_id of a change open the payment in
+// get_month, from a group's history and from everything.
+func TestGroupHistoryOpensItsEntries(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	c := h.tools(oidctest.Jordan)
+	for what, args := range map[string]map[string]any{"group": {"group_id": f.group}, "everything": {"everything": true}} {
+		e := oldest(t, c.history(args), "bill.paid")
+		if e.GroupID == nil || *e.GroupID != f.group || e.EntryID == nil || *e.EntryID != f.entry {
+			t.Errorf("%s = %+v", what, e)
+		}
 	}
 }
 
@@ -368,7 +683,8 @@ func TestSaveSplitTool(t *testing.T) {
 		t.Errorf("ended = %+v", out)
 	}
 	casey.refused("get_bill", map[string]any{"bill_id": b.ID}, notFound)
-	c.refused("save_split", map[string]any{"action": "end_bill_split", "bill_id": b.ID}, notFound)
+	c.refused("save_split", map[string]any{"action": "end_bill_split", "bill_id": b.ID}, "No group splits this bill.")
+	c.refused("save_split", map[string]any{"action": "set_paid_from", "bill_id": b.ID, "paid_from_account_id": 0}, "No group splits this bill.")
 	if read = c.bill(b.ID); read.Split != nil || read.Dues[0].Entry != nil {
 		t.Errorf("after the split = %+v", read)
 	}
@@ -415,8 +731,9 @@ func TestSplitLoanTellsNothingOfTheAccount(t *testing.T) {
 			}
 		}
 	}
-	casey.refused("save_bill", map[string]any{"action": "stop", "bill_id": own.ID},
-		toolText(t, callTool(t, c.cs, "save_bill", map[string]any{"action": "stop", "bill_id": own.ID})))
+	for _, who := range []tools{c, casey} {
+		who.refused("save_bill", map[string]any{"action": "stop", "bill_id": own.ID}, "This bill follows its account. Change the account instead.")
+	}
 }
 
 // TestBillWithoutItsName: someone who only sees the account that pays a split bill gets
@@ -524,6 +841,8 @@ func TestLinkToAnEndedSplit(t *testing.T) {
 		t.Fatalf("month = %+v", month.MonthView)
 	}
 	entry := month.MonthView.Bills[i]
+	c.refused("save_split_entry", map[string]any{"action": "change", "group_id": entry.GroupID, "entry_id": entry.EntryID, "date": "2036-01-01"},
+		"date: The date must be from 2024-11-15 to 2027-11-15.")
 	var out saveSplitEntryOut
 	decode(t, callTool(t, c.cs, "save_split_entry", map[string]any{"action": "change", "group_id": entry.GroupID, "entry_id": entry.EntryID,
 		"clear_actual": true}), &out)
@@ -566,7 +885,7 @@ func TestMoveBillToAccountTool(t *testing.T) {
 	if got == nil || got.ID == b.ID || got.Kind != "loan" || *got.AccountID != loan {
 		t.Errorf("account's bill = %+v", got)
 	}
-	wantErrorPrefix(t, callTool(t, c.cs, "save_bill", map[string]any{"action": "move_to_account", "bill_id": got.ID}), "")
+	c.refused("save_bill", map[string]any{"action": "move_to_account", "bill_id": got.ID}, "This bill follows its account. Change the account instead.")
 }
 
 // TestBillToolsNeedChanges: without Allow changes or the write scope nobody saves a bill

@@ -63,6 +63,9 @@ var ErrForbidden = errors.New("forbidden")
 // is not theirs to change this way.
 var ErrBillForbidden = fmt.Errorf("bill: %w", ErrForbidden)
 
+// ErrNotSplit is a change to the split of a bill that no group splits.
+var ErrNotSplit error = &ConflictError{Reason: "No group splits this bill."}
+
 // ValidationError means a request value is not valid. Field names it as the
 // API does, for example "setupToken".
 type ValidationError struct {

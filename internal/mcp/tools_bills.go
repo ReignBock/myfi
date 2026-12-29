@@ -46,7 +46,7 @@ type billOut struct {
 	LeftThisMonth     string          `json:"left_this_month" jsonschema:"what is left to pay by the end of this month, overdue included, in currency"`
 	SharedOverdue     string          `json:"shared_overdue,omitempty" jsonschema:"only on a bill in another currency: US dollars overdue on due dates that a group shared before its split ended"`
 	SharedLeft        string          `json:"shared_left_this_month,omitempty" jsonschema:"the same for left_this_month, in US dollars"`
-	Can               []string        `json:"can" jsonschema:"what you may do now. With save_bill: change, stop, delete, move_to_account. With save_split: split (split_bill) and end_split (end_bill_split). pick_paid_from: choose the account it is paid from, with save_split set_paid_from while a group splits it, else with save_bill change. auto_confirm: get_account and set_auto_confirm have your switch, by bill_id for kind bill, else by account_id. history: get_bill with history"`
+	Can               []string        `json:"can" jsonschema:"what you may do now. With save_bill: change, stop, delete, move_to_account (to an account in move_to of get_bill, if there is one). With save_split: split (split_bill) and end_split (end_bill_split). pick_paid_from: choose the account it is paid from, with save_split set_paid_from while a group splits it, else with save_bill change. auto_confirm: get_account and set_auto_confirm have your switch, by bill_id for kind bill, else by account_id. history: get_bill with history"`
 	Dues              []billDueOut    `json:"dues,omitzero" jsonschema:"get_bill: every due date so far and the next, oldest first"`
 	MoveTo            []moveChoiceOut `json:"move_to,omitempty" jsonschema:"get_bill: the loans and promotions that save_bill move_to_account takes for it"`
 }
@@ -83,7 +83,7 @@ type billDueOut struct {
 	PromotionID   *int64        `json:"promotion_id,omitempty" jsonschema:"the promotion inside the card whose payoff it is"`
 	PromotionName string        `json:"promotion_name,omitempty"`
 	Predicted     bool          `json:"predicted,omitempty" jsonschema:"true when the amount is myFi's estimate"`
-	Can           []string      `json:"can" jsonschema:"what you may do with it now. With save_bill change_due: change (due_on, expected, actual, clear_actual and comment), portions (bill_type_id and portions) and payer (payer_id). handled: mark it paid another way, with save_bill change_due for kind bill, else with plan_payment mark_handled, which cannot be undone. remove: save_bill remove_due"`
+	Can           []string      `json:"can" jsonschema:"what you may do with it now. With save_bill change_due: change (due_on, expected, actual, clear_actual and comment), portions (bill_type_id and portions) and payer (payer_id). handled: mark it paid another way, with save_bill change_due for kind bill, else with plan_payment mark_handled, which cannot be undone: give it the bill's account_id, this due_on, and for a payoff also payoff true and the promotion_id beside it, if there is one. remove: save_bill remove_due"`
 }
 
 // dueEntryOut is the payment of a due date in a group's month.
@@ -263,7 +263,7 @@ func (e env) getBill(ctx context.Context, in getBillIn) (getBillOut, error) {
 		return getBillOut{}, err
 	}
 	out := getBillOut{People: namedPeople(people)}
-	if out.History, err = accountEntries(hs, v.Currency); err != nil {
+	if out.History, err = accountEntries(hs); err != nil {
 		return getBillOut{}, err
 	}
 	for i := range out.History {
@@ -281,7 +281,7 @@ type saveBillIn struct {
 	Revision          *int64      `json:"revision,omitempty" jsonschema:"change: the bill's revision, from get_bill or list_bills"`
 	TransactionID     int64       `json:"transaction_id,omitempty" jsonschema:"add: a transaction that pays the first due date, from list_transactions; it sets the actual amount, and its account pays the bill unless you give another"`
 	Name              string      `json:"name,omitempty" jsonschema:"add and change: 1 to 80 characters, such as City Utilities"`
-	Expected          string      `json:"expected,omitempty" jsonschema:"add, change and change_due: the expected amount, positive, such as 138.40, in the bill's currency"`
+	Expected          string      `json:"expected,omitempty" jsonschema:"add and change: the expected amount, positive, such as 138.40, in the bill's currency; change_due: in the due date's own currency, which get_bill gives beside it"`
 	FirstOn           string      `json:"first_on,omitempty" jsonschema:"add and change: the first due date, YYYY-MM-DD; the bill repeats on its day"`
 	Repeat            string      `json:"repeat,omitempty" jsonschema:"add and change: never, monthly, or yearly"`
 	PaidFromAccountID *int64      `json:"paid_from_account_id,omitempty" jsonschema:"add and change: an account you can edit, which pays the bill; 0 for none"`
@@ -289,7 +289,7 @@ type saveBillIn struct {
 	BillTypeID        *int64      `json:"bill_type_id,omitempty" jsonschema:"add with group_id, and change_due: a bill type of the group, from get_group; another type brings its percentages unless you give portions"`
 	PayerID           *int64      `json:"payer_id,omitempty" jsonschema:"add with group_id: the member who pays; change_due: the member who paid"`
 	Portions          []portionIn `json:"portions,omitempty" jsonschema:"add with group_id, and change_due: each member's percentage; every member once, adding up to 100"`
-	Actual            string      `json:"actual,omitempty" jsonschema:"add: what was paid already on the first due date; change_due: what was paid; positive, in the bill's currency"`
+	Actual            string      `json:"actual,omitempty" jsonschema:"add without transaction_id: what was paid already on the first due date, positive, in the bill's currency; change_due: what was paid, in the due date's own currency, which get_bill gives beside it"`
 	ScheduledOn       string      `json:"scheduled_on,omitempty" jsonschema:"change_due and remove_due: the due date, by its scheduled_on, YYYY-MM-DD"`
 	DueOn             string      `json:"due_on,omitempty" jsonschema:"change_due: the new day it is due, YYYY-MM-DD"`
 	ClearActual       *bool       `json:"clear_actual,omitempty" jsonschema:"change_due: true removes the actual amount, and paid another way with it"`
@@ -307,10 +307,17 @@ type saveBillOut struct {
 	Deleted    bool        `json:"deleted,omitempty" jsonschema:"true after delete"`
 }
 
-const billActions = "add, change, change_due, remove_due, stop, delete, or move_to_account"
+var saveBillActions = actionsOf[saveBillIn](
+	action{"add", "transaction_id name expected first_on repeat paid_from_account_id group_id bill_type_id payer_id portions actual"},
+	action{"change", "bill_id revision name expected first_on repeat paid_from_account_id"},
+	action{"change_due", "bill_id scheduled_on due_on expected actual clear_actual handled comment bill_type_id payer_id portions"},
+	action{"remove_due", "bill_id scheduled_on"},
+	action{"stop", "bill_id"},
+	action{"delete", "bill_id"},
+	action{"move_to_account", "bill_id account_id"},
+)
 
-var saveBillSchema = enumSchema[saveBillIn](map[string][]string{
-	"action": {"add", "change", "change_due", "remove_due", "stop", "delete", "move_to_account"},
+var saveBillSchema = saveBillActions.schema(map[string][]string{
 	"repeat": {string(bills.Never), string(bills.Monthly), string(bills.Yearly)},
 })
 
@@ -320,12 +327,13 @@ var saveBillTool = Tool{Name: "save_bill",
 	Write: true, Register: registerSaveBill}
 
 func registerSaveBill(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Save a bill",
 		InputSchema: saveBillSchema,
 		Description: "Adds, changes or ends a bill: something you pay once or on a repeat. Amounts are positive text such as " +
-			"\"138.40\", in the bill's currency: that of the account it is paid from, else the one it has, and US dollars for a new " +
-			"one without an account. " +
+			"\"138.40\". In add and change they are in the bill's currency: that of the account it is paid from, else the one it " +
+			"has, and US dollars for a new one without an account. In change_due they are in the due date's own currency, which " +
+			"get_bill gives beside it: a due date from a split that ended can stay in US dollars. " +
 			"action add needs name, expected, first_on and repeat. Give transaction_id to make the bill from a transaction that " +
 			"pays its first due date, or actual when that is paid already. Give group_id, bill_type_id and payer_id, and portions " +
 			"for other percentages than the bill type's, to split it with a group at once, in US dollars only. " +
@@ -339,11 +347,14 @@ func registerSaveBill(s *sdk.Server, e env, t Tool) {
 			"action remove_due takes one unpaid due date out of a bill that repeats, and its payment out of the group's month; it does " +
 			"not come back. action stop ends a bill today: unpaid due dates from today on go, with their payments in the group's " +
 			"month, and paid and overdue ones stay. action delete deletes a bill with nothing paid and no month shared with a " +
-			"group, with its history; a bill with repeat never takes its unpaid payment out of the group's month with it. Any other " +
-			"bill can only be stopped. action move_to_account makes a bill the payment of a loan or promotion (account_id), " +
+			"group, with its history; a bill with repeat never takes its unpaid payment out of the group's month with it. A paid " +
+			"bill with repeat never can be deleted once its payment is undone. A refusal says what to undo first, or that the bill can " +
+			"only be stopped. action move_to_account makes a bill the payment of a loan or promotion (account_id), " +
 			"which then sets its amount and due dates: the bill stops, its unpaid due dates go, and a split goes on with the " +
-			"account's bill.",
-	}, e.saveBill)
+			"account's bill. It needs an account in move_to of get_bill: with none there, the bill cannot move. For the months that " +
+			"stay on the stopped bill, such as paid ones, the account's own due dates are marked paid another way, and nothing takes " +
+			"that back.",
+	}, saveBillActions, e.saveBill)
 }
 
 func (e env) saveBill(ctx context.Context, in saveBillIn) (saveBillOut, error) {
@@ -378,8 +389,6 @@ func (e env) saveBill(ctx context.Context, in saveBillIn) (saveBillOut, error) {
 			return saveBillOut{}, err
 		}
 		return saveBillOut{Deleted: true}, nil
-	default:
-		return saveBillOut{}, badAction(billActions)
 	}
 	if err != nil {
 		return saveBillOut{}, err
@@ -455,6 +464,9 @@ func (e env) addBill(ctx context.Context, in saveBillIn) (accounts.BillView, err
 		}
 	}
 	if in.TransactionID != 0 {
+		if bi.Actual != nil {
+			return accounts.BillView{}, toolMessage("actual: The transaction sets what was paid. Leave it out.")
+		}
 		return e.d.Accounts.CreateBillFromTransaction(ctx, e.p.PersonID, in.TransactionID, bi)
 	}
 	return e.d.Accounts.CreateBill(ctx, e.p.PersonID, bi)
@@ -479,9 +491,6 @@ func (e env) changeBill(ctx context.Context, in saveBillIn) (accounts.BillView, 
 	bi, err := in.billInput(cur)
 	if err != nil {
 		return accounts.BillView{}, err
-	}
-	if in.splits() {
-		return accounts.BillView{}, toolMessage("Change the split on its own, with save_split.")
 	}
 	// The amount that the bill has is not one in the new account's currency. An account
 	// the person cannot see is for the service to refuse.
@@ -516,7 +525,7 @@ func (e env) changeBillDue(ctx context.Context, in saveBillIn) (saveBillOut, err
 	if err != nil {
 		return saveBillOut{}, err
 	}
-	out := toBillDueOut(got, nil)
+	out := toBillDueOut(got, namesOf(got.People))
 	return saveBillOut{Due: &out}, nil
 }
 

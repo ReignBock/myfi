@@ -1,6 +1,7 @@
 package splits
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -61,6 +62,21 @@ type SplitInput struct {
 	Payer               money.PersonID
 	Portions            []money.Portion // nil: the bill type's
 	FromOn              time.Time
+	// KeepRest says that what is left out stays as the running split with the same
+	// group, or with a zero GroupID, has it. Its percentages go with its bill type.
+	KeepRest bool
+}
+
+// Over returns in with what KeepRest keeps of the running split sp, nil for none.
+func (in SplitInput) Over(sp *Split) SplitInput {
+	if !in.KeepRest || sp == nil || in.GroupID != 0 && in.GroupID != sp.GroupID {
+		return in
+	}
+	in.GroupID, in.BillTypeID, in.Payer = sp.GroupID, cmp.Or(in.BillTypeID, sp.BillTypeID), cmp.Or(in.Payer, sp.Payer)
+	if in.Portions == nil && in.BillTypeID == sp.BillTypeID {
+		in.Portions = sp.Portions
+	}
+	return in
 }
 
 // Covers reports whether the running split sp, nil for none, shares the due date d:

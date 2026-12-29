@@ -402,6 +402,16 @@
 			padding: 0 var(--space-2) var(--space-3);
 		}
 	}
+	/* The smallest phones: before and after need the room to keep a word whole. */
+	@container (max-width: 320px) {
+		th,
+		td {
+			padding-right: var(--space-2);
+		}
+		td:last-child {
+			padding-right: 0;
+		}
+	}
 	@media (prefers-reduced-motion: reduce) {
 		button svg {
 			transition: none;

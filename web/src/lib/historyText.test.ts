@@ -32,7 +32,10 @@ const names: HistoryNames = {
 const home = { id: 5, name: 'Home' };
 const everyday = { id: 20, shownName: 'Everyday', kind: 'checking', currency: 'USD' } as const;
 
+/** An entry whose records are in US dollars, unless they say another currency. */
 function entry(over: Partial<HistoryEntry>): HistoryEntry {
+	const inDollars = (r: HistoryEntry['after']) =>
+		r && typeof r === 'object' && !Array.isArray(r) ? { currency: 'USD', ...r } : r;
 	return {
 		source: 'group',
 		id: 1,
@@ -41,7 +44,9 @@ function entry(over: Partial<HistoryEntry>): HistoryEntry {
 		actor: casey,
 		action: 'bill.created',
 		group: home,
-		...over
+		...over,
+		before: inDollars(over.before),
+		after: inDollars(over.after)
 	};
 }
 
@@ -811,7 +816,7 @@ describe('a bill', () => {
 			historyRow(
 				entry({
 					source: 'bill',
-					bill: { id: 7, name: 'Power', currency: 'USD' },
+					bill: { id: 7, name: 'Power' },
 					action,
 					before,
 					after
@@ -904,27 +909,31 @@ describe('a bill', () => {
 	it('is a place of its own', () => {
 		const e = entry({
 			source: 'bill',
-			bill: { id: 7, name: 'Power', currency: 'USD' },
+			bill: { id: 7, name: 'Power' },
 			action: 'bill.added'
 		});
 		expect(historyRow(e, names).place).toBe('Power');
 	});
 
-	it('shows the amounts of a bill in its own currency', () => {
-		const e = entry({
-			id: 1,
-			action: 'bill.changed',
-			before: power,
-			after: { ...power, expectedCents: 7000 }
-		});
-		const row = historyRow(e, { ...names, currency: 'EUR' });
-		expect(row.changes[0]).toMatchObject({ from: '65 EUR', to: '70 EUR' });
-		const listed = {
-			...e,
-			source: 'bill',
-			bill: { id: 7, name: 'Power', currency: 'EUR' }
-		} as const;
-		expect(historyRow(listed, names).changes[0]).toMatchObject({ from: '65 EUR', to: '70 EUR' });
+	it('shows each amount in the currency that its record names', () => {
+		const euros = { ...power, currency: 'EUR', expectedCents: 6000 };
+		expect(line('bill.changed', power, euros)).toBe(
+			'Changed Power (Bill): Expected amount $65 > 60 EUR'
+		);
+		// The same number in another currency is a change.
+		expect(line('bill.changed', power, { ...power, currency: 'EUR' })).toBe(
+			'Changed Power (Bill): Expected amount $65 > 65 EUR'
+		);
+		expect(line('bill.due', due, { ...due, currency: 'EUR' })).toBe(
+			'Changed Power (Due Dec 21, 2026): Expected amount $65 > 65 EUR'
+		);
+	});
+
+	it('says that the currency of an older record is not known', () => {
+		const older = { ...power, currency: undefined };
+		expect(line('bill.changed', older, { ...older, expectedCents: 125050 })).toBe(
+			'Changed Power (Bill): Expected amount 65 (currency not known) > 1,250.50 (currency not known)'
+		);
 	});
 
 	it('opens the bill alone for a due date that was removed', () => {
@@ -951,7 +960,7 @@ describe('a bill', () => {
 		const of = (id: number, action: string, over: Partial<HistoryEntry>) =>
 			entry({ id, action, after: power, ...over });
 		const links = historyLinks([
-			of(5, 'bill.changed', { source: 'bill', bill: { id: 7, name: 'Power', currency: 'USD' } }),
+			of(5, 'bill.changed', { source: 'bill', bill: { id: 7, name: 'Power' } }),
 			of(4, 'bill.due', { billId: 7, after: due }),
 			of(3, 'bill.changed', { billId: 7 }),
 			of(2, 'bill.removed', { billId: 8, before: { ...power, id: 8 }, after: undefined }),
@@ -962,5 +971,53 @@ describe('a bill', () => {
 			['group-4', { billId: 7, due: '2026-12-21' }],
 			['group-3', { billId: 7 }]
 		]);
+	});
+});
+
+describe('the currency of the amounts of an account', () => {
+	const line = (action: string, before?: Rec, after?: Rec) =>
+		say(historyRow(entry({ source: 'account', account: everyday, action, before, after }), names));
+	const link = { kind: 'payment', description: 'LENDER', amountCents: -5000 };
+	const mark = {
+		transactionId: 12,
+		postedOn: '2026-11-03',
+		amountCents: 1000,
+		description: 'INTEREST',
+		interest: true
+	};
+
+	it('is that of the record, not of the account', () => {
+		expect(line('link', undefined, { ...link, currency: 'EUR' })).toBe(
+			'Linked LENDER (Payment of 50 EUR)'
+		);
+		expect(line('interest.marked', undefined, { ...mark, currency: 'EUR' })).toContain(
+			'(10.00 EUR on Nov 3, 2026)'
+		);
+		expect(
+			line('balance.confirmed', undefined, {
+				onDay: '2026-12-10',
+				balanceCents: -50000,
+				currency: 'EUR'
+			})
+		).toBe('Confirmed Balance (On Dec 10, 2026): Balance = -500 EUR');
+	});
+
+	it('is not known in an older record', () => {
+		const older = { currency: undefined };
+		expect(line('link', undefined, { ...link, ...older })).toBe(
+			'Linked LENDER (Payment of 50 (currency not known))'
+		);
+		expect(line('interest.marked', undefined, { ...mark, ...older })).toContain(
+			'(10.00 (currency not known) on Nov 3, 2026)'
+		);
+		expect(
+			line(
+				'planned.set',
+				{ dueOn: '2026-12-10', amountCents: 20000, ...older },
+				{ dueOn: '2026-12-10', amountCents: 25000, ...older }
+			)
+		).toBe(
+			'Changed Planned payment (Due Dec 10, 2026): Planned payment 200 (currency not known) > 250 (currency not known)'
+		);
 	});
 });

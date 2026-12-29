@@ -249,9 +249,17 @@ type updateAccountOut struct {
 	Removed          bool          `json:"removed,omitempty"`
 }
 
-var updateAccountSchema = enumSchema[updateAccountIn](map[string][]string{
-	"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
-	"kind":   accountKinds})
+var updateAccountActions = actionsOf[updateAccountIn](
+	action{"update", "display_name kind login_link hidden"},
+	action{"set_details", "details"},
+	action{"add_promotion", "promotion"},
+	action{"update_promotion", "promotion_id promotion_update"},
+	action{"set_escrow", "escrow"},
+	action{"remove_escrow", "escrow"},
+	action{"remove", ""},
+)
+
+var updateAccountSchema = updateAccountActions.schema(map[string][]string{"kind": accountKinds})
 
 var updateAccountTool = Tool{Name: "update_account",
 	Ops: []string{"updateAccount", "setAccountDetails", "addPromotion", "updatePromotion", "setEscrow", "removeEscrow",
@@ -259,7 +267,7 @@ var updateAccountTool = Tool{Name: "update_account",
 	Register: registerUpdateAccount}
 
 func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Change an account",
 		InputSchema: updateAccountSchema,
 		Description: "Changes an account (account_id from overview). action update sets any of display_name, login_link, " +
@@ -273,7 +281,7 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 			"(dollars); an entry on the same date is replaced. action remove_escrow removes the entry from " +
 			"escrow.from_on. action remove removes the account and all its data " +
 			"from myFi. Amounts are dollar strings such as \"334.30\"; rates are percent strings such as \"6.49\".",
-	}, func(ctx context.Context, in updateAccountIn) (updateAccountOut, error) {
+	}, updateAccountActions, func(ctx context.Context, in updateAccountIn) (updateAccountOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		switch in.Action {
 		case "update":
@@ -360,13 +368,12 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 				return updateAccountOut{}, fieldAs(err, under("escrow."))
 			}
 			return updateAccountOut{EscrowSet: true}, nil
-		case "remove":
+		default: // remove
 			if err := e.d.Accounts.RemoveAccount(ctx, me, id); err != nil {
 				return updateAccountOut{}, err
 			}
 			return updateAccountOut{Removed: true}, nil
 		}
-		return updateAccountOut{}, badAction("update, set_details, add_promotion, update_promotion, set_escrow, remove_escrow, or remove")
 	})
 }
 
@@ -426,14 +433,21 @@ type planPaymentOut struct {
 	Dismissed bool   `json:"dismissed,omitempty" jsonschema:"true after dismiss_warning"`
 }
 
-var planPaymentSchema = enumSchema[planPaymentIn](map[string][]string{"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}})
+var planPaymentActions = actionsOf[planPaymentIn](
+	action{"plan", "due_on amount"},
+	action{"remove_plan", "due_on"},
+	action{"mark_handled", "due_on payoff promotion_id"},
+	action{"dismiss_warning", "promotion_id"},
+)
+
+var planPaymentSchema = planPaymentActions.schema(nil)
 
 var planPaymentTool = Tool{Name: "plan_payment",
 	Ops:   []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled", "dismissPromotionWarning"},
 	Write: true, Register: registerPlanPayment}
 
 func registerPlanPayment(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Plan a payment",
 		InputSchema: planPaymentSchema,
 		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
@@ -443,7 +457,7 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 			"(give promotion_id for a promotion inside a card), apart from the regular payment. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
-	}, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
+	}, planPaymentActions, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
 		me := e.p.PersonID
 		out := planPaymentOut{AccountID: in.AccountID, DueOn: in.DueOn}
 		if in.Action == "dismiss_warning" {
@@ -476,8 +490,6 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 				return planPaymentOut{}, err
 			}
 			out.Handled = true
-		default:
-			return planPaymentOut{}, badAction("plan, remove_plan, mark_handled, or dismiss_warning")
 		}
 		return out, nil
 	})
@@ -500,8 +512,15 @@ type saveEntryOut struct {
 	Handled     bool            `json:"handled,omitempty" jsonschema:"true after handled"`
 }
 
-var saveEntrySchema = enumSchema[saveEntryIn](map[string][]string{
-	"action": {"add", "add_expected", "update", "delete", "handled"},
+var saveEntryActions = actionsOf[saveEntryIn](
+	action{"add", "account_id other_account_id posted_on amount description"},
+	action{"add_expected", "account_id posted_on amount description repeat"},
+	action{"update", "transaction_id posted_on amount description repeat"},
+	action{"delete", "transaction_id"},
+	action{"handled", "transaction_id"},
+)
+
+var saveEntrySchema = saveEntryActions.schema(map[string][]string{
 	"repeat": {accounts.RepeatNone, accounts.RepeatMonthly, accounts.RepeatYearly},
 })
 
@@ -510,7 +529,7 @@ var saveEntryTool = Tool{Name: "save_entry",
 	Write: true, Register: registerSaveEntry}
 
 func registerSaveEntry(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Save a transaction manually",
 		InputSchema: saveEntrySchema,
 		Description: "action add enters a transaction in a manual account. With other_account_id it also enters the " +
@@ -523,7 +542,7 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 			"expected transaction paid another way (in cash, or from an account myFi does not track), so no real one will match it: transaction_id; a one-off one is removed and a " +
 			"repeating one moves to its next date. amount is text in the account's currency, with the bank's sign: negative is " +
 			"money out (\"-45.99\"), positive is money in (\"2000.00\"). Transactions synced from a bank cannot be changed.",
-	}, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {
+	}, saveEntryActions, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {
 		me := e.p.PersonID
 		switch in.Action {
 		case "delete":
@@ -536,9 +555,6 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 				return saveEntryOut{}, err
 			}
 			return saveEntryOut{Handled: true}, nil
-		case "add", "add_expected", "update":
-		default:
-			return saveEntryOut{}, badAction("add, add_expected, update, delete, or handled")
 		}
 		ei := accounts.EntryInput{Description: in.Description, Repeat: in.Repeat}
 		var err error
@@ -547,9 +563,6 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		}
 		if ei.Amount, err = signedDollarsArg("amount", in.Amount); err != nil {
 			return saveEntryOut{}, err
-		}
-		if in.OtherAccountID != 0 && in.Action != "add" {
-			return saveEntryOut{}, &accounts.ValidationError{Field: "other_account_id", Message: "Only action add takes other_account_id."}
 		}
 		var tx accounts.Transaction
 		switch in.Action {
@@ -656,15 +669,23 @@ type linkTransactionOut struct {
 	Linked        bool  `json:"linked" jsonschema:"true when the transaction is now linked"`
 }
 
-var linkTransactionSchema = enumSchema[linkTransactionIn](map[string][]string{
-	"action": {"bill", "entry", "payment", "transfer", "unlink", "match"}, "amount": {accounts.AmountChange, accounts.AmountKeep}})
+var linkTransactionActions = actionsOf[linkTransactionIn](
+	action{"bill", "bill_id scheduled_on"},
+	action{"entry", "group_id entry_id"},
+	action{"payment", "target_account_id"},
+	action{"transfer", "in_transaction_id"},
+	action{"unlink", ""},
+	action{"match", "acknowledge amount"},
+)
+
+var linkTransactionSchema = linkTransactionActions.schema(map[string][]string{"amount": {accounts.AmountChange, accounts.AmountKeep}})
 
 var linkTransactionTool = Tool{Name: "link_transaction",
 	Ops: []string{"linkTransaction", "unlinkTransaction", "updateMatch"}, Write: true,
 	Register: registerLinkTransaction}
 
 func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Link a transaction",
 		InputSchema: linkTransactionSchema,
 		Description: "Links a transaction (transaction_id from list_transactions) to what it paid. " +
@@ -681,7 +702,7 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			"is Got it for a match in state different; amount change or keep answers a match whose amount_offer is true, " +
 			"sent with acknowledge true while its state is different, as the app does. " +
 			"To say why an amount differs, use add_comment.",
-	}, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
+	}, linkTransactionActions, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
 		me, tx := e.p.PersonID, in.TransactionID
 		out := linkTransactionOut{TransactionID: tx, Linked: true}
 		var err error
@@ -721,8 +742,6 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			out.Linked = false
 		case "match":
 			err = e.d.Accounts.UpdateMatch(ctx, me, tx, in.matchUpdate())
-		default:
-			return out, badAction("bill, entry, payment, transfer, unlink, or match")
 		}
 		if err != nil {
 			return linkTransactionOut{}, err
@@ -741,18 +760,23 @@ type answerSuggestionOut struct {
 	Accepted     bool  `json:"accepted" jsonschema:"true when the link was made, false when the suggestion was turned down"`
 }
 
-var answerSuggestionSchema = enumSchema[answerSuggestionIn](map[string][]string{"action": {"accept", "reject"}})
+var answerSuggestionActions = actionsOf[answerSuggestionIn](
+	action{"accept", ""},
+	action{"reject", ""},
+)
+
+var answerSuggestionSchema = answerSuggestionActions.schema(nil)
 
 var answerSuggestionTool = Tool{Name: "answer_suggestion", Ops: []string{"acceptSuggestion", "rejectSuggestion"},
 	Write: true, Register: registerAnswerSuggestion}
 
 func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Answer a link suggestion",
 		InputSchema: answerSuggestionSchema,
 		Description: "action accept makes the link a suggestion proposes (suggestion_id from list_suggestions). " +
 			"action reject turns it down.",
-	}, func(ctx context.Context, in answerSuggestionIn) (answerSuggestionOut, error) {
+	}, answerSuggestionActions, func(ctx context.Context, in answerSuggestionIn) (answerSuggestionOut, error) {
 		me := e.p.PersonID
 		var err error
 		switch in.Action {
@@ -760,8 +784,6 @@ func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
 			err = e.d.Accounts.Accept(ctx, me, in.SuggestionID)
 		case "reject":
 			err = e.d.Accounts.Reject(ctx, me, in.SuggestionID)
-		default:
-			return answerSuggestionOut{}, badAction("accept or reject")
 		}
 		if err != nil {
 			return answerSuggestionOut{}, err

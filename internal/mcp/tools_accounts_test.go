@@ -364,6 +364,16 @@ func TestSaveEntryTool(t *testing.T) {
 		t.Errorf("deleted = %+v", out)
 	}
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "transaction.removed")
+
+	// Its amount is in the account's currency.
+	euros := h.manual(jordan, "Lisbon", accounts.KindChecking, 0)
+	h.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	var saved saveEntryOut
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": euros,
+		"posted_on": "2026-11-10", "amount": "-5", "description": "Tram"}), &saved)
+	if saved.Transaction.Amount != "-5.00" || saved.Transaction.Currency != "EUR" {
+		t.Errorf("in euros = %+v", saved.Transaction)
+	}
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
 		"posted_on": "2026-11-20", "amount": "-80", "description": "Phone"}), "amount: Money out is a bill. Add a bill for it.")
 	// The due date of a bill is in the list and has no comments.
@@ -393,7 +403,7 @@ func TestSaveEntryTool(t *testing.T) {
 	}
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking, "other_account_id": fund,
 		"posted_on": "2026-11-30", "amount": "-20", "description": "Save"}),
-		"other_account_id: Only action add takes other_account_id.")
+		"other_account_id: Action add_expected does not take this argument. It is for add.")
 
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "0", "description": "Nothing"}),

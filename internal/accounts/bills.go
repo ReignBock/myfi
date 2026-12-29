@@ -990,15 +990,16 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 //
 // A running split never starts earlier, so no due date from before it becomes
 // shared, nor so late that one with an entry leaves it: a ValidationError. A
-// zero FromOn keeps the start. A start on a due date with another group's entry
-// moves to the next without one. The account the bill is paid from stays while its
-// payer does and a split can be paid from it.
+// zero FromOn keeps the start, and in.KeepRest what else is left out. A start on a
+// due date with another group's entry moves to the next without one. The account the
+// bill is paid from stays while its payer does and a split can be paid from it.
 //
 // The payment of a card cannot be split, nor can a split with another group start
 // on a bill in another currency: a ConflictError.
 func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID int64, in splits.SplitInput) (BillView, error) {
 	var out BillView
 	err := s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
+		in := in.Over(sp)
 		if err := checkGroup(in.GroupID); err != nil {
 			return err
 		}
@@ -1013,7 +1014,6 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 		if err := checkSplittable(ctx, tx, b, sp, in.GroupID); err != nil {
 			return err
 		}
-		in := in
 		switch {
 		case !in.FromOn.IsZero():
 			in.FromOn = dateOf(in.FromOn)
@@ -1240,7 +1240,7 @@ func (s *Service) endSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 
 // EndBillSplit ends a bill's running split, for a member of its group. The rules
 // of splits.EndSplit say which entries stay. The bill goes on as its owner's,
-// paid from the owner's own pick. A bill that no group splits is ErrNotFound.
+// paid from the owner's own pick. A bill that no group splits is ErrNotSplit.
 //
 // The view returned has only the bill's ID and no Rights when the actor sees the
 // bill no longer.
@@ -1248,7 +1248,7 @@ func (s *Service) EndBillSplit(ctx context.Context, actor money.PersonID, billID
 	var out BillView
 	err := s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
 		if sp == nil {
-			return ErrNotFound
+			return ErrNotSplit
 		}
 		before, err := s.billState(ctx, tx, b, sp)
 		if err != nil {
@@ -1283,12 +1283,12 @@ func (s *Service) EndBillSplit(ctx context.Context, actor money.PersonID, billID
 // SetSplitPaidFrom picks the account the actor pays a split bill from, or clears
 // the pick when accountID is nil. Only the split's payer can: anyone else who
 // sees the bill gets ErrForbidden. The rules of pickPaying apply. A bill that no
-// group splits is ErrNotFound: UpdateBill changes the owner's own pick.
+// group splits is ErrNotSplit: UpdateBill changes the owner's own pick.
 func (s *Service) SetSplitPaidFrom(ctx context.Context, actor money.PersonID, billID int64, accountID *int64) error {
 	return s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
 		switch {
 		case sp == nil:
-			return ErrNotFound
+			return ErrNotSplit
 		case sp.Payer != actor:
 			return ErrBillForbidden
 		}
@@ -1431,7 +1431,8 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 			return fmt.Errorf("the due date of bill %d on %s is missing", id, scheduledOn.Format(time.DateOnly))
 		}
 		out = dues[i]
-		return nil
+		out.People, err = peopleOf(ctx, tx, BillView{}, dues[i:i+1])
+		return err
 	}
 	err := s.changeBill(ctx, actor, id, allowed, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, r BillRights) error {
 		if !in.Split.Empty() && !r.EditSplit {

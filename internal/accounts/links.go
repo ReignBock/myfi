@@ -253,12 +253,20 @@ type TransactionSplit struct {
 // entry is then deleted, and the new one keeps its name and comment. An entry in a settled month does not change. A
 // transaction that pays a bill, or has any other link, is a ConflictError, and so
 // is a new split of one in another currency: groups count in US dollars.
-func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, txID int64, in TransactionSplit) (splits.Entry, error) {
-	var out splits.Entry
+func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, txID int64, in TransactionSplit) (EntryView, error) {
+	var out EntryView
 	var groups []int64
 	missing := checkGroup(in.GroupID)
 	if missing == nil {
 		groups = append(groups, in.GroupID)
+	}
+	view := func(tx pgx.Tx, id int64) error {
+		st, err := s.loadEntry(ctx, tx, in.GroupID, id)
+		if err != nil {
+			return err
+		}
+		out, err = s.entryView(ctx, tx, actor, st)
+		return err
 	}
 	err := s.changeTransactionSplit(ctx, actor, txID, func(tx pgx.Tx, acct int64, cur transactionSplit) error {
 		if missing != nil {
@@ -277,9 +285,10 @@ func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, tx
 				}
 				change.Payer = &a.owner
 			}
-			var err error
-			out, err = s.splits.ChangeEntry(ctx, tx, actor, cur.group, cur.entry, change)
-			return err
+			if _, err := s.splits.ChangeEntry(ctx, tx, actor, cur.group, cur.entry, change); err != nil {
+				return err
+			}
+			return view(tx, cur.entry)
 		}
 		name, comment := in.Name, in.Comment
 		if cur.entry != 0 {
@@ -303,11 +312,14 @@ func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, tx
 		if comment != nil {
 			entry.Comment = *comment
 		}
-		out, err = s.createEntryFrom(ctx, tx, actor, t, in.GroupID, entry)
-		return err
+		made, err := s.createEntryFrom(ctx, tx, actor, t, in.GroupID, entry)
+		if err != nil {
+			return err
+		}
+		return view(tx, made.ID)
 	}, groups...)
 	if err != nil {
-		return splits.Entry{}, err
+		return EntryView{}, err
 	}
 	return out, nil
 }

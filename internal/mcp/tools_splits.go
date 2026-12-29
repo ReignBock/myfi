@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -122,11 +121,6 @@ func monthArg(name, s string) (months.Month, error) {
 	return m, nil
 }
 
-// badAction is the refusal for an action the tool does not have.
-func badAction(choices string) toolMessage {
-	return toolMessage("action: Choose " + choices + ".")
-}
-
 // portionIn is one person's share, as a percent.
 type portionIn struct {
 	PersonID int64  `json:"person_id"`
@@ -209,18 +203,24 @@ type updateGroupIn struct {
 	PersonID int64  `json:"person_id,omitempty" jsonschema:"add_member and remove_member: the person, from overview's people"`
 }
 
-var updateGroupSchema = enumSchema[updateGroupIn](map[string][]string{"action": {"rename", "add_member", "remove_member"}})
+var updateGroupActions = actionsOf[updateGroupIn](
+	action{"rename", "name"},
+	action{"add_member", "person_id"},
+	action{"remove_member", "person_id"},
+)
+
+var updateGroupSchema = updateGroupActions.schema(nil)
 
 var updateGroupTool = Tool{Name: "update_group", Ops: []string{"renameGroup", "addGroupMember", "removeGroupMember"},
 	Write: true, Register: registerUpdateGroup}
 
 func registerUpdateGroup(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Change a split group",
 		InputSchema: updateGroupSchema,
 		Description: "Changes a group (group_id from get_group). action rename needs name. action add_member and " +
 			"remove_member need person_id (from overview's people). Returns the group.",
-	}, func(ctx context.Context, in updateGroupIn) (groupOut, error) {
+	}, updateGroupActions, func(ctx context.Context, in updateGroupIn) (groupOut, error) {
 		me, id := e.p.PersonID, in.GroupID
 		var g splits.Group
 		var err error
@@ -231,8 +231,6 @@ func registerUpdateGroup(s *sdk.Server, e env, t Tool) {
 			g, err = e.d.Splits.AddMember(ctx, me, id, money.PersonID(in.PersonID))
 		case "remove_member":
 			g, err = e.d.Splits.RemoveMember(ctx, me, id, money.PersonID(in.PersonID))
-		default:
-			return groupOut{}, badAction("rename, add_member, or remove_member")
 		}
 		if err != nil {
 			return groupOut{}, err
@@ -254,20 +252,26 @@ type saveBillTypeOut struct {
 	Archived bool         `json:"archived,omitempty"`
 }
 
-var saveBillTypeSchema = enumSchema[saveBillTypeIn](map[string][]string{"action": {"create", "update", "archive"}})
+var saveBillTypeActions = actionsOf[saveBillTypeIn](
+	action{"create", "name portions"},
+	action{"update", "bill_type_id name portions"},
+	action{"archive", "bill_type_id"},
+)
+
+var saveBillTypeSchema = saveBillTypeActions.schema(nil)
 
 var saveBillTypeTool = Tool{Name: "save_bill_type", Ops: []string{"createBillType", "updateBillType", "archiveBillType"},
 	Write: true, Register: registerSaveBillType}
 
 func registerSaveBillType(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Save a bill type",
 		InputSchema: saveBillTypeSchema,
 		Description: "Creates, changes or archives a bill type of a group (group_id from get_group). " +
 			"action create needs name and portions. action update needs bill_type_id, name and portions. " +
 			"action archive needs bill_type_id. portions give each member's default share as a percent string " +
 			"such as \"50\" or \"33.34\": every member once, adding up to 100.",
-	}, func(ctx context.Context, in saveBillTypeIn) (saveBillTypeOut, error) {
+	}, saveBillTypeActions, func(ctx context.Context, in saveBillTypeIn) (saveBillTypeOut, error) {
 		me := e.p.PersonID
 		var bt splits.BillType
 		var err error
@@ -287,8 +291,6 @@ func registerSaveBillType(s *sdk.Server, e env, t Tool) {
 				return saveBillTypeOut{}, err
 			}
 			return saveBillTypeOut{Archived: true}, nil
-		default:
-			return saveBillTypeOut{}, badAction("create, update, or archive")
 		}
 		if err != nil {
 			return saveBillTypeOut{}, err
@@ -315,26 +317,28 @@ type setMonthSettledOut struct {
 	MonthView *monthOut `json:"month_view"`
 }
 
-var setMonthSettledSchema = enumSchema[setMonthSettledIn](map[string][]string{"action": {"settle", "reopen"}})
+var setMonthSettledActions = actionsOf[setMonthSettledIn](
+	action{"settle", "version"},
+	action{"reopen", ""},
+)
+
+var setMonthSettledSchema = setMonthSettledActions.schema(nil)
 
 var setMonthSettledTool = Tool{Name: "set_month_settled", Ops: []string{"settleMonth", "reopenMonth"}, Write: true,
 	Register: registerSetMonthSettled}
 
 func registerSetMonthSettled(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Settle or reopen a month",
 		InputSchema: setMonthSettledSchema,
 		Description: "action settle closes a month of a group and records the transfers that settle it. It needs " +
 			"the version from get_month; if the month changed since, review it again. Bills with no actual amount " +
 			"move to the next unsettled month. action reopen reopens the latest settled month. Returns the month.",
-	}, func(ctx context.Context, in setMonthSettledIn) (setMonthSettledOut, error) {
+	}, setMonthSettledActions, func(ctx context.Context, in setMonthSettledIn) (setMonthSettledOut, error) {
 		me := e.p.PersonID
 		m, err := monthArg("month", in.Month)
 		if err != nil {
 			return setMonthSettledOut{}, err
-		}
-		if in.Action != "settle" && in.Action != "reopen" {
-			return setMonthSettledOut{}, badAction("settle or reopen")
 		}
 		// Read first: once the month is saved, nothing may fail.
 		v, err := e.d.Splits.GetMonth(ctx, me, in.GroupID, m)
@@ -368,8 +372,8 @@ type saveSplitIn struct {
 	Portions          []portionIn `json:"portions,omitempty" jsonschema:"split_bill and split_transaction: each member's percentage; every member once, adding up to 100; the bill type's when left out"`
 	FromOn            string      `json:"from_on,omitempty" jsonschema:"split_bill: the first due date the split covers, YYYY-MM-DD, by its scheduled_on; needed for a bill that no group splits"`
 	PaidFromAccountID *int64      `json:"paid_from_account_id,omitempty" jsonschema:"set_paid_from: your checking or savings account in US dollars; 0 for none"`
-	Name              *string     `json:"name,omitempty" jsonschema:"split_transaction: its name in the group, 1 to 80 characters; the transaction's description when left out"`
-	Comment           *string     `json:"comment,omitempty" jsonschema:"split_transaction: up to 500 characters"`
+	Name              *string     `json:"name,omitempty" jsonschema:"split_transaction: its name in the group, 1 to 80 characters; when left out, the transaction's description, or on one that is split already the name it has"`
+	Comment           *string     `json:"comment,omitempty" jsonschema:"split_transaction: up to 500 characters; when left out, one that is split already keeps its comment"`
 }
 
 type saveSplitOut struct {
@@ -380,15 +384,22 @@ type saveSplitOut struct {
 	PaidFromSet bool      `json:"paid_from_set,omitempty" jsonschema:"true after set_paid_from"`
 }
 
-var saveSplitSchema = enumSchema[saveSplitIn](map[string][]string{
-	"action": {"split_bill", "end_bill_split", "set_paid_from", "split_transaction", "unsplit_transaction"}})
+var saveSplitActions = actionsOf[saveSplitIn](
+	action{"split_bill", "bill_id group_id bill_type_id payer_id portions from_on"},
+	action{"end_bill_split", "bill_id"},
+	action{"set_paid_from", "bill_id paid_from_account_id"},
+	action{"split_transaction", "transaction_id group_id bill_type_id payer_id portions name comment"},
+	action{"unsplit_transaction", "transaction_id"},
+)
+
+var saveSplitSchema = saveSplitActions.schema(nil)
 
 var saveSplitTool = Tool{Name: "save_split",
 	Ops:   []string{"splitBill", "endBillSplit", "setSplitPaidFrom", "splitTransaction", "unsplitTransaction"},
 	Write: true, Register: registerSaveSplit}
 
 func registerSaveSplit(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Split a bill or a transaction",
 		InputSchema: saveSplitSchema,
 		Description: "Splits a bill or one transaction with a group, in US dollars only. A split bill makes one payment in the " +
@@ -398,23 +409,24 @@ func registerSaveSplit(s *sdk.Server, e env, t Tool) {
 			"brings its percentages. Months already split stay as they are: change one with save_bill change_due. Another group ends " +
 			"the split before it. Splitting a loan or promotion shows the group its payments, never its balance or rate. A card's " +
 			"payment cannot be split: split the purchase. " +
-			"action set_paid_from sets the account you pay a split bill from (bill_id and paid_from_account_id); only its payer can. " +
+			"action set_paid_from sets the account you pay a split bill from (bill_id and paid_from_account_id); only its payer can. For a " +
+			"bill that no group splits, use save_bill change. " +
 			"action split_transaction splits a transaction that pays no bill, such as a dinner: transaction_id, group_id and " +
 			"bill_type_id. On one that is split already it replaces the payer and percentages: use save_split_entry to change only " +
-			"part of it. " +
+			"part of it. Another group takes it out of the first group's month, for every member. " +
 			"These cannot be undone, so ask the person first. " +
 			"action end_bill_split ends a bill's split: the bill goes on as its owner's alone, paid " +
 			"payments and settled months stay split, and the group's unpaid payments in other months go. " +
 			"action unsplit_transaction deletes the split of a transaction from the group's month; the " +
 			"transaction stays on its account.",
-	}, e.saveSplit)
+	}, saveSplitActions, e.saveSplit)
 }
 
 func (e env) saveSplit(ctx context.Context, in saveSplitIn) (saveSplitOut, error) {
 	me := e.p.PersonID
 	switch in.Action {
 	case "split_bill":
-		si, err := e.splitInput(ctx, in)
+		si, err := in.splitInput()
 		if err != nil {
 			return saveSplitOut{}, err
 		}
@@ -445,46 +457,29 @@ func (e env) saveSplit(ctx context.Context, in saveSplitIn) (saveSplitOut, error
 		if err != nil {
 			return saveSplitOut{}, err
 		}
-		b, err := e.d.Accounts.SplitTransaction(ctx, me, in.TransactionID, accounts.TransactionSplit{GroupID: in.GroupID,
+		v, err := e.d.Accounts.SplitTransaction(ctx, me, in.TransactionID, accounts.TransactionSplit{GroupID: in.GroupID,
 			BillTypeID: in.BillTypeID, Payer: money.PersonID(in.PayerID), Portions: portions, Name: in.Name, Comment: in.Comment})
 		if err != nil {
 			return saveSplitOut{}, err
 		}
-		out := toEntryOut(b, accounts.EntryTarget{TransactionID: &in.TransactionID}, nil)
-		return saveSplitOut{Entry: &out}, nil
-	case "unsplit_transaction":
+		return saveSplitOut{Entry: toEntryViewOut(v)}, nil
+	default: // unsplit_transaction
 		if err := e.d.Accounts.UnsplitTransaction(ctx, me, in.TransactionID); err != nil {
 			return saveSplitOut{}, err
 		}
 		return saveSplitOut{Ended: true}, nil
 	}
-	return saveSplitOut{}, badAction("split_bill, end_bill_split, set_paid_from, split_transaction, or unsplit_transaction")
 }
 
-// splitInput reads a bill's split. On a bill that the group splits already, what is
-// left out is what the split has. Its percentages go with its bill type.
-func (e env) splitInput(ctx context.Context, in saveSplitIn) (splits.SplitInput, error) {
-	out := splits.SplitInput{GroupID: in.GroupID, BillTypeID: in.BillTypeID, Payer: money.PersonID(in.PayerID)}
+// splitInput reads a bill's split. What is left out of a running one stays.
+func (in saveSplitIn) splitInput() (splits.SplitInput, error) {
+	out := splits.SplitInput{GroupID: in.GroupID, BillTypeID: in.BillTypeID, Payer: money.PersonID(in.PayerID), KeepRest: true}
 	var err error
 	if out.Portions, err = portionsArg(in.Portions); err != nil {
 		return out, err
 	}
-	if out.FromOn, err = dateArg("from_on", in.FromOn); err != nil {
-		return out, err
-	}
-	v, _, err := e.d.Accounts.GetBill(ctx, e.p.PersonID, in.BillID)
-	if err != nil {
-		return out, err
-	}
-	sp := v.Split
-	if sp == nil || in.GroupID != 0 && in.GroupID != sp.GroupID {
-		return out, nil
-	}
-	out.GroupID, out.BillTypeID, out.Payer = sp.GroupID, cmp.Or(out.BillTypeID, sp.BillTypeID), cmp.Or(out.Payer, sp.Payer)
-	if out.Portions == nil && out.BillTypeID == sp.BillTypeID {
-		out.Portions = sp.Portions
-	}
-	return out, nil
+	out.FromOn, err = dateArg("from_on", in.FromOn)
+	return out, err
 }
 
 type saveSplitEntryIn struct {
@@ -506,13 +501,18 @@ type saveSplitEntryOut struct {
 	Removed bool      `json:"removed,omitempty" jsonschema:"true after remove"`
 }
 
-var saveSplitEntrySchema = enumSchema[saveSplitEntryIn](map[string][]string{"action": {"change", "remove"}})
+var saveSplitEntryActions = actionsOf[saveSplitEntryIn](
+	action{"change", "name comment bill_type_id payer_id portions date actual clear_actual"},
+	action{"remove", ""},
+)
+
+var saveSplitEntrySchema = saveSplitEntryActions.schema(nil)
 
 var saveSplitEntryTool = Tool{Name: "save_split_entry", Ops: []string{"changeSplitEntry", "removeSplitEntry"},
 	Write: true, Register: registerSaveSplitEntry}
 
 func registerSaveSplitEntry(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Change one payment of a month",
 		InputSchema: saveSplitEntrySchema,
 		Description: "Changes or removes one payment in a group's month (group_id and entry_id from get_month) that no running " +
@@ -521,17 +521,13 @@ func registerSaveSplitEntry(s *sdk.Server, e env, t Tool) {
 			"action change changes what you give and leaves the rest. Its amount and date cannot change while a transaction pays " +
 			"it. action remove takes the payment out of the month, for every member, and cannot be undone, so ask the person first: the bill or " +
 			"the transaction behind it stays with its owner.",
-	}, func(ctx context.Context, in saveSplitEntryIn) (saveSplitEntryOut, error) {
+	}, saveSplitEntryActions, func(ctx context.Context, in saveSplitEntryIn) (saveSplitEntryOut, error) {
 		me := e.p.PersonID
-		switch in.Action {
-		case "change":
-		case "remove":
+		if in.Action == "remove" {
 			if err := e.d.Accounts.RemoveEntry(ctx, me, in.GroupID, in.EntryID); err != nil {
 				return saveSplitEntryOut{}, err
 			}
 			return saveSplitEntryOut{Removed: true}, nil
-		default:
-			return saveSplitEntryOut{}, badAction("change or remove")
 		}
 		up := accounts.EntryUpdate{ClearActual: in.ClearActual}
 		var err error

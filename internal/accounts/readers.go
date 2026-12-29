@@ -409,7 +409,7 @@ func hideLinks(ctx context.Context, q querier, actor money.PersonID, links []spl
 // hideHistoryDetails removes from history records what the actor may not see.
 // In link and unlink records, groupId and billId, the split entry, go for someone
 // outside that group, and ownBillId for someone who does not see that bill's private
-// due dates; so do the bill and its amount from the answer to a payment.
+// due dates; so do the bill, its amount and the currency from the answer to a payment.
 // targetAccountId goes for someone who cannot see that account, and
 // transactionId and inTransactionId for someone who cannot see that
 // transaction's account. In details records, and the details a kind change
@@ -495,7 +495,7 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 			also []string
 		}{
 			{"groupId", isMember, []string{"billId"}},
-			{"ownBillId", ownBill, []string{"amountCents"}},
+			{"ownBillId", ownBill, []string{"amountCents", "currency"}},
 			{"targetAccountId", canSee, nil},
 			{"transactionId", canSeeTx, nil},
 			{"inTransactionId", canSeeTx, nil},
@@ -612,7 +612,8 @@ func renameIDs(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 // nameLinked adds to a link, unlink or recurring.paidfrom record the words
-// its IDs stand for: the transaction's description and amount, and the
+// its IDs stand for: the transaction's description and amount, with the currency of
+// its account, and the
 // name of the bill, as payee. It runs after hideHistoryDetails has
 // removed the IDs the reader may not see, so it names nothing hidden. What
 // no longer exists stays unnamed.
@@ -630,16 +631,17 @@ func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMe
 	if err := errors.Join(json.Unmarshal(raw, &ids), json.Unmarshal(raw, &m)); err != nil {
 		return nil, fmt.Errorf("read history value: %w", err)
 	}
-	var description, payee *string
+	var description, currency, payee *string
 	var amount *int64
 	err := q.QueryRow(ctx, `select (select description from transactions where id = $1),
 		(select amount_cents from transactions where id = $1),
+		(select a.currency from transactions t join accounts a on a.id = t.account_id where t.id = $1),
 		coalesce((select payee from split_entries where id = $2), (select name from bills where id = coalesce($3::bigint, $4::bigint)))`,
-		ids.Transaction, ids.Entry, ids.PaidFrom, ids.OwnBill).Scan(&description, &amount, &payee)
+		ids.Transaction, ids.Entry, ids.PaidFrom, ids.OwnBill).Scan(&description, &amount, &currency, &payee)
 	if err != nil {
 		return nil, fmt.Errorf("name history value: %w", err)
 	}
-	for key, v := range map[string]any{"description": description, "amountCents": amount, "payee": payee} {
+	for key, v := range map[string]any{"description": description, "amountCents": amount, "currency": currency, "payee": payee} {
 		b, err := json.Marshal(v)
 		if err != nil {
 			return nil, fmt.Errorf("write history value: %w", err)

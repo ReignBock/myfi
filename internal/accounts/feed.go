@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -31,8 +30,7 @@ const (
 // FeedEntry is one recorded change with the place it belongs to: the group,
 // the account, the panel's members, or the bill, as Source says. A profile
 // entry has none. EntryID, a split entry, Month and Opens, what the change opens for
-// the reader, are a group entry's. BillID and BillName are a bill entry's. Currency
-// is that of the amounts of an account or bill entry.
+// the reader, are a group entry's. BillID and BillName are a bill entry's.
 type FeedEntry struct {
 	HistoryEntry
 	Source      FeedSource
@@ -41,13 +39,14 @@ type FeedEntry struct {
 	AccountID   int64
 	AccountName string
 	AccountKind string
-	Currency    string
-	Members     []money.PersonID
-	EntryID     *int64
-	Month       *months.Month
-	Opens       EntryTarget
-	BillID      int64
-	BillName    string
+	// AccountCurrency is what the account is in now. A record names that of its amounts.
+	AccountCurrency string
+	Members         []money.PersonID
+	EntryID         *int64
+	Month           *months.Month
+	Opens           EntryTarget
+	BillID          int64
+	BillName        string
 }
 
 // FeedCursor is a place in the feed: the last entry already read.
@@ -64,10 +63,6 @@ type FeedPage struct {
 	People  map[money.PersonID]string
 	Next    *FeedCursor
 }
-
-// billCurrency is the SQL for what the amounts of bill bi are in, null without a
-// bill.
-const billCurrency = `(select ` + bills.CurrencySQL + ` from bills b where b.id = bi.id)`
 
 // MaxFeedLimit is the most entries Feed returns in one call.
 const MaxFeedLimit = 100
@@ -100,8 +95,7 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 		rows, err := tx.Query(ctx, `
 			select h.source, h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after,
 				coalesce(h.group_id, 0), coalesce(g.name, ''), coalesce(h.account_id, 0),
-				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''),
-				coalesce(a.currency, case when h.source = 5 then coalesce(h.after->>'currency', h.before->>'currency') end, `+billCurrency+`, ''),
+				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''), coalesce(a.currency, ''),
 				coalesce(b.members, '{}'), h.entry_id, h.month, coalesce(h.bill_id, 0), coalesce(bi.name, '')
 			from (
 				select 1 source, id, at, actor_id, action, via_ai, before, after,
@@ -156,7 +150,13 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 			return err
 		}
 		for i := range entries {
-			entries[i].HistoryEntry = plain[i]
+			e := &entries[i]
+			e.HistoryEntry = plain[i]
+			if e.Source == FeedGroup || e.Source == FeedBudget {
+				if err := inDollarsOnly(&e.Before, &e.After); err != nil {
+					return err
+				}
+			}
 		}
 		var group []groupChange
 		for i := range entries {
@@ -197,6 +197,9 @@ func (s *Service) GroupHistory(ctx context.Context, actor money.PersonID, groupI
 	changes := make([]groupChange, len(got.Entries))
 	for i := range got.Entries {
 		e := &got.Entries[i]
+		if err := inDollarsOnly(&e.Before, &e.After); err != nil {
+			return GroupHistoryPage{}, err
+		}
 		changes[i] = groupChange{action: e.Kind, entry: e.EntryID, before: &e.Before, after: &e.After, opens: &page.Opens[i]}
 	}
 	err = s.snapshot(ctx, func(tx pgx.Tx) error { return s.fillOpens(ctx, tx, actor, changes) })
@@ -289,7 +292,7 @@ func scanFeedEntry(r pgx.CollectableRow) (FeedEntry, error) {
 	var month *time.Time
 	var members []int64
 	err := r.Scan(&e.Source, &e.ID, &e.At, &actorID, &e.ActorName, &e.Action, &e.ViaAI, &e.Before, &e.After,
-		&e.GroupID, &e.GroupName, &e.AccountID, &e.AccountName, &e.AccountKind, &e.Currency, &members, &e.EntryID, &month,
+		&e.GroupID, &e.GroupName, &e.AccountID, &e.AccountName, &e.AccountKind, &e.AccountCurrency, &members, &e.EntryID, &month,
 		&e.BillID, &e.BillName)
 	if err != nil {
 		return FeedEntry{}, err

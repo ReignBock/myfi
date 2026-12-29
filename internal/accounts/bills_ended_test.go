@@ -377,7 +377,7 @@ func TestDueDateWindow(t *testing.T) {
 		if _, err := f.changeDue(f.jordan, private, "2026-10-10", accounts.DueInput{On: ptr(day(on))}); validationField(err) != "dueOn" {
 			t.Errorf("a due date on %s = %v", on, err)
 		}
-		if _, err := f.changeEntry(f.casey, entry, accounts.EntryUpdate{On: ptr(day(on))}); validationField(err) != "dueOn" {
+		if _, err := f.changeEntry(f.casey, entry, accounts.EntryUpdate{On: ptr(day(on))}); validationField(err) != "date" {
 			t.Errorf("an entry on %s = %v", on, err)
 		}
 	}
