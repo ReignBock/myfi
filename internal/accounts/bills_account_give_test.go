@@ -521,6 +521,21 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
 		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-10-14 for none")
 	})
+	t.Run("a new payment linked on the way ends what the payments paid before", func(t *testing.T) {
+		f, loan, _, casey := setup(t)
+		hers, err := casey("2026-10-14", mortgagePayment)
+		f.check(err)
+		his := f.pay(loan, "2026-10-05", 85000)
+		f.check(f.svc.Unlink(f.ctx, f.casey, hers))
+		f.check(f.svc.Unlink(f.ctx, f.jordan, his))
+		extra := f.pay(loan, "2026-10-16", 10000)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, extra))
+		// The same two payments as at the start are linked again, but more happened than
+		// their unlinks: his $850 has October by his link now.
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, his, loan, nil))
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-10-14 for none")
+	})
 	t.Run("a due date keeps the loan's new name when its payment is linked again", func(t *testing.T) {
 		f, loan, bill, _ := setup(t)
 		f.pay(loan, "2026-10-14", mortgagePayment)
