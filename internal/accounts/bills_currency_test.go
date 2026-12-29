@@ -52,6 +52,7 @@ func currencyBill(repeat bills.Repeat, expected money.Cents) accounts.BillInput 
 // the amount saved with it is the bill's, and that of every unpaid due date. What is
 // paid keeps its amounts until it is not paid any more.
 func TestAmountStaysWithItsCurrency(t *testing.T) {
+	t.Parallel()
 	const on = "2026-10-10"
 	for _, to := range []string{"USD", "EUR"} {
 		from := map[string]string{"USD": "EUR", "EUR": "USD"}[to]
@@ -120,6 +121,7 @@ func TestAmountStaysWithItsCurrency(t *testing.T) {
 // TestRemovedEntryTakesTheBillsAmount: so does a due date that a group shared in
 // dollars, once its entry is removed.
 func TestRemovedEntryTakesTheBillsAmount(t *testing.T) {
+	t.Parallel()
 	const on = "2026-10-10"
 	for _, repeat := range []bills.Repeat{bills.Monthly, bills.Never} {
 		for _, euros := range []bool{true, false} {
@@ -173,6 +175,7 @@ func TestRemovedEntryTakesTheBillsAmount(t *testing.T) {
 
 // TestNoSplitOfAnotherCurrency: a new split takes no amount in another currency.
 func TestNoSplitOfAnotherCurrency(t *testing.T) {
+	t.Parallel()
 	const on = "2026-10-10"
 	for _, repeat := range []bills.Repeat{bills.Monthly, bills.Never} {
 		f := newLinkFixture(t)
@@ -194,6 +197,7 @@ func TestNoSplitOfAnotherCurrency(t *testing.T) {
 // TestLostAccountLeavesTheCurrency: nobody enters an amount when a bill loses its
 // account, so it stays in the currency it was in until it gets another account.
 func TestLostAccountLeavesTheCurrency(t *testing.T) {
+	t.Parallel()
 	const on = "2026-10-10"
 	for name, lose := range map[string]func(f *linkFixture, account int64){
 		"removed":    func(f *linkFixture, account int64) { f.check(f.svc.RemoveAccount(f.ctx, f.jordan, account)) },
@@ -255,6 +259,7 @@ func TestLostAccountLeavesTheCurrency(t *testing.T) {
 
 // TestAccountTakenOffLeavesTheCurrency: so does a bill whose account a person takes off.
 func TestAccountTakenOffLeavesTheCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.paidFrom(currencyBill(bills.Monthly, 6500), f.inEuros())).ID
 	f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{Expected: cents(7000)}))
@@ -269,6 +274,7 @@ func TestAccountTakenOffLeavesTheCurrency(t *testing.T) {
 // TestNoAmountForAnotherCurrency: an expected amount saved with a change that puts the
 // due date in another currency is refused, and nothing changes.
 func TestNoAmountForAnotherCurrency(t *testing.T) {
+	t.Parallel()
 	const on = "2026-10-10"
 	for name, c := range map[string]struct{ pay, open accounts.DueInput }{
 		"actual amount":    {accounts.DueInput{Actual: cents(7300)}, accounts.DueInput{ClearActual: ptr(true)}},
@@ -308,6 +314,7 @@ func TestNoAmountForAnotherCurrency(t *testing.T) {
 // TestEndedSplitStaysInDollars: a bill that a group split is in dollars. It lets go of
 // an account that its bank has in euros since.
 func TestEndedSplitStaysInDollars(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	account := f.syncedAccount(f.jordan, accounts.KindChecking, "Lisbon")
 	bill := f.addBill(f.jordan, f.paidFrom(currencyBill(bills.Monthly, 6500), account)).ID
@@ -325,6 +332,7 @@ func TestEndedSplitStaysInDollars(t *testing.T) {
 // TestMonthIsOwedOnce: a month that stays on the old bill is not owed on the account
 // that the bill becomes the payment of.
 func TestMonthIsOwedOnce(t *testing.T) {
+	t.Parallel()
 	const on = "2026-11-10"
 	for _, again := range []bool{true, false} { // another group splits the bill when it moves
 		t.Run(fmt.Sprintf("split %v", again), func(t *testing.T) {

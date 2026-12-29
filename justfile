@@ -43,7 +43,7 @@ lint: web-deps
 
 # Go tests against the local PostgreSQL (run `just db` first), then the pages' unit tests.
 test: test-web
-    go test -race ./...
+    go test -race -timeout 20m ./...
 
 # The pages' unit tests (Vitest).
 test-web: web-deps

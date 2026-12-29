@@ -13,6 +13,7 @@ import (
 // 0. It waits for its bank's next sync, which may never come, and leaves the due dates
 // to the others, whoever they are from.
 func TestUnknownPaymentTakesNoDueDate(t *testing.T) {
+	t.Parallel()
 	for name, named := range map[string]string{"without a due date": "null", "with one": "bill_due_id"} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
@@ -35,6 +36,7 @@ func TestUnknownPaymentTakesNoDueDate(t *testing.T) {
 // TestKeptDueDateFollowsTheBankBack: a due date kept from a split that ended goes down and
 // up with its payment, also after the account's details changed under a newer split.
 func TestKeptDueDateFollowsTheBankBack(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan, bill := f.splitHomeLoan()
 	_, correct := f.bankPayment("2026-12-10", -mortgagePayment, loan)
@@ -57,6 +59,7 @@ func TestKeptDueDateFollowsTheBankBack(t *testing.T) {
 // TestOneHistoryLineForAnUnlink: the group reads one change, in which the entry loses its
 // amount and gets back the payer it had before.
 func TestOneHistoryLineForAnUnlink(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.autumnLoan()
 	f.share(loan, f.casey, accounts.RightsEdit)

@@ -53,6 +53,7 @@ func succeeded(errs []error) []int {
 // TestBillChangesTogether: two operations on one bill at the same time end as they do
 // one after the other.
 func TestBillChangesTogether(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*linkFixture, int64) {
 		f := newLinkFixture(t)
 		return f, f.addBill(f.jordan, f.shared(phone("2026-11-20"))).ID
@@ -115,6 +116,7 @@ func TestBillChangesTogether(t *testing.T) {
 // TestSplitsTogether: a bill has one running split whoever splits it at the same time,
 // and each due date one entry when it is split while the generator runs.
 func TestSplitsTogether(t *testing.T) {
+	t.Parallel()
 	split := func(f *linkFixture, who money.PersonID, bill int64, in splits.SplitInput) func() error {
 		return func() error { _, err := f.svc.SplitBill(f.ctx, who, bill, in); return err }
 	}

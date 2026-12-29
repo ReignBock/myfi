@@ -46,6 +46,7 @@ func (f *linkFixture) change(list []accounts.HistoryEntry, action string) accoun
 // TestSplitAndEndNameTheCurrency: a split counts in dollars, and the bill's own currency
 // is back once it ends.
 func TestSplitAndEndNameTheCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, phone("2026-11-20"))
 	f.split(f.jordan, b.ID, f.halves("2026-11-20"))
@@ -71,6 +72,7 @@ func plainFeed(p accounts.FeedPage, src accounts.FeedSource) []accounts.HistoryE
 // TestBillHistoryKeepsEachCurrency: a bill that moves from dollars to euros keeps each
 // amount in history in the currency it was in, in its own history and in everyone's.
 func TestBillHistoryKeepsEachCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday))
 	in := f.paidFrom(phone("2026-11-20"), f.inEuros())
@@ -105,6 +107,7 @@ func TestBillHistoryKeepsEachCurrency(t *testing.T) {
 // TestLinkHistoryNamesTheTransactionsCurrency: a payment in euros to a loan in dollars
 // is in euros in the history of both accounts, also once it is unlinked.
 func TestLinkHistoryNamesTheTransactionsCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	euros := f.inEuros()
 	loan := f.loan(f.jordan, "Car loan", 20, 5000)
@@ -210,6 +213,7 @@ func kindsInCode(t *testing.T, dir, prefix string) map[string]string {
 // and reads what is stored. The accounts are in euros, so an amount in dollars that took
 // the currency of the account shows.
 func TestEveryAmountInHistoryHasACurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	inEuros := func(id int64) { f.exec(`update accounts set currency = 'EUR' where id = $1`, id) }
 	euros := func(kind, name string) int64 {
@@ -364,6 +368,7 @@ func TestEveryAmountInHistoryHasACurrency(t *testing.T) {
 // TestAnswerNamesTheBillsCurrency: an answer about a changed amount records the amounts of
 // the bill. A bill moves to the currency of its own account, which its bank corrected.
 func TestAnswerNamesTheBillsCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), f.everyday)).ID
 	tx := f.tx(f.everyday, "2026-11-10", -8000, "PHONE CO")
@@ -382,6 +387,7 @@ func TestAnswerNamesTheBillsCurrency(t *testing.T) {
 // TestOldHistoryDoesNotGuessACurrency: a record that names no currency for its amounts
 // gets none, but groups and panels count in US dollars only.
 func TestOldHistoryDoesNotGuessACurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	euros := f.inEuros()
 	b := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Phone", Expected: 6500, FirstOn: day("2026-11-20"), Repeat: bills.Monthly}, euros))

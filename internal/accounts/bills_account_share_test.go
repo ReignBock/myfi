@@ -82,6 +82,7 @@ func (f *correctionFixture) play(acct int64, events string) {
 // balance falls on another. Every order gives the same entries, when the bank has
 // caught up and 7 days have passed.
 func TestSharedBalanceAndPayments(t *testing.T) {
+	t.Parallel()
 	loan := accounts.Details{DueDay: 25, RateBP: 600, PaymentCents: ptr(mortgagePayment), TermMonths: ptr(360)}
 	payoff := accounts.Details{DueDay: 16, PaymentCents: cents(10000), PromoEndOn: ptr(day("2026-11-30")),
 		PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
@@ -166,6 +167,7 @@ func TestSharedBalanceAndPayments(t *testing.T) {
 // TestSharedAnyOrder: the order of two payments, of the lender's two balances, and of
 // the days and hourly runs between them changes nothing in the end.
 func TestSharedAnyOrder(t *testing.T) {
+	t.Parallel()
 	loan := accounts.Details{DueDay: 25, RateBP: 600, PaymentCents: ptr(mortgagePayment), TermMonths: ptr(360)}
 	for seed := range uint64(12) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
@@ -205,6 +207,7 @@ func TestSharedAnyOrder(t *testing.T) {
 // TestSharedLastPaymentLate: the last payment of a manual loan, made after its due
 // date, is what it owed before that day's interest.
 func TestSharedLastPaymentLate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.check(f.svc.Confirm(f.ctx, f.jordan, loan, nil, day("2026-12-10"), -100000))
@@ -219,6 +222,7 @@ func TestSharedLastPaymentLate(t *testing.T) {
 // payments before or after that. The payment of the 16th is dated before, on or after
 // the typed balance, and counts once.
 func TestSharedTypedBalance(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (f *linkFixture, promo, bill int64, types func(string, money.Cents)) {
 		f = newLinkFixture(t)
 		promo, bill = f.payoffOf(100000)
@@ -326,6 +330,7 @@ func TestSharedTypedBalance(t *testing.T) {
 // TestSharedLinkedLate: the lender has taken off a regular payment that nobody has
 // linked yet. It is not taken off the next due date a second time.
 func TestSharedLinkedLate(t *testing.T) {
+	t.Parallel()
 	promo := func(due int, end string) accounts.Details {
 		return accounts.Details{DueDay: due, PaymentCents: cents(10000), PromoEndOn: ptr(day(end)), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
 	}
@@ -426,6 +431,7 @@ func (f *linkFixture) owesJordan() money.Cents {
 // TestSharedEndOfLoan: the last payments of a loan or promotion share what the lender
 // asked for, whatever is paid beyond it, linked weeks late, or done in between.
 func TestSharedEndOfLoan(t *testing.T) {
+	t.Parallel()
 	promo := func(due int, end string) accounts.Details {
 		return accounts.Details{DueDay: due, PaymentCents: cents(10000), PromoEndOn: ptr(day(end)), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
 	}

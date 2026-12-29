@@ -6,6 +6,7 @@ import (
 )
 
 func TestWebLink(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"https://bank.example/login":            "https://bank.example/login",
 		"  bank.example/login?a=1#top ":         "https://bank.example/login?a=1#top",
@@ -31,6 +32,7 @@ func TestWebLink(t *testing.T) {
 }
 
 func TestBankSite(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"https://bank.example": "https://bank.example",
 		"http://bank.example/": "https://bank.example/",

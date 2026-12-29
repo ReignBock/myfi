@@ -50,6 +50,7 @@ var everyAction = accounts.EntryActions{Change: true, Payer: true, Text: true, A
 
 // TestEntryActions has a case for each kind of entry, with what a member can do.
 func TestEntryActions(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		make   func(f *linkFixture) int64
 		can    accounts.EntryActions
@@ -135,6 +136,7 @@ func TestEntryActions(t *testing.T) {
 // TestEntryIsForItsGroup: an entry answers only to members of its group, under
 // that group.
 func TestEntryIsForItsGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, id := f.endedPhone()
 	cabin := f.cabin("2026-11-12", f.jordan).GroupID
@@ -164,6 +166,7 @@ func TestEntryIsForItsGroup(t *testing.T) {
 // TestEntryOfAnEndedSplitChanges: a member's change of an entry reaches the due
 // date of the owner's bill, and leaves the bill and a new split alone.
 func TestEntryOfAnEndedSplitChanges(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, id := f.endedPhone()
 	cabin := f.cabin("2026-11-10", f.jordan)
@@ -211,6 +214,7 @@ func TestEntryOfAnEndedSplitChanges(t *testing.T) {
 // TestRemoveEntryOfAnEndedSplit: the group's part goes, and the due date stays
 // with its owner's bill as it was paid.
 func TestRemoveEntryOfAnEndedSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, id := f.endedPhone()
 	_, err := f.changeEntry(f.casey, id, accounts.EntryUpdate{Actual: cents(6300)})
@@ -246,6 +250,7 @@ func TestRemoveEntryOfAnEndedSplit(t *testing.T) {
 // and the bank's text stays. A member who does not see the account reads the
 // entry and not the way to it.
 func TestEntryOfATransaction(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx := f.dinner()
 	in := alone(f.halves("2026-11-12"))
@@ -315,6 +320,7 @@ func TestEntryOfATransaction(t *testing.T) {
 // TestDuePayerAndType: the payer and bill type of one due date change on the
 // bill, and only there. A linked transaction decides the payer.
 func TestDuePayerAndType(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	water := f.billType("Water", money.Portion{Person: f.jordan, BP: 2500}, money.Portion{Person: f.casey, BP: 7500})
 	bill := f.addBill(f.jordan, f.shared(phone("2026-10-10"))).ID
@@ -394,6 +400,7 @@ func (f *linkFixture) scheduled(who money.PersonID, bill int64) []string {
 // TestRemovedDueStaysGone: nothing that makes due dates or entries brings a
 // removed one back.
 func TestRemovedDueStaysGone(t *testing.T) {
+	t.Parallel()
 	for name, after := range map[string]func(f *linkFixture, bill int64){
 		"the generator": func(f *linkFixture, _ int64) { f.generate() },
 		"a new amount": func(f *linkFixture, bill int64) {
@@ -472,6 +479,7 @@ func TestRemovedDueStaysGone(t *testing.T) {
 // not come back when the bill changes, on a private and on a split bill. The new day
 // is checked before it changes back.
 func TestRemovedComingDueStaysGone(t *testing.T) {
+	t.Parallel()
 	for _, shared := range []bool{false, true} {
 		for name, c := range map[string]struct {
 			gone  string
@@ -545,6 +553,7 @@ func TestRemovedComingDueStaysGone(t *testing.T) {
 // TestRemovedDueTakesNoCharge: a charge that comes on the day of a removed due date
 // of a private bill does not link to it, nor to another one.
 func TestRemovedDueTakesNoCharge(t *testing.T) {
+	t.Parallel()
 	for _, removed := range []bool{false, true} {
 		f := newLinkFixture(t)
 		bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), f.everyday)).ID
@@ -562,6 +571,7 @@ func TestRemovedDueTakesNoCharge(t *testing.T) {
 // TestRemoveDueRefusals has a case for each due date that cannot be removed. The
 // page offers what the operation does.
 func TestRemoveDueRefusals(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		bill   func(f *linkFixture) int64
 		reason string
@@ -620,6 +630,7 @@ func TestRemoveDueRefusals(t *testing.T) {
 // TestRemoveDueRights: whoever can change the bill removes a due date, and the
 // group's history has it when the group splits it.
 func TestRemoveDueRights(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	private := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), f.everyday)).ID
 	shared := f.addBill(f.jordan, f.shared(phone("2026-11-10"))).ID
@@ -657,6 +668,7 @@ func TestRemoveDueRights(t *testing.T) {
 // TestStopBeforeTheSplitStarts: a stop by a member of a split that starts later
 // ends what the group shares and leaves the dates before that to the owner.
 func TestStopBeforeTheSplitStarts(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, phone("2026-10-20")).ID
 	f.split(f.jordan, bill, f.halves("2027-01-20"))
@@ -674,6 +686,7 @@ func TestStopBeforeTheSplitStarts(t *testing.T) {
 // TestStopMakesMissedEntries: a missed date that the stop stores gets its entry,
 // also when the percentages fit the members only later.
 func TestStopMakesMissedEntries(t *testing.T) {
+	t.Parallel()
 	for name, gone := range map[string]bool{"percentages that fit": false, "percentages that do not fit": true} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
@@ -696,6 +709,7 @@ func TestStopMakesMissedEntries(t *testing.T) {
 // split keep its ID for its owner, and lose it for a member once the split has
 // ended.
 func TestGroupHistoryNamesOnlyBillsOneCanOpen(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	rows := func(who money.PersonID) (named, unnamed int) {
 		t.Helper()
@@ -739,6 +753,7 @@ func TestGroupHistoryNamesOnlyBillsOneCanOpen(t *testing.T) {
 // TestEntryDateIsNamedDate: a refused day names the field of an entry, not the one of a
 // due date.
 func TestEntryDateIsNamedDate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, entry := f.endedPhone()
 	if _, err := f.changeEntry(f.casey, entry, accounts.EntryUpdate{On: ptr(day("2036-01-01"))}); validationField(err) != "date" {

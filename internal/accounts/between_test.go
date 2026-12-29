@@ -26,6 +26,7 @@ func (f *linkFixture) balanceIs(acct int64, want money.Cents) {
 // TestAddEntryBetweenTransfer: each side counts once, the two are one
 // transfer, and neither is a payment, whichever account it is typed on.
 func TestAddEntryBetweenTransfer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 50000, "2026-11-01")
 	fund := f.manualOf(f.jordan, accounts.KindSavings, "Fund", 10000, "2026-11-01")
@@ -55,6 +56,7 @@ func TestAddEntryBetweenTransfer(t *testing.T) {
 // TestAddEntryBetweenPaysCard: a payment typed on either account is linked as
 // one, and pairs with its own side even when a like entry is already there.
 func TestAddEntryBetweenPaysCard(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 100000, "2026-11-01")
 	card := f.manualOf(f.jordan, accounts.KindCard, "Card", -90000, "2026-11-01")
@@ -83,6 +85,7 @@ func TestAddEntryBetweenPaysCard(t *testing.T) {
 // TestAddEntryBetweenSyncedCard: the bank adds a synced card's side, so only
 // the payment link is made.
 func TestAddEntryBetweenSyncedCard(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 100000, "2026-11-01")
 	card := f.syncedAccount(f.jordan, accounts.KindCard, "Bank card")
@@ -98,6 +101,7 @@ func TestAddEntryBetweenSyncedCard(t *testing.T) {
 
 // TestAddEntryBetweenRefusals: a refused one stores nothing on either side.
 func TestAddEntryBetweenRefusals(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 100000, "2026-11-01")
 	euros := f.manualOf(f.jordan, accounts.KindSavings, "Euros", 0, "2026-11-01")
@@ -150,6 +154,7 @@ func (f *linkFixture) awaited() (card int64, entry accounts.Transaction) {
 // TestOtherSideArrives: the bank's charge takes the expected side's place
 // and is linked as the payment, with the card counting the money once.
 func TestOtherSideArrives(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, entry := f.awaited()
 	charge := f.tx(f.everyday, "2026-11-13", -20000, "CARD PMT")
@@ -179,6 +184,7 @@ func TestOtherSideArrives(t *testing.T) {
 // TestOtherSideAlreadyThere: a charge the bank reported before the payment
 // was typed is linked at once.
 func TestOtherSideAlreadyThere(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	charge := f.tx(f.everyday, "2026-11-09", -20000, "CARD PMT")
 	card := f.manualOf(f.jordan, accounts.KindCard, "Card", -90000, "2026-10-01")
@@ -195,6 +201,7 @@ func TestOtherSideAlreadyThere(t *testing.T) {
 // TestOtherSideAnotherAmount: a charge of another amount is not linked by
 // itself.
 func TestOtherSideAnotherAmount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.awaited()
 	charge := f.tx(f.everyday, "2026-11-12", -20500, "CARD PMT")
@@ -210,6 +217,7 @@ func TestOtherSideAnotherAmount(t *testing.T) {
 // TestOtherSideCoversDue: the payment covers the amount due while the bank
 // has yet to report its side, so Finance day does not count both.
 func TestOtherSideCoversDue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, _ := f.awaited()
 	paid := func() (sum money.Cents) {
@@ -233,6 +241,7 @@ func TestOtherSideCoversDue(t *testing.T) {
 // TestOtherSideFollowsEntry: changing or deleting the typed side does the
 // same to the expected one.
 func TestOtherSideFollowsEntry(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, entry := f.awaited()
 	_, err := f.svc.UpdateEntry(f.ctx, f.jordan, entry.ID, accounts.EntryInput{PostedOn: day("2026-11-12"), Amount: 25000, Description: "More"})
@@ -279,6 +288,7 @@ func (f *linkFixture) wantOnePayment(loan, bill int64, paid money.Cents) {
 // TestOtherSideLinkedByHand: a payment typed on the loan counts once, however its bank
 // record is linked.
 func TestOtherSideLinkedByHand(t *testing.T) {
+	t.Parallel()
 	t.Run("as a payment", func(t *testing.T) {
 		f := newLinkFixture(t)
 		loan, bill, _ := f.typedHalf()
@@ -334,6 +344,7 @@ func TestOtherSideLinkedByHand(t *testing.T) {
 // bank's record of it count once within 7 days, whichever was linked first, and again
 // after an unlink. Of several, the nearest is the one.
 func TestTypedPaymentFindsItsRecord(t *testing.T) {
+	t.Parallel()
 	const half, owed money.Cents = 92500, 25000000
 	setup := func(t *testing.T) (f *linkFixture, loan, bill int64, typed func(on string) accounts.Transaction) {
 		f = newLinkFixture(t)
@@ -590,6 +601,7 @@ func TestTypedPaymentFindsItsRecord(t *testing.T) {
 // TestOtherSideFirst: a charge of nearly the typed amount is offered as its other side
 // before anything else, and the typed amount follows the bank's once a person says so.
 func TestOtherSideFirst(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill, half := f.typedHalf()
 	f.pay(loan, "2026-10-14", 1000) // LENDER paid this loan before
@@ -628,6 +640,7 @@ func TestOtherSideFirst(t *testing.T) {
 // side of the one typed payment within 1% of it, which then has the bank's amount. With
 // two that fit, or one further off, nothing is matched alone.
 func TestOtherSideNearlyTheAmount(t *testing.T) {
+	t.Parallel()
 	typed := func(f *linkFixture, half int64) int64 {
 		f.t.Helper()
 		return f.scalar(`select amount_cents from transactions where id = $1`, half)
@@ -694,6 +707,7 @@ func TestOtherSideNearlyTheAmount(t *testing.T) {
 // TestOtherSideInAnotherCurrency: once the bank says that the account is in euros, its
 // amount says nothing about what arrived, so the typed amount stays.
 func TestOtherSideInAnotherCurrency(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, amount money.Cents) (f *linkFixture, loan, bill, half, tx int64) {
 		f = newLinkFixture(t)
 		loan, bill, typed := f.typedHalf()
@@ -733,6 +747,7 @@ func TestOtherSideInAnotherCurrency(t *testing.T) {
 // TestOtherSideGoesWithoutRights: someone who links the typed side to another account's
 // money out also ends the wait on an account that they cannot edit.
 func TestOtherSideGoesWithoutRights(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, _, half := f.typedHalf()
 	f.share(loan, f.casey, accounts.RightsEdit)
@@ -747,6 +762,7 @@ func TestOtherSideGoesWithoutRights(t *testing.T) {
 // TestRepeatingOtherSideLetsGo: an expected deposit that repeats waits for the typed side
 // once. After the transfer its next date is an expected transaction of its own.
 func TestRepeatingOtherSideLetsGo(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	fund := f.manualOf(f.jordan, accounts.KindSavings, "Fund", 90000, "2026-10-01")
 	half, err := f.between(fund, f.everyday, -20000)

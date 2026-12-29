@@ -56,6 +56,7 @@ func (f *linkFixture) carInsurance() (bill, tx int64) {
 }
 
 func TestSyncedChargeMatchesOnItsOwn(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, tx := f.carInsurance()
 
@@ -87,6 +88,7 @@ func TestSyncedChargeMatchesOnItsOwn(t *testing.T) {
 
 // Review Focus 1.
 func TestTwoChargesFitOneExpectedStaySuggestions(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := *f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatNone).BillID
 	a := f.tx(f.everyday, "2026-11-09", -5000, "GYM CLUB")
@@ -105,6 +107,7 @@ func TestTwoChargesFitOneExpectedStaySuggestions(t *testing.T) {
 
 // Review Focus 2.
 func TestChargeFittingTwoBillsStaysSuggestion(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	own := *f.expected(f.everyday, "2026-11-01", -150000, "Mortgage", accounts.RepeatMonthly).BillID
@@ -126,6 +129,7 @@ func TestChargeFittingTwoBillsStaysSuggestion(t *testing.T) {
 }
 
 func TestMoneyInAndHandEnteredStaySuggestions(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	refund := f.expected(f.everyday, "2026-11-10", 30000, "Refund", accounts.RepeatNone)
 	in := f.tx(f.everyday, "2026-11-11", 30000, "REFUND")
@@ -168,6 +172,7 @@ func TestMoneyInAndHandEnteredStaySuggestions(t *testing.T) {
 }
 
 func TestAddingExpectedMatchesAnEarlierCharge(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx := f.tx(f.everyday, "2026-11-12", -4500, "CITY WATER")
 	f.suggestRun(f.jordan)
@@ -209,6 +214,7 @@ func TestAddingExpectedMatchesAnEarlierCharge(t *testing.T) {
 
 // Review Focus 3.
 func TestUndoAutomaticYearlyMatch(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	bill, tx := f.carInsurance()
@@ -251,6 +257,7 @@ func TestUndoAutomaticYearlyMatch(t *testing.T) {
 }
 
 func TestUndoOneOffRestoresIt(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := *f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatNone).BillID
 	tx := f.tx(f.everyday, "2026-11-11", -5200, "GYM CLUB")
@@ -278,6 +285,7 @@ func TestUndoOneOffRestoresIt(t *testing.T) {
 
 // Each due date stands alone: an older payment can be undone before a newer one.
 func TestUndoOlderPayment(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := *f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly).BillID
 	october := f.tx(f.everyday, "2026-10-10", -5000, "GYM CLUB")
@@ -298,6 +306,7 @@ func TestUndoOlderPayment(t *testing.T) {
 // A bill stopped after a payment offers no new amount, and an undone payment
 // leaves its due date to pay.
 func TestUndoAfterTheBillStops(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, tx := f.carInsurance()
 	if _, ok := isConflict(f.svc.DeleteBill(f.ctx, f.jordan, bill)); !ok {
@@ -316,6 +325,7 @@ func TestUndoAfterTheBillStops(t *testing.T) {
 
 // A real sync through the fake SimpleFIN Bridge matches a charge on its own.
 func TestSyncMatchesOnItsOwn(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
 	f.svc = f.svc.WithSplits(splits.NewService(f.db, time.UTC, f.clk.now))
 	jordan := f.person("Jordan")
@@ -355,6 +365,7 @@ func (f *linkFixture) updateMatch(who money.PersonID, txID int64, in accounts.Ma
 // Review Focus 4: $121.20 against $120.00 is paid, $121.21 is different,
 // and the same below ($118.80 paid, $118.79 different).
 func TestMatchStates(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-11-15")
 	phone := *f.expected(f.everyday, "2026-11-10", -12000, "Phone", accounts.RepeatMonthly).BillID
@@ -419,6 +430,7 @@ func TestMatchStates(t *testing.T) {
 }
 
 func TestChangeSetsTheRepeatingAmount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, tx := f.carInsurance()
 	// Change needs Got it first, or in the same answer.
@@ -472,6 +484,7 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 // Review Focus 5: Casey edits, Riley views. Both see the match in step 3;
 // Riley's Got it is refused; Casey's clears it for Riley too.
 func TestGotItIsSharedAndNeedsEditRights(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, tx := f.carInsurance()
 	if err := f.updateMatch(f.riley, tx, accounts.MatchUpdate{Acknowledge: true}); !isNotFound(err) {
@@ -533,6 +546,7 @@ func (f *linkFixture) gymTwice() (october, november int64) {
 
 // The newest payment is the one linked last, not the one for the latest date.
 func TestNewestPaymentIsByLinkOrder(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := *f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly).BillID
 	november := f.tx(f.everyday, "2026-11-10", -5300, "GYM CLUB")
@@ -551,6 +565,7 @@ func TestNewestPaymentIsByLinkOrder(t *testing.T) {
 // An older acknowledged match has nothing left to answer: only the newest
 // payment of a repeating bill offers Change or Keep.
 func TestOnlyTheNewestMatchOffers(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	october, november := f.gymTwice()
@@ -584,6 +599,7 @@ func TestOnlyTheNewestMatchOffers(t *testing.T) {
 // A money-in match has nothing to answer: it is done, and Got it and Change or
 // Keep are conflicts. A note is still allowed.
 func TestMoneyInMatchIsDone(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-11-12")
 	for _, c := range []struct {
@@ -620,6 +636,7 @@ func TestMoneyInMatchIsDone(t *testing.T) {
 // A Change answer runs matching again: a charge that fits only the new amount
 // links on its own. A due date before today keeps the amount it had.
 func TestChangeMatchesAgain(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-11-10")
 	bill := *f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly).BillID

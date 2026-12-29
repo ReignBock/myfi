@@ -38,6 +38,7 @@ func (f *linkFixture) wantPayments(when string, account int64, want ...money.Cen
 // TestPaymentInAnotherCurrency: 50.00 euros that arrive as $54.00 lower a card, cover
 // its amount due and show in its payments as $54.00.
 func TestPaymentInAnotherCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.days(f.jordan, 1, 15)
@@ -70,6 +71,7 @@ func TestPaymentInAnotherCurrency(t *testing.T) {
 // TestPaymentFindsWhatArrived: a payment pairs with the money in of the amount that
 // arrived, not with one of its own number.
 func TestPaymentFindsWhatArrived(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	f.tx(card, "2026-11-05", 5000, "ANOTHER PAYMENT")
@@ -84,6 +86,7 @@ func TestPaymentFindsWhatArrived(t *testing.T) {
 // TestPaymentInOneCurrencyIsItsAmount: nothing else arrives, so another amount is
 // refused.
 func TestPaymentInOneCurrencyIsItsAmount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	tx := f.tx(f.everyday, "2026-11-04", -5000, "VISA")
@@ -97,6 +100,7 @@ func TestPaymentInOneCurrencyIsItsAmount(t *testing.T) {
 // TestTransferBetweenCurrencies: each bank says its own amount, so the two differ. A
 // payment of the pair counts for what arrived.
 func TestTransferBetweenCurrencies(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, lisbon := f.visa(), f.lisbon()
 	out := f.tx(lisbon, "2026-11-04", -5000, "VISA")
@@ -128,6 +132,7 @@ func TestTransferBetweenCurrencies(t *testing.T) {
 
 // TestSplitLoanPaidInEuros: the group shares what the lender received.
 func TestSplitLoanPaidInEuros(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	tx := f.tx(f.lisbon(), "2026-12-10", -170000, "HOME LENDER")
@@ -162,6 +167,7 @@ func amountsOf(t *testing.T, raw json.RawMessage) string {
 // TestHistorySaysWhatArrived: a payment's record has its own amount and what arrived, in
 // their currencies. Someone who sees one of the two accounts reads that side's.
 func TestHistorySaysWhatArrived(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, lisbon := f.visa(), f.lisbon()
 	tx := f.tx(lisbon, "2026-11-04", -5000, "VISA")

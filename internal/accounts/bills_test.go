@@ -127,6 +127,7 @@ func (f *linkFixture) splitBill(id int64, from string) {
 // TestBillRights has a case for each line of the table of who sees and changes
 // a bill.
 func TestBillRights(t *testing.T) {
+	t.Parallel()
 	all := accounts.BillRights{See: true, Edit: true, EditSplit: true, End: true}
 	for name, c := range map[string]struct {
 		split bool
@@ -223,6 +224,7 @@ func wantAnonymous(t *testing.T, v accounts.BillView, dues []accounts.BillDue, a
 // TestBillOwnerOutsideTheGroup: an owner who left the group keeps the bill, but
 // not the split.
 func TestBillOwnerOutsideTheGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := phone("2026-12-20")
 	in.Split = &splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.casey}
@@ -242,6 +244,7 @@ func TestBillOwnerOutsideTheGroup(t *testing.T) {
 }
 
 func TestBillChecks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
 	viewed := f.syncedAccount(f.casey, accounts.KindChecking, "Viewed")
@@ -297,6 +300,7 @@ func TestBillChecks(t *testing.T) {
 // TestBillPaidFromCard: a private bill can be paid from any account its owner
 // can edit, a card too. A split's own pick takes checking and savings alone.
 func TestBillPaidFromCard(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.syncedAccount(f.jordan, accounts.KindCard, "Visa")
 	b := f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), card))
@@ -309,6 +313,7 @@ func TestBillPaidFromCard(t *testing.T) {
 }
 
 func TestBillCreate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, phone("2026-10-31"))
 	if b.OverdueCount != 1 || b.Next == nil || !b.Next.On.Equal(day("2026-10-31")) || b.Kind != "bill" {
@@ -336,6 +341,7 @@ func TestBillCreate(t *testing.T) {
 // TestBillNextDueDate: with nothing left to pay this month, the next due date
 // is the one the schedule gives, however far ahead.
 func TestBillNextDueDate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := phone("2026-11-20")
 	in.Repeat, in.Actual = bills.Yearly, cents(6500)
@@ -347,6 +353,7 @@ func TestBillNextDueDate(t *testing.T) {
 }
 
 func TestBillListOrder(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	paid := plumber("2026-11-01")
 	paid.Name, paid.Actual = "Dentist", cents(9000)
@@ -368,6 +375,7 @@ func TestBillListOrder(t *testing.T) {
 // date of today or later and its entry in place, inside its own month. Earlier
 // ones, paid ones, and an amount or date a person changed stay.
 func TestBillChangeReachesThisMonth(t *testing.T) {
+	t.Parallel()
 	change := phone("2026-10-25")
 	change.Name, change.Expected = "Phones", 7000
 	const october = "2026-10-20 6500 overdue entry 2026-10-20 2026-10 6500"
@@ -425,6 +433,7 @@ func TestBillChangeReachesThisMonth(t *testing.T) {
 // TestBillChangeOneTime: the one due date of a bill that does not repeat moves
 // with its entry, and a paid one keeps its date.
 func TestBillChangeOneTime(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.shared(plumber("2026-11-10")))
 	in := plumber("2026-11-25")
@@ -457,6 +466,7 @@ func TestBillChangeOneTime(t *testing.T) {
 // TestBillDateTaken: a bill that repeated has its old due dates, and its one
 // date cannot join them.
 func TestBillDateTaken(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, phone("2026-11-10"))
 	in := phone("2026-12-10")
@@ -476,6 +486,7 @@ func TestBillDateTaken(t *testing.T) {
 // TestBillMovesItsSplitStart: a split starts with the first due date it covers,
 // also when that moves to an earlier day. A due date that was private stays so.
 func TestBillMovesItsSplitStart(t *testing.T) {
+	t.Parallel()
 	t.Run("one-time", func(t *testing.T) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, f.shared(plumber("2026-12-20")))
@@ -515,6 +526,7 @@ func TestBillMovesItsSplitStart(t *testing.T) {
 // account, and only people who see it are shown it. The owner's own pick
 // applies again when the split ends.
 func TestBillPaidFrom(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
 	in := f.paidFrom(phone("2026-11-20"), f.everyday)
@@ -555,6 +567,7 @@ func TestBillPaidFrom(t *testing.T) {
 }
 
 func TestBillDueActualAmount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.shared(phone("2026-11-10")))
 	due, err := f.changeDue(f.casey, b.ID, "2026-11-10", accounts.DueInput{Actual: cents(6400), Comment: ptr(" Cash ")})
@@ -594,6 +607,7 @@ func TestBillDueActualAmount(t *testing.T) {
 }
 
 func TestBillDuePaidAnotherWay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	split := f.addBill(f.jordan, f.shared(phone("2026-11-10")))
 	private := f.addBill(f.jordan, phone("2026-11-10"))
@@ -618,6 +632,7 @@ func TestBillDuePaidAnotherWay(t *testing.T) {
 }
 
 func TestBillDueChecks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, phone("2026-11-20"))
 	for name, c := range map[string]struct {
@@ -654,6 +669,7 @@ func TestBillDueChecks(t *testing.T) {
 // TestBillDuePortions: one entry takes its own percentages, and the split keeps
 // its own.
 func TestBillDuePortions(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.shared(phone("2026-11-20")))
 	half := []money.Portion{{Person: f.jordan, BP: 5000}, {Person: f.casey, BP: 5000}}
@@ -674,6 +690,7 @@ func TestBillDuePortions(t *testing.T) {
 // TestBillInSettledMonth: a settled month keeps its entry, and a new name for
 // the bill does not reach it.
 func TestBillInSettledMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.shared(plumber("2026-11-10")))
 	_, err := f.changeDue(f.jordan, b.ID, "2026-11-10", accounts.DueInput{Actual: cents(20000)})
@@ -692,6 +709,7 @@ func TestBillInSettledMonth(t *testing.T) {
 }
 
 func TestBillStop(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.shared(phone("2026-09-20")))
 	_, err := f.changeDue(f.jordan, b.ID, "2026-09-20", accounts.DueInput{Actual: cents(6500)})
@@ -719,6 +737,7 @@ func TestBillStop(t *testing.T) {
 // TestBillStopKeepsMissedDates: a date that passed before its due date was made
 // is overdue after a stop.
 func TestBillStopKeepsMissedDates(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, phone("2026-11-10"))
 	f.today("2027-01-05")
@@ -732,6 +751,7 @@ func TestBillStopKeepsMissedDates(t *testing.T) {
 // TestBillStopOneTime: a stop takes the due date still to come, with its entry,
 // and the bill leaves the list. An overdue or paid one stays.
 func TestBillStopOneTime(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		on    string
 		split bool
@@ -771,6 +791,7 @@ func TestBillStopOneTime(t *testing.T) {
 }
 
 func TestBillDelete(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		split  string // the split's first date
 		touch  *accounts.DueInput
@@ -821,6 +842,7 @@ func TestBillDelete(t *testing.T) {
 // TestBillMemberSeesFromTheSplitOn: a group member reads no due date before the
 // split's first, and cannot change one.
 func TestBillMemberSeesFromTheSplitOn(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, phone("2026-09-20"))
 	f.splitBill(b.ID, "2026-11-20")
@@ -869,6 +891,7 @@ func (f *linkFixture) groupKinds() []string {
 // TestBillHistory: a change made before the split is in the bill's history
 // alone. One made while split is in the group's too, without the account.
 func TestBillHistory(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.paidFrom(phone("2026-12-20"), f.everyday)
 	b := f.addBill(f.jordan, in)
@@ -920,6 +943,7 @@ func TestBillHistory(t *testing.T) {
 // TestBillHistoryWhileShared: a change to a due date with an entry shows once
 // in the group's history, as the change of its entry.
 func TestBillHistoryWhileShared(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.shared(phone("2026-11-20")))
 	_, err := f.changeDue(f.casey, b.ID, "2026-11-20", accounts.DueInput{Actual: cents(6500)})
@@ -944,6 +968,7 @@ func TestBillHistoryWhileShared(t *testing.T) {
 // TestBillFeed: the whole history has each change to a bill once, for the people
 // who see the bill.
 func TestBillFeed(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday))
 	split := phone("2026-12-20")

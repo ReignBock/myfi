@@ -106,6 +106,7 @@ func conflictReason(err error) string {
 }
 
 func TestConnectStoresOnlyCiphertext(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	conn, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
@@ -138,6 +139,7 @@ func TestConnectStoresOnlyCiphertext(t *testing.T) {
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestConnectWithoutKey(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	svc := f.service(nil)
@@ -153,6 +155,7 @@ func TestConnectWithoutKey(t *testing.T) {
 }
 
 func TestConnectBadTokens(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	_, err := f.svc.Connect(f.ctx, jordan, "not a token")
@@ -175,6 +178,7 @@ func TestConnectBadTokens(t *testing.T) {
 }
 
 func TestReconnectKeepsAccounts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	first, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
@@ -207,6 +211,7 @@ func TestReconnectKeepsAccounts(t *testing.T) {
 }
 
 func TestDisconnect(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	conn, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
@@ -234,6 +239,7 @@ func TestDisconnect(t *testing.T) {
 }
 
 func TestPrivateByDefault(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	a := f.manual(jordan, "Checking")
@@ -273,6 +279,7 @@ func TestPrivateByDefault(t *testing.T) {
 func ptr[T any](v T) *T { return &v }
 
 func TestOursAndMine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	mine := f.manual(jordan, "Jordan Checking")
@@ -302,6 +309,7 @@ func TestOursAndMine(t *testing.T) {
 }
 
 func TestListOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	mk := func(who money.PersonID, name, kind string) {
@@ -335,6 +343,7 @@ func TestListOrder(t *testing.T) {
 }
 
 func TestViewCannotEdit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	a := f.manual(jordan, "Checking")
@@ -360,6 +369,7 @@ func TestViewCannotEdit(t *testing.T) {
 }
 
 func TestEditCannotShare(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	a := f.manual(jordan, "Checking")
@@ -384,6 +394,7 @@ func TestEditCannotShare(t *testing.T) {
 }
 
 func TestShareRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	a := f.manual(jordan, "Checking")
@@ -419,6 +430,7 @@ func TestShareRules(t *testing.T) {
 }
 
 func TestHiddenAccount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	a := f.manual(jordan, "Checking")
@@ -454,6 +466,7 @@ func TestHiddenAccount(t *testing.T) {
 }
 
 func TestCommentWithViewRights(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	acct, tx := f.synced(jordan, "S1")
@@ -489,6 +502,7 @@ func TestCommentWithViewRights(t *testing.T) {
 }
 
 func TestSyncedFieldsReadOnly(t *testing.T) {
+	t.Parallel()
 	banned := []string{"amount", "date", "posted", "description", "balance", "available"}
 	for _, in := range []any{accounts.AccountUpdate{}} {
 		rt := reflect.TypeOf(in)
@@ -520,6 +534,7 @@ func TestSyncedFieldsReadOnly(t *testing.T) {
 }
 
 func TestManualAccount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	a := f.manual(jordan, "  Cash  ")
@@ -548,6 +563,7 @@ func TestManualAccount(t *testing.T) {
 // a balance confirmed later, even one dated before it, does not replace it.
 // A synced account has none.
 func TestManualAccountStartingBalance(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	a := f.manual(jordan, "Cash")
@@ -567,6 +583,7 @@ func TestManualAccountStartingBalance(t *testing.T) {
 }
 
 func TestUpdateKindConfirms(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	acct, _ := f.synced(jordan, "S1")
@@ -597,6 +614,7 @@ func TestUpdateKindConfirms(t *testing.T) {
 }
 
 func TestAccountHistoryRecordsEdits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	a := f.manual(jordan, "Checking")
@@ -631,6 +649,7 @@ func TestAccountHistoryRecordsEdits(t *testing.T) {
 }
 
 func TestRemoveAccount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	acct, tx := f.synced(jordan, "S1")
@@ -694,6 +713,7 @@ func TestRemoveAccount(t *testing.T) {
 }
 
 func TestAdminSeesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	a := f.manual(jordan, "Checking")
@@ -743,6 +763,7 @@ func (f *fixture) must(_ any, err error) {
 }
 
 func TestConnectReopensDisconnected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	first, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
@@ -770,6 +791,7 @@ func TestConnectReopensDisconnected(t *testing.T) {
 }
 
 func TestBlankDisplayNameRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	a := f.manual(jordan, "Checking")
@@ -780,6 +802,7 @@ func TestBlankDisplayNameRejected(t *testing.T) {
 }
 
 func TestListAccountsEmptyIsNotNil(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	l, err := f.svc.ListAccounts(f.ctx, jordan, accounts.ViewOurs)
@@ -789,6 +812,7 @@ func TestListAccountsEmptyIsNotNil(t *testing.T) {
 }
 
 func TestSyncedAccountEarlierBalance(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
@@ -811,6 +835,7 @@ func TestSyncedAccountEarlierBalance(t *testing.T) {
 }
 
 func TestLoginLinkRightsAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	a := f.manual(jordan, "Checking")

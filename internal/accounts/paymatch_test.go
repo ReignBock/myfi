@@ -37,6 +37,7 @@ func (f *linkFixture) notPay(tx int64) {
 }
 
 func TestDepositMatchesPayOnItsOwn(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-23")
 	early := f.tx(f.everyday, "2026-12-04", 250000, "ACME PAYROLL")
@@ -86,6 +87,7 @@ func TestDepositMatchesPayOnItsOwn(t *testing.T) {
 }
 
 func TestUnclearDepositsAsk(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(f *linkFixture) int64{
 		"two deposits fit": func(f *linkFixture) int64 {
 			f.tx(f.everyday, "2026-12-19", 250000, "TRANSFER")
@@ -144,6 +146,7 @@ func TestUnclearDepositsAsk(t *testing.T) {
 }
 
 func TestWeeklyPayMatchesEachNearDate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-23")
 	a := f.tx(f.everyday, "2026-12-04", 250000, "PAY")
@@ -166,6 +169,7 @@ func (f *linkFixture) upcomingIn() (in, expected, balance money.Cents) {
 }
 
 func TestLatePayCountsForAWeek(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.today("2026-12-19")
@@ -226,6 +230,7 @@ func TestLatePayCountsForAWeek(t *testing.T) {
 }
 
 func TestPayNotComing(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.today("2026-12-22")
@@ -255,6 +260,7 @@ func TestPayNotComing(t *testing.T) {
 // TestPayCountsTowardItsOwnFinanceDay: pay due on a finance day stays with it
 // when the deposit arrives a day before or after.
 func TestPayCountsTowardItsOwnFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.today("2027-01-04")
@@ -272,6 +278,7 @@ func TestPayCountsTowardItsOwnFinanceDay(t *testing.T) {
 // TestMovedPaydayIsNotLate: changing the pay day after a deposit matched
 // closes the new date too.
 func TestMovedPaydayIsNotLate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.today("2026-12-23")

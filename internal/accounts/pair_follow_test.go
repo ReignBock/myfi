@@ -35,6 +35,7 @@ func (f *correctionFixture) wantPair(when string, pairs, typed, amount, account,
 }
 
 func TestCorrectedPaymentWithATypedSide(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	typed := f.typedOn(card, 5000)
@@ -64,6 +65,7 @@ func TestCorrectedPaymentWithATypedSide(t *testing.T) {
 }
 
 func TestCorrectedTransferWithATypedSide(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ bank, corrected, balance money.Cents }{
 		"money into savings": {-5000, -5500, 105500},
 		"money out of a jar": {5000, 4000, 96000},
@@ -96,6 +98,7 @@ func TestCorrectedTransferWithATypedSide(t *testing.T) {
 // TestCorrectedPairInASettledMonth: a settled month keeps its amounts, on both sides,
 // until someone reopens it.
 func TestCorrectedPairInASettledMonth(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan, bill := f.splitHomeLoan()
 	tx, correct := f.bankPayment("2026-12-10", -mortgagePayment, loan)
@@ -133,6 +136,7 @@ func (f *correctionFixture) sendOn(amount money.Cents) {
 // TestCorrectedTransferBetweenCurrencies: a side that someone typed is what the bank's
 // amount was worth, so a correction takes the two apart, and the person can correct it.
 func TestCorrectedTransferBetweenCurrencies(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		bank, typed, corrected money.Cents
 		want                   string
@@ -172,6 +176,7 @@ func TestCorrectedTransferBetweenCurrencies(t *testing.T) {
 
 // TestTransferPutBetweenCurrencies: the bank's new currency for an account does the same.
 func TestTransferPutBetweenCurrencies(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")
 	typed := f.typedOn(jar, 5000)
@@ -187,6 +192,7 @@ func TestTransferPutBetweenCurrencies(t *testing.T) {
 // TestTransferOfTwoBanks: each bank says its own amount, so a correction of one changes
 // nothing, unless the money no longer went that way.
 func TestTransferOfTwoBanks(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	f.inCurrency("EUR")
 	f.conns[f.jordan] = f.conn
@@ -207,6 +213,7 @@ func TestTransferOfTwoBanks(t *testing.T) {
 // TestTransferHistoryStartsFromTheLastCorrection: a correction that leaves a transfer in
 // place is the start of the line that says why it came apart later.
 func TestTransferHistoryStartsFromTheLastCorrection(t *testing.T) {
+	t.Parallel()
 	t.Run("a typed side that followed", func(t *testing.T) {
 		f := newCorrectionFixture(t)
 		jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")
@@ -243,6 +250,7 @@ func TestTransferHistoryStartsFromTheLastCorrection(t *testing.T) {
 // TestReversedPaymentWithATypedSide: history says what the bank changed, also of a payment
 // or a transfer with a side that someone typed.
 func TestReversedPaymentWithATypedSide(t *testing.T) {
+	t.Parallel()
 	t.Run("a payment", func(t *testing.T) {
 		f := newCorrectionFixture(t)
 		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
@@ -289,6 +297,7 @@ func TestReversedPaymentWithATypedSide(t *testing.T) {
 
 // TestTransferHistoryHidesTheOtherSide: someone who sees one account reads its amount only.
 func TestTransferHistoryHidesTheOtherSide(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	f.inCurrency("EUR")
 	jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 100000, "2026-10-25")

@@ -103,6 +103,7 @@ func (f *linkFixture) settleMonth(y int, m time.Month) {
 // TestAccountBillSplitMortgage: one linked payment covers the due date, lowers
 // the loan and fills the entry, which then never changes.
 func TestAccountBillSplitMortgage(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	twin := f.manualOf(f.jordan, accounts.KindLoan, "Twin", -25000000, "2026-11-20")
@@ -151,6 +152,7 @@ func TestAccountBillSplitMortgage(t *testing.T) {
 
 // TestAccountBillPayments: what the payments of a due date make its entry.
 func TestAccountBillPayments(t *testing.T) {
+	t.Parallel()
 	type payment struct {
 		on     string
 		amount money.Cents
@@ -192,6 +194,7 @@ func TestAccountBillPayments(t *testing.T) {
 
 // TestAccountBillPaidAnotherWay: the entry gets the amount due.
 func TestAccountBillPaidAnotherWay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.pay(loan, "2026-12-10", 90000)
@@ -206,6 +209,7 @@ func TestAccountBillPaidAnotherWay(t *testing.T) {
 // TestAccountBillFinanceDays: each viewer's finance day decides the balance a private
 // amount comes from. A shared one comes from what the account owes now, for everyone.
 func TestAccountBillFinanceDays(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Car loan")
 	f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, loan)
@@ -236,6 +240,7 @@ func TestAccountBillFinanceDays(t *testing.T) {
 // TestAccountBillPromotion: a promotion account's payoff is a due date of its
 // bill.
 func TestAccountBillPromotion(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2026-12-10")
 	f.days(f.jordan, 1, 15)
@@ -252,6 +257,7 @@ func TestAccountBillPromotion(t *testing.T) {
 }
 
 func TestAccountBillCardCannotBeSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	_, err := f.svc.SplitBill(f.ctx, f.jordan, f.billOf(card), f.halves("2026-12-20"))
@@ -262,6 +268,7 @@ func TestAccountBillCardCannotBeSplit(t *testing.T) {
 
 // TestAccountBillOtherCurrency: a group counts US dollars only.
 func TestAccountBillOtherCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.homeLoan()
 	f.exec(`update accounts set currency = 'CAD' where id = $1`, loan)
@@ -274,6 +281,7 @@ func TestAccountBillOtherCurrency(t *testing.T) {
 // TestAccountBillGroupView: a member who does not see the loan gets the name,
 // due dates, amounts and split.
 func TestAccountBillGroupView(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.homeLoan()
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, loan)
@@ -332,6 +340,7 @@ func TestAccountBillGroupView(t *testing.T) {
 // TestAccountBillRowFollowsDetails: the bill is there exactly while the account
 // has details.
 func TestAccountBillRowFollowsDetails(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2026-12-10")
 	loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Car loan")
@@ -363,6 +372,7 @@ func TestAccountBillRowFollowsDetails(t *testing.T) {
 // TestAccountBillEndsWithItsAccount: the paid entry stays as a record, and the
 // unpaid one goes.
 func TestAccountBillEndsWithItsAccount(t *testing.T) {
+	t.Parallel()
 	for name, end := range map[string]func(f *linkFixture, loan int64){
 		"removed": func(f *linkFixture, loan int64) { f.check(f.svc.RemoveAccount(f.ctx, f.jordan, loan)) },
 		"another kind": func(f *linkFixture, loan int64) {
@@ -412,6 +422,7 @@ func TestAccountBillEndsWithItsAccount(t *testing.T) {
 // TestAccountBillAgainAfterItsKind: details filled in again bring the same bill
 // back, so a month shared before is not shared twice.
 func TestAccountBillAgainAfterItsKind(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.pay(loan, "2026-12-10", mortgagePayment)
@@ -429,6 +440,7 @@ func TestAccountBillAgainAfterItsKind(t *testing.T) {
 // TestAccountBillUnpaidFollows: until it is paid, an entry follows the
 // account's name, amount and due day.
 func TestAccountBillUnpaidFollows(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	terms := mortgageTerms
@@ -457,6 +469,7 @@ func TestAccountBillUnpaidFollows(t *testing.T) {
 // TestAccountBillSplitFromAPaidDate: a due date paid before counts as one split
 // all along, and a payment from before the split stays private.
 func TestAccountBillSplitFromAPaidDate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.homeLoan()
 	f.exec(`update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1`, loan)
@@ -482,6 +495,7 @@ func TestAccountBillSplitFromAPaidDate(t *testing.T) {
 // TestAccountBillSplitTakesEachPayer: every due date paid before the split has
 // the person who paid it as its payer.
 func TestAccountBillSplitTakesEachPayer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.homeLoan()
 	f.exec(`update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1`, loan)
@@ -498,6 +512,7 @@ func TestAccountBillSplitTakesEachPayer(t *testing.T) {
 // TestAccountBillPayer: the first payment makes its account's owner the payer,
 // who must be in the group, and the rest come from the same person.
 func TestAccountBillPayer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.share(loan, f.casey, accounts.RightsEdit)
@@ -519,6 +534,7 @@ func TestAccountBillPayer(t *testing.T) {
 // TestAccountBillRefusals: nobody changes, stops, deletes or links to the bill
 // itself.
 func TestAccountBillRefusals(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, bill := f.splitHomeLoan()
 	tx := f.tx(f.everyday, "2026-12-10", -mortgagePayment, "HOME LENDER")
@@ -564,6 +580,7 @@ func TestAccountBillRefusals(t *testing.T) {
 // TestAccountBillFinanceDay: the paying panel pays the whole payment, each
 // member's share counts under Bills, and the amount due is not listed beside it.
 func TestAccountBillFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.homeLoan()
 	f.days(f.casey, 1, 15)
@@ -632,6 +649,7 @@ func TestAccountBillFinanceDay(t *testing.T) {
 // TestAccountBillPaymentOnItsWay: a payment typed on the loan, whose other side
 // the bank has yet to report, is not owed a second time.
 func TestAccountBillPaymentOnItsWay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.balance(f.everyday, "2026-12-10", 1000000)
@@ -651,6 +669,7 @@ func TestAccountBillPaymentOnItsWay(t *testing.T) {
 
 // TestAccountBillAlert: the payer alone gets one alert.
 func TestAccountBillAlert(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.homeLoan()
 	f.share(loan, f.riley, accounts.RightsEdit)
@@ -677,6 +696,7 @@ func TestAccountBillAlert(t *testing.T) {
 // TestAccountBillOutsider: someone who sees the paying account but is not in
 // the group sees "Split bill".
 func TestAccountBillOutsider(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.riley, accounts.RightsView)
 	f.days(f.riley, 1, 15)
@@ -707,6 +727,7 @@ func (f *linkFixture) movable() (bill, loan int64) {
 }
 
 func TestMoveBillToAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.movable()
 	f.balance(f.everyday, "2026-12-10", 1000000)
@@ -740,6 +761,7 @@ func TestMoveBillToAccount(t *testing.T) {
 // TestMoveBillOverdue: an unpaid due date moves with the split, so it is owed
 // once.
 func TestMoveBillOverdue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.movable()
 	f.today("2026-12-20")
@@ -755,6 +777,7 @@ func TestMoveBillOverdue(t *testing.T) {
 // TestMoveTo: a bill offers the loans and promotions that MoveBillToAccount
 // takes, and no other.
 func TestMoveTo(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.movable()
 	private := f.addBill(f.jordan, phone("2026-11-20")).ID
@@ -800,6 +823,7 @@ func TestMoveTo(t *testing.T) {
 }
 
 func TestMoveBillRefusals(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.movable()
 	for name, target := range map[string]int64{"card": f.visa(), "checking": f.everyday, "no details": f.syncedAccount(f.jordan, accounts.KindLoan, "New loan")} {

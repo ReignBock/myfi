@@ -37,6 +37,7 @@ func aheadOf(p accounts.PanelDay, bill int64) []budget.Item {
 // TestPrivateAndSharedBillOnOneAccount: each due date is in the list once, as a
 // bill, and only a split one has a share.
 func TestPrivateAndSharedBillOnOneAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -71,6 +72,7 @@ func TestPrivateAndSharedBillOnOneAccount(t *testing.T) {
 // TestUnpaidMonthsEachCount: a monthly bill unpaid in October and November
 // counts twice.
 func TestUnpaidMonthsEachCount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-01")
 	f.days(f.jordan, 1, 15)
@@ -93,6 +95,7 @@ func TestUnpaidMonthsEachCount(t *testing.T) {
 // TestBillOnACard: a bill on a card is in the card's panel and comes off the
 // account the card is paid from.
 func TestBillOnACard(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -119,6 +122,7 @@ func TestBillOnACard(t *testing.T) {
 // owner's, on their default paying account, else on their first one, else in a
 // Personal panel with no accounts.
 func TestBillWithoutAPayingAccount(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*linkFixture, int64) {
 		f := newLinkFixture(t)
 		f.today("2026-12-16")
@@ -191,6 +195,7 @@ func TestBillWithoutAPayingAccount(t *testing.T) {
 // TestBillOnAHiddenAccount: a hidden account is left out of everything, so its
 // bill is not moved to another account.
 func TestBillOnAHiddenAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -208,6 +213,7 @@ func TestBillOnAHiddenAccount(t *testing.T) {
 // TestSeveralPaymentsAreOneItem: a due date paid by two transactions is in the
 // list once, with what both paid.
 func TestSeveralPaymentsAreOneItem(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-22")
 	f.days(f.jordan, 1, 15)
@@ -231,6 +237,7 @@ func TestSeveralPaymentsAreOneItem(t *testing.T) {
 // the panel of the account it is paid from too. Someone outside the group sees
 // it there without names.
 func TestOneTimeSplitBillOnItsAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
@@ -275,6 +282,7 @@ func TestOneTimeSplitBillOnItsAccount(t *testing.T) {
 // TestPrivatePartOfASplitBill: what was due before the split is the owner's
 // alone, and each due date still counts once.
 func TestPrivatePartOfASplitBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -316,6 +324,7 @@ func (f *linkFixture) billAlerts(who money.PersonID) []accounts.Attention {
 // TestAttentionOverduePrivateBill: the owner and people who can edit its account
 // get one alert for each overdue due date, until it is paid or closed.
 func TestAttentionOverduePrivateBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	f.share(f.everyday, f.riley, accounts.RightsView)
@@ -353,6 +362,7 @@ func TestAttentionOverduePrivateBill(t *testing.T) {
 
 // TestAttentionBillWithoutAnAccount: only its owner is told.
 func TestAttentionBillWithoutAnAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	f.addBill(f.jordan, plumber("2026-11-20"))
@@ -368,6 +378,7 @@ func TestAttentionBillWithoutAnAccount(t *testing.T) {
 // TestAttentionOverdueSplitBill: the payer alone gets the alert, also when
 // others own the bill or see its account.
 func TestAttentionOverdueSplitBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.riley, accounts.RightsEdit)
 	b := f.addBill(f.jordan, f.shared(f.paidFrom(phone("2026-11-20"), f.everyday)))
@@ -408,6 +419,7 @@ func TestAttentionOverdueSplitBill(t *testing.T) {
 // TestAttentionBillBeforeItsSplit: what was due before a split is the owner's,
 // not the payer's.
 func TestAttentionBillBeforeItsSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.riley, accounts.RightsEdit)
 	b := f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday))
@@ -428,6 +440,7 @@ func TestAttentionBillBeforeItsSplit(t *testing.T) {
 // TestAttentionNamesADueDateOnce: the payment of a card has the alert of its
 // amount due, and no second one for its bill.
 func TestAttentionNamesADueDateOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-05")
 	f.days(f.jordan, 1, 15)
@@ -448,6 +461,7 @@ func TestAttentionNamesADueDateOnce(t *testing.T) {
 // TestAttentionTellsDueDatesApart: two due dates of one bill moved to one day
 // are two alerts, each with its scheduled date.
 func TestAttentionTellsDueDatesApart(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday))
 	f.today("2026-12-22")
@@ -478,6 +492,7 @@ func (c *queryCount) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEnd
 // TestAttentionReadsOnlyOpenBills: bills with nothing left to pay, and bills
 // of others, add no statements to a person's alerts.
 func TestAttentionReadsOnlyOpenBills(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	var c queryCount
 	cfg := f.db.Config()
@@ -536,6 +551,7 @@ func (f *linkFixture) jointDay() (joint int64) {
 // its split ends, on the account the payer picked for that split, also when
 // another split runs, until that account cannot pay any more.
 func TestKeptEntryStaysOnItsPanel(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.jointDay()
 	b := f.addBill(f.jordan, f.shared(f.paidFrom(utilities("2026-12-21"), joint)))
@@ -609,6 +625,7 @@ func (f *linkFixture) billMoney(bill int64, whole money.Cents, members ...money.
 // TestUnlinkedBillCountsOnce: a payment moves a due date from the look-ahead to
 // Bills. An unlink moves it back, split or not, with the transaction as spending.
 func TestUnlinkedBillCountsOnce(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		share         bool
 		before, after money.Cents // Bills in the period, unpaid and paid
@@ -646,6 +663,7 @@ func TestUnlinkedBillCountsOnce(t *testing.T) {
 // amount or Paid another way, is covered and takes nothing off the cash any more.
 // Its share still counts under Bills. Undone, it is owed once again.
 func TestBillPaidByHandIsCovered(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		pay, undo accounts.DueInput
 		amount    money.Cents
@@ -685,6 +703,7 @@ func TestBillPaidByHandIsCovered(t *testing.T) {
 // TestBillCountsOnceAfterItsSplit: when a split ends, an unpaid due date is the
 // owner's alone and a paid one stays the group's, each counted once.
 func TestBillCountsOnceAfterItsSplit(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*linkFixture, int64, int64) {
 		f := newLinkFixture(t)
 		joint := f.jointDay()
@@ -749,6 +768,7 @@ func (f *linkFixture) storedDues(bill int64) []string {
 // TestAttentionUntilABillStops: the owner's due dates before a stop still to
 // come are overdue like any other, whether or not they are stored yet.
 func TestAttentionUntilABillStops(t *testing.T) {
+	t.Parallel()
 	f, id := stoppedAhead(t)
 	f.today("2027-01-22")
 	overdue := func(want ...string) {
@@ -783,6 +803,7 @@ func TestAttentionUntilABillStops(t *testing.T) {
 // TestDueDatesUntilABillStops: the generator stores each due date before the stop
 // once, and no split entry.
 func TestDueDatesUntilABillStops(t *testing.T) {
+	t.Parallel()
 	december, january, february := "2026-12-20", "2027-01-20", "2027-02-20"
 	stored := func(f *linkFixture, id int64, today string, want ...string) {
 		f.t.Helper()
@@ -865,6 +886,7 @@ func TestDueDatesUntilABillStops(t *testing.T) {
 // makes no entries, so its bill type can be archived. One that still makes some
 // holds it until the stop.
 func TestStoppedSplitHoldsNothingBack(t *testing.T) {
+	t.Parallel()
 	f, _ := stoppedAhead(t)
 	f.check(f.sp.ArchiveBillType(f.ctx, f.jordan, f.group, f.electric))
 

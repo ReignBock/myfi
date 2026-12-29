@@ -8,6 +8,7 @@ import (
 )
 
 func TestRecordMarksAI(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	a := f.manual(jordan, "Checking")

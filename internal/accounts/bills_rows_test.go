@@ -35,6 +35,7 @@ func (f *linkFixture) dueRows(who money.PersonID, account int64) []string {
 // its payer picked, for a member of the group with the bill, and for anyone else who
 // sees the account as a Split bill. The balance and the finance day stay as they are.
 func TestSplitBillRowsOnAnAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	f.share(f.everyday, f.riley, accounts.RightsView)
@@ -78,6 +79,7 @@ func TestSplitBillRowsOnAnAccount(t *testing.T) {
 // account its payer picked, by the entry's name and without the bill for a member.
 // What the owner's bill has after that is private.
 func TestEndedSplitRowsOnAnAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	bill, id := f.endedPhone()
@@ -103,6 +105,7 @@ func TestEndedSplitRowsOnAnAccount(t *testing.T) {
 // TestSplitBillRowsPage: a page never repeats or drops a Split bill, which has no ID to
 // name it.
 func TestSplitBillRowsPage(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.riley, accounts.RightsView)
 	for range 3 {
@@ -130,6 +133,7 @@ func TestSplitBillRowsPage(t *testing.T) {
 // TestLinkNamesItsBill: a payment has its bill for whoever can open it, and says when
 // the bill can still be split. A transaction split alone has a kind of its own.
 func TestLinkNamesItsBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	f.share(f.everyday, f.riley, accounts.RightsEdit)
@@ -194,6 +198,7 @@ func TestLinkNamesItsBill(t *testing.T) {
 // TestPayItemNamesTheDueDate: the finance day names a due date whose day was moved by
 // its day on the schedule, before and after it is paid.
 func TestPayItemNamesTheDueDate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	private := f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday)).ID
@@ -227,6 +232,7 @@ func TestPayItemNamesTheDueDate(t *testing.T) {
 // its entry, so its bill type and the people in its split stay until then, and new
 // percentages of the type reach it.
 func TestStoppedBillStillOwesEntries(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(phone("2026-12-10"))).ID
 	f.leave(f.casey)
@@ -255,6 +261,7 @@ func TestStoppedBillStillOwesEntries(t *testing.T) {
 // TestDeleteHidesWhatTheOwnerKeeps: a member cannot delete a bill on which the owner
 // has a payment of their own, and the refusal does not say that it is there.
 func TestDeleteHidesWhatTheOwnerKeeps(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, id := f.endedPhone()
 	f.split(f.jordan, bill, f.cabinWith(f.casey, "2026-10-10"))
@@ -279,6 +286,7 @@ func (f *linkFixture) cabinWith(who money.PersonID, from string) splits.SplitInp
 // TestHistoryHasPayerAndType: a due date's new payer alone, and its new type alone,
 // is a change in the bill's own history.
 func TestHistoryHasPayerAndType(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	same := f.billType("Water", money.Portion{Person: f.jordan, BP: 6000}, money.Portion{Person: f.casey, BP: 4000})
 	bill := f.addBill(f.jordan, f.shared(phone("2026-11-10"))).ID
@@ -306,6 +314,7 @@ func TestHistoryHasPayerAndType(t *testing.T) {
 // TestPaidSplitBillInHistory: a split bill that is paid when it is added gives the
 // group one line for the bill and one for its payment.
 func TestPaidSplitBillInHistory(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.shared(plumber("2026-11-10"))
 	in.Actual = cents(9000)

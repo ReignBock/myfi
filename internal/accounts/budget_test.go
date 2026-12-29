@@ -78,6 +78,7 @@ func pay(name string) accounts.PaySourceInput {
 }
 
 func TestPanelsGroupByMembers(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	checking := f.everyday
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -133,6 +134,7 @@ func TestPanelsGroupByMembers(t *testing.T) {
 }
 
 func TestSharingMovesAccountBetweenPanels(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	ps, err := f.svc.AddPaySource(f.ctx, f.jordan, savings, pay("Salary"))
@@ -177,6 +179,7 @@ func TestSharingMovesAccountBetweenPanels(t *testing.T) {
 }
 
 func TestPanelEditNeedsEditOnEveryAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	checking := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint checking")
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Joint savings")
@@ -224,6 +227,7 @@ func TestPanelEditNeedsEditOnEveryAccount(t *testing.T) {
 }
 
 func TestSpendingAmountFromCurrentPeriod(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	mine := []money.PersonID{f.jordan}
 	amounts := func() map[string]int64 {
@@ -283,6 +287,7 @@ func TestSpendingAmountFromCurrentPeriod(t *testing.T) {
 }
 
 func TestPaySourceRightsAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsView)
@@ -397,6 +402,7 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 }
 
 func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-10-31"), Amount: 5000,
 		Description: "Allowance", Repeat: accounts.RepeatMonthly})
@@ -450,6 +456,7 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 }
 
 func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	oneOff, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: 9000, Description: "Refund"})
 	f.check(err)
@@ -501,6 +508,7 @@ func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
 }
 
 func TestPaymentOfAPrivateBillIsABill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	gym := *f.expected(f.everyday, "2026-11-03", -5000, "Gym membership", accounts.RepeatNone).BillID
@@ -530,6 +538,7 @@ func TestPaymentOfAPrivateBillIsABill(t *testing.T) {
 }
 
 func TestPaidFromMustBeEditableCash(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Visa", 20)
 	otherCard := f.card(f.jordan, "Store card", 10)
@@ -568,6 +577,7 @@ func TestPaidFromMustBeEditableCash(t *testing.T) {
 }
 
 func TestSplitPaidFromOnlyPayer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -616,6 +626,7 @@ func TestSplitPaidFromOnlyPayer(t *testing.T) {
 }
 
 func TestBudgetHistoryIsPrivate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
@@ -649,6 +660,7 @@ func TestBudgetHistoryIsPrivate(t *testing.T) {
 // TestProfileHistoryLeavesOutBudgets: a Personal panel's changes are in the
 // panel's own history, not the profile's.
 func TestProfileHistoryLeavesOutBudgets(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.check(f.svc.SetFinanceDays(f.ctx, f.jordan, []int{1}))
 	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, cents(50000), nil))
@@ -659,6 +671,7 @@ func TestProfileHistoryLeavesOutBudgets(t *testing.T) {
 }
 
 func TestDefaultLeavesWithItsAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	mine := []money.PersonID{f.jordan}
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -696,6 +709,7 @@ func TestDefaultLeavesWithItsAccount(t *testing.T) {
 }
 
 func TestPaidFromHiddenFromViewers(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Visa", 20)
 	f.share(card, f.casey, accounts.RightsEdit)
@@ -752,6 +766,7 @@ func TestPaidFromHiddenFromViewers(t *testing.T) {
 }
 
 func TestSplitPaidFromHidesBillOutsideGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -768,6 +783,7 @@ func TestSplitPaidFromHidesBillOutsideGroup(t *testing.T) {
 // TestSetBudgetWithNothingMakesNoRow: a save that changes nothing creates no
 // budgets row.
 func TestSetBudgetWithNothingMakesNoRow(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, nil, nil))
 	if n := f.count(`budgets`); n != 0 {
@@ -779,6 +795,7 @@ func TestSetBudgetWithNothingMakesNoRow(t *testing.T) {
 // the panel's settings with a record, so unhiding does not bring it back
 // unseen.
 func TestHidingClearsADefault(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	mine := []money.PersonID{f.jordan}
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -799,6 +816,7 @@ func TestHidingClearsADefault(t *testing.T) {
 }
 
 func TestSplitPaidFromReadsThePayersPick(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -840,6 +858,7 @@ func TestSplitPaidFromReadsThePayersPick(t *testing.T) {
 // effect today changes and records only the default, even when the actor's
 // period starts before the one the amount was set from.
 func TestDefaultOnlySaveKeepsTheAmount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
@@ -863,6 +882,7 @@ func TestDefaultOnlySaveKeepsTheAmount(t *testing.T) {
 // view rights on its paying account can still change the card's other details.
 // Picking that account anew is still refused.
 func TestSetDetailsKeepsAnUnchangedPayingAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.casey, "Visa", 20)
 	f.share(card, f.jordan, accounts.RightsEdit)
@@ -888,6 +908,7 @@ func TestSetDetailsKeepsAnUnchangedPayingAccount(t *testing.T) {
 // see its paying account gets the same refusal for the right ID as for a
 // wrong one, so a guess confirms nothing.
 func TestSetDetailsRefusesAGuessedPayingAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.casey, "Visa", 20)
 	f.share(card, f.jordan, accounts.RightsEdit)
@@ -916,6 +937,7 @@ func TestSetDetailsRefusesAGuessedPayingAccount(t *testing.T) {
 // payer sees the new payer, and never puts the former one's account on the
 // new payer's split.
 func TestSplitPaidFromWaitsForPayerChange(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	tx, err := f.db.Begin(f.ctx)
@@ -954,6 +976,7 @@ func (f *linkFixture) waitForLock() {
 // them in that order. While the first is held by another session, the later
 // ones stay free.
 func TestLockOrder(t *testing.T) {
+	t.Parallel()
 	const (
 		group   = `select 1 from split_groups where id = $1 for update nowait`
 		bill    = `select 1 from bills where id = $1 for update nowait`

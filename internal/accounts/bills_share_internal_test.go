@@ -9,6 +9,7 @@ import (
 
 // TestShareAmountNext: the amount a group shares after new facts.
 func TestShareAmountNext(t *testing.T) {
+	t.Parallel()
 	on := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
 	today := on(20)
 	for _, c := range []struct {

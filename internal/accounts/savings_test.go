@@ -13,6 +13,7 @@ import (
 // TestRateOn: the latest row on or before the day; no rate before the first
 // row.
 func TestRateOn(t *testing.T) {
+	t.Parallel()
 	list := []accounts.SavingsRate{
 		{FromOn: day("2026-09-01"), RateBP: 410},
 		{FromOn: day("2026-01-01"), RateBP: 450},
@@ -47,6 +48,7 @@ func (f *dueFixture) savingsRates(who money.PersonID, acct int64) []accounts.Sav
 }
 
 func TestSetAndRemoveSavingsRate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	sav := f.manualOf(jordan, accounts.KindSavings, "High-Yield Savings", 1845012, "2026-01-01")
@@ -101,6 +103,7 @@ func TestSetAndRemoveSavingsRate(t *testing.T) {
 }
 
 func TestSavingsRateValidation(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	sav := f.manualOf(jordan, accounts.KindSavings, "High-Yield Savings", 1845012, "2026-01-01")
@@ -138,6 +141,7 @@ func (f *dueFixture) seedSavings(jordan money.PersonID, sav int64) {
 }
 
 func TestKindChangeDropsSavings(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	sav := f.manualOf(jordan, accounts.KindSavings, "High-Yield Savings", 1845012, "2026-01-01")
@@ -160,6 +164,7 @@ func TestKindChangeDropsSavings(t *testing.T) {
 }
 
 func TestKindChangeToSavingsRecordsNoRates(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	sav := f.manualOf(jordan, accounts.KindChecking, "Everyday", 1000, "2026-01-01")
@@ -172,6 +177,7 @@ func TestKindChangeToSavingsRecordsNoRates(t *testing.T) {
 }
 
 func TestRemoveAccountDeletesSavings(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	sav := f.manualOf(jordan, accounts.KindSavings, "High-Yield Savings", 1845012, "2026-01-01")
@@ -230,6 +236,7 @@ func validationMessage(err error) string {
 // words; a mark overrides it either way; clearing the mark returns to the
 // pattern.
 func TestInterestPickMatches(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	a := f.interestAccount(jordan)
@@ -300,6 +307,7 @@ func TestInterestPickMatches(t *testing.T) {
 // TestInterestPickNeedsWords: a description with no words cannot be a pick
 // (Review Focus 3).
 func TestInterestPickNeedsWords(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	acct := f.syncedAccount(jordan, accounts.KindSavings, "High-Yield Savings")
@@ -314,6 +322,7 @@ func TestInterestPickNeedsWords(t *testing.T) {
 }
 
 func TestInterestPickRules(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	a := f.interestAccount(jordan)
@@ -356,6 +365,7 @@ func TestInterestPickRules(t *testing.T) {
 // TestManualInterestMarks: a manual savings account's interest is the
 // entries marked true.
 func TestManualInterestMarks(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	sav := f.manualOf(jordan, accounts.KindSavings, "Cash Savings", 100000, "2026-01-01")
@@ -388,6 +398,7 @@ func TestManualInterestMarks(t *testing.T) {
 }
 
 func TestSavingsInterestEarned(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	a := f.interestAccount(jordan)
@@ -468,6 +479,7 @@ func TestSavingsInterestEarned(t *testing.T) {
 // TestSavingsFutureMonths: in the current year, months after this one are
 // Future, and a mark set to true makes this month Pending.
 func TestSavingsFutureMonths(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-08-10")
 	jordan := f.person("Jordan")
 	sav := f.manualOf(jordan, accounts.KindSavings, "Cash Savings", 100000, "2026-01-01")
@@ -492,6 +504,7 @@ func TestSavingsFutureMonths(t *testing.T) {
 }
 
 func TestTransactionsShowInterest(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	a := f.interestAccount(jordan)
@@ -515,6 +528,7 @@ func TestTransactionsShowInterest(t *testing.T) {
 // TestPendingIsNeverInterest: a pending synced transaction is replaced at
 // the next sync, so it cannot be marked and is never interest.
 func TestPendingIsNeverInterest(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
 	a := f.interestAccount(jordan)

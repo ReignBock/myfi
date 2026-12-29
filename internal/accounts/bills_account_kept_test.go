@@ -54,6 +54,7 @@ func (f *linkFixture) followBank(tx int64, amount money.Cents) {
 // TestKeptEntryOfAnotherGroup: the entry that an ended split kept stays with its group,
 // and so do its payments, when a split with another group starts before it.
 func TestKeptEntryOfAnotherGroup(t *testing.T) {
+	t.Parallel()
 	open, kept := "2026-11-15 185000/- Jordan", "2026-12-15 185000/185000 Jordan"
 	t.Run("a link and its undo", func(t *testing.T) {
 		f := newLinkFixture(t)

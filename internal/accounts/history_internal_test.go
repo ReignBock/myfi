@@ -10,6 +10,7 @@ import (
 )
 
 func TestRecordWithNoActor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := testdb.New(t)
 	var person, acct int64

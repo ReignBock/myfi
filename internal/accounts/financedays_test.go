@@ -9,6 +9,7 @@ import (
 )
 
 func TestFinanceDaysPerPerson(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	got, err := f.svc.FinanceDays(f.ctx, jordan)
@@ -34,6 +35,7 @@ func TestFinanceDaysPerPerson(t *testing.T) {
 }
 
 func TestFinanceDaysRejectBadDays(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	for _, bad := range [][]int{{0}, {32}, {1, 1}, {-1}} {

@@ -14,6 +14,7 @@ import (
 // soon as someone reopens the month, also when the bank is disconnected by then. The
 // month that the person gets back has it.
 func TestReopenFollowsTheBank(t *testing.T) {
+	t.Parallel()
 	type settled struct {
 		f     *correctionFixture
 		month months.Month
@@ -128,6 +129,7 @@ func TestReopenFollowsTheBank(t *testing.T) {
 // TestDailyRunFinishesAReopenedMonth: a correction that fails while a month is reopened
 // is made by the daily run, also when the bank is disconnected by then.
 func TestDailyRunFinishesAReopenedMonth(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ connected, scheduler bool }{
 		"connected": {true, false}, "disconnected": {false, false}, "by the scheduler": {false, true},
 	} {

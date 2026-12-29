@@ -56,6 +56,7 @@ func (f *linkFixture) wantDue(who money.PersonID, loan int64, want ...string) {
 // date the group shares, and counts there alone. Older private ones wait. Once no
 // shared one waits, they get the next payment.
 func TestSharedPaymentsGoToTheSplit(t *testing.T) {
+	t.Parallel()
 	const sep, oct = "2026-09-15 185000/185000 covered", "2026-10-15 185000/185000 covered"
 	for _, c := range []struct {
 		name     string
@@ -111,6 +112,7 @@ func TestSharedPaymentsGoToTheSplit(t *testing.T) {
 // TestSharedPaymentOnItsWay: a payment typed on the loan counts for the shared
 // due date too, and not a second time for an older one.
 func TestSharedPaymentOnItsWay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 185000})
 	f.split(f.jordan, f.billOf(loan), f.halves("2026-12-15"))
@@ -139,6 +141,7 @@ func TestSharedPaymentOnItsWay(t *testing.T) {
 // TestSharedPartOnItsWay: a part on its way leaves the rest to pay, and is listed after
 // a payment that is linked.
 func TestSharedPartOnItsWay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, loan, f.everyday, accounts.EntryInput{PostedOn: day("2026-12-09"), Amount: 60000, Description: "On its way"}))
@@ -152,6 +155,7 @@ func TestSharedPartOnItsWay(t *testing.T) {
 // TestSharedPaymentAhead: the due date of a later month that is paid in part
 // follows the account too, and later months are not stored early.
 func TestSharedPaymentAhead(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2026-12-16")
 	f.days(f.jordan, 15)
@@ -179,6 +183,7 @@ func TestSharedPaymentAhead(t *testing.T) {
 // TestSharedPaymentAheadUnlinked: an entry made after a member paid its due date is
 // back with the split's payer once that payment is unlinked.
 func TestSharedPaymentAheadUnlinked(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2026-12-16")
 	f.days(f.jordan, 15)
@@ -201,6 +206,7 @@ func TestSharedPaymentAheadUnlinked(t *testing.T) {
 // TestSplitStartKeepsOldPayments: at the start of a split, a payment stays with
 // an older due date that takes as much of it as the shared one would.
 func TestSplitStartKeepsOldPayments(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 185000, "2026-12-01": 185000, "2026-12-05": 185000})
 	bill := f.billOf(loan)
@@ -212,6 +218,7 @@ func TestSplitStartKeepsOldPayments(t *testing.T) {
 // TestNewDueDayOwesNothingOld: another due day gives no past due date that was
 // not owed before, with and without a split.
 func TestNewDueDayOwesNothingOld(t *testing.T) {
+	t.Parallel()
 	terms := mortgageTerms
 	terms.DueDay = 22
 	t.Run("before the first", func(t *testing.T) {
@@ -263,6 +270,7 @@ func (f *linkFixture) balanceLoan(owed money.Cents) (loan, bill int64) {
 // TestSharedPaymentUsesTheAmountNow: a payment meets the amount due as it is when
 // the payment is linked. A lower one waits for 7 days.
 func TestSharedPaymentUsesTheAmountNow(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (f *linkFixture, loan, bill int64, owes func(money.Cents)) {
 		f = newLinkFixture(t)
 		loan, bill = f.balanceLoan(100000)
@@ -326,6 +334,7 @@ func TestSharedPaymentUsesTheAmountNow(t *testing.T) {
 // TestSharedEntryFollowsAtOnce: an unpaid entry follows a change by a person, and a
 // balance that rises, with no run of the generator between.
 func TestSharedEntryFollowsAtOnce(t *testing.T) {
+	t.Parallel()
 	t.Run("escrow", func(t *testing.T) {
 		f := newLinkFixture(t)
 		loan, bill := f.balanceLoan(50000)
@@ -381,6 +390,7 @@ func TestSharedEntryFollowsAtOnce(t *testing.T) {
 // TestCorrectedAmountKeepsASettledEntry: the bank corrects a payment of a settled
 // month.
 func TestCorrectedAmountKeepsASettledEntry(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan := f.manualOf(f.jordan, accounts.KindLoan, "Mortgage", -25000000, "2026-11-01")
 	terms := mortgageTerms
@@ -416,6 +426,7 @@ func TestCorrectedAmountKeepsASettledEntry(t *testing.T) {
 // TestPaidEntryAfterItsSplit: a paid entry that outlives its split stands for its
 // due date on the finance day, also when a new split starts later.
 func TestPaidEntryAfterItsSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 185000, "2026-11-10": 185000})
 	f.balance(f.everyday, "2026-12-10", 1000000)
@@ -453,6 +464,7 @@ func TestPaidEntryAfterItsSplit(t *testing.T) {
 // TestSettledDueDateStaysInTheSplit: another due day does not take a settled due
 // date away from the members.
 func TestSettledDueDateStaysInTheSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 185000, "2026-11-10": 185000})
 	bill := f.billOf(loan)
@@ -492,6 +504,7 @@ func (f *linkFixture) typedMortgage(paid ...string) (bill, loan int64) {
 // TestMoveBillClosesWhatItPaid: what the entered bill paid or closed is not owed
 // on the loan, and the next payment pays the due date the group shares.
 func TestMoveBillClosesWhatItPaid(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.typedMortgage("2026-09", "2026-10")
 	f.must(f.changeDue(f.jordan, bill, "2026-11-18", accounts.DueInput{Closed: ptr(true)}))
@@ -509,6 +522,7 @@ func TestMoveBillClosesWhatItPaid(t *testing.T) {
 // nobody paid. A later one that is paid stays out of it, whatever happens to its
 // payment, to the due day, or to the split.
 func TestMoveBillStartsWithTheOldestUnpaid(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.typedMortgage("2026-09", "2026-11")
 	november := f.scalar(`select l.transaction_id from bill_links l join bill_dues d on d.id = l.bill_due_id where d.scheduled_on = '2026-11-18'`)
@@ -550,6 +564,7 @@ func TestMoveBillStartsWithTheOldestUnpaid(t *testing.T) {
 // TestMoveBillWithAMovedDate: a due date that someone moved into another month is still
 // that of its own month, so the group does not owe a paid month again.
 func TestMoveBillWithAMovedDate(t *testing.T) {
+	t.Parallel()
 	const overdue = "2026-10-15 0/185000 overdue"
 	for _, c := range []struct {
 		name, to string
@@ -604,6 +619,7 @@ func TestMoveBillWithAMovedDate(t *testing.T) {
 // TestMoveBillMonthsStayOut: no split of the loan ever shares a month that stays on the
 // typed bill, also one from before the bill became its payment.
 func TestMoveBillMonthsStayOut(t *testing.T) {
+	t.Parallel()
 	again := func(f *linkFixture, bill int64, want ...string) {
 		f.t.Helper()
 		f.split(f.jordan, bill, f.halves("2026-09-15"))
@@ -661,6 +677,7 @@ func TestMoveBillMonthsStayOut(t *testing.T) {
 // TestMoveBillPaidAhead: a month paid ahead on the entered bill is not owed on the loan
 // when it comes.
 func TestMoveBillPaidAhead(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.typedMortgage("2026-09", "2026-10", "2026-11")
 	f.moveTo("2026-12-10")
@@ -676,6 +693,7 @@ func TestMoveBillPaidAhead(t *testing.T) {
 
 // TestMoveBillHistoryByMonth: the loan's history names the months it closes in order.
 func TestMoveBillHistoryByMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, loan := f.typedMortgage("2026-09", "2026-10", "2026-11")
 	f.moveTo("2026-12-10")
@@ -695,6 +713,7 @@ func TestMoveBillHistoryByMonth(t *testing.T) {
 
 // TestMoveBillPrivate: a bill nobody splits closes the same months.
 func TestMoveBillPrivate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2026-10-10")
 	b := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Home payment", Expected: 180000, FirstOn: day("2026-10-18"), Repeat: bills.Monthly}, f.everyday))
@@ -707,6 +726,7 @@ func TestMoveBillPrivate(t *testing.T) {
 // TestAccountBillTwoPaymentsAtOnce: two payments linked while both wait for the
 // group's lock count together.
 func TestAccountBillTwoPaymentsAtOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 95000})
 	bill := f.billOf(loan)

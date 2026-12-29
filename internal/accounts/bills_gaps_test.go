@@ -39,6 +39,7 @@ func (f *linkFixture) billOps(who money.PersonID, bill, loan, tx int64, on strin
 // TestSplitBillTellsNoKind: no answer tells someone who sees only that an account
 // pays a split bill whether that bill is the payment of a loan.
 func TestSplitBillTellsNoKind(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, ofLoan := f.splitHomeLoan()
 	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, ofLoan, &f.everyday))
@@ -60,6 +61,7 @@ func TestSplitBillTellsNoKind(t *testing.T) {
 // TestEntryTargetHiddenName: an entry does not open a bill whose name the person
 // may not see now.
 func TestEntryTargetHiddenName(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.shared(f.paidFrom(phone("2026-11-10"), f.everyday))
 	in.Actual = ptr[money.Cents](6500)
@@ -83,6 +85,7 @@ func TestEntryTargetHiddenName(t *testing.T) {
 // TestBillFlagsMatchOperations: a person is offered what an operation then does,
 // and nothing that it refuses.
 func TestBillFlagsMatchOperations(t *testing.T) {
+	t.Parallel()
 	type person struct {
 		name  string
 		share accounts.Rights // on Everyday, or for a loan or card on that
@@ -334,6 +337,7 @@ func TestBillFlagsMatchOperations(t *testing.T) {
 // TestBillHistoryOfLeftGroup: an owner who has left a group reads the names it had
 // while they were in it, and nothing of what came after.
 func TestBillHistoryOfLeftGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(phone("2026-11-20"))).ID
 	f.must(f.sp.RenameGroup(f.ctx, f.jordan, f.group, "Old house"))
@@ -367,6 +371,7 @@ func TestBillHistoryOfLeftGroup(t *testing.T) {
 // TestCountedPayments: one payment that covers two due dates of a card is on both,
 // and what is left takes each part off once.
 func TestCountedPayments(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	card := f.visa()
@@ -392,6 +397,7 @@ func TestCountedPayments(t *testing.T) {
 // TestCardPayoffHandle: a payoff inside a card can be marked Paid another way once
 // it is past, paid or not, and the card's own payment only while it is overdue.
 func TestCardPayoffHandle(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2027-01-05")
 	f.days(f.jordan, 1)

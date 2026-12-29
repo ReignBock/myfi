@@ -26,6 +26,7 @@ func accountIDs(as []accounts.Account) map[int64]bool {
 }
 
 func TestOverviewCurrentFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -69,6 +70,7 @@ func TestOverviewCurrentFinanceDay(t *testing.T) {
 }
 
 func TestLeftAfterSubtractsUncovered(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -98,6 +100,7 @@ func TestLeftAfterSubtractsUncovered(t *testing.T) {
 }
 
 func TestHandledNotInLeftAfter(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -120,6 +123,7 @@ func TestHandledNotInLeftAfter(t *testing.T) {
 }
 
 func TestViewerFinanceDaysOnSharedCard(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.days(jordan, 1)
@@ -146,6 +150,7 @@ func TestViewerFinanceDaysOnSharedCard(t *testing.T) {
 }
 
 func TestNoFinanceDaysListsByDueDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 20)
@@ -179,6 +184,7 @@ func TestNoFinanceDaysListsByDueDate(t *testing.T) {
 }
 
 func TestNoFinanceDaysPaidSincePreviousDueDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 20)
@@ -213,6 +219,7 @@ func TestNoFinanceDaysPaidSincePreviousDueDate(t *testing.T) {
 }
 
 func TestOtherCurrencyNotInTotals(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -241,6 +248,7 @@ func TestOtherCurrencyNotInTotals(t *testing.T) {
 }
 
 func TestHiddenAccountNotInTotals(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.days(jordan, 1)
@@ -267,6 +275,7 @@ func TestHiddenAccountNotInTotals(t *testing.T) {
 }
 
 func TestCashCountsCheckingAndSavingsOnly(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	checking := f.syncedAccount(jordan, accounts.KindChecking, "Checking")
@@ -290,6 +299,7 @@ func TestCashCountsCheckingAndSavingsOnly(t *testing.T) {
 }
 
 func TestOverviewPrivacy(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	f.days(riley, 1)
@@ -349,6 +359,7 @@ func (f *dueFixture) promoAccount(who money.PersonID, name, end string, owed mon
 // promotions are split out of it by their own end dates. Only US dollars
 // count, and a card in credit adds nothing.
 func TestOverviewDebtGroups(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	checking := f.syncedAccount(jordan, accounts.KindChecking, "Checking")
@@ -436,6 +447,7 @@ func TestOverviewDebtGroups(t *testing.T) {
 // card row it comes off and the group totals; a promotion whose amount is
 // not known adds nothing and marks its group predicted.
 func TestOverviewDebtPredicted(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	rewards := f.card(jordan, "Rewards", 10)

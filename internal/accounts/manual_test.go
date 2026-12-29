@@ -30,6 +30,7 @@ func (f *dueFixture) transactions(who money.PersonID, acct int64) []accounts.Tra
 }
 
 func TestManualEntries(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 10000, "2026-11-01")
@@ -112,6 +113,7 @@ func TestManualEntries(t *testing.T) {
 }
 
 func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	acct, synced := f.synced(jordan, "Checking")
@@ -154,6 +156,7 @@ func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
 }
 
 func TestExpectedChangesNoTotals(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	f.svc = f.svc.WithSplits(splits.NewService(f.db, time.UTC, f.clk.now))
 	jordan := f.person("Jordan")
@@ -219,6 +222,7 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 // TestExpectedMoneyOutDoesNotRepeat: expected money out that is left without its
 // other side cannot start to repeat, since money out that repeats is a bill.
 func TestExpectedMoneyOutDoesNotRepeat(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 100000, "2026-11-01")

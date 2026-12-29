@@ -30,6 +30,7 @@ func (f *linkFixture) dueSeen(who money.PersonID, id int64, on string) (accounts
 // TestRemovedEntryKeepsItsCurrency: what a group shared was in US dollars, and is so
 // after a member takes the entry out of a bill paid from euros since.
 func TestRemovedEntryKeepsItsCurrency(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		pay  func(f *linkFixture, bill, entry int64)
 		want string
@@ -88,6 +89,7 @@ func (f *linkFixture) linkedTo(bill int64) []int64 {
 // TestPaidDueKeepsItsCurrency: a bill saved with an account in another currency leaves
 // what is paid as it was. What is not paid follows.
 func TestPaidDueKeepsItsCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-10-10"), f.inEuros())).ID
 	f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{Actual: cents(6400)}))
@@ -110,6 +112,7 @@ func TestPaidDueKeepsItsCurrency(t *testing.T) {
 // TestUnsharedAccountKeepsTheCurrency: a bill whose owner may not use its account any
 // more stays in that currency, with what is paid.
 func TestUnsharedAccountKeepsTheCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	euros := f.inEuros()
 	f.share(euros, f.casey, accounts.RightsEdit)
@@ -127,6 +130,7 @@ func TestUnsharedAccountKeepsTheCurrency(t *testing.T) {
 // owner's alone. The split of another group that runs does not take it, nor does one
 // of the same group.
 func TestRemovedEntryStaysPrivate(t *testing.T) {
+	t.Parallel()
 	for _, same := range []bool{true, false} {
 		for _, paid := range []bool{true, false} {
 			f := newLinkFixture(t)
@@ -173,6 +177,7 @@ func TestRemovedEntryStaysPrivate(t *testing.T) {
 // TestNewSplitTakesARemovedEntry: a split that the owner starts later takes the due
 // date again, and one that a member starts with another group does not.
 func TestNewSplitTakesARemovedEntry(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, entry := f.endedPhone()
 	f.check(f.svc.RemoveEntry(f.ctx, f.casey, f.group, entry))
@@ -196,6 +201,7 @@ func TestNewSplitTakesARemovedEntry(t *testing.T) {
 
 // TestUnsharedDueSurvivesANewDay: it stays marked when the bill's day changes.
 func TestUnsharedDueSurvivesANewDay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, entry := f.endedPhone()
 	f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{On: ptr(day("2026-11-25")), ClearActual: ptr(true)}))
@@ -210,6 +216,7 @@ func TestUnsharedDueSurvivesANewDay(t *testing.T) {
 // TestHistoryNamesNoHiddenBill: an older row of a group entry, and a panel's row of
 // the account a split was paid from, name the bill only for who can open it now.
 func TestHistoryNamesNoHiddenBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.shared(phone("2026-10-10"))
 	in.Split.Payer = f.casey

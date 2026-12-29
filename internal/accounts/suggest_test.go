@@ -101,6 +101,7 @@ func (f *linkFixture) count(sql string, args ...any) int64 {
 }
 
 func TestSuggestionOnlyForEditors(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
@@ -142,6 +143,7 @@ func TestSuggestionOnlyForEditors(t *testing.T) {
 }
 
 func TestAcceptAndRejectOnlyOwnSuggestion(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.mortgage()
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
@@ -162,6 +164,7 @@ func TestAcceptAndRejectOnlyOwnSuggestion(t *testing.T) {
 }
 
 func TestAcceptLinksAndClearsSuggestions(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
@@ -192,6 +195,7 @@ func TestAcceptLinksAndClearsSuggestions(t *testing.T) {
 }
 
 func TestAcceptAlreadyLinked(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.mortgage()
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
@@ -210,6 +214,7 @@ func TestAcceptAlreadyLinked(t *testing.T) {
 }
 
 func TestAutoConfirmOfferedAfterThree(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	for i, m := range []string{"2026-11", "2026-12", "2027-01"} {
@@ -257,6 +262,7 @@ func TestAutoConfirmOfferedAfterThree(t *testing.T) {
 }
 
 func TestRejectResetsStreak(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()
 	first := f.tx(f.everyday, "2026-11-01", -180000, "MORTGAGE PMT")
@@ -308,6 +314,7 @@ func TestRejectResetsStreak(t *testing.T) {
 }
 
 func TestAutoConfirmOnlyLinksActorsAccounts(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()
 	f.share(loan, f.casey, accounts.RightsEdit)
@@ -354,6 +361,7 @@ func TestAutoConfirmOnlyLinksActorsAccounts(t *testing.T) {
 }
 
 func TestAutoLinksMarkedAutomaticAndUndoable(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	f.trust(f.jordan, accounts.AutoBill, r)
@@ -399,6 +407,7 @@ func TestAutoLinksMarkedAutomaticAndUndoable(t *testing.T) {
 // TestUnlinkedStaysUnlinked: a link a person made and removed goes back
 // to the suggestions like an automatic one, and auto-confirm leaves it alone.
 func TestUnlinkedStaysUnlinked(t *testing.T) {
+	t.Parallel()
 	t.Run("payment", func(t *testing.T) {
 		f := newLinkFixture(t)
 		card := f.visa()
@@ -447,6 +456,7 @@ func TestUnlinkedStaysUnlinked(t *testing.T) {
 }
 
 func TestTwoCandidatesNeverAuto(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	f.trust(f.jordan, accounts.AutoBill, r)
@@ -467,6 +477,7 @@ func TestTwoCandidatesNeverAuto(t *testing.T) {
 }
 
 func TestAutoNeedsAmountInRange(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	first := f.tx(f.everyday, "2026-11-01", -150000, "HOME SERVICER")
@@ -488,6 +499,7 @@ func TestAutoNeedsAmountInRange(t *testing.T) {
 // A manually added transaction keeps the suggestion; a synced one links on its
 // own (match_test.go).
 func TestAcceptPaysAPrivateDue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	box := f.manual(f.jordan, "Cash Box").ID
 	bill := *f.expected(box, "2026-11-03", -5000, "Gym membership", accounts.RepeatNone).BillID
@@ -514,6 +526,7 @@ func TestAcceptPaysAPrivateDue(t *testing.T) {
 }
 
 func TestNoSuggestionForPending(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.mortgage()
 	f.exec(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, pending, source)
@@ -526,6 +539,7 @@ func TestNoSuggestionForPending(t *testing.T) {
 }
 
 func TestOldTransactionsNotSuggested(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.mortgage()
 	// Backfilled history long before today.
@@ -537,6 +551,7 @@ func TestOldTransactionsNotSuggested(t *testing.T) {
 }
 
 func TestTransferSuggestion(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Rainy Day")
 	out := f.tx(f.everyday, "2026-11-03", -20000, "TRANSFER TO RAINY DAY")
@@ -562,6 +577,7 @@ func TestTransferSuggestion(t *testing.T) {
 // payment or a transfer is suggested, and links by itself, only in one currency. By hand
 // it links in any.
 func TestSuggestInOneCurrency(t *testing.T) {
+	t.Parallel()
 	for _, from := range []string{"USD", "EUR"} {
 		to := map[string]string{"USD": "EUR", "EUR": "USD"}[from]
 		for _, kind := range []string{accounts.TargetPayment, accounts.TargetTransfer} {
@@ -618,6 +634,7 @@ func TestSuggestInOneCurrency(t *testing.T) {
 }
 
 func TestCardPaymentSuggestsPaymentOnly(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()
 	out := f.tx(f.everyday, "2026-11-01", -180000, "MORTGAGE PMT")
@@ -634,6 +651,7 @@ func TestCardPaymentSuggestsPaymentOnly(t *testing.T) {
 }
 
 func TestRemovedAccountDropsSuggestions(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Rainy Day")
@@ -652,6 +670,7 @@ func TestRemovedAccountDropsSuggestions(t *testing.T) {
 }
 
 func TestPaymentNeedsAmountOrName(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Sapphire", 1)
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
@@ -670,6 +689,7 @@ func TestPaymentNeedsAmountOrName(t *testing.T) {
 }
 
 func TestManualEntryGetsSuggestions(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	m := f.manual(f.jordan, "Cash Box")
 	bill := *f.expected(m.ID, "2026-11-10", -3000, "Piano lesson", accounts.RepeatNone).BillID
@@ -681,6 +701,7 @@ func TestManualEntryGetsSuggestions(t *testing.T) {
 }
 
 func TestSuggestionFailureNeverFailsSync(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -703,6 +724,7 @@ func TestSuggestionFailureNeverFailsSync(t *testing.T) {
 // Money in keeps the suggestion; money out links on its own
 // (TestSyncMatchesOnItsOwn).
 func TestSyncMakesSuggestions(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -723,6 +745,7 @@ func TestSyncMakesSuggestions(t *testing.T) {
 }
 
 func TestLowPaymentKeepsTransfer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()
 	// The exact amount due, but 10 days before the due date and a generic
@@ -737,6 +760,7 @@ func TestLowPaymentKeepsTransfer(t *testing.T) {
 }
 
 func TestStaleSuggestionsGo(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := *f.expected(f.everyday, "2026-11-03", -5000, "Gym membership", accounts.RepeatNone).BillID
 	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
@@ -769,6 +793,7 @@ func TestStaleSuggestionsGo(t *testing.T) {
 }
 
 func TestPrivateDueNeedsNearDate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.expected(f.everyday, "2026-10-06", -5000, "Gym membership", accounts.RepeatNone)
 	f.tx(f.everyday, "2026-11-05", -5000, "GYM CLUB")
@@ -782,6 +807,7 @@ func TestPrivateDueNeedsNearDate(t *testing.T) {
 // only on the exact amount due or a description linked to it before. A word
 // shared with the account's name suggests it at most.
 func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Platinum Card", 20)
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
@@ -807,6 +833,7 @@ func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
 // TestAutoLinkRefreshesEveryonesAmountsDue: after an automatic link, a later
 // transaction in the same run sees the amounts due it covered, for everyone.
 func TestAutoLinkRefreshesEveryonesAmountsDue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	f.balance(card, "2026-10-15", -50000)
@@ -841,6 +868,7 @@ func centsOf(c *money.Cents) money.Cents {
 }
 
 func TestSuggestionDescribesBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.mortgage()
 	tx := f.tx(f.everyday, "2026-11-02", -150000, "MORTGAGE PMT")
@@ -863,6 +891,7 @@ func TestSuggestionDescribesBill(t *testing.T) {
 }
 
 func TestSuggestionDescribesPayment(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Sapphire", 1)
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
@@ -893,6 +922,7 @@ func TestSuggestionDescribesPayment(t *testing.T) {
 }
 
 func TestSuggestionDescribesTransferAndExpected(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Rainy Day")
 	out := f.tx(f.everyday, "2026-11-03", -20000, "TRANSFER TO RAINY DAY")
@@ -916,6 +946,7 @@ func TestSuggestionDescribesTransferAndExpected(t *testing.T) {
 // TestSuggestionBillTotalIsActualFirst: a suggestion made before a person typed the
 // amount paid shows that total and its share. After an unlink it shows the expected one.
 func TestSuggestionBillTotalIsActualFirst(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
@@ -935,6 +966,7 @@ func TestSuggestionBillTotalIsActualFirst(t *testing.T) {
 }
 
 func TestSuggestionBillWithoutShare(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
@@ -948,6 +980,7 @@ func TestSuggestionBillWithoutShare(t *testing.T) {
 }
 
 func TestSuggestionPaymentWithNoOpenDue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.syncedAccount(f.jordan, accounts.KindCard, "Plain card")
 	tx := f.tx(f.everyday, "2026-11-10", -5000, "PLAIN CARD PAYMENT")
@@ -960,6 +993,7 @@ func TestSuggestionPaymentWithNoOpenDue(t *testing.T) {
 }
 
 func TestSuggestionPaymentPartlyPaid(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Sapphire", 1)
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)

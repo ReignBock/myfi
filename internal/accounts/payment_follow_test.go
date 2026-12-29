@@ -38,6 +38,7 @@ func (f *correctionFixture) bankPaymentOf(on string, amount money.Cents, target 
 // TestCorrectedLoanPayment: the entry a group shares follows the bank until its month is
 // settled. A payment that is no longer money out pays nothing.
 func TestCorrectedLoanPayment(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan, bill := f.splitHomeLoan()
 	tx, correct := f.bankPayment("2026-12-10", -mortgagePayment, loan)
@@ -70,6 +71,7 @@ func TestCorrectedLoanPayment(t *testing.T) {
 // TestCorrectedPaymentAfterTheSplit: the entry a group keeps from a split that ended has
 // no more than was paid, and goes when nothing was.
 func TestCorrectedPaymentAfterTheSplit(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan, bill := f.splitHomeLoan()
 	_, correct := f.bankPayment("2026-12-10", -mortgagePayment, loan)
@@ -85,6 +87,7 @@ func TestCorrectedPaymentAfterTheSplit(t *testing.T) {
 
 // TestCorrectedCardPayment: what a card nobody shares is paid follows the bank too.
 func TestCorrectedCardPayment(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	_, correct := f.bankPayment("2026-11-15", -5000, card)
@@ -99,6 +102,7 @@ func TestCorrectedCardPayment(t *testing.T) {
 // moment it is in two, so it is unlinked, and a person can say what arrived. One whose
 // transfer says what arrived counts for that, and one back in one currency for itself.
 func TestBankChangesACurrency(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	tx, _ := f.bankPayment("2026-11-15", -5000, card)
@@ -119,6 +123,7 @@ func TestBankChangesACurrency(t *testing.T) {
 // TestCorrectedPaymentPaidAnotherWay: the person said the due date is paid, so a
 // correction changes nothing of an entry that a split left.
 func TestCorrectedPaymentPaidAnotherWay(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan, bill := f.splitHomeLoan()
 	_, correct := f.bankPayment("2026-12-10", -100000, loan)
@@ -133,6 +138,7 @@ func TestCorrectedPaymentPaidAnotherWay(t *testing.T) {
 // TestCorrectedPaymentLockOrder: a correction takes the bill, then both accounts, in the
 // order a link does.
 func TestCorrectedPaymentLockOrder(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan, bill := f.splitHomeLoan()
 	paid, _ := f.bankPayment("2026-12-10", -mortgagePayment, loan)
@@ -176,6 +182,7 @@ func (f *correctionFixture) lastChange(account int64) string {
 
 // TestCorrectedPaymentIsInHistory: both accounts say what the bank changed.
 func TestCorrectedPaymentIsInHistory(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	_, correct := f.bankPayment("2026-11-15", -5000, card)
@@ -203,6 +210,7 @@ func TestCorrectedPaymentIsInHistory(t *testing.T) {
 // TestCorrectedPaymentAcrossCurrencies: what a person said arrived was of the amount
 // before. A bank's own money in stays known.
 func TestCorrectedPaymentAcrossCurrencies(t *testing.T) {
+	t.Parallel()
 	t.Run("typed when it was linked", func(t *testing.T) {
 		f := newCorrectionFixture(t)
 		f.inCurrency("EUR")
@@ -268,6 +276,7 @@ func TestCorrectedPaymentAcrossCurrencies(t *testing.T) {
 // and now says that nothing arrived. The payment counts for nothing, and myFi unlinks it
 // and its transfer.
 func TestPaymentTakenBackInOneCurrency(t *testing.T) {
+	t.Parallel()
 	for _, now := range []int64{0, -5000} {
 		f := newCorrectionFixture(t)
 		f.conns[f.jordan] = f.conn
@@ -298,6 +307,7 @@ func (f *correctionFixture) euroPayment(target int64, arrived money.Cents) (int6
 // TestReopenedPaymentInAnotherCurrency: a settled month keeps a payment whose account the
 // bank moved to another currency. Once it is reopened, nobody knows what arrived.
 func TestReopenedPaymentInAnotherCurrency(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.bankPayment("2026-12-10", -mortgagePayment, loan)

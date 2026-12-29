@@ -30,6 +30,7 @@ func (f *fixture) profile(who money.PersonID) []accounts.HistoryEntry {
 }
 
 func TestSetFinanceDaysRecordsHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	f.check(f.svc.SetFinanceDays(origin.WithAI(f.ctx), jordan, []int{15, 1}))
@@ -50,6 +51,7 @@ func TestSetFinanceDaysRecordsHistory(t *testing.T) {
 }
 
 func TestAIAccessRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	got, err := f.svc.AIAccess(f.ctx, jordan)
@@ -79,6 +81,7 @@ func TestAIAccessRoundTrip(t *testing.T) {
 }
 
 func TestProfileHistoryIsPrivate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.check(f.svc.SetFinanceDays(f.ctx, jordan, []int{5}))
@@ -93,6 +96,7 @@ func TestProfileHistoryIsPrivate(t *testing.T) {
 }
 
 func TestProfileHistoryPages(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	for _, d := range []int{1, 2, 3} {
@@ -130,6 +134,7 @@ func asValidation(err error, target **accounts.ValidationError) bool {
 }
 
 func TestCommentHistoryOmitsBody(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	acct, tx := f.synced(jordan, "Everyday")
@@ -159,6 +164,7 @@ func contains(s, sub string) bool {
 }
 
 func TestRejectRecordsHistory(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()
 	f.moveTo("2026-12-03")
@@ -179,6 +185,7 @@ func TestRejectRecordsHistory(t *testing.T) {
 }
 
 func TestAutoConfirmRecordsHistoryForAccounts(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan := f.mortgageLoan()
 	f.exec(`insert into auto_confirm (person_id, target_kind, target_id, streak) values ($1, 'account', $2, 3)`, int64(f.jordan), loan)
@@ -202,6 +209,7 @@ func TestAutoConfirmRecordsHistoryForAccounts(t *testing.T) {
 }
 
 func TestAutoConfirmRecordsHistoryForBills(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	f.exec(`insert into auto_confirm (person_id, target_kind, target_id, streak) values ($1, 'bill', $2, 3)`, int64(f.jordan), r)
@@ -226,6 +234,7 @@ func TestAutoConfirmRecordsHistoryForBills(t *testing.T) {
 // TestProfileHistoryLeavesOutAIAccessUnlessAsked: a read that is not an app
 // session leaves out aiaccess.set rows, and paging stays right.
 func TestProfileHistoryLeavesOutAIAccessUnlessAsked(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	f.check(f.svc.SetFinanceDays(f.ctx, jordan, []int{1}))

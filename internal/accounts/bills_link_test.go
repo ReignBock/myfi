@@ -58,6 +58,7 @@ func (f *linkFixture) wantOpen(billID int64, want ...string) {
 // TestConcurrentLinks: two payments of one split due date that arrive together
 // both count.
 func TestConcurrentLinks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, utilities("2026-11-20"))
 	f.split(f.jordan, b.ID, f.halves("2026-11-20"))
@@ -78,6 +79,7 @@ func TestConcurrentLinks(t *testing.T) {
 // TestLinkAndAcceptTogether: a charge that myFi links and another that a person
 // accepts for the same due date at the same moment leave one link.
 func TestLinkAndAcceptTogether(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.paidFrom(plumber("2026-11-20"), f.everyday))
 	accepted := f.tx(f.everyday, "2026-11-14", -19000, "PLUMBER")
@@ -108,6 +110,7 @@ func TestLinkAndAcceptTogether(t *testing.T) {
 // than one person's accounts, and their total is its actual amount. Once the
 // last one is unlinked it is open, with nothing left of the payments.
 func TestLinkPrivateDue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.paidFrom(utilities("2026-11-20"), f.everyday))
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
@@ -143,6 +146,7 @@ func TestLinkPrivateDue(t *testing.T) {
 // TestLinkToDueRights has a case for each person who may not link a transaction
 // to a due date, and for each due date that takes none.
 func TestLinkToDueRights(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-11-05")
 	f.share(f.everyday, f.riley, accounts.RightsEdit)
@@ -201,6 +205,7 @@ func TestLinkToDueRights(t *testing.T) {
 // of a due date whose month has not started. A settled month takes no payment
 // and gives none back.
 func TestLinkSplitDue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-11-26")
 	b := f.addBill(f.jordan, utilities("2026-11-20"))
@@ -233,6 +238,7 @@ func TestLinkSplitDue(t *testing.T) {
 // that a group splits, it is as it was before the link: overdue, with its payer, and
 // nobody owes a share.
 func TestUnlinkOpensASplitBill(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, automatic bool) (f *linkFixture, bill, groceries int64) {
 		f = newLinkFixture(t)
 		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
@@ -324,6 +330,7 @@ func TestUnlinkOpensASplitBill(t *testing.T) {
 // TestLinkBeforeTheMonth: a payment 5 days before a month starts finds the due
 // date on its first day.
 func TestLinkBeforeTheMonth(t *testing.T) {
+	t.Parallel()
 	for name, split := range map[string]bool{"private": false, "split": true} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
@@ -356,6 +363,7 @@ func TestLinkBeforeTheMonth(t *testing.T) {
 // TestNextSplitDueIsSuggestedNearIt: a covered due date with no split entry yet is
 // suggested to a transaction near it, and not to the payment of the month before.
 func TestNextSplitDueIsSuggestedNearIt(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-27")
 	b := f.addBill(f.jordan, utilities("2026-12-01"))
@@ -378,6 +386,7 @@ func TestNextSplitDueIsSuggestedNearIt(t *testing.T) {
 // TestSplitBillNeedsItsSwitch: a split bill never links by itself without the
 // person's switch for it, and one that does not repeat has no switch.
 func TestSplitBillNeedsItsSwitch(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	monthly := f.addBill(f.jordan, f.paidFrom(utilities("2026-11-10"), f.everyday))
 	f.split(f.jordan, monthly.ID, f.halves("2026-11-10"))
@@ -410,6 +419,7 @@ func TestSplitBillNeedsItsSwitch(t *testing.T) {
 // them, and nobody else hears of it. One paid from an account never fits a
 // charge on another.
 func TestPrivateBillOutsideItsAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	second := f.syncedAccount(f.jordan, accounts.KindChecking, "Second")
@@ -444,6 +454,7 @@ func TestPrivateBillOutsideItsAccount(t *testing.T) {
 // TestRejectedDueStaysRejected: a due date turned down for a charge is not
 // suggested for it again and never links to it by itself.
 func TestRejectedDueStaysRejected(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.paidFrom(plumber("2026-11-12"), f.everyday))
 	a, other := f.tx(f.everyday, "2026-11-10", -20000, "PLUMBER"), f.tx(f.everyday, "2026-11-11", -20000, "PLUMBER")
@@ -463,6 +474,7 @@ func TestRejectedDueStaysRejected(t *testing.T) {
 // TestAddExpectedTakesMoneyIn: money to pay is a bill, and the other side of a
 // manually added transaction is an expected one.
 func TestAddExpectedTakesMoneyIn(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	out := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -20000, Description: "Plumber"}
@@ -499,6 +511,7 @@ func TestAddExpectedTakesMoneyIn(t *testing.T) {
 // bills paid from it: every one so far, then the next. A page never
 // repeats or drops one.
 func TestBillRowsOnAnAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	gym := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Gym", Expected: 4000, FirstOn: day("2026-10-10"), Repeat: bills.Monthly}, f.everyday))
 	once := f.addBill(f.jordan, f.paidFrom(plumber("2026-11-10"), f.everyday))
@@ -556,6 +569,7 @@ func TestBillRowsOnAnAccount(t *testing.T) {
 // TestNewBillFromTransaction: a new bill takes the transaction as the payment
 // of its first due date, and is paid from its account.
 func TestNewBillFromTransaction(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	tx := f.tx(f.everyday, "2026-11-09", -6500, "PHONE CO")
@@ -587,6 +601,7 @@ func TestNewBillFromTransaction(t *testing.T) {
 // TestDifferenceOfSeveralPayments: the total of a due date's payments is what
 // differs, the newest one asks, and a new amount reaches the later due dates.
 func TestDifferenceOfSeveralPayments(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.paidFrom(phone("2026-11-14"), f.everyday))
 	f.share(f.everyday, f.casey, accounts.RightsView)
@@ -627,6 +642,7 @@ func TestDifferenceOfSeveralPayments(t *testing.T) {
 // TestPaymentOfABillOthersCannotSee: someone who sees the paying account but not
 // the bill reads neither its name nor its ID, in the list or the history.
 func TestPaymentOfABillOthersCannotSee(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	in := phone("2026-11-10")
@@ -667,6 +683,7 @@ func TestPaymentOfABillOthersCannotSee(t *testing.T) {
 // TestPaymentOfARemovedAccount: the owner of a private bill keeps reading what a
 // payment was after its account is removed, when they saw that account then.
 func TestPaymentOfARemovedAccount(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		before func(f *linkFixture, acct int64)
 		want   string
@@ -706,6 +723,7 @@ func TestPaymentOfARemovedAccount(t *testing.T) {
 
 // TestLoanPaymentOfARemovedAccount: so does the owner of a loan, on the loan's bill.
 func TestLoanPaymentOfARemovedAccount(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		before func(f *linkFixture, acct int64)
 		want   string
@@ -749,6 +767,7 @@ func TestLoanPaymentOfARemovedAccount(t *testing.T) {
 // TestLinkLockOrder: a link and an unlink take the group, then the bill, then
 // the account.
 func TestLinkLockOrder(t *testing.T) {
+	t.Parallel()
 	link := func(f *linkFixture, bill, tx int64) error {
 		return f.svc.LinkToDue(f.ctx, f.jordan, tx, bill, day("2026-11-21"))
 	}
@@ -806,6 +825,7 @@ func TestLinkLockOrder(t *testing.T) {
 // TestChangeBeforeAnAutomaticLink: myFi checks a due date again once it holds the
 // bill, since a person can change the bill while it waits.
 func TestChangeBeforeAnAutomaticLink(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]string{
 		"nothing":          `select $1::bigint, $2::bigint`,
 		"paid another way": `update bill_dues set closed_at = now(), closed_by = (select owner_id from accounts where id = $2) where bill_id = $1`,
@@ -839,6 +859,7 @@ func TestChangeBeforeAnAutomaticLink(t *testing.T) {
 // TestAnswerWithoutTheBill: someone who can edit the account that paid, but only
 // see the bill, says Got it. The bill's amount and the link are not theirs.
 func TestAnswerWithoutTheBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	second := f.syncedAccount(f.jordan, accounts.KindChecking, "Second")
 	b := f.addBill(f.jordan, f.paidFrom(phone("2026-11-14"), second))
@@ -863,6 +884,7 @@ func TestAnswerWithoutTheBill(t *testing.T) {
 // date is due on the dates an expected transaction with that date and anchor counts
 // on, once each.
 func TestStoredDueBeforeTheFirstDate(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, repeat, on, anchor, today string }{
 		{"overdue, before the anchor", accounts.RepeatMonthly, "2026-10-01", "2026-11-05", "2026-10-20"},
 		{"overdue, after the anchor", accounts.RepeatMonthly, "2026-10-01", "2026-11-05", "2026-11-20"},
@@ -975,6 +997,7 @@ func (f *correctionFixture) correct(to money.Cents) {
 // TestCorrectedPayment: a bank's new amount for a payment of a private due date is
 // the due date's actual amount, and asks again for a difference already answered.
 func TestCorrectedPayment(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	answers := `select count(*) from bill_links where acknowledged_by is not null or acknowledged_at is not null or amount_answer is not null`
 	f.correct(-4800)
@@ -1001,6 +1024,7 @@ func TestCorrectedPayment(t *testing.T) {
 // TestCorrectionOfOneOfSeveralPayments: the total follows, and the answer on the
 // newest payment was for the old total.
 func TestCorrectionOfOneOfSeveralPayments(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	second := f.tx(f.acct, "2026-11-14", -1000, "PHONE CO")
 	f.linkDue(f.jordan, second, f.bill, "2026-11-14")
@@ -1020,6 +1044,7 @@ func TestCorrectionOfOneOfSeveralPayments(t *testing.T) {
 // TestCorrectionToMoneyInUnlinks: a payment that becomes 0 or money in pays
 // nothing, so its due date waits again.
 func TestCorrectionToMoneyInUnlinks(t *testing.T) {
+	t.Parallel()
 	for _, to := range []money.Cents{0, 4000} {
 		t.Run(fmt.Sprint(to), func(t *testing.T) {
 			f := newCorrectionFixture(t)
@@ -1056,6 +1081,7 @@ func splitCorrection(t *testing.T) *correctionFixture {
 // TestCorrectedSplitPayment: the bank's new amount of a payment is the actual amount of
 // a split due date and its entry too, and of the entry a group keeps after its split.
 func TestCorrectedSplitPayment(t *testing.T) {
+	t.Parallel()
 	f := splitCorrection(t)
 	f.correct(-4800)
 	f.wantEntries(f.bill, "2026-11-14 4000/4800 Jordan")
@@ -1081,6 +1107,7 @@ func TestCorrectedSplitPayment(t *testing.T) {
 
 // TestCorrectedSplitPart: one of two payments of a split due date changes the total.
 func TestCorrectedSplitPart(t *testing.T) {
+	t.Parallel()
 	f := splitCorrection(t)
 	f.linkDue(f.jordan, f.tx(f.acct, "2026-11-14", -1000, "PHONE CO"), f.bill, "2026-11-14")
 	f.correct(-4800)
@@ -1093,6 +1120,7 @@ func TestCorrectedSplitPart(t *testing.T) {
 // TestCorrectedSplitPaymentToMoneyIn: a payment that is no longer money out leaves the
 // entry unpaid.
 func TestCorrectedSplitPaymentToMoneyIn(t *testing.T) {
+	t.Parallel()
 	f := splitCorrection(t)
 	f.correct(100)
 	f.wantEntries(f.bill, "2026-11-14 4000/- Jordan")
@@ -1109,6 +1137,7 @@ func TestCorrectedSplitPaymentToMoneyIn(t *testing.T) {
 // payer. Once a correction or a person takes the amount away too, the entry has the
 // payer from before again.
 func TestCorrectedPaymentGivesThePayerBack(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, in accounts.BillInput) (f *linkFixture, bill, tx int64, correct func(tx int64, amount money.Cents)) {
 		f = newLinkFixture(t)
 		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
@@ -1191,6 +1220,7 @@ func TestCorrectedPaymentGivesThePayerBack(t *testing.T) {
 // TestCorrectedSplitPaymentKeeps: a settled entry never changes, and an amount that a
 // person typed stays.
 func TestCorrectedSplitPaymentKeeps(t *testing.T) {
+	t.Parallel()
 	t.Run("a settled month", func(t *testing.T) {
 		f := splitCorrection(t)
 		f.moveTo("2026-12-02")
@@ -1251,6 +1281,7 @@ func aloneCorrection(t *testing.T) (f *correctionFixture, tx int64, correct func
 // TestCorrectedTransactionSplitAlone: the entry of a transaction split alone has the
 // amount that the bank gives now, with the same percentages.
 func TestCorrectedTransactionSplitAlone(t *testing.T) {
+	t.Parallel()
 	amount := `select coalesce(max(actual_cents), 0) from split_entries where deleted_at is null and bill_due_id is null`
 	t.Run("another amount", func(t *testing.T) {
 		f, _, correct := aloneCorrection(t)
@@ -1352,6 +1383,7 @@ func TestCorrectedTransactionSplitAlone(t *testing.T) {
 // TestCorrectionFinishedByTheNextSync: a correction that failed after the account
 // was stored is made by the next sync, though the bank sends nothing new.
 func TestCorrectionFinishedByTheNextSync(t *testing.T) {
+	t.Parallel()
 	f := newCorrectionFixture(t)
 	f.exec(`alter table bill_links add constraint no_change check (snap_amount_cents <> -4800)`)
 	f.correct(-4800)
@@ -1367,6 +1399,7 @@ func TestCorrectionFinishedByTheNextSync(t *testing.T) {
 // TestCorrectionLockOrder: a correction takes the group that splits the bill, the bill,
 // then the account.
 func TestCorrectionLockOrder(t *testing.T) {
+	t.Parallel()
 	t.Run("a split bill", func(t *testing.T) {
 		f := splitCorrection(t)
 		f.exec(`update transactions set amount_cents = -4800 where id = $1`, f.charge)
@@ -1416,6 +1449,7 @@ func (f *linkFixture) inEuros() int64 {
 // TestLinkOneCurrency: a transaction links by hand only to a bill in its currency.
 // A group's due dates and a bill with no account are in US dollars.
 func TestLinkOneCurrency(t *testing.T) {
+	t.Parallel()
 	const on = "2026-11-20"
 	for name, c := range map[string]struct {
 		bill func(f *linkFixture, euros int64) accounts.BillInput
@@ -1454,6 +1488,7 @@ func TestLinkOneCurrency(t *testing.T) {
 // TestDueBeforeSplitInDollars: while a split runs, the whole bill is in US dollars,
 // also what was due before the split, whatever its account is in.
 func TestDueBeforeSplitInDollars(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
 	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), euros)).ID
@@ -1476,6 +1511,7 @@ func TestDueBeforeSplitInDollars(t *testing.T) {
 // TestKeptDueInDollars: a due date that keeps its group entry after the split ends
 // shows in US dollars and counts apart, whatever the bill's account is in.
 func TestKeptDueInDollars(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), f.everyday)).ID
 	f.split(f.jordan, bill, f.halves("2026-11-10"))
@@ -1507,6 +1543,7 @@ func TestKeptDueInDollars(t *testing.T) {
 
 // TestLinkEntryOneCurrency: so does a link to a group's entry, and one of a new bill.
 func TestLinkEntryOneCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	euros := f.inEuros()
 	f.addBill(f.jordan, f.shared(phone("2026-11-10")))
@@ -1525,6 +1562,7 @@ func TestLinkEntryOneCurrency(t *testing.T) {
 // TestLinkStaysInAnotherCurrency: a link made before an account changed its currency
 // stays, and can be removed.
 func TestLinkStaysInAnotherCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(phone("2026-11-10"))).ID
 	tx := f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO")
@@ -1545,6 +1583,7 @@ func TestLinkStaysInAnotherCurrency(t *testing.T) {
 // TestSuggestOneCurrency: no transaction is suggested for a bill in another currency
 // or linked to it by itself, and a suggestion from before is not offered.
 func TestSuggestOneCurrency(t *testing.T) {
+	t.Parallel()
 	bill := map[string]func(f *linkFixture) accounts.BillInput{
 		"split":   func(f *linkFixture) accounts.BillInput { return f.shared(phone("2026-11-10")) },
 		"private": func(*linkFixture) accounts.BillInput { return phone("2026-11-10") },
@@ -1586,6 +1625,7 @@ func TestSuggestOneCurrency(t *testing.T) {
 // TestChargeInAnotherCurrencyBlocksNoLink: a charge in euros does not keep the one
 // in dollars from linking to a private bill by itself.
 func TestChargeInAnotherCurrencyBlocksNoLink(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.tx(f.inEuros(), "2026-11-10", -6500, "PHONE EU")
 	tx := f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO")

@@ -27,6 +27,7 @@ func allowed(can any) string {
 // TestBillActions: what each person can do with a bill, from their rights and
 // the bill's state.
 func TestBillActions(t *testing.T) {
+	t.Parallel()
 	const everything = "Change PickPaidFrom Stop Delete Split MoveToAccount History"
 	loan := func(f *linkFixture) int64 { _, bill := f.splitHomeLoan(); return bill }
 	private := func(f *linkFixture) int64 {
@@ -106,6 +107,7 @@ func TestBillActions(t *testing.T) {
 // TestBillDueActionsAfterSplit: an entry kept by a group the owner has left is
 // not theirs to change.
 func TestBillDueActionsAfterSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.shared(phone("2026-11-10"))
 	in.Actual = ptr[money.Cents](6500)
@@ -128,6 +130,7 @@ func TestBillDueActionsAfterSplit(t *testing.T) {
 // TestBillTotals: what is left to pay counts each due date once, less what is
 // paid of it.
 func TestBillTotals(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	check := func(who money.PersonID, id int64, overdue, month money.Cents) {
 		t.Helper()
@@ -169,6 +172,7 @@ func TestBillTotals(t *testing.T) {
 
 // TestBillLast: how the newest paid due date of a bill was paid, and how much.
 func TestBillLast(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	check := func(who money.PersonID, id int64, want string) {
 		t.Helper()
@@ -206,6 +210,7 @@ func TestBillLast(t *testing.T) {
 // TestBillOwnerName: whose default paying account a bill falls back to, for
 // someone else who can pick its account.
 func TestBillOwnerName(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	check := func(who money.PersonID, id int64, want string) {
 		t.Helper()
@@ -227,6 +232,7 @@ func TestBillOwnerName(t *testing.T) {
 // TestBillPeople: a bill names the people of its split and entries, those who
 // left the group too, and nobody to someone who sees it without names.
 func TestBillPeople(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	names := func(who money.PersonID, id int64) string {
 		v, _ := f.readBill(who, id)
@@ -259,6 +265,7 @@ func TestBillPeople(t *testing.T) {
 // TestEntryTargets: an entry opens its bill, or its transaction, only for people
 // who see that.
 func TestEntryTargets(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.shared(phone("2026-11-10"))
 	in.Actual = ptr[money.Cents](6500)
@@ -301,6 +308,7 @@ func TestEntryTargets(t *testing.T) {
 
 // TestHistoryPeople: the names behind a bill's history.
 func TestHistoryPeople(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	id := f.addBill(f.jordan, f.shared(phone("2026-11-20"))).ID
 	got, err := f.svc.HistoryPeople(f.ctx, f.billHistory(f.jordan, id))
@@ -313,6 +321,7 @@ func TestHistoryPeople(t *testing.T) {
 // TestBillForbidden: rights too low on a bill are told apart from those on an
 // account.
 func TestBillForbidden(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	id := f.addBill(f.jordan, f.shared(f.paidFrom(phone("2026-11-20"), f.everyday))).ID
 	if err := f.svc.SetSplitPaidFrom(f.ctx, f.casey, id, nil); !errors.Is(err, accounts.ErrBillForbidden) || !errors.Is(err, accounts.ErrForbidden) {
@@ -327,6 +336,7 @@ func TestBillForbidden(t *testing.T) {
 // TestBillCardPayoffDue: a card's payment and a payoff inside it can be due on one
 // date, and are told apart.
 func TestBillCardPayoffDue(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2027-01-05")
 	f.days(f.jordan, 1)

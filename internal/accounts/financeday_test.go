@@ -113,6 +113,7 @@ func payRows(items []accounts.PayItem) []payRow {
 }
 
 func TestFinanceDayStepsFromSeed(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -237,6 +238,7 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 }
 
 func TestSharedPanelUsesViewerFinanceDays(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	f.share(savings, f.casey, accounts.RightsEdit)
@@ -291,6 +293,7 @@ func TestSharedPanelUsesViewerFinanceDays(t *testing.T) {
 }
 
 func TestPanelsArePrivate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	_, err := f.sp.AddMember(f.ctx, f.jordan, f.group, f.riley)
@@ -333,6 +336,7 @@ func TestPanelsArePrivate(t *testing.T) {
 // an account they only view is not listed for them. The owner, who can edit it,
 // still gets it.
 func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -354,6 +358,7 @@ func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
 }
 
 func TestPossibleTransferListedAndStillCounted(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -385,6 +390,7 @@ func TestPossibleTransferListedAndStillCounted(t *testing.T) {
 }
 
 func TestPossibleBillPaymentListed(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -410,6 +416,7 @@ func TestPossibleBillPaymentListed(t *testing.T) {
 }
 
 func TestOverdueExpectedStaysInToPay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -443,6 +450,7 @@ func TestOverdueExpectedStaysInToPay(t *testing.T) {
 }
 
 func TestPastFinanceDayUsesAmountThen(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-01", 100000)
@@ -486,6 +494,7 @@ func TestPastFinanceDayUsesAmountThen(t *testing.T) {
 // TestLookAheadRunsAYearFromToday: the look-ahead starts today and ends 365
 // days after today, whatever day the finance day was.
 func TestLookAheadRunsAYearFromToday(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -507,6 +516,7 @@ func TestLookAheadRunsAYearFromToday(t *testing.T) {
 }
 
 func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -549,6 +559,7 @@ func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
 }
 
 func TestNoFinanceDays(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.balance(f.everyday, "2026-11-15", 100000)
 	if got := f.financeDay(f.jordan, ""); !reflect.DeepEqual(got, accounts.FinanceDay{}) {
@@ -560,6 +571,7 @@ func TestNoFinanceDays(t *testing.T) {
 }
 
 func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1)
@@ -638,6 +650,7 @@ func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
 }
 
 func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -664,6 +677,7 @@ func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
 // TestMissedDuesEachCount: each unpaid due date of a monthly bill is overdue on
 // its own, and the look-ahead takes off all of them today.
 func TestMissedDuesEachCount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -691,6 +705,7 @@ func TestMissedDuesEachCount(t *testing.T) {
 // counts once, as overdue, then each month after today. Step 3 lists what the
 // look-ahead takes off.
 func TestMissedRepeatsCountOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -722,6 +737,7 @@ func TestMissedRepeatsCountOnce(t *testing.T) {
 // TestBillShareWithoutMinePanel: Casey's only account is shared, so Casey's
 // shares of Jordan's bills land in a Mine panel with no accounts.
 func TestBillShareWithoutMinePanel(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.casey, 1, 15)
@@ -806,6 +822,7 @@ func agree(t *testing.T, fd accounts.FinanceDay) {
 // bill with an amount is paid: one dated from the finance day on is listed as
 // covered, an older one is not listed, and neither comes off.
 func TestExpectedBillStaysUntilPaid(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -837,6 +854,7 @@ func TestExpectedBillStaysUntilPaid(t *testing.T) {
 // balance carries Predicted in the look-ahead, and step 3 and the look-ahead
 // name it the same way.
 func TestPredictedDueIsLabeled(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -870,6 +888,7 @@ func TestPredictedDueIsLabeled(t *testing.T) {
 // from the account Jordan and Casey share, comes off Jordan's view of that
 // panel too, without names.
 func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -926,6 +945,7 @@ func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
 // split's pick on an account its payer can no longer edit no longer places
 // the bill there.
 func TestStalePicksAreAbsent(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -972,6 +992,7 @@ func TestStalePicksAreAbsent(t *testing.T) {
 // no ID, so its items name the bill. Two on one date
 // stay apart, and an anonymous bill is the only one with no reference.
 func TestDueDatesNotStoredNameTheirBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -1004,6 +1025,7 @@ func TestDueDatesNotStoredNameTheirBill(t *testing.T) {
 // is in Jordan's step 3 as "Split bill" with no bill, no share and no
 // reference.
 func TestAnonymousSplitBillInStepThree(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -1047,6 +1069,7 @@ func matchedItems(items []accounts.PayItem) []accounts.PayItem {
 }
 
 func TestStep3ListsMatches(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2027-08-01", 500000)
@@ -1115,6 +1138,7 @@ func TestStep3ListsMatches(t *testing.T) {
 // period through today. What is overdue or due before it stays off its list
 // and out of its balance.
 func TestUpcomingFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -1209,6 +1233,7 @@ func TestUpcomingFinanceDay(t *testing.T) {
 // are still to pay; and everything step 3 lists comes off, up to an amount
 // due on the next finance day itself.
 func TestAfterThisFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-22")
 	f.days(f.jordan, 1, 15)
@@ -1269,6 +1294,7 @@ func TestAfterThisFinanceDay(t *testing.T) {
 // finance day is today's balance, so it holds the charges made since. They
 // come off on its due date only, but After this finance day still counts them.
 func TestCardChargesCountOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-22")
 	f.days(f.jordan, 1, 15)

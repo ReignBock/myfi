@@ -166,6 +166,7 @@ func actual(b splits.Entry) money.Cents {
 }
 
 func TestLinkNeedsEditOnSourceAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.casey, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
@@ -192,6 +193,7 @@ func TestLinkNeedsEditOnSourceAccount(t *testing.T) {
 }
 
 func TestLinkToBillNeedsGroupMembership(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
@@ -214,6 +216,7 @@ func TestLinkToBillNeedsGroupMembership(t *testing.T) {
 }
 
 func TestLinkSetsActualAndSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.casey, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-11", -12345, "UTILITY CO")
@@ -237,6 +240,7 @@ func TestLinkSetsActualAndSplit(t *testing.T) {
 }
 
 func TestTwoLinksSumActual(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	later := f.tx(f.everyday, "2026-11-12", -2500, "UTILITY CO PART 2")
@@ -255,6 +259,7 @@ func TestTwoLinksSumActual(t *testing.T) {
 }
 
 func TestLinksFromOneOwnerOnly(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	f.check(f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-10", -5000, "A"), b.ID))
@@ -269,6 +274,7 @@ func TestLinksFromOneOwnerOnly(t *testing.T) {
 }
 
 func TestLinkNeedsOwnerInGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	rileys := f.syncedAccount(f.riley, accounts.KindChecking, "Riley checking")
@@ -283,6 +289,7 @@ func TestLinkNeedsOwnerInGroup(t *testing.T) {
 }
 
 func TestLinkNeedsMoneyOut(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	if err := f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-10", 5000, "REFUND"), b.ID); !isValidation(err) {
@@ -291,6 +298,7 @@ func TestLinkNeedsMoneyOut(t *testing.T) {
 }
 
 func TestActualLockedWhileLinked(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	f.check(f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO"), b.ID))
@@ -303,6 +311,7 @@ func TestActualLockedWhileLinked(t *testing.T) {
 }
 
 func TestUnlinkRestoresManualEntry(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
@@ -332,6 +341,7 @@ func TestUnlinkRestoresManualEntry(t *testing.T) {
 }
 
 func TestNoLinkInSettledMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	oct := f.bill(f.jordan, "2026-10-10", 10000)
 	nov := f.bill(f.jordan, "2026-11-10", 10000)
@@ -355,6 +365,7 @@ func TestNoLinkInSettledMonth(t *testing.T) {
 }
 
 func TestPendingCannotLink(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	card := f.visa()
@@ -388,6 +399,7 @@ func TestPendingCannotLink(t *testing.T) {
 }
 
 func TestTransactionLinksOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	a := f.bill(f.jordan, "2026-11-10", 10000)
 	b := f.bill(f.jordan, "2026-11-11", 10000)
@@ -430,6 +442,7 @@ func TestTransactionLinksOnce(t *testing.T) {
 }
 
 func TestGroupSeesLinkedTransactionOnly(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
@@ -462,6 +475,7 @@ func TestGroupSeesLinkedTransactionOnly(t *testing.T) {
 }
 
 func TestPaymentNeedsEditOnBoth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	f.balance(card, "2026-10-15", -40000)
@@ -502,6 +516,7 @@ func TestPaymentNeedsEditOnBoth(t *testing.T) {
 }
 
 func TestPaymentPairsMatchingTransfer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	pay := f.tx(f.everyday, "2026-11-05", -15000, "VISA PAYMENT")
@@ -526,6 +541,7 @@ func TestPaymentPairsMatchingTransfer(t *testing.T) {
 }
 
 func TestTransferNotCountedTwice(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.balance(f.everyday, "2026-11-14", 100000)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -580,6 +596,7 @@ func TestTransferNotCountedTwice(t *testing.T) {
 }
 
 func TestEntryInTransferMustBeUnlinked(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 10000, "2026-11-01")
 	e, err := f.svc.AddEntry(f.ctx, f.jordan, cash, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -2000, Description: "Deposit"})
@@ -595,6 +612,7 @@ func TestEntryInTransferMustBeUnlinked(t *testing.T) {
 }
 
 func TestRemoveAccountKeepsBillSnapshots(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.casey, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12345, "UTILITY CO")
@@ -633,6 +651,7 @@ func (f *linkFixture) visa() int64 {
 // the matching manually added payment on the card as a transfer, and the card's
 // balance counts the money once.
 func TestPaymentToManualCardCountsOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
@@ -662,6 +681,7 @@ func TestPaymentToManualCardCountsOnce(t *testing.T) {
 
 // TestTransferNeedsEditOnBoth: a transfer needs edit rights on both accounts.
 func TestTransferNeedsEditOnBoth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	out := f.tx(f.everyday, "2026-11-10", -20000, "TO SAVINGS")
@@ -689,6 +709,7 @@ func TestTransferNeedsEditOnBoth(t *testing.T) {
 // TestExpectedNeverLinks: an expected transaction is no half of a transfer
 // and makes no bill.
 func TestExpectedNeverLinks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	expOut := f.expectedOut(f.everyday, "2026-11-20", -20000, "To savings")
@@ -718,6 +739,7 @@ func TestExpectedNeverLinks(t *testing.T) {
 // its own date and skips the link, so a confirmed balance between the two dates
 // neither drops nor doubles it.
 func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		entryOn, confirmOn, linkOn string
 		confirmed                  money.Cents
@@ -753,6 +775,7 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 // entered after the payment link, pairs with the linked payment, so the
 // card counts the money once whichever is entered first.
 func TestEntryAfterPaymentLinkPairs(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
@@ -804,6 +827,7 @@ func (f *linkFixture) pairedEntry() (card, pay, entry int64) {
 // paired payment removes the payment link too, as unlinking the payment
 // does, so the card counts the money once.
 func TestUnlinkPairedEntryRemovesPayment(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, pay, entry := f.pairedEntry()
 	f.check(f.svc.Unlink(f.ctx, f.jordan, entry))
@@ -832,6 +856,7 @@ func TestUnlinkPairedEntryRemovesPayment(t *testing.T) {
 // payment's account, unlinking the entry side is refused and changes
 // nothing.
 func TestUnlinkPairedEntryNeedsEditOnSource(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, pay, entry := f.pairedEntry()
 	f.share(card, f.casey, accounts.RightsEdit)
@@ -859,6 +884,7 @@ func TestUnlinkPairedEntryNeedsEditOnSource(t *testing.T) {
 // manual card only adds the matching entry, unpaired, and writes nothing on
 // the payment's account.
 func TestEntryPairsOnlyWithEditOnSource(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
@@ -878,6 +904,7 @@ func TestEntryPairsOnlyWithEditOnSource(t *testing.T) {
 // TestUnlinkLocksBothAccounts: an unlink writes on both accounts, so it takes them in the
 // order of their IDs before it removes anything, as a sync and a correction do.
 func TestUnlinkLocksBothAccounts(t *testing.T) {
+	t.Parallel()
 	for name, link := range map[string]func(f *linkFixture, out, card int64) error{
 		"a payment": func(f *linkFixture, out, card int64) error { return f.svc.LinkPayment(f.ctx, f.jordan, out, card, nil) },
 		"a transfer": func(f *linkFixture, out, card int64) error {

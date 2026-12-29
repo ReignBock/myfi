@@ -28,6 +28,7 @@ func (f *linkFixture) entriesToLink(who money.PersonID) []accounts.EntryToLink {
 // amount of its entry, and links a transaction of their own account to it. The bill
 // keeps its secrets on the way.
 func TestClearAndLinkAnEndedEntry(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, id := f.endedPhone()
 	secret := phone("2026-10-10")
@@ -102,6 +103,7 @@ func TestClearAndLinkAnEndedEntry(t *testing.T) {
 // TestEntriesOnlyTheirBillTakes: an entry that a running split has, in a settled
 // month, of an account's payment, or split alone takes no link by itself.
 func TestEntriesOnlyTheirBillTakes(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		make   func(f *linkFixture) int64
 		reason string
@@ -150,6 +152,7 @@ func (f *linkFixture) endedLoan() int64 {
 // TestOverdueEntryNamesNoHiddenBill: the payer of an unpaid entry of an ended split
 // gets an alert that opens the entry, not the bill.
 func TestOverdueEntryNamesNoHiddenBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, id := f.endedPhone()
 	f.must(f.changeEntry(f.casey, id, accounts.EntryUpdate{EntryChange: splits.EntryChange{Payer: &f.casey}, ClearActual: true}))
@@ -170,6 +173,7 @@ func TestOverdueEntryNamesNoHiddenBill(t *testing.T) {
 // TestDeletePaidOneTimeBill: what pays a bill that does not repeat goes first, and
 // the refusal says how. Then any member of its split deletes it, entry included.
 func TestDeletePaidOneTimeBill(t *testing.T) {
+	t.Parallel()
 	const on = "2026-11-10"
 	for name, c := range map[string]struct {
 		shared bool
@@ -236,6 +240,7 @@ func (f *linkFixture) clear(who money.PersonID, bill int64) {
 // TestDeleteOneTimeBillInASettledMonth: the settled month keeps its entry, so the bill
 // stays too.
 func TestDeleteOneTimeBillInASettledMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(plumber("2026-11-10"))).ID
 	f.exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers) values ($1, '2026-11-01', now(), $2, '[]')`, f.group, int64(f.jordan))
@@ -248,6 +253,7 @@ func TestDeleteOneTimeBillInASettledMonth(t *testing.T) {
 // new payer, type or share of that one is the split's too. A bill that repeats keeps
 // its split.
 func TestOneTimeSplitFollowsItsEntry(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	water := f.billType("Water", money.Portion{Person: f.jordan, BP: 2500}, money.Portion{Person: f.casey, BP: 7500})
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -282,6 +288,7 @@ func TestOneTimeSplitFollowsItsEntry(t *testing.T) {
 // nothing. Another one brings its percentages, and the split of a transaction takes
 // those of its type each time.
 func TestSameTypeKeepsTheShares(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(phone("2026-11-10"))).ID
 	own := []money.Portion{{Person: f.jordan, BP: 1000}, {Person: f.casey, BP: 9000}}
@@ -306,6 +313,7 @@ func TestSameTypeKeepsTheShares(t *testing.T) {
 // TestRemoveDueLooksForMatches: a charge that was suggested for a removed due date
 // links to the one it fits now.
 func TestRemoveDueLooksForMatches(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-08"), f.everyday)).ID
 	other := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), f.everyday)).ID
@@ -323,6 +331,7 @@ func TestRemoveDueLooksForMatches(t *testing.T) {
 // TestDueInASettledMonth: a due date moved into a settled month counts in the next
 // one that is not, and moving it on to December follows.
 func TestDueInASettledMonth(t *testing.T) {
+	t.Parallel()
 	for name, move := range map[string]func(f *linkFixture, bill, entry int64, on string) error{
 		"on its bill": func(f *linkFixture, bill, _ int64, on string) error {
 			_, err := f.changeDue(f.casey, bill, "2026-11-10", accounts.DueInput{On: ptr(day(on))})
@@ -356,6 +365,7 @@ func TestDueInASettledMonth(t *testing.T) {
 // TestDueDateWindow: a date may be 24 months back to 12 months ahead. A save that
 // keeps an older one is accepted, and one that changes it is not.
 func TestDueDateWindow(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, entry := f.endedPhone()
 	private := f.addBill(f.jordan, phone("2026-10-10")).ID
@@ -382,6 +392,7 @@ func TestDueDateWindow(t *testing.T) {
 
 // TestLargestAmount: an amount is at most $999,999,999.99, on a due date and an entry.
 func TestLargestAmount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, entry := f.endedPhone()
 	over := cents(money.MaxBillCents + 1)
@@ -399,6 +410,7 @@ func TestLargestAmount(t *testing.T) {
 // TestEntryAfterSomeoneLeft: a person who left keeps their share of an entry until a
 // member changes it, and can no longer read it. Percentages name every member once.
 func TestEntryAfterSomeoneLeft(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, id := f.endedPhone()
 	for name, p := range map[string][]money.Portion{

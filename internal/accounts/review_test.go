@@ -34,6 +34,7 @@ func (f *dueFixture) one(who money.PersonID, kind string) accounts.Attention {
 }
 
 func TestOverduePaymentIsAnAlert(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-05")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	card := f.card(jordan, "Card", 10)
@@ -66,6 +67,7 @@ func TestOverduePaymentIsAnAlert(t *testing.T) {
 }
 
 func TestMissingDetailsIsAWarning(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-05")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	loan := f.syncedAccount(jordan, accounts.KindLoan, "Car loan")
@@ -80,6 +82,7 @@ func TestMissingDetailsIsAWarning(t *testing.T) {
 }
 
 func TestPredictionsTakeOneItemPerAccount(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-01-05")
 	jordan := f.person("Jordan")
 	loan := f.manualLoan(jordan)
@@ -96,6 +99,7 @@ func TestPredictionsTakeOneItemPerAccount(t *testing.T) {
 // A 0% promotion's warning turns into an alert once its payoff date passes,
 // and its overdue payoff is not listed a second time.
 func TestPromotionPastItsPayoffIsOneAlert(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	f.sofa(jordan, func(*accounts.Details) {})
@@ -115,6 +119,7 @@ func TestPromotionPastItsPayoffIsOneAlert(t *testing.T) {
 }
 
 func TestDifferentChargeWaitsUntilAnswered(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	_, tx := f.carInsurance()
 	a := f.one(f.jordan, accounts.KindAttentionDifference)
@@ -129,6 +134,7 @@ func TestDifferentChargeWaitsUntilAnswered(t *testing.T) {
 }
 
 func TestFinanceDayQuestionsAreWarnings(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.today("2026-12-19")

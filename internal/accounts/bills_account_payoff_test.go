@@ -53,6 +53,7 @@ func (f *linkFixture) payoffOf(owed money.Cents) (promo, bill int64) {
 
 // TestSharedPayoff: the payments of a manual promotion's payoff.
 func TestSharedPayoff(t *testing.T) {
+	t.Parallel()
 	const paid = "2026-12-20 90000/90000 Jordan"
 	const waits = "2026-12-20 90000/- Jordan"
 	t.Run("in part", func(t *testing.T) {
@@ -166,6 +167,7 @@ func TestSharedPayoff(t *testing.T) {
 
 // TestSharedPayoffNextMonth: the finance day is in the month before the payoff.
 func TestSharedPayoffNextMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2026-12-15")
 	f.days(f.jordan, 15)
@@ -215,6 +217,7 @@ func (f *correctionFixture) owes(amount money.Cents) {
 
 // TestSharedLastPayment: the payments of a synced loan's last due date.
 func TestSharedLastPayment(t *testing.T) {
+	t.Parallel()
 	const paid = "2026-11-25 100000/100000 Jordan"
 	const waits = "2026-11-25 100000/- Jordan"
 	t.Run("in part", func(t *testing.T) {
@@ -321,6 +324,7 @@ func TestSharedLastPayment(t *testing.T) {
 // TestPrivatePayoffAsBefore: with no split, a payment on the finance day lowers
 // the amount due as the balance does.
 func TestPrivatePayoffAsBefore(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	promo, bill := f.payoffPromo()
 	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
@@ -337,6 +341,7 @@ func TestPrivatePayoffAsBefore(t *testing.T) {
 // TestSharedPayoffAndPayment: a regular payment of $100 and the payoff of $900 have
 // the same finance day. What pays the one is no payment of the other.
 func TestSharedPayoffAndPayment(t *testing.T) {
+	t.Parallel()
 	const sofa = "2026-11-20 10000/%s Jordan"
 	entries := func(f *linkFixture, bill int64, payment, payoff string) {
 		f.t.Helper()

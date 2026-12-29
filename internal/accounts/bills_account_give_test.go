@@ -37,6 +37,7 @@ func orders(n int) [][]int {
 // TestSharedLinkOrder: people link the payments of a split account in any order, and
 // the entries and the settle totals are the same.
 func TestSharedLinkOrder(t *testing.T) {
+	t.Parallel()
 	payoff := accounts.Details{DueDay: 16, PaymentCents: cents(10000), PromoEndOn: ptr(day("2026-11-30")),
 		PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
 	last := accounts.Details{DueDay: 16, RateBP: 600, PaymentCents: cents(60000), TermMonths: ptr(360)}
@@ -78,6 +79,7 @@ func TestSharedLinkOrder(t *testing.T) {
 	} {
 		for _, o := range orders(len(c.pays)) {
 			t.Run(fmt.Sprintf("%s/%v", c.name, o), func(t *testing.T) {
+				t.Parallel()
 				f := newCorrectionFixture(t)
 				acct, bill := f.splitSynced(c.kind, c.details, "2026-11-16")
 				events := []string{c.before}
@@ -138,6 +140,7 @@ func (f *linkFixture) wantPays(account int64, want ...string) {
 // TestSharedMonthsLinkOrder: ordinary months, linked in every order. A payment that
 // moves to another due date writes no history of its account.
 func TestSharedMonthsLinkOrder(t *testing.T) {
+	t.Parallel()
 	pays := []string{"2026-10-14", "2026-11-14", "2026-12-14"}
 	for _, o := range orders(len(pays)) {
 		t.Run(fmt.Sprint(o), func(t *testing.T) {
@@ -159,6 +162,7 @@ func TestSharedMonthsLinkOrder(t *testing.T) {
 // TestSharedUnlinkMiddle: without the middle payment, the later one pays the due date
 // that it paid.
 func TestSharedUnlinkMiddle(t *testing.T) {
+	t.Parallel()
 	for _, o := range orders(3) {
 		t.Run(fmt.Sprint(o), func(t *testing.T) {
 			f := newLinkFixture(t)
@@ -191,6 +195,7 @@ func TestSharedUnlinkMiddle(t *testing.T) {
 // TestSharedSettledMonthBetween: the payment of a settled month stays, while the ones
 // before and after it are given out again.
 func TestSharedSettledMonthBetween(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.autumnLoan()
 	wrong := f.pay(loan, "2026-10-13", mortgagePayment)
@@ -212,6 +217,7 @@ func TestSharedSettledMonthBetween(t *testing.T) {
 
 // TestSharedLinkOrderKeeps: what stays when payments are given out again.
 func TestSharedLinkOrderKeeps(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (f *linkFixture, loan, bill int64, casey func(on string, amount money.Cents) (int64, error)) {
 		f = newLinkFixture(t)
 		loan, bill = f.autumnLoan()
@@ -745,6 +751,7 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 // runs every 8th of them from the third on, so several processes can share them. The
 // orders that found a fault once always run.
 func TestSharedTwoPayers(t *testing.T) {
+	t.Parallel()
 	runs, part, parts := int64(40), int64(0), int64(1)
 	if n, err := strconv.ParseInt(os.Getenv("MYFI_TEST_TWO_PAYER_RUNS"), 10, 64); err == nil {
 		runs = n
@@ -760,7 +767,10 @@ func TestSharedTwoPayers(t *testing.T) {
 	}
 	for _, seed := range seeds {
 		if seed%parts == part {
-			t.Run(fmt.Sprint(seed), func(t *testing.T) { sharedTwoPayers(t, seed) })
+			t.Run(fmt.Sprint(seed), func(t *testing.T) {
+				t.Parallel()
+				sharedTwoPayers(t, seed)
+			})
 		}
 	}
 }
@@ -1151,6 +1161,7 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 // month was paid. Its payment is now dated before the month's first day, and still
 // pays it when another payment is linked or unlinked.
 func TestSharedPaidMonthKeepsItsPayment(t *testing.T) {
+	t.Parallel()
 	const oct, nov, dec = "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan"
 	settles := func(f *linkFixture, october, november, december money.Cents) {
 		f.t.Helper()

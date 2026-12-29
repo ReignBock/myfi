@@ -34,6 +34,7 @@ func summary(t accounts.Transaction, kind string) (accounts.LinkSummary, bool) {
 // and group show only to members of its group; another account's name and ID
 // only to people who can see that account.
 func TestTransactionLinkSummaries(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
@@ -83,6 +84,7 @@ func TestTransactionLinkSummaries(t *testing.T) {
 // TestTransactionPage: pages run newest first, with a cursor after the last
 // row, and since keeps only rows on or after a day.
 func TestTransactionPage(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	var ids []int64
 	for _, on := range []string{"2026-11-01", "2026-11-02", "2026-11-02", "2026-11-03", "2026-11-04"} {
@@ -124,6 +126,7 @@ func TestTransactionPage(t *testing.T) {
 // paying account's name. The transaction ID shows only to editors of the
 // paying account.
 func TestPaymentLinks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
 	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
@@ -154,6 +157,7 @@ func TestPaymentLinks(t *testing.T) {
 // TestEntryLinksTransactionIDOnlyForEditors: a group member sees an
 // entry's links, but the transaction ID only when they can edit its account.
 func TestEntryLinksTransactionIDOnlyForEditors(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
@@ -180,6 +184,7 @@ func TestEntryLinksTransactionIDOnlyForEditors(t *testing.T) {
 // TestHistoryHidesGroupFromNonMembers: a link record keeps its group and bill
 // IDs only for members of that group.
 func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
@@ -212,6 +217,7 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 // names another account and its transaction only to someone who can see
 // that account.
 func TestHistoryHidesOtherAccounts(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -264,6 +270,7 @@ func TestHistoryHidesOtherAccounts(t *testing.T) {
 // TestConnectionsListsOwnWithNextSyncNow: a person sees only their own
 // connections, with when Sync now may next run and how many runs are left.
 func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	conn, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
@@ -301,6 +308,7 @@ func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 
 // TestSharesOwnerOnly: only the owner lists an account's shares.
 func TestSharesOwnerOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	a := f.manual(jordan, "Everyday")
@@ -327,6 +335,7 @@ func TestSharesOwnerOnly(t *testing.T) {
 // the account, which counts in its place. A synced account's bank sends its
 // own payment rows, so none of its links are.
 func TestPaymentLinksInBalance(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})

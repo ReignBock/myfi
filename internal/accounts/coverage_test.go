@@ -48,6 +48,7 @@ func wantSample(t *testing.T, c accounts.Coverage, predicted bool) {
 }
 
 func TestCoverageOf(t *testing.T) {
+	t.Parallel()
 	wantSample(t, accounts.CoverageOf(1845012, false, samplePayoffs()), false)
 
 	// A payoff after a short one is short by its own full amount.
@@ -130,6 +131,7 @@ func TestCoverageOf(t *testing.T) {
 }
 
 func TestCoverageOrder(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.manualOf(jordan, accounts.KindSavings, "Savings", 100000, "2027-01-01")
@@ -188,6 +190,7 @@ func (f *dueFixture) sampleCard(who money.PersonID) int64 {
 }
 
 func TestSavingsCoverage(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	card := f.sampleCard(jordan)
@@ -222,6 +225,7 @@ func TestSavingsCoverage(t *testing.T) {
 // A promotion in another currency is left out: US dollars are the only
 // currency in totals.
 func TestCoverageLeavesOutOtherCurrencies(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
@@ -238,6 +242,7 @@ func TestCoverageLeavesOutOtherCurrencies(t *testing.T) {
 }
 
 func TestCoverageLeavesOut(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.manualOf(jordan, accounts.KindSavings, "Savings", 1000000, "2027-01-01")
@@ -291,6 +296,7 @@ func TestCoverageLeavesOut(t *testing.T) {
 // Furnace off before the payment posts. The check shows a shortfall until
 // the payoff item is marked handled.
 func TestHandledPayoffLeavesCoverage(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	savings := f.manualOf(jordan, accounts.KindSavings, "Savings", 1000000, "2027-01-01")
@@ -316,6 +322,7 @@ func TestHandledPayoffLeavesCoverage(t *testing.T) {
 // Two viewers, two answers (Review Focus 5): Jordan shares savings with
 // Casey; Casey's own promotion is in Casey's check and not in Jordan's.
 func TestCoverageUsesWhatTheViewerSees(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	savings := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
@@ -370,6 +377,7 @@ func (f *dueFixture) payoffAmount(who money.PersonID, name string) money.Cents {
 }
 
 func TestShortfallWarning(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	card := f.sampleCard(jordan)
@@ -412,6 +420,7 @@ func TestShortfallWarning(t *testing.T) {
 }
 
 func TestShortfallDismiss(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	card := f.sampleCard(jordan)
@@ -459,6 +468,7 @@ func TestShortfallDismiss(t *testing.T) {
 // shortfall shows again, even a smaller one on the same payoff. The coverage
 // list's read clears it too; a read while short does not.
 func TestShortfallDismissClearsOnceCovered(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.sampleCard(jordan)
@@ -504,6 +514,7 @@ func TestShortfallDismissClearsOnceCovered(t *testing.T) {
 // Two viewers, two answers (Review Focus 5): Riley, view only, dismisses the
 // shortfall for Riley alone.
 func TestShortfallDismissIsPersonal(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	card := f.sampleCard(jordan)
@@ -525,6 +536,7 @@ func TestShortfallDismissIsPersonal(t *testing.T) {
 }
 
 func TestNoShortfallWithoutSavings(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.sampleCard(jordan)
@@ -543,6 +555,7 @@ func TestNoShortfallWithoutSavings(t *testing.T) {
 }
 
 func TestPayoffWarningSaysWhetherSavingsCover(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.sampleCard(jordan)
@@ -568,6 +581,7 @@ func TestPayoffWarningSaysWhetherSavingsCover(t *testing.T) {
 // The 30-day warning of a payoff the check does not count has no savings note:
 // an amount not known, and a promotion not in US dollars.
 func TestPayoffWarningWithoutSavingsNote(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	f.manualOf(jordan, accounts.KindSavings, "Savings", 1000000, "2027-06-01")
@@ -594,6 +608,7 @@ func TestPayoffWarningWithoutSavingsNote(t *testing.T) {
 
 // A failed dismissal cleanup is logged; the read still answers.
 func TestFailedDismissalCleanupKeepsTheWarnings(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.sampleCard(jordan)

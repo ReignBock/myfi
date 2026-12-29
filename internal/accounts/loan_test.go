@@ -47,6 +47,7 @@ func future(s accounts.LoanSummary) (out []accounts.LoanPayment) {
 // TestLoanRealSplit: with the synced balance on both bounding due dates, a
 // payment's split is real.
 func TestLoanRealSplit(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.syncedAccount(jordan, accounts.KindLoan, "Mortgage")
@@ -94,6 +95,7 @@ func TestLoanRealSplit(t *testing.T) {
 // by a day gives a split whose interest is far from a month's interest on
 // the balance before. It is estimated, not shown as real.
 func TestLoanImplausibleSplitIsEstimated(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		nov1   money.Cents // owed on Nov 1
@@ -140,6 +142,7 @@ func TestLoanImplausibleSplitIsEstimated(t *testing.T) {
 // bounding due date, interest is a month's interest on what was owed at the
 // start, and the split is an estimate.
 func TestLoanEstimatedSplitWhenBalanceMissing(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.manualLoan(jordan) // owes 841200 on Nov 1, 6.00%, 33430 due on the 10th
@@ -186,6 +189,7 @@ func TestLoanEstimatedSplitWhenBalanceMissing(t *testing.T) {
 // TestLoanBeforeMyFiFromOriginal: months before myFi has the account come
 // from the schedule of the original amount, labeled estimates.
 func TestLoanBeforeMyFiFromOriginal(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.manualOf(jordan, accounts.KindLoan, "Mortgage", -23791240, "2026-11-15")
@@ -239,6 +243,7 @@ func (f *dueFixture) futureLoan(who money.PersonID, firstPayment string) int64 {
 // TestLoanFutureAndEnd: future payments follow the schedule to 0; EndOn is
 // the last one; a stated end a month or more away fills StatedEndOn.
 func TestLoanFutureAndEnd(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	// A 30-year term from Dec 10, 1998 ends Nov 10, 2028.
@@ -289,6 +294,7 @@ func TestLoanFutureAndEnd(t *testing.T) {
 // TestLoanComparison: an extra amount shortens the future payments, and with
 // a savings rate the comparison matches money.Compare.
 func TestLoanComparison(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.futureLoan(jordan, "2026-01-10")
@@ -332,6 +338,7 @@ func TestLoanComparison(t *testing.T) {
 // TestLoanNeverPaid (Review Focus 5): $10,000.00 at 24% with $150.00 to the
 // loan returns the past payments, NeverPaid, and no future ones.
 func TestLoanNeverPaid(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.manualOf(jordan, accounts.KindLoan, "Personal loan", -1000000, "2026-11-01")
@@ -356,6 +363,7 @@ func TestLoanNeverPaid(t *testing.T) {
 }
 
 func TestLoanNeedsViewRights(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	loan := f.futureLoan(jordan, "2026-01-10")
@@ -369,6 +377,7 @@ func TestLoanNeedsViewRights(t *testing.T) {
 }
 
 func TestLoanRejectsBadExtra(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.futureLoan(jordan, "2026-01-10")
@@ -390,6 +399,7 @@ func TestLoanRejectsBadExtra(t *testing.T) {
 // refuse the savings rate. A 0% loan of $12,000.00 paid $10.00 a month runs
 // 1200 months; 1 cent saved at 100% for that long overflows.
 func TestLoanComparisonOverflow(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.manualOf(jordan, accounts.KindLoan, "Long loan", -1200000, "2026-12-15")
@@ -407,6 +417,7 @@ func TestLoanComparisonOverflow(t *testing.T) {
 // TestLoanOnlyForLoansWithDetails: a card, or a loan without details, has no
 // loan summary.
 func TestLoanOnlyForLoansWithDetails(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	var conflict *accounts.ConflictError
@@ -423,6 +434,7 @@ func TestLoanOnlyForLoansWithDetails(t *testing.T) {
 // and before the next counts as the next due date's payment, and the
 // schedule starts at the due date after it.
 func TestLoanPaymentBeforeItsDueDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 
@@ -470,6 +482,7 @@ func TestLoanPaymentBeforeItsDueDate(t *testing.T) {
 // TestLoanPaidOffEndsAtLastPayment: a paid-off loan ends on its last due
 // date with money paid, not on a later empty one.
 func TestLoanPaidOffEndsAtLastPayment(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.manualOf(jordan, accounts.KindLoan, "Car loan", -20000, "2026-11-01")
@@ -484,6 +497,7 @@ func TestLoanPaidOffEndsAtLastPayment(t *testing.T) {
 // TestLoanSavingsChoices: the savings accounts the actor sees, not hidden, with
 // a current rate, largest balance first.
 func TestLoanSavingsChoices(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	loan := f.futureLoan(jordan, "2026-01-10")

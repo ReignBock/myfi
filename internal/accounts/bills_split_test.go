@@ -89,6 +89,7 @@ func (f *linkFixture) month(y int, m time.Month) splits.MonthView {
 }
 
 func TestSplitBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, utilities("2026-11-21"))
 	f.moveTo("2026-12-05")
@@ -113,6 +114,7 @@ func TestSplitBill(t *testing.T) {
 
 // TestSplitBillChange: a change is for the entries still to be made.
 func TestSplitBillChange(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, utilities("2026-11-21"))
 	f.split(f.jordan, b.ID, f.halves("2026-11-21"))
@@ -141,6 +143,7 @@ func TestSplitBillChange(t *testing.T) {
 // TestSplitBillStart: a split's start moves later as long as nothing shared
 // leaves it. It never moves earlier, over the owner's own due dates.
 func TestSplitBillStart(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, utilities("2026-10-21"))
 	none := f.halves("2026-11-21")
@@ -178,6 +181,7 @@ func TestSplitBillStart(t *testing.T) {
 // TestSplitKeepsThePaidDueDate: a due date paid before the split counts as it
 // does for one that was split all along.
 func TestSplitKeepsThePaidDueDate(t *testing.T) {
+	t.Parallel()
 	t.Run("paid another way", func(t *testing.T) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, utilities("2026-11-10"))
@@ -212,6 +216,7 @@ func TestSplitKeepsThePaidDueDate(t *testing.T) {
 // TestSplitOfAPaidBill: the person whose account paid a due date is its entry's
 // payer, and must be in the group.
 func TestSplitOfAPaidBill(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*linkFixture, int64) {
 		f := newLinkFixture(t)
 		return f, f.addBill(f.jordan, utilities("2026-11-10")).ID
@@ -285,6 +290,7 @@ func TestSplitOfAPaidBill(t *testing.T) {
 }
 
 func TestSplitBillPaidFrom(t *testing.T) {
+	t.Parallel()
 	stored := func(f *linkFixture, id int64) *int64 {
 		sp, err := splits.SplitOf(f.ctx, f.db, id)
 		f.check(err)
@@ -368,6 +374,7 @@ func TestSplitBillPaidFrom(t *testing.T) {
 // TestSplitStaleRevision: a form opened before a split changed cannot save, so
 // it never stores the payer's pick as the owner's own.
 func TestSplitStaleRevision(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, utilities("2026-11-21"))
 	seen := b
@@ -403,6 +410,7 @@ func TestSplitStaleRevision(t *testing.T) {
 
 // TestEndSplitKeepsPaidEntries: the bill goes on without the group.
 func TestEndSplitKeepsPaidEntries(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, utilities("2026-12-21"))
 	f.split(f.jordan, b.ID, f.halves("2026-12-21"))
@@ -427,6 +435,7 @@ func TestEndSplitKeepsPaidEntries(t *testing.T) {
 // TestEndSplitCountsAPaymentAhead: a due date paid before its month began has
 // its entry, also when the hourly run has not made it yet.
 func TestEndSplitCountsAPaymentAhead(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, utilities("2026-12-02"))
 	f.split(f.jordan, b.ID, f.halves("2026-12-02"))
@@ -441,6 +450,7 @@ func TestEndSplitCountsAPaymentAhead(t *testing.T) {
 // TestEndSplitAfterSettling: an unpaid entry that settling moved on goes, and
 // the settled month keeps its transfers.
 func TestEndSplitAfterSettling(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.bill(f.jordan, "2026-11-05", 10000)
 	b := f.addBill(f.jordan, utilities("2026-11-10"))
@@ -463,6 +473,7 @@ func TestEndSplitAfterSettling(t *testing.T) {
 // TestSplitMovesToAnotherGroup: the first group keeps what was paid, and the
 // second shares what comes after.
 func TestSplitMovesToAnotherGroup(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*linkFixture, int64) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, utilities("2026-11-10"))
@@ -551,6 +562,7 @@ func TestSplitMovesToAnotherGroup(t *testing.T) {
 // TestSplitRights has a case for each kind of person and each operation on a
 // bill's split. A refused one changes nothing.
 func TestSplitRights(t *testing.T) {
+	t.Parallel()
 	riley := func(f *linkFixture) money.PersonID { return f.riley }
 	jordan := func(f *linkFixture) money.PersonID { return f.jordan }
 	casey := func(f *linkFixture) money.PersonID { return f.casey }
@@ -627,6 +639,7 @@ func TestSplitRights(t *testing.T) {
 // TestSplitShowsNoPrivatePart: splitting, changing and ending a split tell a
 // member nothing of the owner's due dates from before it.
 func TestSplitShowsNoPrivatePart(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.paidFrom(phone("2026-10-20"), f.everyday)
 	b := f.addBill(f.jordan, in)
@@ -714,6 +727,7 @@ func TestSplitShowsNoPrivatePart(t *testing.T) {
 // TestSplitLockOrder: the groups are locked before the bill, in the order of
 // their IDs, and the bill before the account.
 func TestSplitLockOrder(t *testing.T) {
+	t.Parallel()
 	const (
 		group   = `select 1 from split_groups where id = $1 for update nowait`
 		bill    = `select 1 from bills where id = $1 for update nowait`
@@ -791,6 +805,7 @@ func (f *linkFixture) splitTx(who money.PersonID, tx int64, in splits.SplitInput
 }
 
 func TestSplitTransaction(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx := f.dinner()
 	in := f.halves("2026-01-01")
@@ -831,6 +846,7 @@ func TestSplitTransaction(t *testing.T) {
 }
 
 func TestSplitTransactionName(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	for desc, want := range map[string]string{
 		"  CAFE  ":                     "CAFE",
@@ -844,6 +860,7 @@ func TestSplitTransactionName(t *testing.T) {
 }
 
 func TestSplitTransactionChecks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.halves("2026-11-12")
 	refund := f.tx(f.everyday, "2026-11-12", 6000, "REFUND")
@@ -880,6 +897,7 @@ func TestSplitTransactionChecks(t *testing.T) {
 }
 
 func TestSplitTransactionInSettledMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx := f.dinner()
 	b := f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
@@ -903,6 +921,7 @@ func TestSplitTransactionInSettledMonth(t *testing.T) {
 }
 
 func TestSplitTransactionMovesToAnotherGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx := f.dinner()
 	old := f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
@@ -926,6 +945,7 @@ func TestSplitTransactionMovesToAnotherGroup(t *testing.T) {
 // TestSplitTransactionRights: splitting takes edit rights on the transaction's
 // account and membership of the group.
 func TestSplitTransactionRights(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		who  func(f *linkFixture) money.PersonID
 		want error
@@ -983,6 +1003,7 @@ func TestSplitTransactionRights(t *testing.T) {
 // renamed the group's entry is in the group's history as that, and not in the
 // bill's own for a member.
 func TestSplitHistoryOfThePrivateTime(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	in := f.shared(plumber("2026-11-10"))
 	in.Actual = cents(20000)
@@ -1062,6 +1083,7 @@ func (f *linkFixture) listed(who money.PersonID) accounts.BillView {
 // TestGroupSeesNoDueOfAnotherGroup: a due date that holds House's entry is
 // nowhere for someone who is only in Cabin.
 func TestGroupSeesNoDueOfAnotherGroup(t *testing.T) {
+	t.Parallel()
 	for name, endFirst := range map[string]bool{"moved": false, "split again after the end": true} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
@@ -1134,6 +1156,7 @@ func TestGroupSeesNoDueOfAnotherGroup(t *testing.T) {
 // TestSplitStartsAfterADueOfAnotherGroup: the first date a split covers is one
 // that no other group holds.
 func TestSplitStartsAfterADueOfAnotherGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	id, in := f.held(false)
 	f.check(f.svc.RemoveDue(f.ctx, f.riley, id, day("2026-11-10")))
@@ -1168,6 +1191,7 @@ func TestSplitStartsAfterADueOfAnotherGroup(t *testing.T) {
 // TestCommentOfASplitDueDate: the comment of a due date with an entry is for the
 // owner and the entry's group, also after the split ended.
 func TestCommentOfASplitDueDate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.paidFrom(utilities("2026-10-10"), f.everyday))
 	_, err := f.changeDue(f.jordan, b.ID, "2026-10-10", accounts.DueInput{Comment: ptr("Before the split")})
@@ -1217,6 +1241,7 @@ func (f *linkFixture) wantComments(who money.PersonID, id int64, want []string) 
 // TestSplitChangeAfterAPayerLeft: a payment that a running split already covered
 // does not stop a change to it.
 func TestSplitChangeAfterAPayerLeft(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	id := f.addBill(f.jordan, utilities("2026-11-10")).ID
 	_, err := f.changeDue(f.jordan, id, "2026-12-10", accounts.DueInput{Comment: ptr("Early")})
@@ -1245,6 +1270,7 @@ func TestSplitChangeAfterAPayerLeft(t *testing.T) {
 // TestSplitTransactionIsNotSuggested: no other transaction is suggested for the
 // entry of a transaction split alone.
 func TestSplitTransactionIsNotSuggested(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	dinner := f.dinner()
 	b := f.splitTx(f.jordan, dinner, f.halves("2026-11-12"))
@@ -1265,6 +1291,7 @@ func TestSplitTransactionIsNotSuggested(t *testing.T) {
 // TestUnlinkOfASplitTransaction: without its transaction the entry goes, so a
 // new split does not count twice.
 func TestUnlinkOfASplitTransaction(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx := f.dinner()
 	f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
@@ -1293,6 +1320,7 @@ func TestUnlinkOfASplitTransaction(t *testing.T) {
 
 // TestUnlinkOneOfTwo: an entry that has two transactions keeps the other.
 func TestUnlinkOneOfTwo(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx, tip := f.dinner(), f.tx(f.everyday, "2026-11-12", -1500, "TIP")
 	b := f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
@@ -1307,6 +1335,7 @@ func TestUnlinkOneOfTwo(t *testing.T) {
 // TestSplitNeedsDollars: groups count in US dollars, so nothing in another
 // currency can be split, and a refusal stores nothing.
 func TestSplitNeedsDollars(t *testing.T) {
+	t.Parallel()
 	const billOnly, paymentOnly = "Only a bill in US dollars can be split.", "Only a payment in US dollars can be split."
 	for name, c := range map[string]struct {
 		do            func(f *linkFixture, euros int64) error
@@ -1368,6 +1397,7 @@ func TestSplitNeedsDollars(t *testing.T) {
 // TestSplitPaidFromDollars: a split bill is never paid from an account in
 // another currency, whoever pays it.
 func TestSplitPaidFromDollars(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
 	f.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
@@ -1396,6 +1426,7 @@ func TestSplitPaidFromDollars(t *testing.T) {
 // TestSplitPayerInEuros: when the account that a split names turned to another
 // currency, the bill moves to no other group either.
 func TestSplitPayerInEuros(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(f.paidFrom(phone("2026-11-20"), f.everyday))).ID
 	f.exec(`update bills set paid_from_account_id = null where id = $1`, bill)
@@ -1409,6 +1440,7 @@ func TestSplitPayerInEuros(t *testing.T) {
 // TestSplitTransactionInEuros: the split a transaction in another currency already
 // has can change and end, and cannot move to another group.
 func TestSplitTransactionInEuros(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	tx := f.dinner()
 	entry := f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
@@ -1430,6 +1462,7 @@ func TestSplitTransactionInEuros(t *testing.T) {
 // TestSplitLoanInEuros: a split loan whose account turned to another currency can
 // change its percentages, and cannot move to another group.
 func TestSplitLoanInEuros(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	loan, bill := f.splitHomeLoan()
 	f.exec(`update accounts set currency = 'EUR' where id = $1`, loan)
@@ -1450,6 +1483,7 @@ func TestSplitLoanInEuros(t *testing.T) {
 // TestSplitBillKeepsTheRest: with KeepRest a change of a split names only what changes.
 // The bill as it is under the lock gives the rest.
 func TestSplitBillKeepsTheRest(t *testing.T) {
+	t.Parallel()
 	for name, first := range map[string]func(f *linkFixture) int64{
 		"entered bill":  func(f *linkFixture) int64 { return f.addBill(f.jordan, phone("2026-12-15")).ID },
 		"account's own": func(f *linkFixture) int64 { return f.billOf(f.homeLoan()) },
@@ -1492,6 +1526,7 @@ func TestSplitBillKeepsTheRest(t *testing.T) {
 // TestViewsNamePeople: every answer with a split names the payer and those with a
 // percentage, whom the reader may see through the group.
 func TestViewsNamePeople(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	want := func(what string, people []splits.Member) {
 		t.Helper()
@@ -1527,6 +1562,7 @@ func TestViewsNamePeople(t *testing.T) {
 // TestBillTypeUseCount: a type counts each split a person made once. A bill's
 // entries add nothing, and a deleted bill takes its split with it.
 func TestBillTypeUseCount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	uses := func(want int) {
 		t.Helper()

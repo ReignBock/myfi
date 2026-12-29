@@ -25,6 +25,7 @@ const (
 // another currency: a bill that is in euros since, or a payment whose bank corrected its
 // account.
 func TestNoAmountOfferInAnotherCurrency(t *testing.T) {
+	t.Parallel()
 	const on = "2026-10-10"
 	corrected := func(f *linkFixture, in accounts.BillInput) (int64, int64) {
 		bill, card := f.addBill(f.jordan, in).ID, f.syncedAccount(f.jordan, accounts.KindCard, "Card")
@@ -93,6 +94,7 @@ func (f *linkFixture) inEurosSince(in accounts.BillInput) int64 {
 // TestOneTimeBillKeepsItsCurrency: the dollars expected on the group's entry of a bill
 // due once never become the bill's euros.
 func TestOneTimeBillKeepsItsCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.inEurosSince(plumber("2026-11-10"))
 	want := func(due money.Cents) {
@@ -111,6 +113,7 @@ func TestOneTimeBillKeepsItsCurrency(t *testing.T) {
 // TestBillAmountLeavesDollarsAlone: nor do the bill's new euros become the dollars
 // that an unpaid entry of an ended split expects.
 func TestBillAmountLeavesDollarsAlone(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.inEurosSince(phone("2026-11-20"))
 	f.must(f.changeDue(f.jordan, bill, "2026-11-20", accounts.DueInput{ClearActual: ptr(true)}))
@@ -138,6 +141,7 @@ func TestBillAmountLeavesDollarsAlone(t *testing.T) {
 // TestMoveLeavesAPrivateMonthOut: a bill that becomes the payment of a loan takes no
 // month into its group that the group did not share.
 func TestMoveLeavesAPrivateMonthOut(t *testing.T) {
+	t.Parallel()
 	for _, on := range []string{"2026-11-10", "2026-11-20"} { // overdue, and still to come
 		for _, removed := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s removed %v", on, removed), func(t *testing.T) {
@@ -170,6 +174,7 @@ func TestMoveLeavesAPrivateMonthOut(t *testing.T) {
 // TestMemberMovesNoHiddenMonth: a member who makes a bill the payment of a loan leaves
 // the month that only its owner sees.
 func TestMemberMovesNoHiddenMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, accounts.BillInput{Name: "Home payment", Expected: 180000, FirstOn: day("2026-10-20"), Repeat: bills.Monthly}).ID
 	f.split(f.jordan, bill, f.halves("2026-11-20"))
@@ -192,6 +197,7 @@ func TestMemberMovesNoHiddenMonth(t *testing.T) {
 // TestClearedDueIsInTheBillsCurrency: the history of a clear has the currency that the
 // due date has from then on.
 func TestClearedDueIsInTheBillsCurrency(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill, entry := f.endedPhone()
 	f.must(f.update(f.jordan, bill, f.paidFrom(phone("2026-10-10"), f.inEuros())))
@@ -206,6 +212,7 @@ func TestClearedDueIsInTheBillsCurrency(t *testing.T) {
 // TestClearedEurosAreShared: a due date that was paid in euros is the group's as soon
 // as nothing in euros pays it.
 func TestClearedEurosAreShared(t *testing.T) {
+	t.Parallel()
 	const on = "2026-10-10"
 	type undo func(f *linkFixture)
 	for name, pay := range map[string]func(f *linkFixture, bill, euros int64) undo{
@@ -242,6 +249,7 @@ func TestClearedEurosAreShared(t *testing.T) {
 // TestCorrectedEurosAreShared: a due date that was paid in euros is the group's as soon
 // as the bank says that the payment took no money.
 func TestCorrectedEurosAreShared(t *testing.T) {
+	t.Parallel()
 	const first, on = "2026-10-14", "2026-11-14"
 	f := newCorrectionFixture(t)
 	f.check(f.svc.Unlink(f.ctx, f.jordan, f.charge))
@@ -266,6 +274,7 @@ func TestCorrectedEurosAreShared(t *testing.T) {
 // TestDeleteAfterThePayingAccountIsGone: nothing can be unlinked then, so the reason
 // does not ask for it.
 func TestDeleteAfterThePayingAccountIsGone(t *testing.T) {
+	t.Parallel()
 	const on = "2026-11-10"
 	for _, shared := range []bool{false, true} {
 		f := newLinkFixture(t)
@@ -285,6 +294,7 @@ func TestDeleteAfterThePayingAccountIsGone(t *testing.T) {
 // TestOneTimeEntryFollowsItsSplit: a bill due once has one due date, so a new payer or
 // type of its split is that of its entry too.
 func TestOneTimeEntryFollowsItsSplit(t *testing.T) {
+	t.Parallel()
 	const on = "2026-11-10"
 	change := func(f *linkFixture, water int64) splits.SplitInput {
 		return splits.SplitInput{GroupID: f.group, BillTypeID: water, Payer: f.casey}
@@ -349,6 +359,7 @@ func TestOneTimeEntryFollowsItsSplit(t *testing.T) {
 // TestDueCurrencies: a bill names the currency of every due date that a transaction
 // can still pay.
 func TestDueCurrencies(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(phone("2026-09-10"))).ID
 	for _, on := range []string{"2026-09-10", "2026-10-10"} {
@@ -384,6 +395,7 @@ const archiveRefusal = "A split bill uses this type. Change or end its split fir
 // TestArchiveTypeOfAStoppedBill: what the refusal says to do works on a stopped bill
 // too.
 func TestArchiveTypeOfAStoppedBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	bill := f.addBill(f.jordan, f.shared(phone("2026-12-10"))).ID
 	f.leave(f.casey)
