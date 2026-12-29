@@ -663,8 +663,9 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 
 // afterPaymentUnlink brings the due date dueID, of an account's locked bill, in
 // line after it lost a payment. The entry of a split that has ended goes when it
-// is no longer paid. actor is nil when no person made the change.
-func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, accountID, dueID int64) error {
+// is no longer paid. payTx is the transaction of the payment. actor is nil when no
+// person made the change.
+func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, accountID, dueID, payTx int64) error {
 	b, sp, ok, err := accountBill(ctx, tx, accountID)
 	if err != nil || !ok {
 		return err
@@ -683,7 +684,14 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *mone
 		return err
 	}
 	if sp != nil && !d.ScheduledOn.Before(sp.FromOn) && (entry == 0 || group == sp.GroupID) {
-		return s.givePayments(ctx, tx, actor, b, sp, 0)
+		if _, err := tx.Exec(ctx, `update payment_dues set seq = default where transaction_id = $1 and bill_due_id = $2`, payTx, dueID); err != nil {
+			return fmt.Errorf("remember when payment %d was unlinked: %w", payTx, err)
+		}
+		var payer int64
+		if err := tx.QueryRow(ctx, `select a.owner_id from transactions t join accounts a on a.id = t.account_id where t.id = $1`, payTx).Scan(&payer); err != nil {
+			return fmt.Errorf("read who made payment %d: %w", payTx, err)
+		}
+		return s.givePayments(ctx, tx, actor, b, sp, change{gone: payer})
 	}
 	if d.settle(b.Name); d.Actual != nil || entry == 0 {
 		return nil

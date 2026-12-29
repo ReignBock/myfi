@@ -2,10 +2,13 @@ package accounts_test
 
 import (
 	"fmt"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
@@ -283,7 +286,64 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		_, err = casey("2026-12-15", 100)
 		f.check(err)
 		f.check(f.svc.Unlink(f.ctx, f.jordan, first))
-		f.wantPays(loan, "2026-11-14 for 2026-10-15", "2026-11-15 for 2026-10-15", "2026-12-14 for 2026-11-15", "2026-12-15 for 2026-12-15")
+		f.wantPays(loan, "2026-11-14 for 2026-11-15", "2026-11-15 for 2026-11-15", "2026-12-14 for 2026-12-15", "2026-12-15 for 2026-10-15")
+	})
+	t.Run("a part for November, October paid late", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		f.pay(loan, "2026-11-10", mortgagePayment)
+		_, err := casey("2026-11-09", 100000)
+		f.check(err)
+		f.wantPays(loan, "2026-11-09 for 2026-11-15", "2026-11-10 for 2026-10-15")
+		_, err = casey("2026-11-11", 85000)
+		f.check(err)
+		f.pay(loan, "2026-12-10", mortgagePayment)
+		f.wantPays(loan, "2026-11-09 for 2026-11-15", "2026-11-10 for 2026-10-15", "2026-11-11 for 2026-11-15", "2026-12-10 for 2026-12-15")
+		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Casey", "2026-12-15 185000/185000 Jordan")
+	})
+	t.Run("an unlink leaves the other payments, and linking again restores it", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		first := f.pay(loan, "2026-10-14", 100000)
+		f.pay(loan, "2026-10-16", 85000)
+		_, err := casey("2026-11-14", mortgagePayment)
+		f.check(err)
+		_, err = casey("2026-10-05", 10000)
+		f.check(err)
+		pays := []string{"2026-10-05 for none", "2026-10-14 for 2026-10-15", "2026-10-16 for 2026-10-15", "2026-11-14 for 2026-11-15"}
+		f.wantPays(loan, pays...)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, first))
+		f.wantPays(loan, "2026-10-05 for none", "2026-10-16 for 2026-10-15", "2026-11-14 for 2026-11-15")
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, loan, nil))
+		f.wantPays(loan, pays...)
+		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Casey", "2026-12-15 185000/- Jordan")
+	})
+	t.Run("a left-over payment gives the month back", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		october := f.pay(loan, "2026-10-14", mortgagePayment)
+		_, err := casey("2026-10-05", 10000)
+		f.check(err)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, october))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15")
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, october, loan, nil))
+		f.wantPays(loan, "2026-10-05 for none", "2026-10-14 for 2026-10-15")
+		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+	})
+	t.Run("a left-over part gives way", func(t *testing.T) {
+		f, loan, _, casey := setup(t)
+		wrong := f.pay(loan, "2026-10-14", mortgagePayment)
+		_, err := casey("2026-10-05", 10000)
+		f.check(err)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, wrong))
+		f.pay(loan, "2026-10-13", mortgagePayment)
+		f.wantPays(loan, "2026-10-05 for none", "2026-10-13 for 2026-10-15")
+	})
+	t.Run("a payment linked in its place stays", func(t *testing.T) {
+		f, loan, _, casey := setup(t)
+		wrong := f.pay(loan, "2026-10-14", mortgagePayment)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, wrong))
+		_, err := casey("2026-10-13", mortgagePayment)
+		f.check(err)
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, wrong, loan, nil))
+		f.wantPays(loan, "2026-10-13 for 2026-10-15", "2026-10-14 for none")
 	})
 	t.Run("Paid another way", func(t *testing.T) {
 		f, loan, bill, _ := setup(t)
@@ -293,6 +353,78 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.wantPays(loan, "2026-11-14 for 2026-11-15", "2026-12-14 for 2026-12-15")
 		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan")
 	})
+}
+
+// TestSharedTwoPayers: two people link and unlink payments of a split loan at random. A
+// payment counts for nobody only when no due date is open to it, one person pays each
+// due date, and a payment that is unlinked and linked again pays what it paid before.
+func TestSharedTwoPayers(t *testing.T) {
+	dates := []string{"2026-10-05", "2026-10-14", "2026-10-20", "2026-11-05", "2026-11-14", "2026-12-05"}
+	amounts := []money.Cents{10000, 85000, 100000, mortgagePayment}
+	for seed := range int64(30) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			r := rand.New(rand.NewSource(seed))
+			f := newLinkFixture(t)
+			loan, bill := f.autumnLoan()
+			f.share(loan, f.casey, accounts.RightsEdit)
+			joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
+			var log []string
+			state := func() []string {
+				t.Helper()
+				rows, err := f.db.Query(f.ctx, `select concat_ws(' ', l.transaction_id, l.snap_posted_on, l.counted_cents, a.owner_id, coalesce(d.scheduled_on::text, 'none'))
+					from payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+					left join bill_dues d on d.id = l.bill_due_id where l.target_account_id = $1 order by l.transaction_id`, loan)
+				f.check(err)
+				out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+				f.check(err)
+				out = append(out, f.entryAmounts(bill)...)
+				// The finance days are the 1st and the 15th: a due date counts payments of its month.
+				if n := f.count(`payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+					join bill_dues d on d.bill_id = ` + fmt.Sprint(bill) + ` and d.actual_cents is null and l.snap_posted_on >= date_trunc('month', d.scheduled_on)
+					where l.bill_due_id is null and not exists (select 1 from payment_links o join transactions ot on ot.id = o.transaction_id
+						join accounts oa on oa.id = ot.account_id where o.bill_due_id = d.id and oa.owner_id <> a.owner_id)`); n != 0 {
+					t.Fatalf("a payment counts for nobody with a due date open\nlog %q\nstate %q", log, out)
+				}
+				if n := f.count(`(select l.bill_due_id from payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+					where l.bill_due_id is not null group by 1 having count(distinct a.owner_id) > 1) x`); n != 0 {
+					t.Fatalf("two people pay one due date\nlog %q\nstate %q", log, out)
+				}
+				return out
+			}
+			type payment struct {
+				tx  int64
+				who money.PersonID
+			}
+			var linked []payment
+			for range 6 {
+				p, from := payment{who: f.jordan}, f.everyday
+				if r.Intn(2) == 0 {
+					p.who, from = f.casey, joint
+				}
+				on, amount := dates[r.Intn(len(dates))], amounts[r.Intn(len(amounts))]
+				p.tx = f.tx(from, on, -amount, "HOME LENDER")
+				err := f.svc.LinkPayment(f.ctx, p.who, p.tx, loan, nil)
+				log = append(log, fmt.Sprint(p.tx, " ", on, " ", amount, " by ", p.who, " ", err))
+				if err == nil {
+					linked = append(linked, p)
+				} else if conflictReason(err) != splits.ReasonOneOwner {
+					t.Fatal(err)
+				}
+				state()
+			}
+			for _, p := range linked {
+				before := state()
+				f.check(f.svc.Unlink(f.ctx, p.who, p.tx))
+				without := state()
+				if err := f.svc.LinkPayment(f.ctx, p.who, p.tx, loan, nil); err != nil {
+					t.Fatalf("link %d again: %v\nlog %q\nbefore %q\nwithout %q", p.tx, err, log, before, without)
+				}
+				if after := state(); !slices.Equal(after, before) {
+					t.Fatalf("payment %d linked again\nlog %q\nbefore %q\nwithout %q\nafter %q", p.tx, log, before, without, after)
+				}
+			}
+		})
+	}
 }
 
 // TestSharedPaidMonthKeepsItsPayment: the finance days that decide change after a

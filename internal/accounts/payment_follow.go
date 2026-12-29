@@ -150,5 +150,5 @@ func (s *Service) afterCorrection(ctx context.Context, tx pgx.Tx, p linkedPaymen
 	if sp == nil {
 		return nil
 	}
-	return s.givePayments(ctx, tx, nil, b, sp, 0)
+	return s.givePayments(ctx, tx, nil, b, sp, change{})
 }

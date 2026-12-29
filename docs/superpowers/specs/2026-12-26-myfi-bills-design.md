@@ -151,6 +151,7 @@ The confidence rules do not change. Only what a transaction links to does.
 
 - A link marks one due date. Several transactions can pay one due date. A split bill's payments all come from one person's accounts, as today.
 - A payment to a split loan from a second person links and counts for nobody when the due dates open to it are paid. It is refused when the oldest one open to it has another person's payment **(Claude's call)**.
+- When two people pay a split loan, a payment that has a due date is never left without one because of what the other links or unlinks. One that counts for nobody takes a due date that comes free, and gives it back when the payment that had it is linked again **(Claude's call)**.
 - When the last payment leaves a due date of a split loan, the entry gets back the payer it had before **(Claude's call)**.
 - A payment that is taken away and linked again can pay the due date it paid before, also after the finance days changed **(Claude's call)**.
 - A transaction still links whole, to one bill. For a split mortgage that one link pays the due date, lowers the loan and fills the entry.

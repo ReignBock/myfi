@@ -909,7 +909,7 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 			if err := splits.CheckOpen(ctx, tx, due); err != nil {
 				return err
 			}
-			if err := s.afterPaymentUnlink(ctx, tx, actor, target, due); err != nil {
+			if err := s.afterPaymentUnlink(ctx, tx, actor, target, due, payTx); err != nil {
 				return err
 			}
 		}
