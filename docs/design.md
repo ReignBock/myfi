@@ -85,7 +85,7 @@ Success means the family uses it. When a family member wants a change, the owner
 - A bill type has a default percentage per member, which add up to 100%. A split takes them, or has its own.
 - A split makes one entry for each due date it covers, through the current month. The entry copies the payer and the percentages. Later changes to the split, the type or the members never change an entry already made (open).
 - Ending a split keeps the paid entries and removes the unpaid ones in months that are not settled. The bill goes on as its owner's.
-- A transaction that pays no bill can be split alone. Its entry follows the bank's amount until the month is settled. When the bank says that it is no longer money out, the entry goes, also one with a typed amount, and history keeps the amount.
+- A transaction that pays no bill can be split alone. Its entry follows the bank's amount until the month is settled. When the bank says that it is no longer money out, or that its account is in another currency than US dollars, the entry goes, also one with a typed amount, and history keeps the amount.
 - A card's payment cannot be split, because the purchases on it can. The same money must not be shared twice.
 - Only US dollars can be split. A bill's amount never moves from one currency to another as a number. A bill without an account keeps its currency. When it gets an account in another currency, the amount saved with it is in that currency, and its unpaid due dates take that amount.
 
@@ -114,7 +114,6 @@ Success means the family uses it. When a family member wants a change, the owner
 - **A payment linked again** can count for nobody until a due date opens, when another person's payment has its month or the other person would have paid less. A part payment that moved to another month stays there.
 - **The end of a loan compares totals.** With $10 owed in due dates of $4, $4 and $2, unlinking the second $4 moves the $2 to the second due date. The credit is $6 either way.
 - **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. A record that is one of several within 1% counts twice too. So does a payment typed after the bank's record was linked, when its date is more than 3 days after the record's or more than 7 days before it: a record of Dec 6, and the same payment typed for Dec 10. The same holds for a typed payment that was unlinked from one record, and another record 4 to 7 days off. The person unlinks the payment, then links it with An expected transaction, or deletes the typed one.
-- **A transaction split alone whose account changes currency** keeps its number: $60 stays $60 when the bank now says 65 EUR.
 - **The last day of a short month.** A bill on the 31st that a group member first sees on February 28, and changes to yearly, stays on the 28th.
 - **Paid another way on an account's bill** has no undo.
 

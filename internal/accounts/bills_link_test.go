@@ -1331,15 +1331,39 @@ func TestCorrectedTransactionSplitAlone(t *testing.T) {
 		}
 	})
 	t.Run("in another currency", func(t *testing.T) {
-		f, _, correct := aloneCorrection(t)
-		f.inCurrency("EUR")
-		correct(-6500)
-		if got := f.scalar(amount); got != 6000 {
-			t.Fatalf("the entry in dollars has the number of the euros: %d", got)
+		for _, typed := range []bool{false, true} {
+			f, tx, _ := aloneCorrection(t)
+			if typed {
+				f.exec(`update split_entries set actual_cents = 7000 where bill_due_id is null`)
+			}
+			f.inCurrency("EUR")
+			if n := f.count(`split_entries where deleted_at is null and bill_due_id is null`); n != 0 || f.count(`bill_links where transaction_id = $1`, tx) != 0 {
+				t.Fatalf("%d entries", n)
+			}
+			f.wantNet(2026, 11, 0, 0)
+			h := f.history(f.acct)
+			if last := h[len(h)-1]; last.Action != accounts.ActionUnlink || last.ActorID != nil || rec(t, last.Before, "transactionId") != float64(tx) {
+				t.Fatalf("history = %+v", last)
+			}
+			g, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 50)
+			f.check(err)
+			if last := g.Entries[0]; last.Actor != nil || last.Kind != splits.KindBillDeleted {
+				t.Fatalf("the group's history = %+v", last)
+			}
 		}
-		correct(6500)
+	})
+	t.Run("in another currency, in a settled month", func(t *testing.T) {
+		f, _, _ := aloneCorrection(t)
+		f.moveTo("2026-12-02")
+		f.settleMonth(2026, time.November)
+		f.inCurrency("EUR")
+		if got := f.scalar(amount); got != 6000 {
+			t.Fatalf("the settled entry has %d", got)
+		}
+		_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
+		f.check(err)
 		if n := f.count(`split_entries where deleted_at is null and bill_due_id is null`); n != 0 {
-			t.Fatalf("money in: %d entries, want 0", n)
+			t.Fatalf("the month is open again: %d entries", n)
 		}
 	})
 	t.Run("a typed amount", func(t *testing.T) {

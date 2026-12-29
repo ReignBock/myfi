@@ -408,8 +408,7 @@ func (s *Service) followAlone(ctx context.Context, of followed) error {
 	rows, err := s.db.Query(ctx, `select t.id, t.account_id, e.group_id, e.id
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join split_entries e on e.id = l.entry_id
-		where ($3 or a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and `+corrected+` and e.deleted_at is null
-		  and (a.currency = 'USD' or t.amount_cents >= 0)
+		where ($3 or a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and (`+corrected+` or a.currency <> 'USD') and e.deleted_at is null
 		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
 		order by t.id`, of.args()...)
 	if err != nil {
@@ -439,9 +438,8 @@ func (s *Service) followAlone(ctx context.Context, of followed) error {
 
 // followEntry gives the entry of a transaction split alone the amount that the
 // transaction has now. The percentages stay, and so does an amount that a person typed.
-// A group counts in US dollars, so an amount that is in another currency by now changes
-// nothing.
-// A transaction that is no longer money out is not split any more, and it reports true.
+// A transaction that is no longer money out, or no longer in US dollars, which a group
+// counts in, is not split any more, and it reports true.
 // Its entry goes, also with a typed amount, which the group's history keeps. A new date
 // is the link's alone: the entry stays in its month.
 func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group, entry int64) (bool, error) {
@@ -453,19 +451,19 @@ func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group,
 		return false, err
 	}
 	var amount, was, others int64
-	var automatic, dateOnly bool
-	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic, t.amount_cents = l.snap_amount_cents, x.total, x.others from bill_links l join transactions t on t.id = l.transaction_id
+	var automatic, dateOnly, inDollars bool
+	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic, t.amount_cents = l.snap_amount_cents, a.currency = 'USD', x.total, x.others from bill_links l join transactions t on t.id = l.transaction_id
 		join accounts a on a.id = t.account_id
 		cross join lateral (select -sum(o.snap_amount_cents)::bigint total, count(*) - 1 others from bill_links o where o.entry_id = l.entry_id) x
-		where t.id = $1 and l.entry_id = $2 and `+corrected+`
-		  and (a.currency = 'USD' or t.amount_cents >= 0)`, txID, entry).Scan(&amount, &automatic, &dateOnly, &was, &others)
+		where t.id = $1 and l.entry_id = $2 and (`+corrected+` or a.currency <> 'USD')`, txID, entry).
+		Scan(&amount, &automatic, &dateOnly, &inDollars, &was, &others)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("read a corrected split transaction: %w", err)
 	}
-	unlink := amount >= 0
+	unlink := amount >= 0 || !inDollars
 	if unlink {
 		_, err = tx.Exec(ctx, `delete from bill_links where transaction_id = $1`, txID)
 	} else {
