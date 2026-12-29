@@ -981,7 +981,8 @@ func TestExpectedSidesOfTransfers(t *testing.T) {
 }
 
 // TestTransfersKnowTheirAmounts: each side of a transfer is as it is now, in the currency
-// of its account.
+// of its account. A transfer of two banks whose money no longer goes that way comes apart,
+// with a line by myFi on both accounts, unless it is a payment or a person typed a side.
 func TestTransfersKnowTheirAmounts(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Empty(t)
@@ -991,11 +992,24 @@ func TestTransfersKnowTheirAmounts(t *testing.T) {
 	for _, sql := range []string{
 		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
 		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
-			(1, 1, '', true, 'checking', 'Lisbon', 'EUR'), (2, 1, '', true, 'savings', 'Jar', 'USD')`,
+			(1, 1, '', true, 'checking', 'Lisbon', 'EUR'), (2, 1, '', true, 'savings', 'Jar', 'USD'), (3, 1, '', true, 'loan', 'Car loan', 'USD')`,
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
 			(10, 1, '2026-09-01', -5000, 'To the jar', 'manual'), (11, 1, '2026-09-02', 700, 'From the jar', 'manual'), (12, 1, '2026-09-03', -900, 'Shop', 'manual'),
 			(20, 2, '2026-09-01', 5400, 'From Lisbon', 'manual'), (21, 2, '2026-09-02', -750, 'To Lisbon', 'manual')`,
 		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (10, 20, 1, false), (21, 11, 1, true)`,
+		// Two banks: as linked, money out that came back, money in that is gone, the same
+		// as a payment, and one with a typed side.
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source, simplefin_id) values
+			(30, 2, '2026-09-05', -100, 'Out', 'synced', 'a'), (31, 3, '2026-09-05', 100, 'In', 'synced', 'a'),
+			(32, 2, '2026-09-06', 200, 'Out', 'synced', 'b'), (33, 3, '2026-09-06', 200, 'In', 'synced', 'b'),
+			(34, 2, '2026-09-07', -300, 'Out', 'synced', 'c'), (35, 3, '2026-09-07', 0, 'In', 'synced', 'c'),
+			(36, 2, '2026-09-08', -400, 'Out', 'synced', 'd'), (37, 3, '2026-09-08', -400, 'In', 'synced', 'd'),
+			(38, 2, '2026-09-09', 500, 'Out', 'synced', 'e')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values (39, 3, '2026-09-09', 500, 'In', 'manual')`,
+		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values
+			(30, 31, 1, false), (32, 33, 1, true), (34, 35, 1, false), (36, 37, 1, false), (38, 39, 1, false)`,
+		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, counted_cents, counted_currency, snap_description, snap_account_name)
+			values (36, 3, 1, false, '2026-09-08', -400, 400, 'USD', 'Out', 'Jar')`,
 	} {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -1009,8 +1023,15 @@ func TestTransfersKnowTheirAmounts(t *testing.T) {
 		order by out_transaction_id) from transfer_pairs`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if want := "10 -5000 EUR 20 5400 USD f, 21 -750 USD 11 700 EUR t"; got != want {
+	if want := "10 -5000 EUR 20 5400 USD f, 21 -750 USD 11 700 EUR t, 30 -100 USD 31 100 USD f, 36 -400 USD 37 -400 USD f, 38 500 USD 39 500 USD f"; got != want {
 		t.Errorf("transfers = %q, want %q", got, want)
+	}
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', account_id, action, actor_id is null, before->>'kind', before->>'transactionId',
+		before->>'inTransactionId', before->>'automatic'), ', ' order by before->>'transactionId', account_id) from account_history`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "2 unlink t transfer 32 33 true, 3 unlink t transfer 32 33 true, 2 unlink t transfer 34 35 false, 3 unlink t transfer 34 35 false"; got != want {
+		t.Errorf("history = %q, want %q", got, want)
 	}
 }
 
