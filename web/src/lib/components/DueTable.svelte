@@ -164,7 +164,7 @@
 		<tbody>
 			{#each due as d (dueKey(d))}
 				{const note = $derived(dueNote(d, currency))}
-				{const status = $derived(dueStatus(d))}
+				{const status = $derived(dueStatus(d, currency))}
 				<tr id="due-{dueKey(d)}">
 					<td class="desc">
 						<a

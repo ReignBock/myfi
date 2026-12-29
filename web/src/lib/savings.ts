@@ -120,7 +120,7 @@ type Bar = {
  * One bar per month, scaled so the largest month is 100. A month without
  * interest, pending or still to come, has a height of 0.
  */
-export function interestBars(months: InterestMonth[], currency = 'USD'): Bar[] {
+export function interestBars(months: InterestMonth[], currency: string): Bar[] {
 	const max = months.reduce((m, x) => Math.max(m, x.amountCents), 0);
 	return months.map((m) => ({
 		label: monthShort(`2000-${String(m.month).padStart(2, '0')}`),
@@ -136,7 +136,7 @@ export function interestBars(months: InterestMonth[], currency = 'USD'): Bar[] {
  * interest: "INTEREST PAID" on Nov 30, $62.10." The latest matching payment
  * gives the date and amount; before one comes, the pick's description alone.
  */
-export function pickText(p: InterestPick, currency = 'USD'): string {
+export function pickText(p: InterestPick, currency: string): string {
 	const start = 'myFi counts transactions like this one as interest:';
 	if (!p.latest) return `${start} "${p.description}".`;
 	const l = p.latest;

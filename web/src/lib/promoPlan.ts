@@ -117,7 +117,7 @@ function amountRow(
  * estimate carries its tag. Without payoff days there is no payoff amount:
  * the warning names what is owed today. currency is the account's.
  */
-export function planRows(p: PromoPlan, today: string, currency = 'USD'): PlanRow[] {
+export function planRows(p: PromoPlan, today: string, currency: string): PlanRow[] {
 	const by =
 		p.payoffOn != null
 			? `${formatDate(p.payoffOn)}, ${p.payoffDays} days before the end`
@@ -176,7 +176,7 @@ export function dueWhen(
  * bought and for how much, the payment each due date, and the rate after
  * it ends. currency is the card's.
  */
-export function promotionRows(p: Promotion, currency = 'USD'): PlanRow[] {
+export function promotionRows(p: Promotion, currency: string): PlanRow[] {
 	const bought = formatDate(p.purchaseOn);
 	return [
 		{

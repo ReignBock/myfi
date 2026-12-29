@@ -393,7 +393,7 @@ export function dueNote(
 		handled: boolean;
 		onFinanceDay?: boolean;
 	},
-	currency = 'USD'
+	currency: string
 ): string {
 	const parts: string[] = [];
 	if (d.onFinanceDay) parts.push('Paid in full every finance day');
@@ -533,7 +533,7 @@ export function payoffEntry(a: {
 }
 
 /** A predicted balance as people read it: negative when owed. */
-export function predictionLabel(p: { balanceCents: number }, currency = 'USD'): string {
+export function predictionLabel(p: { balanceCents: number }, currency: string): string {
 	return formatMoney(p.balanceCents, currency);
 }
 
@@ -776,8 +776,8 @@ function row(label: string, value: string | null | undefined): DetailRow {
 export function detailGroups(
 	kind: Kind,
 	d: Details,
-	nameOf: (id: number) => string | undefined = () => undefined,
-	currency = 'USD'
+	currency: string,
+	nameOf: (id: number) => string | undefined = () => undefined
 ): DetailGroup[] {
 	const payment: DetailRow[] = [{ label: 'Due', value: `${ordinal(d.dueDay)} of each month` }];
 	if (d.minPaymentCents != null)

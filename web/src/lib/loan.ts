@@ -45,7 +45,7 @@ function parts(s: Split): [SplitKey, number][] {
  * cents and sum to 100. A part of 0 is left out, so a loan without escrow
  * shows no escrow, and a missed payment has no segments.
  */
-export function splitSegments(s: Split, currency = 'USD'): Segment[] {
+export function splitSegments(s: Split, currency: string): Segment[] {
 	const shown = parts(s).filter(([, c]) => c > 0);
 	const total = shown.reduce((sum, [, c]) => sum + c, 0);
 	let x = 0;
@@ -58,7 +58,7 @@ export function splitSegments(s: Split, currency = 'USD'): Segment[] {
 }
 
 /** The split in one line: "Principal $300.25, interest $1,239.04, escrow $600.71". */
-export function splitText(s: Split, currency = 'USD'): string {
+export function splitText(s: Split, currency: string): string {
 	const shown = parts(s).filter(([, c]) => c > 0);
 	if (shown.length === 0) return 'No payment';
 	const text = shown
@@ -176,8 +176,8 @@ type Column = {
  */
 export function scheduleColumns(
 	payments: LoanPayment[],
-	height = 100,
-	currency = 'USD'
+	currency: string,
+	height = 100
 ): { columns: Column[]; todayIndex: number } {
 	const total = (p: LoanPayment) => p.principalCents + p.interestCents + p.escrowCents;
 	const max = payments.reduce((m, p) => Math.max(m, total(p)), 0);

@@ -53,6 +53,19 @@ test('an account in another currency shows no dollars', async ({ page }, info) =
 		amountCents: 20000,
 		description: 'Loan payment'
 	});
+	// Part of the payment due is paid.
+	const checking = await add('Lisbon checking', 'checking', 100000);
+	const part = await ok<{ id: number }>(
+		await send('post', `/accounts/${checking.id}/entries`, {
+			postedOn: today,
+			amountCents: -5000,
+			description: 'Part of the payment'
+		})
+	);
+	await send('post', `/transactions/${part.id}/links`, {
+		kind: 'payment',
+		targetAccountId: loan.id
+	});
 	const card = await add('Lisbon card', 'card', -130000);
 	await send('put', `/accounts/${card.id}/details`, {
 		dueDay,
@@ -109,6 +122,7 @@ test('an account in another currency shows no dollars', async ({ page }, info) =
 
 	await page.goto(`/accounts/${loan.id}?tab=due`);
 	await expect(main.getByRole('cell', { name: '200 EUR' }).first()).toBeVisible();
+	await expect(main.getByRole('cell', { name: /50 EUR paid/ })).toBeVisible();
 	await inEuros(main);
 	await page.goto(`/accounts/${loan.id}?tab=schedule`);
 	await expect(main.getByRole('table', { name: 'Every payment of the loan' })).toBeVisible();

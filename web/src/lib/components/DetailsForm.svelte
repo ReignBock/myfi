@@ -102,7 +102,7 @@
 	}
 
 	const nameOf = (id: number) => accounts?.find((a) => a.id === id)?.shownName;
-	const groups = $derived(details ? detailGroups(kind, details, nameOf, currency) : []);
+	const groups = $derived(details ? detailGroups(kind, details, currency, nameOf) : []);
 
 	// The choices, plus the saved account when it is not one of them, so an
 	// unchanged form saves it unchanged.

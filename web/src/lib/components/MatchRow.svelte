@@ -34,7 +34,7 @@
 		name,
 		charge,
 		match,
-		currency = 'USD',
+		currency,
 		href,
 		place,
 		editable,
@@ -45,8 +45,8 @@
 		/** The matched transaction's own description, from the bank. */
 		charge: string;
 		match: ExpectedMatch;
-		/** What the transaction's account is in. The finance day has US dollars only. */
-		currency?: string;
+		/** What the transaction's account is in. */
+		currency: string;
 		/** The bill it pays, for someone who can open it. */
 		href?: string;
 		place: MatchPlace;

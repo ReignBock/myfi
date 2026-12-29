@@ -560,6 +560,7 @@
 									MatchRow, with none of another one's state. -->
 								{#key t.id}
 									<MatchRow
+										currency="USD"
 										transactionId={t.id}
 										name={item.name}
 										charge={t.description}

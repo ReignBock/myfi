@@ -68,7 +68,7 @@ const details = {
 
 describe('loanFigures', () => {
 	it('gives owed, next payment, rate, payoff and interest, with one note each', () => {
-		const f = loanFigures(carLoan(), details);
+		const f = loanFigures(carLoan(), details, 'USD');
 		expect(f.map((x) => x.label)).toEqual(['Owed', 'Next payment', 'Rate', 'Paid off', 'Interest']);
 		expect(f.map((x) => x.value)).toEqual([
 			'$12,240.40',
@@ -97,18 +97,18 @@ describe('loanFigures', () => {
 	});
 
 	it('tags a predicted balance', () => {
-		const f = loanFigures({ ...carLoan(), balancePredicted: true }, details);
+		const f = loanFigures({ ...carLoan(), balancePredicted: true }, details, 'USD');
 		expect(f[0]?.tag).toBe('Estimate');
 	});
 
 	it('shows a stated end without a tag', () => {
-		const f = loanFigures({ ...carLoan(), endOnEstimated: false }, details);
+		const f = loanFigures({ ...carLoan(), endOnEstimated: false }, details, 'USD');
 		expect(f[3]?.tag).toBeUndefined();
 	});
 
 	it('says Never for a loan its payment never pays off', () => {
 		const loan = { ...carLoan(), neverPaid: true, endOn: undefined, payments: [] };
-		const f = loanFigures(loan, details);
+		const f = loanFigures(loan, details, 'USD');
 		expect(f[3]).toEqual({ label: 'Paid off', value: 'Never', note: 'at this payment' });
 	});
 });

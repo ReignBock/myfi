@@ -28,7 +28,10 @@ const payment = (on: string, p: number, i: number, e: number, more = {}) => ({
 
 describe('splitSegments', () => {
 	it('gives three labeled segments whose widths follow the cents and sum to 100', () => {
-		const s = splitSegments({ principalCents: 30025, interestCents: 123904, escrowCents: 60071 });
+		const s = splitSegments(
+			{ principalCents: 30025, interestCents: 123904, escrowCents: 60071 },
+			'USD'
+		);
 		expect(s.map((x) => x.key)).toEqual(['principal', 'interest', 'escrow']);
 		expect(s.map((x) => x.label)).toEqual([
 			'Principal $300.25',
@@ -46,22 +49,26 @@ describe('splitSegments', () => {
 	});
 
 	it('leaves escrow out when it is 0', () => {
-		const s = splitSegments({ principalCents: 9000, interestCents: 1000, escrowCents: 0 });
+		const s = splitSegments({ principalCents: 9000, interestCents: 1000, escrowCents: 0 }, 'USD');
 		expect(s.map((x) => x.key)).toEqual(['principal', 'interest']);
 		expect(s.map((x) => x.width)).toEqual([90, 10]);
 	});
 
 	it('is empty for a missed payment', () => {
-		expect(splitSegments({ principalCents: 0, interestCents: 0, escrowCents: 0 })).toEqual([]);
+		expect(splitSegments({ principalCents: 0, interestCents: 0, escrowCents: 0 }, 'USD')).toEqual(
+			[]
+		);
 	});
 });
 
 describe('splitText', () => {
 	it('reads the split in one line for a screen reader', () => {
-		expect(splitText({ principalCents: 30025, interestCents: 123904, escrowCents: 60071 })).toBe(
-			'Principal $300.25, interest $1,239.04, escrow $600.71'
+		expect(
+			splitText({ principalCents: 30025, interestCents: 123904, escrowCents: 60071 }, 'USD')
+		).toBe('Principal $300.25, interest $1,239.04, escrow $600.71');
+		expect(splitText({ principalCents: 0, interestCents: 0, escrowCents: 0 }, 'USD')).toBe(
+			'No payment'
 		);
-		expect(splitText({ principalCents: 0, interestCents: 0, escrowCents: 0 })).toBe('No payment');
 		const s = { principalCents: 30025, interestCents: 123904, escrowCents: 0 };
 		expect(splitText(s, 'EUR')).toBe('Principal 300.25 EUR, interest 1,239.04 EUR');
 		expect(splitSegments(s, 'EUR').map((x) => x.label)).toEqual([
@@ -189,14 +196,14 @@ describe('scheduleColumns', () => {
 	];
 
 	it('marks estimated and future columns and where today falls', () => {
-		const s = scheduleColumns(payments);
+		const s = scheduleColumns(payments, 'USD');
 		expect(s.columns.map((c) => c.estimated)).toEqual([true, false, false, true, true]);
 		expect(s.columns.map((c) => c.future)).toEqual([false, false, false, true, true]);
 		expect(s.todayIndex).toBe(3);
 	});
 
 	it('stacks principal at the bottom, then interest, then escrow, against the tallest column', () => {
-		const s = scheduleColumns(payments, 100);
+		const s = scheduleColumns(payments, 'USD', 100);
 		const first = s.columns[0]!;
 		// The tallest columns pay $150.00; each is the full height.
 		expect(first.rects.map((r) => r.key)).toEqual(['principal', 'interest', 'escrow']);
@@ -213,7 +220,7 @@ describe('scheduleColumns', () => {
 	});
 
 	it('reads each column as its date and split, marking estimates', () => {
-		const s = scheduleColumns(payments);
+		const s = scheduleColumns(payments, 'USD');
 		expect(s.columns[0]!.text).toBe(
 			'Sep 10, 2026 (estimate): principal $88.00, interest $12.00, escrow $50.00'
 		);
@@ -221,14 +228,14 @@ describe('scheduleColumns', () => {
 			'Oct 10, 2026: principal $88.88, interest $11.12, escrow $50.00'
 		);
 		expect(s.columns[2]!.text).toBe('Nov 10, 2026: no payment');
-		expect(scheduleColumns(payments, 100, 'EUR').columns[1]!.text).toBe(
+		expect(scheduleColumns(payments, 'EUR').columns[1]!.text).toBe(
 			'Oct 10, 2026: principal 88.88 EUR, interest 11.12 EUR, escrow 50.00 EUR'
 		);
 	});
 
 	it('puts today after the last column when nothing is in the future', () => {
-		expect(scheduleColumns(payments.slice(0, 2)).todayIndex).toBe(2);
-		expect(scheduleColumns([]).columns).toEqual([]);
+		expect(scheduleColumns(payments.slice(0, 2), 'USD').todayIndex).toBe(2);
+		expect(scheduleColumns([], 'USD').columns).toEqual([]);
 	});
 });
 

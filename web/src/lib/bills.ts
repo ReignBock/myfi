@@ -169,7 +169,7 @@ export const statusWords: Record<BillStatus, string> = {
 };
 
 /** A due date's status, with what was paid of it: "Overdue, $50 paid". */
-export function statusText(status: BillStatus, paidCents: number, currency = 'USD'): string {
+export function statusText(status: BillStatus, paidCents: number, currency: string): string {
 	const word = statusWords[status];
 	return paidCents > 0 ? `${word}, ${formatMoney(paidCents, currency)} paid` : word;
 }

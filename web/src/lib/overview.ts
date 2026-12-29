@@ -202,11 +202,15 @@ export type StatusWord = 'Covered' | 'Overdue' | 'Part paid' | 'Not paid yet';
 
 /**
  * Where an amount due stands: its tag's word, the text the tag shows when it
- * is not the word ("$50 paid"), and what is paid of an overdue one.
+ * is not the word ("$50 paid"), and what is paid of an overdue one. currency is
+ * the account's.
  */
-export function dueStatus(d: Due): { word: StatusWord; text?: string; paid?: string } {
+export function dueStatus(
+	d: Due,
+	currency: string
+): { word: StatusWord; text?: string; paid?: string } {
 	if (d.covered) return { word: 'Covered' };
-	const paid = d.paidCents > 0 ? `${formatCents(d.paidCents)} paid` : undefined;
+	const paid = d.paidCents > 0 ? `${formatMoney(d.paidCents, currency)} paid` : undefined;
 	if (d.overdue) return paid ? { word: 'Overdue', paid } : { word: 'Overdue' };
 	return paid ? { word: 'Part paid', text: paid } : { word: 'Not paid yet' };
 }

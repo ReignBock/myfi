@@ -177,19 +177,28 @@ describe('cashAccounts', () => {
 describe('dueStatus', () => {
 	it('says covered, overdue, or how much is paid', () => {
 		const on = { dueOn: '2026-12-18' };
-		expect(dueStatus(due({ ...on, covered: true, paidCents: 128410 }))).toEqual({
+		expect(dueStatus(due({ ...on, covered: true, paidCents: 128410 }), 'USD')).toEqual({
 			word: 'Covered'
 		});
-		expect(dueStatus(due({ ...on, overdue: true }))).toEqual({ word: 'Overdue' });
-		expect(dueStatus(due({ ...on, overdue: true, paidCents: 10000 }))).toEqual({
+		expect(dueStatus(due({ ...on, overdue: true }), 'USD')).toEqual({ word: 'Overdue' });
+		expect(dueStatus(due({ ...on, overdue: true, paidCents: 10000 }), 'USD')).toEqual({
 			word: 'Overdue',
 			paid: '$100 paid'
 		});
-		expect(dueStatus(due({ ...on, paidCents: 50000 }))).toEqual({
+		expect(dueStatus(due({ ...on, paidCents: 50000 }), 'USD')).toEqual({
 			word: 'Part paid',
 			text: '$500 paid'
 		});
-		expect(dueStatus(due(on))).toEqual({ word: 'Not paid yet' });
+		expect(dueStatus(due(on), 'USD')).toEqual({ word: 'Not paid yet' });
+	});
+
+	it("names the account's currency", () => {
+		const part = { dueOn: '2026-12-18', paidCents: 5000 };
+		expect(dueStatus(due(part), 'EUR')).toEqual({ word: 'Part paid', text: '50 EUR paid' });
+		expect(dueStatus(due({ ...part, overdue: true }), 'EUR')).toEqual({
+			word: 'Overdue',
+			paid: '50 EUR paid'
+		});
 	});
 });
 

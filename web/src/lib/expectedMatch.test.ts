@@ -41,31 +41,35 @@ describe('exactDollars', () => {
 
 describe('differenceText', () => {
 	it('says how much more a charge was than expected', () => {
-		expect(differenceText(m(-128400, -120000))).toBe('$84.00 more than expected');
+		expect(differenceText(m(-128400, -120000), 'USD')).toBe('$84.00 more than expected');
 	});
 
 	it('says how much less a charge was', () => {
-		expect(differenceText(m(-10800, -12000))).toBe('$12.00 less than expected');
+		expect(differenceText(m(-10800, -12000), 'USD')).toBe('$12.00 less than expected');
 	});
 
 	it('says paid as expected within 1%', () => {
-		expect(differenceText(m(-12043, -12000, { state: 'paid' }))).toBe('Paid as expected');
+		expect(differenceText(m(-12043, -12000, { state: 'paid' }), 'USD')).toBe('Paid as expected');
 	});
 
 	it('reads money in by its size too', () => {
-		expect(differenceText(m(5500, 5000, { state: 'done' }))).toBe('$5.00 more than expected');
-		expect(differenceText(m(4500, 5000, { state: 'done' }))).toBe('$5.00 less than expected');
+		expect(differenceText(m(5500, 5000, { state: 'done' }), 'USD')).toBe(
+			'$5.00 more than expected'
+		);
+		expect(differenceText(m(4500, 5000, { state: 'done' }), 'USD')).toBe(
+			'$5.00 less than expected'
+		);
 	});
 
 	it('says as expected when nothing differs', () => {
-		expect(differenceText(m(-5000, -5000, { state: 'done' }))).toBe('Paid as expected');
-		expect(differenceText(m(5000, 5000, { state: 'done' }))).toBe('Received as expected');
+		expect(differenceText(m(-5000, -5000, { state: 'done' }), 'USD')).toBe('Paid as expected');
+		expect(differenceText(m(5000, 5000, { state: 'done' }), 'USD')).toBe('Received as expected');
 	});
 });
 
 describe('matchFigures', () => {
 	it('lists expected, paid, and the difference', () => {
-		expect(matchFigures(m(-128400, -120000))).toEqual([
+		expect(matchFigures(m(-128400, -120000), 'USD')).toEqual([
 			{ term: 'Expected', value: '$1,200.00' },
 			{ term: 'Paid', value: '$1,284.00' },
 			{ term: 'Difference', value: '$84.00 more than expected' }
@@ -84,7 +88,7 @@ describe('matchFigures', () => {
 	});
 
 	it('says received for money in', () => {
-		expect(matchFigures(m(5500, 5000, { state: 'done' }))[1]).toEqual({
+		expect(matchFigures(m(5500, 5000, { state: 'done' }), 'USD')[1]).toEqual({
 			term: 'Received',
 			value: '$55.00'
 		});
@@ -115,8 +119,8 @@ describe('the amount answer', () => {
 		const x = m(-128400, -120000, { amountOffer: true });
 		expect(offerLead(x)).toBe("Next year's Car insurance");
 		expect(offerLead(m(-12150, -12000, { repeat: 'monthly' }))).toBe("Next month's Car insurance");
-		expect(expectLabel(x)).toBe('Expect $1,284.00');
-		expect(keepLabel(x)).toBe('Keep $1,200.00');
+		expect(expectLabel(x, 'USD')).toBe('Expect $1,284.00');
+		expect(keepLabel(x, 'USD')).toBe('Keep $1,200.00');
 	});
 });
 

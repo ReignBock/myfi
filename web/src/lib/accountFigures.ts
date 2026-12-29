@@ -52,7 +52,7 @@ function plural(n: number, one: string, many: string): string {
  * A loan's figures: Owed, Next payment, Rate, Paid off and Interest to come.
  * A balance owed is negative; Owed shows it as a positive amount.
  */
-export function loanFigures(loan: Loan, details: Details, currency = 'USD'): FigureData[] {
+export function loanFigures(loan: Loan, details: Details, currency: string): FigureData[] {
 	const coming = loan.payments.filter((p) => p.future);
 	const next = coming[0];
 	const owed: FigureData = { label: 'Owed', value: money(-loan.balanceCents, currency) };

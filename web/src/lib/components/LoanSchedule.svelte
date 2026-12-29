@@ -27,7 +27,7 @@
 
 	const uid = $props.id();
 	const height = 100;
-	const chart = $derived(scheduleColumns(payments, height, currency));
+	const chart = $derived(scheduleColumns(payments, currency, height));
 	const n = $derived(chart.columns.length);
 	// Columns of a short loan get a gap; hundreds of columns touch.
 	const gap = $derived(n > 60 ? 0 : 0.2);

@@ -275,7 +275,7 @@
 									<th scope="colgroup" colspan="3" id="due-group-{i}">{g.title}</th>
 								</tr>
 								{#each g.items as d (dueKey(d))}
-									{const status = $derived(dueStatus(d))}
+									{const status = $derived(dueStatus(d, 'USD'))}
 									<tr>
 										<td class="desc">
 											<a

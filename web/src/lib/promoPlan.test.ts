@@ -147,7 +147,7 @@ const plan = {
 
 describe('planRows', () => {
 	it('lists the end date, days left, payoff date, payoff amount, remaining and back-interest', () => {
-		expect(planRows(plan, '2027-10-15')).toEqual([
+		expect(planRows(plan, '2027-10-15', 'USD')).toEqual([
 			{ label: 'Ends', value: 'Jan 15, 2028' },
 			{ label: 'Days left', value: '92 days' },
 			{ label: 'Pay off by', value: 'Nov 1, 2027, 75 days before the end' },
@@ -168,7 +168,8 @@ describe('planRows', () => {
 	it('marks a predicted remaining balance', () => {
 		const rows = planRows(
 			{ ...plan, remainingPredicted: true, payoffPredicted: false },
-			'2027-10-15'
+			'2027-10-15',
+			'USD'
 		);
 		expect(rows[3]).toEqual({ label: 'Payoff amount', value: '$1,300.00' });
 		expect(rows[4]).toEqual({ label: 'Owed today', value: '$1,500.00', tag: 'Estimate' });
@@ -176,21 +177,25 @@ describe('planRows', () => {
 	});
 
 	it('pays off by the end date without payoff days', () => {
-		const rows = planRows({ ...plan, payoffOn: undefined, payoffDays: undefined }, '2027-10-15');
+		const rows = planRows(
+			{ ...plan, payoffOn: undefined, payoffDays: undefined },
+			'2027-10-15',
+			'USD'
+		);
 		expect(rows[2]).toEqual({ label: 'Pay off by', value: 'Jan 15, 2028, the end date' });
 	});
 
 	it('names no payoff amount without payoff days', () => {
 		const none = { ...plan, payoffOn: undefined, payoffDays: undefined, needsPayoff: false };
-		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15')[3]).toEqual({
+		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15', 'USD')[3]).toEqual({
 			label: 'Payoff amount',
 			value: 'No payoff date set'
 		});
-		expect(planRows(none, '2027-10-15')[3]).toEqual({
+		expect(planRows(none, '2027-10-15', 'USD')[3]).toEqual({
 			label: 'Payoff amount',
 			value: 'No payoff date set'
 		});
-		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15')[4]).toEqual({
+		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15', 'USD')[4]).toEqual({
 			label: 'Owed today',
 			value: '$1,500.00'
 		});
@@ -198,21 +203,28 @@ describe('planRows', () => {
 
 	it('shows a paid payoff', () => {
 		const paid = { ...plan, payoffPaid: true, payoffCents: 0, needsPayoff: false };
-		expect(planRows(paid, '2027-10-15')[3]).toEqual({ label: 'Payoff amount', value: 'Paid' });
+		expect(planRows(paid, '2027-10-15', 'USD')[3]).toEqual({
+			label: 'Payoff amount',
+			value: 'Paid'
+		});
 	});
 
 	it('says when the payments clear it, when it ended, and what is unknown', () => {
-		const cleared = planRows({ ...plan, payoffCents: 0, needsPayoff: false }, '2028-01-14');
+		const cleared = planRows({ ...plan, payoffCents: 0, needsPayoff: false }, '2028-01-14', 'USD');
 		expect(cleared[1]).toEqual({ label: 'Days left', value: '1 day' });
 		expect(cleared[3]).toEqual({ label: 'Payoff amount', value: 'None: the payments clear it' });
 		const nothing = planRows(
 			{ ...plan, payoffCents: 0, remainingCents: 0, needsPayoff: false },
-			'2027-11-10'
+			'2027-11-10',
+			'USD'
 		);
 		expect(nothing[3]).toEqual({ label: 'Payoff amount', value: 'None: nothing is owed' });
 
-		expect(planRows(plan, '2028-01-15')[1]).toEqual({ label: 'Days left', value: 'Ends today' });
-		expect(planRows({ ...plan, ended: true }, '2028-01-16')[1]).toEqual({
+		expect(planRows(plan, '2028-01-15', 'USD')[1]).toEqual({
+			label: 'Days left',
+			value: 'Ends today'
+		});
+		expect(planRows({ ...plan, ended: true }, '2028-01-16', 'USD')[1]).toEqual({
 			label: 'Days left',
 			value: 'Ended'
 		});
@@ -225,7 +237,8 @@ describe('planRows', () => {
 				remainingCents: 0,
 				backInterestCents: undefined
 			},
-			'2027-10-15'
+			'2027-10-15',
+			'USD'
 		);
 		expect(unknown[3]).toEqual({ label: 'Payoff amount', value: 'Unknown' });
 		expect(unknown[4]).toEqual({ label: 'Owed today', value: 'Unknown' });
@@ -320,12 +333,12 @@ describe('promotion payoff settings', () => {
 	});
 
 	it("reads a promotion's purchase, payment and later rate as rows", () => {
-		expect(promotionRows(saved)).toEqual([
+		expect(promotionRows(saved, 'USD')).toEqual([
 			{ label: 'Bought', value: 'Jan 15, 2025 for $3,000' },
 			{ label: 'Payment', value: '$50 each due date' },
 			{ label: 'Rate after', value: '26.99%' }
 		]);
-		expect(promotionRows({ ...saved, purchaseCents: undefined })[0]).toEqual({
+		expect(promotionRows({ ...saved, purchaseCents: undefined }, 'USD')[0]).toEqual({
 			label: 'Bought',
 			value: 'Jan 15, 2025'
 		});
