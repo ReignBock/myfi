@@ -12,7 +12,7 @@ Link a transaction to the bill it pays, or to a card, loan, or 0% promotion as a
 
 A linked transaction shows a tag for what it is linked to: Bill, Split, Payment, Transfer, Pay, or Planned for one linked to an expected transaction. Open it to see Linked to and the name.
 
-Money in can only be linked as A transfer.
+Money in can be linked as A transfer. It can also be An expected transaction, when a transaction you added manually waits for it.
 
 Pending and expected transactions cannot be linked. Link a transaction after it posts.
 
@@ -44,7 +44,7 @@ Between two currencies, myFi unlinks the two when the bank later changes its sid
 
 ## Unlink
 
-Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink next to the link. The transaction goes back to Suggestions, and myFi does not link it automatically again.
+Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap the due date, then Unlink or Undo link next to the transaction. The transaction goes back to Suggestions, and myFi does not link it automatically again.
 
 Unlinking a transaction that was split on its own deletes that split. myFi asks first when the split has a comment or its own percentages.
 

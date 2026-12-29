@@ -31,7 +31,7 @@ const (
 	reasonNoEntry      = "This due date is not split yet, so its split cannot change."
 	reasonLinkedPayer  = "The account that pays this bill decides who paid."
 
-	// ReasonOneOwner is why a shared bill takes no payment of a second person.
+	// ReasonOneOwner is why a split bill takes no payment of a second person.
 	ReasonOneOwner = "All of a bill's transactions must come from one person's accounts."
 	// ReasonAccountBill is why the payment of an account changes only with it.
 	ReasonAccountBill = "This bill follows its account. Change the account instead."

@@ -45,7 +45,7 @@ func optDollarsArg(name, s string) (*money.Cents, error) {
 // signedRange is the refusal for a signed amount written right but too large.
 const signedRange = "Enter an amount from -999,999,999.99 to 999,999,999.99."
 
-// dollarsForm is the form money.ParseDollars reads (plan Task 5), without
+// dollarsForm is the form money.ParseDollars reads, without
 // its range check.
 var dollarsForm = regexp.MustCompile(`^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$`)
 

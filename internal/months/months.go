@@ -1,4 +1,4 @@
-// Package months holds the month type and the date rules for shared bills.
+// Package months holds the month type and the date rules for bills.
 //
 // A date is a time.Time at 00:00 UTC that stands for a calendar date. It has
 // no time zone meaning. Today converts a moment into the install's time zone
@@ -98,7 +98,7 @@ func DueDate(m Month, dayOfMonth int) time.Time {
 	return time.Date(m.Year, m.Month, day, 0, 0, 0, 0, time.UTC)
 }
 
-// Overdue reports whether an expected bill with no actual bill is past due.
+// Overdue reports whether a bill with no actual amount is past due.
 func Overdue(due, today time.Time, hasActual bool) bool {
 	return !hasActual && today.After(due)
 }

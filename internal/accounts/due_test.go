@@ -66,7 +66,7 @@ func (f *dueFixture) balance(acct int64, on string, cents money.Cents) {
 	f.exec(`insert into account_balances (account_id, day, balance_cents) values ($1, $2, $3)`, acct, day(on), int64(cents))
 }
 
-// payment stores a payment link to target, as Task 10 will. amount keeps the
+// payment stores a payment link to target. amount keeps the
 // source sign: a payment out of checking is negative.
 func (f *dueFixture) payment(target int64, by money.PersonID, on string, amount money.Cents) {
 	f.t.Helper()
@@ -755,7 +755,7 @@ func TestLookAheadSubtractsPayoffOnce(t *testing.T) {
 }
 
 // An installment linked before its due date is already in the balance, so
-// the payoff does not take it off again (review of Task 2, Critical 1).
+// the payoff does not take it off again.
 func TestPayoffCountsAnEarlyInstallmentOnce(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-01")
@@ -802,7 +802,7 @@ func TestPayoffItemCountsAnEarlyInstallmentOnce(t *testing.T) {
 }
 
 // A payoff date before a card's next due date does not push that due date
-// out of the list (review of Task 2, Important 1).
+// out of the list.
 func TestPayoffKeepsTheNextDueDate(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")

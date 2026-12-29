@@ -402,7 +402,7 @@
 				<p class="notice" role="status">Something changed. Check the new amounts.</p>
 			{/if}
 			<Settlement {view} group={group.name} {people} {moveTo} onsettle={settle} />
-			<Section title="Shared bills" id="bills-title">
+			<Section title="Split bills" id="bills-title">
 				{#if view.bills.length === 0}
 					<p class="muted">No bills in {monthName(view.month)}.</p>
 				{:else}

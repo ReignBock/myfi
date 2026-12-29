@@ -14,7 +14,7 @@
 		<li>Open the bill and tap Split this bill.</li>
 		<li>Choose the Bill type, and who it is Paid by.</li>
 		<li>In First due date to split, choose where the split starts.</li>
-		<li>To use other percentages than the bill type's, check Change split for this bill.</li>
+		<li>To use other percentages than the bill type's, check Edit split for this bill.</li>
 		<li>Tap Save.</li>
 	</ol>
 	<p>
@@ -23,7 +23,7 @@
 	</p>
 	<p>
 		To change the split of the due dates to come, tap Edit under Split. To change one due date, tap
-		it under Payments, then Edit or Change split.
+		it under Payments, then Edit or Edit split.
 	</p>
 
 	<h2>End a split</h2>

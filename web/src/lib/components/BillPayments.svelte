@@ -443,7 +443,7 @@
 												disabled={busy !== null}
 												onclick={() => edit(d)}
 											>
-												{d.can.change ? 'Edit' : 'Change split'}
+												{d.can.change ? 'Edit' : 'Edit split'}
 											</Button>
 										</span>
 									{/if}

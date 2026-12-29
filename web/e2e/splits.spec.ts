@@ -94,7 +94,7 @@ test('settle moves overdue bills and locks the month', async ({ page, browser },
 	const jordan = page.request;
 	const thisMonth = s.today.slice(0, 7);
 	const last = monthBefore(s.today);
-	// A paid bill and a monthly bill in last month: last month's expected bill is
+	// A paid bill and a monthly bill in last month: last month's unpaid bill is
 	// dated the 1st of last month, so it is overdue on every day.
 	await addBill(jordan, s, 'Groceries', s.jordanId, 10000, `${last}-15`);
 	await addMonthlyBill(jordan, s, 'Water', s.caseyId, 4000, last);

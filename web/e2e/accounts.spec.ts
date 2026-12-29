@@ -1264,8 +1264,8 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
 	await page.getByRole('button', { name: 'Remove account' }).click();
-	const dialog = page.getByRole('dialog').filter({ hasText: 'linked to shared bills' });
-	await expect(dialog.getByText(/linked to shared bills stay on their bills/)).toBeVisible();
+	const dialog = page.getByRole('dialog').filter({ hasText: 'linked to split bills' });
+	await expect(dialog.getByText(/linked to split bills stay on their bills/)).toBeVisible();
 	await dialog.getByRole('button', { name: 'Remove' }).click();
 	await page.waitForURL((u) => u.pathname === '/overview');
 	await expect(

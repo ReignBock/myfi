@@ -18,7 +18,7 @@ myFi is a self-hosted finance app for one family. It replaces a spreadsheet and 
 - What has to be paid before the next time I sit down to do the finances?
 - Where do the balances go if we keep to our Spending Budget?
 - What do we pay, when, and is it paid?
-- Who owes whom for shared bills?
+- Who owes whom for split bills?
 
 Success means the family uses it. When a family member wants a change, the owner builds it. Nobody gets told "that's how it works." Code quality serves that: small changes must be quick and safe to ship.
 
@@ -59,7 +59,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 **Two kinds of bill**
 
-- A person enters a bill: a name, an amount, a first due date, a Repeat (Never, Monthly or Yearly) and an account it is paid from. That account can be a card, or left empty. The panel's default paying account pays then.
+- A person enters a bill: a name, an amount, a first due date, a Repeat (Never, Monthly or Yearly) and an account it is paid from. That account can be a card, or left empty. The default paying account of the payer's own Personal panel pays then.
 - A card, loan or promotion account with its details has a bill of its own. Its amounts, dates and paid status come from the account (section 8). Nobody creates or deletes it.
 - When a loan is both an entered bill and an account, **This is a loan payment** makes them one. The split goes on with the account from the oldest unpaid due date, and the entered bill stops. A month stays on one of the two, so it is owed once.
 
@@ -75,8 +75,9 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - A bill that is not split belongs to its owner. People who can see its Paid from account see it, and people who can edit that account can change it.
 - Members of the group see a split bill from the first due date that the group shares: its name, due dates, amounts, split and linked transactions. They can all change an entered one. Of an account's bill they can change the split only, and they never see the balance, rate or term.
+- Any member can read, change and remove the entry of a transaction split alone, or of a split that ended, while its month is not settled. A due date whose entry a member removed belongs to the owner alone, and no split that is running takes it again.
 - Someone who sees the paying account but is not in the group reads "Split bill", the date and the amount.
-- The payer alone picks Paid from while a bill is split, and only people who can see that account are told which it is.
+- The payer alone picks Paid from while a bill is split, and only people who can see that account are told which it is. A new payer starts with their own default paying account. When the split ends, the owner's pick applies again.
 
 **Splits**
 
@@ -84,23 +85,24 @@ Success means the family uses it. When a family member wants a change, the owner
 - A bill type has a default percentage per member, which add up to 100%. A split takes them, or has its own.
 - A split makes one entry for each due date it covers, through the current month. The entry copies the payer and the percentages. Later changes to the split, the type or the members never change an entry already made (open).
 - Ending a split keeps the paid entries and removes the unpaid ones in months that are not settled. The bill goes on as its owner's.
-- A transaction that pays no bill can be split alone. Its entry follows the bank's amount until the month is settled.
+- A transaction that pays no bill can be split alone. Its entry follows the bank's amount until the month is settled. When the bank says that it is no longer money out, the entry goes, also one with a typed amount, and history keeps the amount.
 - A card's payment cannot be split, because the purchases on it can. The same money must not be shared twice.
-- Only US dollars can be split. A bill's amount never moves from one currency to another as a number.
+- Only US dollars can be split. A bill's amount never moves from one currency to another as a number. A bill without an account keeps its currency. When it gets an account in another currency, the amount saved with it is in that currency, and its unpaid due dates take that amount.
 
 **Splitting a loan or promotion**
 
 - The account's owner starts the split. The payer's finance days then decide its due dates for everyone.
 - An entry gets the payments linked to its due date, up to the amount due. Money on top of it, such as extra principal, is not shared.
-- An entry counts toward settling once its due date is paid in full, or marked Paid another way.
-- The last payment shares what the account still owes.
+- An entry counts toward settling once its due date is paid in full, or marked Paid another way. Marked so, it shares the amount due.
+- A typed payment counts on the account at once. Its entry waits until the payment is linked.
+- The last payment shares what the account still owes. When what it owes falls, the amount shared goes down only after 7 days, because a bank can report a payment and the balance on different days.
 - Two people can pay the same loan. Each payment keeps its due date, and what one person links or unlinks never lowers what the other has paid. A payment that is not needed counts for nobody.
 - When the account is removed, or no longer has payments, the split ends and its entries stay.
 
 **Settling**
 
 - Each month settles with the fewest transfers. Months settle in order. A settled month is locked, and only the latest one can be reopened (open). Settling moves every unpaid entry to the next unsettled month (open).
-- The amount of an entry comes from its linked transactions when it has any. It cannot be typed over while a link exists (open). An entry has one payer, so all its linked transactions come from one person's accounts (open).
+- The amount of an entry comes from its linked transactions when it has any. It cannot be typed over while a link exists (open). An entry has one payer, so all its linked transactions come from one person's accounts (open). The first linked transaction makes the owner of its account the payer. The link is refused when that person is not in the group.
 - When a bank corrects a transaction, its entry follows until the month is settled. In a settled month it follows once the month is reopened.
 
 **Accepted limits**
@@ -110,7 +112,7 @@ Success means the family uses it. When a family member wants a change, the owner
 - **One person's payments go whole, by date.** Payments of $850, $1,850 and $1,000 for two months of $1,850 give the first month $2,700 and the second $1,000.
 - **A payment linked again** can count for nobody until a due date opens, when another person's payment has its month. A part payment that moved to another month stays there.
 - **The end of a loan compares totals.** With $10 owed in due dates of $4, $4 and $2, unlinking the second $4 moves the $2 to the second due date. The credit is $6 either way.
-- **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. So do two amounts within 1% when the bank's record was linked before the other was typed, and a record that is one of several within 1%. The person links the two with An expected transaction.
+- **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. A record that is one of several within 1% counts twice too. So does a payment typed after the bank's record was linked, when its date is more than 3 days after the record's or more than 7 days before it: a record of Dec 6, and the same payment typed for Dec 10. The same holds for a typed payment that was unlinked from one record, and another record 4 to 7 days off. The person unlinks the payment, then links it with An expected transaction, or deletes the typed one.
 - **A transaction split alone whose account changes currency** keeps its number: $60 stays $60 when the bank now says 65 EUR.
 - **The last day of a short month.** A bill on the 31st that a group member first sees on February 28, and changes to yearly, stays on the 28th.
 - **Paid another way on an account's bill** has no undo.
@@ -145,7 +147,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 **Panels.** A budget belongs to a group of accounts that exactly the same people can see: Personal, and one per set of people. A panel has a Spending Budget per period, the pay into its accounts, and a default paying account. Anyone with edit rights on all its accounts can change them.
 
-**Spending** is money out of the panel's accounts and charges on its cards, on the day of the purchase. Transfers, card and loan payments, and payments linked to a bill do not count. A possible transfer or bill payment that is not linked is listed for the person to link. A split bill or loan counts as each person's share, under Bills, whoever paid it. The look-ahead follows the cash instead: the panel that pays loses the whole amount, so its balances match the bank (open).
+**Spending** is money out of the panel's accounts and charges on its cards, on the day of the purchase. Transfers, card and loan payments, and payments linked to a bill do not count. A possible transfer or bill payment that is not linked is listed for the person to link. A split bill or loan counts as each person's share, under Bills, whoever paid it. The look-ahead follows the cash instead: the panel that pays loses the whole amount, so its balances match the bank (open). A bill that a person marked paid, with a typed amount or Paid another way, is covered and no longer comes off.
 
 **The look-ahead** runs 12 months (open). It starts from today's checking and savings, adds pay, and takes off amounts due, bills, expected transactions and the Spending Budget. For the current period it takes off only what is left of the budget, plus card charges not yet covered by an amount due. It marks the lowest day and its largest item. It is how the family saves for a yearly bill: the bill sits on its date, and the lowest point shows whether there is enough.
 
@@ -166,9 +168,10 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 | A bill that is not split | It is a synced charge, the only fit, within 7 days and 20% (open) | Suggested |
 | A split bill | The person turned on auto-confirm for that bill, and it is the only fit | Suggested |
 | A card, loan or promotion payment | The person turned on auto-confirm for that account, and it is the only fit. It also needs the exact amount or a description linked before | Suggested |
-| An expected deposit or transfer | It is the other side of a typed transaction, and the amount is the same. A payment's other side can be within 1% | Suggested |
+| An expected deposit or transfer | It is the other side of a typed transaction, and the amount is the same | Suggested |
 | Pay | It is a synced deposit, the only fit, within 7 days and 20% | Suggested, or asked for on the finance day |
 
+- When a person links or types a payment, its other side within 1% is matched too, if nothing else fits. The typed one gets the bank's amount.
 - A charge within 1% of the bill it pays is paid. Nothing to tap. A larger difference waits for one answer: what to expect next time, or Got it for a one-off. A split bill offers its new amount after any difference.
 - A repeating amount changes only when a person says so.
 - Pending transactions are never linked. Banks change them when they post (open).

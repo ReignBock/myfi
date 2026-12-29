@@ -83,7 +83,7 @@
 		</li>
 		<li>
 			Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A
-			split bill also shows your share. Covered means that the payment is linked.
+			split bill also shows your share. Covered means that it is paid.
 		</li>
 		<li>Look-ahead: below.</li>
 	</ol>
@@ -173,7 +173,8 @@
 	<ul>
 		<li>
 			A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and
-			Edit details. Choose Paid from, and tap Save details.
+			Edit details. Choose Paid from, and tap Save details. When a group splits the payment, the
+			person who pays it chooses instead: open its bill, tap the menu button, then Paid from.
 		</li>
 		<li>
 			A bill: open it, tap the menu button at the top right, then Edit. Choose Paid from, and tap

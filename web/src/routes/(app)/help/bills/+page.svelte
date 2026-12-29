@@ -17,11 +17,8 @@
 		<li>In Paid from, choose the account it comes out of.</li>
 		<li>If you paid it already, check Already paid.</li>
 		<li>
-			To share it, check Split with and your group's name. See <a
-				href={resolve('/(app)/help/splitting')}
-			>
-				Split bills
-			</a>.
+			To share it, check Split with, followed by your group's name. With several groups it reads
+			Split with a group. See <a href={resolve('/(app)/help/splitting')}> Split bills </a>.
 		</li>
 		<li>Tap Save.</li>
 	</ol>
@@ -61,8 +58,9 @@
 
 	<h2>When the amount differs</h2>
 	<p>
-		When you paid more or less than expected, myFi asks what the bill should expect from now on.
-		Paid and overdue due dates keep their amounts.
+		When you paid more or less than expected on a bill that repeats, myFi asks what it should expect
+		from now on. Paid and overdue due dates keep their amounts. The amount of a card, loan, or 0%
+		promotion comes from its account, so myFi does not ask.
 	</p>
 	<p>For a bill you do not split, a difference of up to 1% counts as paid.</p>
 	<p>To say why it differs, tap Edit on the due date and write a Comment.</p>

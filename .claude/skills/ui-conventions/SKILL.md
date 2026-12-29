@@ -35,7 +35,7 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Undo link, Unlink | Unmatch | Undo link takes back a link myFi made, and any link to an expected deposit or pay. Unlink removes one a person made. |
 | Bill | Recurring bill, Expected bill | What a person pays, once or on a schedule. A card, loan or promotion's payment is a bill too. |
 | Due date | Occurrence, Instance | One date that a bill is due. |
-| Split | Share, Shared bill form | How a group divides a bill, one due date, or one transaction. |
+| Split | Share, Shared bill | How a group divides a bill, one due date, or one transaction. |
 | Make a bill | New bill, Create bill | Making a bill whose first payment is the transaction. |
 | Split this bill | Share this bill | Splitting a bill with a group from its next due dates on. |
 | Split this transaction | Add to a split | Splitting one transaction alone with a group. It makes no bill. |

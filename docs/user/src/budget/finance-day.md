@@ -49,7 +49,7 @@ A panel shows, from the top:
 1. After this finance day: what stays in checking and savings once everything in Pay before the next finance day is paid, with what is left of your Spending Budget and this period's card charges taken off. Pay due by today counts. Later pay does not. Lowest point: the look-ahead's lowest balance, its date, and the largest item that day.
 2. Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a prediction waiting.
 3. Since the last finance day: In, Out, Spending Budget, and Bills, for the period that just ended. Tap one to see what is behind it.
-4. Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A split bill also shows your share. Covered means that the payment is linked.
+4. Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A split bill also shows your share. Covered means that it is paid.
 5. Look-ahead: below.
 
 The Spending Budget counts money out of the panel's accounts and charges on its cards, on the day of the purchase. These do not count:
@@ -100,7 +100,7 @@ A deposit that fits an expected one is suggested. Accept the suggestion to link 
 
 Every payment in the look-ahead comes out of one account. Choose which:
 
-- A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and Edit details. Choose Paid from, and tap Save details.
+- A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and Edit details. Choose Paid from, and tap Save details. When a group splits the payment, the person who pays it chooses instead: open its bill, tap the menu button, then Paid from.
 - A bill: open it, tap the menu button at the top right, then Edit. Choose Paid from, and tap Save. For a split bill, only the person who pays it can choose.
 - Everything else, such as a bill with no account of its own: the panel's Default paying account.
 

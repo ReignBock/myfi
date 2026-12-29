@@ -294,7 +294,7 @@ test('auto-confirm turns on from the menu of a split bill', async ({ page }, inf
 	await expect(popup.getByText(/^Off\./)).toBeVisible();
 });
 
-test('someone with no accounts adds a paid shared bill in one form', async ({
+test('someone with no accounts adds a paid split bill in one form', async ({
 	page,
 	browser
 }, info) => {

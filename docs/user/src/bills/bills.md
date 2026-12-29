@@ -9,7 +9,7 @@ Bills lists what you pay: the bills you add, and the payments of your cards, loa
 3. In Repeat, choose Never, Monthly, or Yearly.
 4. In Paid from, choose the account it comes out of.
 5. If you paid it already, check Already paid.
-6. To share it, check Split with and your group's name. See [Split bills](splitting.md).
+6. To share it, check Split with, followed by your group's name. With several groups it reads Split with a group. See [Split bills](splitting.md).
 7. Tap Save.
 
 To make a bill from a transaction, open the transaction and tap Make a bill. The transaction pays the first due date.
@@ -33,7 +33,7 @@ On a bill you added, Undo Paid another way takes it back. On a card, loan, or 0%
 
 ## When the amount differs
 
-When you paid more or less than expected, myFi asks what the bill should expect from now on. Paid and overdue due dates keep their amounts.
+When you paid more or less than expected on a bill that repeats, myFi asks what it should expect from now on. Paid and overdue due dates keep their amounts. The amount of a card, loan, or 0% promotion comes from its account, so myFi does not ask.
 
 For a bill you do not split, a difference of up to 1% counts as paid.
 

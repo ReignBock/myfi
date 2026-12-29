@@ -1122,8 +1122,8 @@
 				history. Bank sync will not add it back.
 			</p>
 			<p>
-				Transactions linked to shared bills stay on their bills, and payments stay on what they
-				paid, each with its date, amount, description and this account's name.
+				Transactions linked to split bills stay on their bills, and payments stay on what they paid,
+				each with its date, amount, description and this account's name.
 			</p>
 		{/snippet}
 	</ConfirmDialog>

@@ -513,7 +513,7 @@ test('the focus goes on after a payment is removed from Splits', async ({ page }
 	await expect(page.getByRole('link', { name: 'BOOK STORE' })).toBeFocused();
 	await follow(page, `${splits}&entry=${entries[1]!.entryId}`);
 	await remove();
-	await expect(page.getByRole('heading', { name: 'Shared bills' })).toBeFocused();
+	await expect(page.getByRole('heading', { name: 'Split bills' })).toBeFocused();
 });
 
 test('the link picker goes on after a failed read', async ({ page }, info) => {

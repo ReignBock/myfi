@@ -232,7 +232,7 @@ func TestCanReopenOnlyLatestSettled(t *testing.T) {
 func TestMonthViewOrdering(t *testing.T) {
 	b := newBillGroup(t)
 	bt := b.halfType(t, "Rent")
-	// The clock reads 2026-11-15, so the expected bill dated the 2nd is overdue.
+	// The clock reads 2026-11-15, so the unpaid bill dated the 2nd is overdue.
 	old := b.expectedBill(t, bt, b.jordan, "2026-11-02", 5000, nil)
 	later := b.create(t, b.input(t, "2026-11-20")).ID
 	mid := b.create(t, b.input(t, "2026-11-10")).ID

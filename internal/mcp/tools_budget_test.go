@@ -117,7 +117,7 @@ type fdResult struct {
 
 // budgetSeed is Jordan's Mine panel on the test clock (2026-11-15, finance
 // days on the 1st and 15th): checking with pay in and a coffee out, a $500
-// spending amount, a monthly salary and a yearly expected bill.
+// spending amount, a monthly salary and a yearly bill.
 type budgetSeed struct {
 	jordan, casey, riley money.PersonID
 	checking, joint      int64

@@ -75,7 +75,7 @@ test('override split for one bill', async ({ page, browser }, info) => {
 	await page.getByLabel('Name').fill('Hardware Store');
 	await page.getByLabel('Amount', { exact: true }).fill('100');
 	await page.getByLabel('Already paid').check();
-	await page.getByLabel('Change split for this bill').check();
+	await page.getByLabel('Edit split for this bill').check();
 	const split = page.getByRole('group', { name: 'Split for this bill' });
 	await expect(split.getByLabel('Jordan')).toHaveValue('50');
 	await split.getByLabel('Jordan').fill('25');
@@ -107,7 +107,7 @@ test('override split for one bill', async ({ page, browser }, info) => {
 	await expect(page.getByRole('region', { name: 'Split' })).toContainText('Casey 75%');
 	await page.getByRole('button', { name: 'Edit split' }).click();
 	const popup = page.getByRole('dialog', { name: 'Edit split' });
-	await expect(popup.getByLabel('Change split for this bill')).toBeChecked();
+	await expect(popup.getByLabel('Edit split for this bill')).toBeChecked();
 	await expect(popup.getByLabel('Casey')).toHaveValue('75');
 });
 

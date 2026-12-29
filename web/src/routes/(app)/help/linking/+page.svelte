@@ -19,7 +19,10 @@
 		A linked transaction shows a tag for what it is linked to: Bill, Split, Payment, Transfer, Pay,
 		or Planned for one linked to an expected transaction. Open it to see Linked to and the name.
 	</p>
-	<p>Money in can only be linked as A transfer.</p>
+	<p>
+		Money in can be linked as A transfer. It can also be An expected transaction, when a transaction
+		you added manually waits for it.
+	</p>
 	<p>Pending and expected transactions cannot be linked. Link a transaction after it posts.</p>
 
 	<h2>Link to a bill</h2>
@@ -69,7 +72,7 @@
 		direction, within 3 days. An account in another currency lists every amount in the other
 		direction, since each bank reports its own.
 	</p>
-	<p>The two are then one transfer.</p>
+
 	<p>
 		Between two currencies, myFi unlinks the two when the bank later changes its side and you added
 		the other one manually. Correct the amount you added, then link them again.
@@ -77,9 +80,9 @@
 
 	<h2>Unlink</h2>
 	<p>
-		Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink
-		next to the link. The transaction goes back to Suggestions, and myFi does not link it
-		automatically again.
+		Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap the due
+		date, then Unlink or Undo link next to the transaction. The transaction goes back to
+		Suggestions, and myFi does not link it automatically again.
 	</p>
 	<p>
 		Unlinking a transaction that was split on its own deletes that split. myFi asks first when the

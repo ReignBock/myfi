@@ -98,7 +98,7 @@ const (
 	// expectedDays is the most days an expected transaction may be from the
 	// real one that matches it.
 	expectedDays = 7
-	// rangeBP is the range around an expected bill or transaction: 20%.
+	// rangeBP is the range around the expected amount of a bill or transaction: 20%.
 	rangeBP money.BasisPoints = 2000
 )
 

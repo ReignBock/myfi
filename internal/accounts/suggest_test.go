@@ -35,7 +35,7 @@ func (f *linkFixture) suggests(s accounts.Suggestion, entryID int64) bool {
 	return s.TargetKind == accounts.TargetBill && s.TargetID == due && s.EntryID != nil && *s.EntryID == entryID
 }
 
-// moveTo sets today and makes the expected bills now due.
+// moveTo sets today and makes the bills now due.
 func (f *linkFixture) moveTo(today string) {
 	f.t.Helper()
 	f.today(today)

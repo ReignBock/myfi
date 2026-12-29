@@ -7,12 +7,12 @@ A split divides a bill between the people in a group. Splits adds up each month 
 1. Open the bill and tap Split this bill.
 2. Choose the Bill type, and who it is Paid by.
 3. In First due date to split, choose where the split starts.
-4. To use other percentages than the bill type's, check Change split for this bill.
+4. To use other percentages than the bill type's, check Edit split for this bill.
 5. Tap Save.
 
 Each due date from then on counts in its month on Splits. If that month is settled, it counts in the next one that is not.
 
-To change the split of the due dates to come, tap Edit under Split. To change one due date, tap it under Payments, then Edit or Change split.
+To change the split of the due dates to come, tap Edit under Split. To change one due date, tap it under Payments, then Edit or Edit split.
 
 ## End a split
 

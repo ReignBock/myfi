@@ -229,7 +229,7 @@
 		{/if}
 		<label class="switch">
 			<input type="checkbox" bind:checked={split.own} onchange={followType} />
-			Change split for this {thing}
+			Edit split for this {thing}
 		</label>
 		{#if split.own}
 			<PortionsEditor

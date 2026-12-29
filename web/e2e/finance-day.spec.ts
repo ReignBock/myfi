@@ -414,7 +414,7 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	).toHaveCount(0);
 });
 
-test('adding a yearly expected bill moves the lowest point', async ({ page }, info) => {
+test('adding a yearly bill moves the lowest point', async ({ page }, info) => {
 	await signInNew(page, info, 'Finance day lowest');
 	const { today } = await me(page.request);
 	await setFinanceDays(page.request, [dayOf(today)]);
