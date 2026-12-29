@@ -164,6 +164,7 @@
 	confirmLabel="Relink"
 	busyLabel="Relinking"
 	validate={checkSub}
+	about={target?.name}
 	onconfirm={relink}
 >
 	{#snippet body()}
@@ -187,6 +188,7 @@
 	title={`Remove access for ${target?.name ?? ''}?`}
 	confirmLabel="Remove access"
 	busyLabel="Removing"
+	about={target?.name}
 	onconfirm={remove}
 >
 	{#snippet body()}
@@ -199,6 +201,7 @@
 	title={`Restore access for ${target?.name ?? ''}?`}
 	confirmLabel="Restore access"
 	busyLabel="Restoring"
+	about={target?.name}
 	onconfirm={restore}
 >
 	{#snippet body()}

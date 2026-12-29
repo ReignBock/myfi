@@ -9,6 +9,7 @@
 		billChoiceText,
 		billWhen,
 		dueChoiceText,
+		dueStands,
 		entryChoiceText,
 		entryWhen,
 		linkBills,
@@ -22,7 +23,7 @@
 		transferSince,
 		type LinkKind
 	} from '#lib/links.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { formatMoney } from '#lib/overview.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';
@@ -38,13 +39,12 @@
 	// kept from a split that ended, to a card, loan or promotion the person can edit as a payment, or as a transfer with the matching
 	// transaction on another account the person can edit. The lists offer only what
 	// the person may link; the server checks again and its refusal shows as it is.
-	// onlinked runs after a link, then ondone while the picker still shows.
+	// onlinked runs after a link: it closes the picker.
 	let {
 		transaction: t,
 		ownerId,
 		currency,
 		onlinked,
-		ondone,
 		oncancel
 	}: {
 		transaction: Transaction;
@@ -52,7 +52,6 @@
 		/** What the transaction's account is in. */
 		currency: string;
 		onlinked: () => void | Promise<void>;
-		ondone: () => void;
 		oncancel: () => void;
 	} = $props();
 
@@ -175,6 +174,8 @@
 		return bill ? billWhen(bill, bills) : null;
 	});
 
+	const due = $derived(dues?.find((d) => d.scheduledOn === scheduledOn));
+
 	// The most pages read per account when looking for the other half.
 	const maxPages = 5;
 
@@ -257,14 +258,13 @@
 		}
 		try {
 			await told();
-			if (late.shown()) ondone();
 		} finally {
 			busy = false;
 		}
 	}
 
 	function matchText(m: { row: Transaction; account: Account }): string {
-		return `${m.account.shownName}: ${m.row.description}, ${formatDate(m.row.postedOn)}, ${formatCents(m.row.amountCents)}`;
+		return `${m.account.shownName}: ${m.row.description}, ${formatDate(m.row.postedOn)}, ${formatMoney(m.row.amountCents, currency)}`;
 	}
 </script>
 
@@ -339,6 +339,7 @@
 							</select>
 						{/snippet}
 					</Field>
+					{#if due}<p class="when">{dueStands(due)}</p>{/if}
 				{/if}
 			{/if}
 		{:else if kind === 'payment'}
@@ -361,7 +362,8 @@
 			<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
 		{:else if matches.length === 0}
 			<p class="muted">
-				No account you can edit has {formatCents(-t.amountCents)} within {transferDays} days of this one.
+				No account you can edit has {formatMoney(-t.amountCents, currency)} within {transferDays} days
+				of this one.
 			</p>
 		{:else}
 			<Field label="Matching transaction">

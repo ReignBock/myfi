@@ -4547,6 +4547,11 @@ export interface components {
              * @example -12450
              */
             amountCents: number;
+            /**
+             * @description The currency of the transaction's account. A bill's amounts are in it too.
+             * @example USD
+             */
+            currency: string;
             /** @example UTILITY CO */
             description: string;
             /** @enum {string} */
@@ -4882,6 +4887,11 @@ export interface components {
              * @example 130000
              */
             amountCents?: number;
+            /**
+             * @description Kinds due, bill, difference, latePay and link. The currency of `amountCents` and `expectedCents`.
+             * @example USD
+             */
+            currency?: string;
             /** @description Kind promotion only. True when the promotion has neither a balance nor a purchase amount: `amountCents` is 0 and not known. */
             amountUnknown?: boolean;
             /** @description Kinds promotion and due: true when `amountCents` is an estimate. Kind shortfall: true when the first short payoff's result rests on a predicted figure. */

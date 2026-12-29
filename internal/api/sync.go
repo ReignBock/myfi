@@ -134,8 +134,8 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 		switch a.Kind {
 		case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink,
 			accounts.KindAttentionBill:
-			amount := int64(a.Amount)
-			g.AmountCents, g.On = &amount, datePtr(a.On)
+			amount, currency := int64(a.Amount), a.Currency
+			g.AmountCents, g.Currency, g.On = &amount, &currency, datePtr(a.On)
 			if a.Name != "" {
 				name := a.Name
 				g.Name = &name

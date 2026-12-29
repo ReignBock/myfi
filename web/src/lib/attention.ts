@@ -5,7 +5,7 @@
 
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
-import { formatCents } from './money.ts';
+import { formatMoney } from './overview.ts';
 import { duePromptText } from './promoPlan.ts';
 
 type Attention = components['schemas']['Attention'];
@@ -34,7 +34,8 @@ export function predictionsText(n: number): string {
  * and rate warnings have their own words with tags in AttentionItem.
  */
 export function attentionWords(a: Attention): { text: string; facts?: string[] } {
-	const amount = formatCents(a.amountCents ?? 0);
+	const money = (cents = 0) => formatMoney(cents, a.currency ?? 'USD');
+	const amount = money(a.amountCents);
 	const on = a.on ? formatDate(a.on) : '';
 	switch (a.kind) {
 		case 'due': {
@@ -47,7 +48,7 @@ export function attentionWords(a: Attention): { text: string; facts?: string[] }
 		}
 		case 'difference':
 			return {
-				text: `${a.name} was ${amount}, not ${formatCents(a.expectedCents ?? 0)} as expected`,
+				text: `${a.name} was ${amount}, not ${money(a.expectedCents)} as expected`,
 				facts: [on]
 			};
 		case 'predictions':

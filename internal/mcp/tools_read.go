@@ -99,6 +99,7 @@ type attentionOut struct {
 	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion's name"`
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion inside a card; missing for a promotion account"`
 	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, once the payoff date has passed or without one, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
+	Currency      string `json:"currency,omitempty" jsonschema:"due, difference, latePay, link and bill: the currency of amount and expected; they are dollars only when it is USD"`
 	AmountUnknown bool   `json:"amount_unknown,omitempty" jsonschema:"promotion: true when the promotion has neither a balance nor a purchase amount, so amount is not known"`
 	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate. shortfall: true when the first short payoff's result rests on a predicted figure"`
 	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"promotion: the payoff date, YYYY-MM-DD. shortfall: the first short payoff's payoff date, else its end date"`
@@ -138,7 +139,7 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 	switch a.Kind {
 	case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink,
 		accounts.KindAttentionBill:
-		out.Name, out.On, out.Amount = a.Name, dateOf(a.On), money.FormatDollars(a.Amount)
+		out.Name, out.On, out.Amount, out.Currency = a.Name, dateOf(a.On), money.FormatDollars(a.Amount), a.Currency
 		out.TransactionID, out.PromotionID, out.Payoff, out.Predicted = a.TransactionID, a.PromotionID, a.Payoff, a.Predicted
 		out.BillID, out.ScheduledOn, out.GroupID, out.EntryID = a.BillID, dateOf(a.ScheduledOn), a.GroupID, a.EntryID
 		if a.Kind == accounts.KindAttentionDifference {
@@ -950,7 +951,7 @@ type transactionOut struct {
 	ScheduledOn string       `json:"scheduled_on,omitempty" jsonschema:"with bill_due and bill_id: its date on the bill's schedule, YYYY-MM-DD; posted_on is the day it is due"`
 	AccountID   int64        `json:"account_id"`
 	PostedOn    string       `json:"posted_on" jsonschema:"YYYY-MM-DD"`
-	Amount      string       `json:"amount" jsonschema:"dollars with the bank's sign: negative is money out, positive is money in"`
+	Amount      string       `json:"amount" jsonschema:"in the currency of its account, which overview gives, with the bank's sign: negative is money out, positive is money in"`
 	Description string       `json:"description"`
 	Source      string       `json:"source" jsonschema:"synced (from the bank), manual (added manually), or expected"`
 	Pending     bool         `json:"pending"`
@@ -1067,8 +1068,8 @@ func toTransactionOut(t accounts.Transaction) transactionOut {
 type matchOut struct {
 	Description string `json:"description" jsonschema:"the bill's name, or the expected transaction's description when it matched"`
 	ExpectedOn  string `json:"expected_on" jsonschema:"the expected date, YYYY-MM-DD"`
-	Expected    string `json:"expected" jsonschema:"the expected dollars with the bank's sign"`
-	Difference  string `json:"difference" jsonschema:"the actual minus the expected dollars, with the bank's sign: on money out, negative means it cost more"`
+	Expected    string `json:"expected" jsonschema:"the expected amount in the currency of the transaction's account, with the bank's sign"`
+	Difference  string `json:"difference" jsonschema:"the actual minus the expected amount, with the bank's sign: on money out, negative means it cost more"`
 	Repeat      string `json:"repeat" jsonschema:"none, monthly, or yearly"`
 	Automatic   bool   `json:"automatic" jsonschema:"true when myFi made the match by itself"`
 	State       string `json:"state" jsonschema:"paid (within 1%), different (more than 1% off, not acknowledged), offer (acknowledged; answer change or keep with link_transaction action match), or done"`
@@ -1093,6 +1094,7 @@ type suggestionOut struct {
 	AccountName   string `json:"account_name"`
 	PostedOn      string `json:"posted_on" jsonschema:"YYYY-MM-DD"`
 	Amount        string `json:"amount" jsonschema:"dollars with the bank's sign: negative is money out"`
+	Currency      string `json:"currency" jsonschema:"the currency of the transaction's account; a bill's amounts are in it too, and they are dollars only when it is USD"`
 	Description   string `json:"description"`
 	TargetKind    string `json:"target_kind" jsonschema:"bill, payment, transfer, or expected"`
 	TargetID      int64  `json:"target_id" jsonschema:"the bill's due date, the account paid, the money in of a transfer, the expected transaction, or the pay source"`
@@ -1141,7 +1143,7 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 	for _, g := range gs {
 		s := suggestionOut{ID: g.ID, TransactionID: g.TransactionID,
 			AccountID: g.AccountID, AccountName: g.AccountName, PostedOn: g.PostedOn.Format(dateOnly),
-			Amount: money.FormatDollars(g.Amount), Description: g.Description, TargetKind: g.TargetKind,
+			Amount: money.FormatDollars(g.Amount), Currency: g.Currency, Description: g.Description, TargetKind: g.TargetKind,
 			TargetID: g.TargetID, TargetName: g.TargetName, BillID: g.BillID, ScheduledOn: dateOf(g.ScheduledOn), EntryID: g.EntryID, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
 			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Paid: dollarsOf(g.Paid), Score: g.Score}
 		if g.GroupName != nil {

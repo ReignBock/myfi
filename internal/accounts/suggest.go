@@ -131,6 +131,7 @@ type Suggestion struct {
 	AccountName   string
 	PostedOn      time.Time
 	Amount        money.Cents
+	Currency      string // of the account
 	Description   string
 	TargetKind    string
 	TargetID      int64
@@ -791,7 +792,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		dues := &dueCache{items: map[int64][]Due{}}
 		rows, err := tx.Query(ctx, `select s.id, s.transaction_id, t.account_id, coalesce(a.display_name, a.name),
-				t.posted_on, t.amount_cents, t.description, s.target_kind, s.target_id, s.score
+				t.posted_on, t.amount_cents, a.currency, t.description, s.target_kind, s.target_id, s.score
 			from suggestions s join transactions t on t.id = s.transaction_id join accounts a on a.id = t.account_id
 			where s.person_id = $1 and s.state = 'open' and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
@@ -805,7 +806,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Suggestion, error) {
 			var g Suggestion
 			var amount int64
-			err := r.Scan(&g.ID, &g.TransactionID, &g.AccountID, &g.AccountName, &g.PostedOn, &amount, &g.Description,
+			err := r.Scan(&g.ID, &g.TransactionID, &g.AccountID, &g.AccountName, &g.PostedOn, &amount, &g.Currency, &g.Description,
 				&g.TargetKind, &g.TargetID, &g.Score)
 			g.Amount = money.Cents(amount)
 			return g, err

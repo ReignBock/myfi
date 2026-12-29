@@ -18,11 +18,14 @@
 	// view), and throws on any other failure.
 	let {
 		view,
+		group,
 		people,
 		moveTo,
 		onsettle
 	}: {
 		view: MonthView;
+		/** The group's name, for what fails after the dialog closed. */
+		group: string;
 		people: Map<number, Person>;
 		moveTo: string;
 		onsettle: () => Promise<'done' | 'stale'>;
@@ -127,6 +130,7 @@
 	title="Mark {name} settled?"
 	confirmLabel="Settle"
 	busyLabel="Settling"
+	about={group}
 	onconfirm={settle}
 	onclose={(returned) => {
 		if (!returned) focusHeading();

@@ -15,7 +15,7 @@
 	import SuggestionQuestion from '#lib/components/SuggestionQuestion.svelte';
 	import { lateAnswers } from '#lib/late.ts';
 	import { byLevel } from '#lib/attention.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { formatMoney } from '#lib/overview.ts';
 	import { attentionKey } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 	import {
@@ -270,12 +270,12 @@
 				s.targetKind === 'expected' && g.amountCents < 0
 					? -s.targetAmountCents
 					: s.targetAmountCents;
-			parts.push(`${amountLabel[s.targetKind]} ${formatCents(cents)}`);
+			parts.push(`${amountLabel[s.targetKind]} ${formatMoney(cents, s.currency)}`);
 			if (s.targetKind === 'payment' && (s.paidCents ?? 0) > 0) {
-				parts.push(`Paid so far ${formatCents(s.paidCents ?? 0)}`);
+				parts.push(`Paid so far ${formatMoney(s.paidCents ?? 0, s.currency)}`);
 			}
 			if (s.targetKind === 'bill' && s.shareCents != null) {
-				parts.push(`Your share ${formatCents(s.shareCents)}`);
+				parts.push(`Your share ${formatMoney(s.shareCents, s.currency)}`);
 			}
 		}
 		return parts.filter(Boolean);
@@ -380,7 +380,7 @@
 								block
 							/>
 						</td>
-						<td class="amt">{formatCents(g.amountCents)}</td>
+						<td class="amt">{formatMoney(g.amountCents, g.currency)}</td>
 						<td class="desc question">
 							<span id="s{s.id}-title" class="name">
 								<SuggestionQuestion suggestion={s} />

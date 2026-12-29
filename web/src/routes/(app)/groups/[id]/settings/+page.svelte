@@ -15,6 +15,7 @@
 	import Section from '#lib/components/Section.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { maxName, nameError } from '#lib/groupSettings.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { loadMe, type Me } from '#lib/session.ts';
 
 	type Group = components['schemas']['Group'];
@@ -66,6 +67,7 @@
 	let renaming = $state(false);
 	let renamed = $state(false);
 	let nameForm = $state<HTMLElement>();
+	const late = lateAnswers();
 
 	async function rename(e: SubmitEvent) {
 		e.preventDefault();
@@ -74,22 +76,28 @@
 		nameErr = nameError(name) ?? '';
 		if (!nameErr) {
 			renaming = true;
+			const [s, was] = [seq, group.name];
 			try {
-				group = await call(
+				const saved = await call(
 					api.PATCH('/groups/{groupId}', {
 						params: { path: { groupId: group.id } },
 						body: { name: name.trim() }
 					})
 				);
-				name = group.name;
-				renamed = true;
+				// The next group's settings keep their own name.
+				if (s === seq) {
+					group = saved;
+					name = saved.name;
+					renamed = true;
+				}
 				// The sidebar and Splits show the new name.
 				await invalidateAll();
 			} catch (err) {
-				nameErr =
+				const text =
 					err instanceof ApiError && err.status === 422
 						? (err.problem.detail ?? err.problem.title)
 						: 'The name could not be saved. Try again.';
+				if (!late.said(text, was, s === seq)) nameErr = text;
 			} finally {
 				renaming = false;
 			}
@@ -155,7 +163,14 @@
 			</Section>
 
 			<div class="part">
-				<MemberList {group} meId={me?.person?.id} onchange={(g) => (group = g)} onleft={left} />
+				<MemberList
+					{group}
+					meId={me?.person?.id}
+					onchange={(g) => {
+						if (g.id === group?.id) group = g;
+					}}
+					onleft={left}
+				/>
 			</div>
 
 			<div class="part">

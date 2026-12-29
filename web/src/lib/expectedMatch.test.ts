@@ -72,6 +72,17 @@ describe('matchFigures', () => {
 		]);
 	});
 
+	it('says them in the currency of the account', () => {
+		const euros = m(-5500, -4500);
+		expect(matchFigures(euros, 'EUR').map((f) => f.value)).toEqual([
+			'45.00 EUR',
+			'55.00 EUR',
+			'10.00 EUR more than expected'
+		]);
+		expect(expectLabel(euros, 'EUR')).toBe('Expect 55.00 EUR');
+		expect(keepLabel(euros, 'EUR')).toBe('Keep 45.00 EUR');
+	});
+
 	it('says received for money in', () => {
 		expect(matchFigures(m(5500, 5000, { state: 'done' }))[1]).toEqual({
 			term: 'Received',

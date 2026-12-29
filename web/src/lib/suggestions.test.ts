@@ -23,6 +23,7 @@ function s(id: number, transactionId: number, targetKind: Kind, targetId: number
 		accountName: 'Everyday',
 		postedOn: '2026-12-01',
 		amountCents: -12000,
+		currency: 'USD',
 		description: 'CITY ELECTRIC',
 		targetKind,
 		targetId,
@@ -205,6 +206,12 @@ describe('differenceText', () => {
 		);
 		expect(differenceText(at('expected', 11999, '2026-12-03'))).toBe(
 			'$0.01 more than the expected amount, 2 days apart'
+		);
+	});
+
+	it('says the difference in the currency of the transaction', () => {
+		expect(differenceText({ ...at('bill', 10800, '2026-12-01'), currency: 'EUR' })).toBe(
+			'12.00 EUR more than the bill, same day'
 		);
 	});
 

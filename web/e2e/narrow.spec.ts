@@ -135,6 +135,11 @@ test("an open transaction's forms fit beside the sidebar", async ({ page }, info
 		});
 		await expect(below.getByLabel('Due date')).toBeVisible();
 		await expect(below.getByText(/^Monthly on the/)).toBeVisible({ visible: width < 480 });
+		await expect(below.getByText('Expected $12,345.67, not paid yet', { exact: true })).toBeVisible(
+			{
+				visible: width < 480
+			}
+		);
 		expect.soft(await past(page), `the picker at ${width}`).toBeLessThanOrEqual(0);
 	}
 });

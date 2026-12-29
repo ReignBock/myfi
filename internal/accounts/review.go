@@ -84,13 +84,13 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 		return false
 	}
 	out := []Attention{}
-	names := map[int64]string{}
+	names, currencies := map[int64]string{}, map[int64]string{}
 	ids := []int64{}
 	for _, a := range accts {
 		if !a.Rights.atLeast(RightsEdit) {
 			continue
 		}
-		names[a.ID] = a.ShownName()
+		names[a.ID], currencies[a.ID] = a.ShownName(), a.Currency
 		ids = append(ids, a.ID)
 		if !paymentKind(a.Kind) {
 			continue
@@ -117,6 +117,7 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 			it := item
 			it.Kind, it.At, it.On, it.Name = KindAttentionDue, d.DueOn, &d.DueOn, d.PromotionName
 			it.Payoff, it.PromotionID, it.Amount, it.Predicted = d.Payoff, d.PromotionID, max(0, d.Amount-d.Paid), d.Predicted
+			it.Currency = a.Currency
 			it.Level, it.Message = LevelAlert, "This amount due is overdue."
 			if !d.Overdue {
 				it.Level, it.Message = LevelWarning, "This payoff date has passed. Check that the promotion is paid off."
@@ -165,7 +166,7 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	}
 	for _, a := range open {
 		if m, ok := matches[*a.TransactionID]; ok && matchOpen(&m) {
-			a.Name, a.Amount, a.Expected = m.Description, abs(m.Actual), abs(m.Expected)
+			a.Name, a.Amount, a.Expected, a.Currency = m.Description, abs(m.Actual), abs(m.Expected), currencies[*a.AccountID]
 			out = append(out, a)
 		}
 	}
@@ -234,6 +235,10 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 		if err != nil {
 			return nil, err
 		}
+		currency, err := currencyOf(ctx, q, b, sp)
+		if err != nil {
+			return nil, err
+		}
 		paidOn := map[string]money.Cents{}
 		if b.AccountID != nil && sp != nil {
 			if paidOn, err = s.sharedPaid(ctx, q, *b.AccountID, sp.Payer); err != nil {
@@ -255,6 +260,7 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 				a.BillID, a.ScheduledOn = &b.ID, &d.ScheduledOn
 			}
 			e, made := entries[d.ID]
+			a.Currency = dueCurrency(d, made || sp.Covers(d), currency)
 			switch {
 			case made:
 				if e.Payer != actor {
@@ -322,7 +328,7 @@ func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) ([]Atten
 		for _, l := range p.LatePay {
 			if editable[l.Source.AccountID] {
 				out = append(out, Attention{Kind: KindAttentionLatePay, AccountID: &l.Source.AccountID, AccountName: names[l.Source.AccountID],
-					Name: l.Source.Name, Message: "This pay has not arrived.", On: &l.On, At: l.On, Amount: l.Source.Amount, Panel: panel})
+					Name: l.Source.Name, Message: "This pay has not arrived.", On: &l.On, At: l.On, Amount: l.Source.Amount, Currency: usd, Panel: panel})
 			}
 		}
 		link := func(t Transaction, message string) {
@@ -331,7 +337,7 @@ func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) ([]Atten
 			}
 			suggested[t.ID] = true
 			out = append(out, Attention{Kind: KindAttentionLink, AccountID: &t.AccountID, AccountName: names[t.AccountID],
-				TransactionID: &t.ID, Name: t.Description, Message: message, On: &t.PostedOn, At: t.PostedOn, Amount: abs(t.Amount), Panel: panel})
+				TransactionID: &t.ID, Name: t.Description, Message: message, On: &t.PostedOn, At: t.PostedOn, Amount: abs(t.Amount), Currency: usd, Panel: panel})
 		}
 		for _, t := range p.PossibleTransfers {
 			if !suggested[t.In.ID] {

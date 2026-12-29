@@ -3,7 +3,7 @@
 // server decides what is suggested; the page groups, names and drops them.
 
 import type { components } from './api/schema';
-import { exactDollars } from './expectedMatch.ts';
+import { exactMoney } from './expectedMatch.ts';
 import { daysBetween } from './promoPlan.ts';
 
 type Suggestion = components['schemas']['Suggestion'];
@@ -15,6 +15,7 @@ export type SuggestionGroup = {
 	accountName: string;
 	postedOn: string;
 	amountCents: number;
+	currency: string;
 	description: string;
 	targets: Suggestion[];
 };
@@ -32,6 +33,7 @@ export function groupSuggestions(list: Suggestion[]): SuggestionGroup[] {
 				accountName: s.accountName,
 				postedOn: s.postedOn,
 				amountCents: s.amountCents,
+				currency: s.currency,
 				description: s.description,
 				targets: []
 			};
@@ -161,7 +163,13 @@ const comparedWith: Record<Suggestion['targetKind'], string> = {
 export function differenceText(
 	s: Pick<
 		Suggestion,
-		'targetKind' | 'amountCents' | 'postedOn' | 'targetOn' | 'targetAmountCents' | 'paidCents'
+		| 'targetKind'
+		| 'amountCents'
+		| 'currency'
+		| 'postedOn'
+		| 'targetOn'
+		| 'targetAmountCents'
+		| 'paidCents'
 	>
 ): string | null {
 	if (s.targetOn == null || s.targetAmountCents == null) return null;
@@ -169,7 +177,9 @@ export function differenceText(
 	const what = paid > 0 ? 'what is left to pay' : comparedWith[s.targetKind];
 	const diff = Math.abs(s.amountCents) - (s.targetAmountCents - paid);
 	const amount =
-		diff === 0 ? 'Same amount' : `${exactDollars(diff)} ${diff < 0 ? 'less' : 'more'} than ${what}`;
+		diff === 0
+			? 'Same amount'
+			: `${exactMoney(diff, s.currency)} ${diff < 0 ? 'less' : 'more'} than ${what}`;
 	const n = Math.abs(daysBetween(s.postedOn, s.targetOn));
 	const days = n === 0 ? 'same day' : n === 1 ? '1 day apart' : `${n} days apart`;
 	return `${amount}, ${days}`;

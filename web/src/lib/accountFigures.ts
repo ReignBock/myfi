@@ -4,7 +4,7 @@ import type { HelpPart } from './account.ts';
 import type { components } from './api/schema';
 import { dueWhen } from './promoPlan.ts';
 import { formatDate } from './dates.svelte.ts';
-import { exactDollars } from './expectedMatch.ts';
+import { exactDollars, exactMoney } from './expectedMatch.ts';
 import {
 	afterAllocationHelp,
 	allocatedHelp,
@@ -36,8 +36,7 @@ export type FigureData = {
  * "$45.00", "-$12.50", or "1,234.56 EUR" in another currency.
  */
 export function money(c: number, currency = 'USD'): string {
-	const s = (c < 0 ? '-' : '') + exactDollars(c);
-	return currency === 'USD' ? s : `${s.replace('$', '')} ${currency}`;
+	return (c < 0 ? '-' : '') + exactMoney(c, currency);
 }
 
 /** "2029-07-05" becomes "Jul 2029". */

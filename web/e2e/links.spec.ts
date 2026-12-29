@@ -1,8 +1,11 @@
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
+	follow,
+	hold,
 	longDay,
 	openRow,
+	readyToHold,
 	rowAction,
 	rowBelow,
 	signIn,
@@ -618,12 +621,12 @@ test('any member removes the split of a transaction', async ({ page, browser }, 
 type Box = { x: number; y: number; width: number; height: number };
 
 /** A bill of the owner that Casey no longer opens: its split ended, and the group kept a paid due date. */
-async function endedEntry(page: Page, f: Family, on: string) {
+async function endedEntry(page: Page, f: Family, on: string, name = 'City Electric') {
 	const bill = await ok<{ id: number }>(
 		await page.request.post('/api/v1/bills', {
 			headers: origin,
 			data: {
-				name: 'City Electric',
+				name,
 				expectedCents: 12000,
 				actualCents: 12000,
 				firstOn: on,
@@ -643,10 +646,10 @@ async function endedEntry(page: Page, f: Family, on: string) {
 	const ended = await page.request.delete(`/api/v1/bills/${bill.id}/split`, { headers: origin });
 	expect(ended.ok(), await ended.text()).toBe(true);
 	const month = on.slice(0, 7);
-	const view = await ok<{ version: number; bills: { entryId: number; date: string }[] }>(
+	const view = await ok<{ version: number; bills: { entryId: number; name: string }[] }>(
 		await f.casey.request.get(`/api/v1/groups/${f.groupId}/months/${month}`)
 	);
-	return { month, entryId: view.bills.find((b) => b.date === on)!.entryId };
+	return { month, entryId: view.bills.find((b) => b.name === name)!.entryId };
 }
 
 test('a member changes and clears what an ended split kept', async ({ page, browser }, info) => {
@@ -717,6 +720,37 @@ test('a member changes and clears what an ended split kept', async ({ page, brow
 	await popup.getByRole('button', { name: 'Save' }).click();
 	await expect(popup).toBeHidden();
 	await expect(row).toContainText('$118.50');
+});
+
+test('a payment that moves to another month late leaves its old month', async ({
+	page,
+	browser
+}, info) => {
+	const f = await family(page, browser, info, 'Late month');
+	const { casey } = f;
+	await readyToHold(casey.context());
+	const on = addDays(f.today, -1);
+	const { month, entryId } = await endedEntry(page, f, on);
+	const next = await endedEntry(page, f, on, 'County Water');
+	const splits = `/splits?group=${f.groupId}&month=${month}`;
+	const popup = (name: string) => casey.getByRole('dialog', { name });
+	const row = casey.getByRole('row').filter({ hasText: 'City Electric' });
+	await casey.goto(`${splits}&entry=${entryId}`);
+	await popup('City Electric')
+		.getByLabel('Date')
+		.fill(addDays(`${month}-01`, -5));
+	const held = await hold(casey, 'PATCH', new RegExp(`/entries/${entryId}$`));
+	await popup('City Electric').getByRole('button', { name: 'Save' }).click();
+	await held.answered;
+	await casey.keyboard.press('Escape');
+	await expect(casey).toHaveURL(new RegExp(`month=${month}$`));
+	await expect(row).toHaveCount(1);
+	await follow(casey, `${splits}&entry=${next.entryId}`);
+	await popup('County Water').getByLabel('Comment').fill('Meter read');
+	await held.release();
+	await expect(row).toHaveCount(0);
+	await expect(popup('County Water').getByLabel('Comment')).toHaveValue('Meter read');
+	await expect(casey).toHaveURL(new RegExp(`entry=${next.entryId}$`));
 });
 
 test('a member links a transaction to what an ended split kept', async ({

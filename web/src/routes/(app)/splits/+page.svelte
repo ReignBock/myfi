@@ -21,6 +21,7 @@
 	import { isMonth, monthName } from '#lib/months.ts';
 	import { saveLastGroup } from '#lib/lastGroup.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { popupOpen } from '#lib/popup.ts';
 	import { entryQuery } from '#lib/splitEntry.ts';
 
 	type MonthView = components['schemas']['MonthView'];
@@ -289,6 +290,10 @@
 			return;
 		}
 		if (!still()) return;
+		if (popupOpen()) {
+			replace(groupId, month ?? undefined);
+			return;
+		}
 		const { billId, scheduledOn } = read.detail.entry;
 		if (billId != null) {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it
@@ -306,13 +311,14 @@
 		if (from) entryPopup?.open(from);
 	}
 
-	async function entrySaved(m: string, groupId: number) {
-		if (group?.id === groupId && view && (m === month || !opened)) {
-			const s = seq;
-			void loadMonths(group.id, s);
-			const fresh = await fetchView(groupId, view.month).catch(() => null);
-			if (fresh && s === seq) view = fresh;
-		}
+	/** Reads the month again after a save. A popup that goes on to another month does without. */
+	async function entrySaved(m: string, saved: OpenEntry) {
+		const { groupId } = saved.detail.entry;
+		if (group?.id !== groupId || !view || (m !== month && opened === saved)) return;
+		const s = seq;
+		void loadMonths(groupId, s);
+		const fresh = await fetchView(groupId, view.month).catch(() => null);
+		if (fresh && s === seq) view = fresh;
 	}
 
 	/** Closes the popup after a save, on the month that the payment counts in now. */
@@ -393,7 +399,7 @@
 			{#if changed}
 				<p class="notice" role="status">Something changed. Check the new amounts.</p>
 			{/if}
-			<Settlement {view} {people} {moveTo} onsettle={settle} />
+			<Settlement {view} group={group.name} {people} {moveTo} onsettle={settle} />
 			<Section title="Shared bills" id="bills-title">
 				{#if view.bills.length === 0}
 					<p class="muted">No bills in {monthName(view.month)}.</p>

@@ -20,6 +20,12 @@ export function exactDollars(c: number): string {
 	return `$${group(String(Math.floor(abs / 100)))}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+/** The same in a currency: "$1,284.00", or "1,284.00 EUR". */
+export function exactMoney(c: number, currency: string): string {
+	const s = exactDollars(c);
+	return currency === 'USD' ? s : `${s.replace('$', '')} ${currency}`;
+}
+
 /** The actual amount, with the bank's sign. */
 function actualCents(m: ExpectedMatch): number {
 	return m.expectedCents + m.differenceCents;
@@ -30,10 +36,10 @@ function actualCents(m: ExpectedMatch): number {
  * more than expected" or "$12.00 less than expected". A paid match, or one
  * with no difference, reads "Paid as expected" ("Received" for money in).
  */
-export function differenceText(m: ExpectedMatch): string {
+export function differenceText(m: ExpectedMatch, currency = 'USD'): string {
 	if (m.state === 'paid' || m.differenceCents === 0) return `${actualTerm(m)} as expected`;
 	const more = Math.abs(actualCents(m)) > Math.abs(m.expectedCents);
-	return `${exactDollars(m.differenceCents)} ${more ? 'more' : 'less'} than expected`;
+	return `${exactMoney(m.differenceCents, currency)} ${more ? 'more' : 'less'} than expected`;
 }
 
 /** "Paid" for money out, "Received" for money in. */
@@ -45,11 +51,11 @@ function actualTerm(m: ExpectedMatch): 'Paid' | 'Received' {
 type MatchFigure = { term: string; value: string };
 
 /** The expected amount, the actual amount, and the difference, in that order. */
-export function matchFigures(m: ExpectedMatch): MatchFigure[] {
+export function matchFigures(m: ExpectedMatch, currency = 'USD'): MatchFigure[] {
 	return [
-		{ term: 'Expected', value: exactDollars(m.expectedCents) },
-		{ term: actualTerm(m), value: exactDollars(actualCents(m)) },
-		{ term: 'Difference', value: differenceText(m) }
+		{ term: 'Expected', value: exactMoney(m.expectedCents, currency) },
+		{ term: actualTerm(m), value: exactMoney(actualCents(m), currency) },
+		{ term: 'Difference', value: differenceText(m, currency) }
 	];
 }
 
@@ -71,13 +77,13 @@ export function offerLead(m: ExpectedMatch): string {
 }
 
 /** The answer that uses the actual amount: "Expect $1,284.00". */
-export function expectLabel(m: ExpectedMatch): string {
-	return `Expect ${exactDollars(actualCents(m))}`;
+export function expectLabel(m: ExpectedMatch, currency = 'USD'): string {
+	return `Expect ${exactMoney(actualCents(m), currency)}`;
 }
 
 /** The answer that leaves the amount: "Keep $1,200.00". */
-export function keepLabel(m: ExpectedMatch): string {
-	return `Keep ${exactDollars(m.expectedCents)}`;
+export function keepLabel(m: ExpectedMatch, currency = 'USD'): string {
+	return `Keep ${exactMoney(m.expectedCents, currency)}`;
 }
 
 /**

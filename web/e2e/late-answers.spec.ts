@@ -208,6 +208,113 @@ test('a row action that fails after the person left is said where they are', asy
 	await expect(line).toHaveCount(0);
 });
 
+/** The button that opens and closes a transaction's row. */
+const details = (list: Locator, name: string) =>
+	list.getByRole('button', { name: new RegExp(`^Details for ${name}`) });
+
+test('a row action that fails after its row closed is said on the page', async ({ page }, info) => {
+	const s = await spender(page, info, 'Closed rows');
+	await s.split(s.coffee.id);
+	await post(page, `/accounts/${s.cash.id}/expected`, {
+		postedOn: s.today,
+		amountCents: 700,
+		description: 'BOTTLE RETURN',
+		repeat: 'none'
+	});
+	await page.goto(`/accounts/${s.cash.id}`);
+	const fails = async (name: string, action: string | RegExp, method: string, path: RegExp) => {
+		const below = await openRow(s.list, name);
+		const held = await hold(page, method, path, true);
+		await below.getByRole('button', { name: action, exact: true }).click();
+		await held.answered;
+		await details(s.list, name).click();
+		await expect(details(s.list, name)).toHaveAttribute('aria-expanded', 'false');
+		await held.release();
+		await page.context().unroute(path);
+	};
+	const coffee = `/transactions/${s.coffee.id}`;
+	await fails('COFFEE SHOP', /^Unlink/, 'DELETE', new RegExp(`${coffee}/links$`));
+	const lines = [said(page, 'COFFEE SHOP: The link could not be removed. Try again.')];
+	await expect(lines[0]!).toBeVisible();
+	await fails('COFFEE SHOP', 'Edit split', 'GET', /\/groups\/\d+\/entries\/\d+$/);
+	lines.push(said(page, 'COFFEE SHOP: The split could not be loaded. Try again.'));
+	await fails('BOOK STORE', 'Make a bill', 'GET', /\/api\/v1\/accounts$/);
+	lines.push(said(page, 'BOOK STORE: The form could not be loaded. Try again.'));
+	await fails('BOTTLE RETURN', 'Paid another way', 'POST', /\/transactions\/\d+\/handled$/);
+	lines.push(said(page, 'BOTTLE RETURN: It could not be saved. Try again.'));
+	for (const line of lines) await expect(line).toBeVisible();
+	// A row that opens again says nothing twice, and an open one says it itself.
+	const below = await openRow(s.list, 'COFFEE SHOP');
+	await expect(below.getByRole('alert')).toHaveCount(0);
+	const held = await hold(page, 'DELETE', new RegExp(`${coffee}/links$`), true);
+	await below.getByRole('button', { name: /^Unlink/ }).click();
+	await held.answered;
+	await held.release();
+	await expect(below.getByRole('alert')).toHaveText('The link could not be removed. Try again.');
+});
+
+test('a row action that fails after another month is picked is said on the page', async ({
+	page
+}, info) => {
+	const s = await spender(page, info, 'Other month');
+	await s.split(s.coffee.id);
+	await page.goto(`/accounts/${s.cash.id}`);
+	await page.getByRole('button', { name: 'Show by Count' }).click();
+	await page
+		.getByRole('list', { name: 'Show by' })
+		.getByRole('button', { name: 'Month', exact: true })
+		.click();
+	const below = await openRow(s.list, 'COFFEE SHOP');
+	const held = await hold(page, 'DELETE', new RegExp(`/transactions/${s.coffee.id}/links$`), true);
+	await below.getByRole('button', { name: /^Unlink/ }).click();
+	await held.answered;
+	await s.list.getByRole('button', { name: 'Earlier month' }).click();
+	await expect(transactionRow(s.list, 'COFFEE SHOP')).toHaveCount(0);
+	await held.release();
+	await expect(said(page, 'COFFEE SHOP: The link could not be removed. Try again.')).toBeVisible();
+});
+
+test('a link that is saved after its row closed closes its form', async ({ page }, info) => {
+	const s = await spender(page, info, 'Closed link');
+	await post(page, '/bills', {
+		name: 'Coffee club',
+		expectedCents: 1500,
+		firstOn: s.today,
+		repeat: 'monthly',
+		paidFromAccountId: s.cash.id
+	});
+	await page.goto(`/accounts/${s.cash.id}`);
+	await rowAction(s.list, 'COFFEE SHOP', 'Link');
+	const below = await openRow(s.list, 'COFFEE SHOP');
+	await expect(below.getByLabel('Due date')).toBeVisible();
+	const held = await hold(page, 'POST', new RegExp(`/transactions/${s.coffee.id}/links$`));
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await held.answered;
+	await details(s.list, 'COFFEE SHOP').click();
+	await held.release();
+	// The row goes by its bill's name now.
+	const linked = await openRow(s.list, 'Coffee club');
+	await expect(linked.getByRole('button', { name: /^Undo link|^Unlink/ })).toBeVisible();
+	await expect(linked.getByRole('group', { name: 'Link to' })).toHaveCount(0);
+});
+
+test('a payment that was being read opens over no menu of Splits', async ({ page }, info) => {
+	const s = await spender(page, info, 'Split read menu');
+	const a = await s.split(s.coffee.id);
+	const splits = `/splits?group=${s.group.id}&month=${s.today.slice(0, 7)}`;
+	await page.goto(splits);
+	await expect(page.getByRole('link', { name: 'COFFEE SHOP' })).toBeVisible();
+	const read = await hold(page, 'GET', new RegExp(`/entries/${a.entryId}$`));
+	await follow(page, `${splits}&entry=${a.entryId}`);
+	await read.answered;
+	await page.getByRole('button', { name: 'Group menu' }).click();
+	await expect(page.getByRole('dialog', { name: 'Group menu' })).toBeVisible();
+	await read.release();
+	await expect(page).not.toHaveURL(/entry=/);
+	await expect(page.locator('dialog[open]')).toHaveCount(1);
+	await expect(page.getByRole('dialog', { name: 'Group menu' })).toBeVisible();
+});
+
 test('a form that was being read opens over no other popup', async ({ page }, info) => {
 	const s = await spender(page, info, 'Late reads');
 	await s.split(s.coffee.id);
@@ -246,6 +353,33 @@ test('a late save of an account leaves the next account alone', async ({ page },
 	await page.waitForTimeout(300);
 	await expect(heading).toBeVisible();
 
+	// The next account's settings do not say that their own form is saved.
+	const settings = page.getByRole('dialog', { name: 'Account Settings' });
+	const openSettings = async () => {
+		await page.getByRole('button', { name: 'Account menu' }).click();
+		await page.getByRole('button', { name: 'Account Settings' }).click();
+		await expect(settings.getByLabel('Name in myFi')).toBeVisible();
+	};
+	for (const [label, value, save] of [
+		['Name in myFi', 'Kitchen cash', 'Save name'],
+		['Login page', 'https://bank.example', 'Save login page']
+	] as const) {
+		await page.goto(`/accounts/${s.cash.id}`);
+		await openSettings();
+		await settings.getByLabel(label).fill(value);
+		const path = new RegExp(`/accounts/${s.cash.id}$`);
+		const saved = await hold(page, 'PATCH', path);
+		await settings.getByRole('button', { name: save }).click();
+		await saved.answered;
+		await follow(page, `/accounts/${other.id}`);
+		await expect(heading).toBeVisible();
+		await openSettings();
+		await saved.release();
+		await page.waitForTimeout(300);
+		await expect(settings.getByText(/saved\.$/)).toHaveCount(0);
+		await page.context().unroute(path);
+	}
+
 	// Nor does a removal that is done send the person to Overview.
 	await page.goto(`/accounts/${s.cash.id}`);
 	await page.getByRole('button', { name: 'Account menu' }).click();
@@ -253,7 +387,7 @@ test('a late save of an account leaves the next account alone', async ({ page },
 	await page.getByRole('button', { name: 'Remove account' }).click();
 	const removed = await hold(page, 'DELETE', new RegExp(`/accounts/${s.cash.id}$`));
 	await page
-		.getByRole('dialog', { name: 'Remove Household cash?' })
+		.getByRole('dialog', { name: 'Remove Kitchen cash?' })
 		.getByRole('button', { name: 'Remove', exact: true })
 		.click();
 	await removed.answered;
@@ -408,4 +542,115 @@ test('the link picker goes on after a failed read', async ({ page }, info) => {
 	await page.context().unroute(path);
 	await below.getByRole('button', { name: 'Try again' }).click();
 	await expect(below.getByLabel('Due date')).toContainText(longDay(s.today));
+});
+
+test('a dialog that fails after it closed names what it is about', async ({ page }, info) => {
+	const s = await spender(page, info, 'Named dialogs');
+	const { name: group } = await ok<{ name: string }>(
+		await page.request.get(`/api/v1/groups/${s.group.id}`)
+	);
+	const { person } = await ok<{ person: { name: string } }>(await page.request.get('/api/v1/me'));
+	await s.split(s.coffee.id);
+	await post(page, `/accounts/${s.cash.id}/pay-sources`, {
+		name: 'Salary',
+		amountCents: 250000,
+		schedule: 'weekly',
+		startOn: s.today,
+		closedDay: 'keep'
+	});
+	const fails = async (
+		open: string | RegExp | (() => Promise<void>),
+		confirm: string,
+		method: string,
+		path: RegExp
+	) => {
+		if (typeof open === 'function') await open();
+		else await page.getByRole('main').getByRole('button', { name: open }).click();
+		const dialog = page.locator('dialog[open]');
+		const held = await hold(page, method, path, true);
+		await dialog.getByRole('button', { name: confirm, exact: true }).click();
+		await held.answered;
+		await escape(page, dialog);
+		await held.release();
+		await page.context().unroute(path);
+	};
+	const [year, m] = s.today.split('-').map(Number) as [number, number];
+	const month = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(
+		new Date(Date.UTC(year, m - 1, 1))
+	);
+
+	const splits = `/splits?group=${s.group.id}&month=${s.today.slice(0, 7)}`;
+	await page.goto(splits);
+	await fails(`Mark ${month} settled`, 'Settle', 'POST', /\/settle$/);
+	await expect(said(page, `${group}: ${month} could not be settled. Try again.`)).toBeVisible();
+
+	const { version } = await ok<{ version: string }>(
+		await page.request.get(`/api/v1/groups/${s.group.id}/months/${s.today.slice(0, 7)}`)
+	);
+	await post(page, `/groups/${s.group.id}/months/${s.today.slice(0, 7)}/settle`, { version });
+	await page.goto(`/history?group=${s.group.id}`);
+	await fails(/^Reopen/, 'Reopen', 'POST', /\/reopen$/);
+	await expect(
+		said(page, `${group}: ${month} ${year} could not be reopened. Try again.`)
+	).toBeVisible();
+
+	await page.goto(`/groups/${s.group.id}/settings`);
+	await fails('Archive Household', 'Archive', 'POST', /\/archive$/);
+	await expect(
+		said(page, 'Household: The bill type could not be archived. Try again.')
+	).toBeVisible();
+	await fails(`Remove ${person.name}`, 'Remove', 'DELETE', /\/members\/\d+$/);
+	await expect(
+		said(page, `${person.name}: The member could not be removed. Try again.`)
+	).toBeVisible();
+
+	await page.goto('/income');
+	await fails(
+		() => rowAction(page.getByRole('main'), 'Salary', 'Remove'),
+		'Remove',
+		'DELETE',
+		/\/pay-sources\/\d+$/
+	);
+	await expect(said(page, 'Salary: The income could not be removed. Try again.')).toBeVisible();
+});
+
+test('a late name of a group leaves the settings of the next group alone', async ({
+	page
+}, info) => {
+	const s = await spender(page, info, 'Late group');
+	const other = await post(page, '/groups', { name: 'Other house' });
+	await page.goto(`/groups/${s.group.id}/settings`);
+	await page.getByLabel('Group name').fill('Late house');
+	const held = await hold(page, 'PATCH', new RegExp(`/groups/${s.group.id}$`));
+	await page.getByRole('button', { name: 'Save name' }).click();
+	await held.answered;
+	await follow(page, `/groups/${other.id}/settings`);
+	const heading = page.getByRole('heading', { name: 'Other house', level: 1 });
+	await expect(heading).toBeVisible();
+	await held.release();
+	await page.waitForTimeout(300);
+	await expect(heading).toBeVisible();
+	await expect(page.getByLabel('Group name')).toHaveValue('Other house');
+	await expect(page.getByText('Name saved.')).toHaveCount(0);
+});
+
+test('the page has the place for what fails before it is said', async ({ page }, info) => {
+	const s = await spender(page, info, 'Said aloud');
+	await page.goto(`/accounts/${s.cash.id}`);
+	const place = page.getByRole('main').locator('.surface > div > [role=status]');
+	const below = await openRow(s.list, 'COFFEE SHOP');
+	await expect(place).toHaveCount(1);
+	await expect(place).toHaveText('');
+	const status = await place.elementHandle();
+	const read = await hold(page, 'GET', /\/api\/v1\/accounts$/, true);
+	await below.getByRole('button', { name: 'Make a bill' }).click();
+	await read.answered;
+	await details(s.list, 'COFFEE SHOP').click();
+	await read.release();
+	const text = 'COFFEE SHOP: The form could not be loaded. Try again.';
+	await expect(said(page, text)).toBeVisible();
+	expect(await status!.innerText()).toBe(text);
+	await page.getByRole('main').getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(place).toHaveText('');
+	expect(await status!.evaluate((el) => el.isConnected)).toBe(true);
 });

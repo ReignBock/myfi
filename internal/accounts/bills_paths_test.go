@@ -225,6 +225,30 @@ func TestClearedEurosAreShared(t *testing.T) {
 	}
 }
 
+// TestCorrectedEurosAreShared: a due date that was paid in euros is the group's as soon
+// as the bank says that the payment took no money.
+func TestCorrectedEurosAreShared(t *testing.T) {
+	const first, on = "2026-10-14", "2026-11-14"
+	f := newCorrectionFixture(t)
+	f.check(f.svc.Unlink(f.ctx, f.jordan, f.charge))
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, f.acct)
+	bill := f.addBill(f.jordan, f.paidFrom(phone(first), f.acct)).ID
+	f.linkDue(f.jordan, f.charge, bill, on)
+	dollars := f.manualOf(f.jordan, accounts.KindChecking, "Dollars", 100000, "2026-11-01")
+	f.must(f.update(f.jordan, bill, f.paidFrom(phone(first), dollars)))
+	f.split(f.jordan, bill, f.halves(first))
+	if f.entryAt(bill, on) != nil {
+		t.Fatal("the group shares euros")
+	}
+	f.correct(0)
+	if n := f.count(`bill_links`); n != 0 {
+		t.Fatalf("%d links", n)
+	}
+	if e := f.entryAt(bill, on); e == nil || e.Actual != nil {
+		t.Errorf("November's entry = %+v", e)
+	}
+}
+
 // TestDeleteAfterThePayingAccountIsGone: nothing can be unlinked then, so the reason
 // does not ask for it.
 func TestDeleteAfterThePayingAccountIsGone(t *testing.T) {

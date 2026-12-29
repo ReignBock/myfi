@@ -176,6 +176,7 @@
 		: ''}
 	confirmLabel="Remove"
 	busyLabel="Removing"
+	about={target?.name}
 	onconfirm={confirmRemove}
 	onclose={() => (target = null)}
 >

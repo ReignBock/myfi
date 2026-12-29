@@ -167,17 +167,19 @@ export function nearestDue(t: { postedOn: string }, dues: BillDue[]): BillDue | 
 	);
 }
 
+/** A due date's amount and status: "Expected $138.40, overdue". */
+export function dueStands(d: BillDue): string {
+	const word = statusWords[d.status];
+	if (d.actualCents != null)
+		return `${formatMoney(d.actualCents, d.currency)}, ${word.toLowerCase()}`;
+	if (d.expectedCents == null) return word;
+	return `Expected ${formatMoney(d.expectedCents, d.currency)}, ${word.toLowerCase()}`;
+}
+
 /** A due date as the picker lists it: "Dec 21, 2026, expected $138.40, overdue". */
 export function dueChoiceText(d: BillDue): string {
-	const amount =
-		d.actualCents != null
-			? formatMoney(d.actualCents, d.currency)
-			: d.expectedCents != null
-				? `expected ${formatMoney(d.expectedCents, d.currency)}`
-				: null;
-	return [formatDate(d.dueOn), amount, statusWords[d.status].toLowerCase()]
-		.filter(Boolean)
-		.join(', ');
+	const stands = dueStands(d);
+	return `${formatDate(d.dueOn)}, ${stands.charAt(0).toLowerCase()}${stands.slice(1)}`;
 }
 
 type Entry = Pick<EntryToLink, 'name' | 'groupName' | 'date' | 'expectedCents'>;

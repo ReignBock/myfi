@@ -34,6 +34,7 @@
 		name,
 		charge,
 		match,
+		currency = 'USD',
 		href,
 		place,
 		editable,
@@ -44,6 +45,8 @@
 		/** The matched transaction's own description, from the bank. */
 		charge: string;
 		match: ExpectedMatch;
+		/** What the transaction's account is in. The finance day has US dollars only. */
+		currency?: string;
 		/** The bill it pays, for someone who can open it. */
 		href?: string;
 		place: MatchPlace;
@@ -160,7 +163,7 @@
 				<dd>{charge}</dd>
 			</div>
 		{/if}
-		{#each matchFigures(match) as f (f.term)}
+		{#each matchFigures(match, currency) as f (f.term)}
 			<div class={{ waiting: f.term === 'Difference' && waiting }}>
 				<dt>{f.term}</dt>
 				{#if f.term === 'Difference'}
@@ -183,7 +186,7 @@
 					disabled={busy !== null}
 					onclick={() => answerAmount('change')}
 				>
-					{busy === 'change' ? 'Saving' : expectLabel(match)}
+					{busy === 'change' ? 'Saving' : expectLabel(match, currency)}
 				</Button>
 				<Button
 					variant="secondary"
@@ -191,7 +194,7 @@
 					disabled={busy !== null}
 					onclick={() => answerAmount('keep')}
 				>
-					{busy === 'keep' ? 'Saving' : keepLabel(match)}
+					{busy === 'keep' ? 'Saving' : keepLabel(match, currency)}
 				</Button>
 			</div>
 		</div>

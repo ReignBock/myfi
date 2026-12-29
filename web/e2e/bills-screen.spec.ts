@@ -1089,6 +1089,59 @@ test('a new amount is not offered over an open popup', async ({ page }, info) =>
 	await expect(t.editing).toBeVisible();
 });
 
+test('a bill in another currency shows no dollars on other screens', async ({ page }, info) => {
+	await signInNew(page, info, 'Bill euro alerts');
+	const today = await todayOf(page.request);
+	const cash = await addCash(page.request, 'Lisbon cash', addDays(today, -5));
+	const add = async (name: string, expectedCents: number, firstOn: string) =>
+		ok<{ id: number }>(
+			await page.request.post('/api/v1/bills', {
+				headers: origin,
+				data: { name, expectedCents, firstOn, repeat: 'never', paidFromAccountId: cash.id }
+			})
+		);
+	const spend = async (description: string, amountCents: number, postedOn: string) =>
+		ok<{ id: number }>(
+			await page.request.post(`/api/v1/accounts/${cash.id}/entries`, {
+				headers: origin,
+				data: { postedOn, amountCents, description }
+			})
+		);
+	const water = await add('Lisbon water', 4500, addDays(today, -4));
+	const paid = await spend('AGUAS', -5500, addDays(today, -4));
+	const linked = await page.request.post(`/api/v1/transactions/${paid.id}/links`, {
+		headers: origin,
+		data: { kind: 'bill', billId: water.id, scheduledOn: addDays(today, -4) }
+	});
+	expect(linked.ok(), await linked.text()).toBe(true);
+	await add('Lisbon rent', 6500, addDays(today, -1));
+	await spend('LISBON RENT', -6400, today);
+	// The bank sets an account's currency, so the answers are changed here.
+	await page.context().route(/\/api\/v1\//, async (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		const response = await route.fetch();
+		const text = (await response.text()).replaceAll('"currency":"USD"', '"currency":"EUR"');
+		await route.fulfill({ response, body: text });
+	});
+
+	const main = page.getByRole('main');
+	await page.goto('/overview');
+	await expect(main.getByText('65 EUR left to pay')).toBeVisible();
+
+	await page.goto('/suggestions');
+	await expect(main.getByText('Lisbon water was 55 EUR, not 45 EUR as expected')).toBeVisible();
+	await expect(main.getByText('Total 65 EUR')).toBeVisible();
+	await expect(main.getByText('1.00 EUR less than the bill, 1 day apart')).toBeVisible();
+	await expect(main).not.toContainText('$', { useInnerText: true });
+
+	await page.goto(`/accounts/${cash.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	await expect(transactionRow(list, 'Lisbon water')).toContainText('-55 EUR');
+	const below = await openRow(list, 'Lisbon water');
+	await expect(below).toContainText('10.00 EUR more than expected');
+	await expect(list).not.toContainText('$', { useInnerText: true });
+});
+
 test('money in another currency goes to no group', async ({ page }, info) => {
 	const name = await signInNew(page, info, 'Bill euro links');
 	const today = await todayOf(page.request);

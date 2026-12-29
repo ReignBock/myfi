@@ -171,6 +171,7 @@ type Attention struct {
 	Name     string
 	On       *time.Time
 	Expected money.Cents
+	Currency string // of Amount and Expected, for the kinds about an amount due, a bill, pay or a transaction
 	Payoff   bool
 	Count    int
 	Panel    string

@@ -1,33 +1,31 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { navigating } from '$app/state';
 	import { notice, withLine, type NoticeLine } from '#lib/notice.svelte.ts';
 	import CloseButton from './CloseButton.svelte';
 
 	// Says what there is to say about something else on the screen that shows, once:
 	// the next screen starts without it. It stays in view until it is closed.
-	// On the way to another screen a line waits, as this one is about to go.
+	// On the way to another screen a line waits, as this one is about to go. A screen
+	// reader says only what changes in a status that was there before, so the status is
+	// always there, and a line waits a moment on a screen that just opened.
 	let said = $state.raw<NoticeLine[]>([]);
 
 	$effect(() => {
-		const lines = notice.lines;
-		if (lines.length === 0 || navigating.to !== null) return;
-		said = lines.reduce(
-			withLine,
-			untrack(() => said)
-		);
-		notice.lines = [];
+		if (notice.lines.length === 0 || navigating.to !== null) return;
+		const wait = setTimeout(() => {
+			said = notice.lines.reduce(withLine, said);
+			notice.lines = [];
+		}, 100);
+		return () => clearTimeout(wait);
 	});
 </script>
 
-{#if said.length > 0}
-	<div class="notice">
-		<div role="status">
-			{#each said as line (line.key)}<p>{line.text}</p>{/each}
-		</div>
-		<CloseButton onclick={() => (said = [])} />
+<div class={{ notice: said.length > 0 }}>
+	<div role="status">
+		{#each said as line (line.key)}<p>{line.text}</p>{/each}
 	</div>
-{/if}
+	{#if said.length > 0}<CloseButton onclick={() => (said = [])} />{/if}
+</div>
 
 <style>
 	.notice {

@@ -385,15 +385,21 @@
 	let opening = 0;
 	const showing = (id: number) => here() && data.id === id;
 
+	/** Says later whether the opening that shows now is still open, on the same account. */
+	function sameOpening(): () => boolean {
+		const [mine, id] = [opening, data.id];
+		return () => mine === opening && !!menu?.isOpen() && showing(id);
+	}
+
 	/**
 	 * Gives what to show in the popup that is open now for a message that comes later.
 	 * Once it is closed, the page's notice says the message, and this gives nothing.
 	 */
 	function telling(): (text: string | void) => string {
-		const [mine, id, name] = [opening, data.id, account?.shownName];
+		const [open, name] = [sameOpening(), account?.shownName];
 		return (text) => {
 			if (!text) return '';
-			if (mine === opening && menu?.isOpen() && showing(id)) return text;
+			if (open()) return text;
 			note(`${name}: ${text}`);
 			return '';
 		};
@@ -441,12 +447,12 @@
 	async function rename(e: SubmitEvent) {
 		e.preventDefault();
 		if (nameBusy) return;
-		const tell = telling();
+		const [tell, open] = [telling(), sameOpening()];
 		nameBusy = true;
 		nameMessage = '';
 		const failed = await patch({ displayName: nameText });
 		nameError = tell(failed);
-		if (!failed) nameMessage = 'Name saved.';
+		if (!failed && open()) nameMessage = 'Name saved.';
 		nameBusy = false;
 	}
 
@@ -459,12 +465,12 @@
 	async function saveLogin(e: SubmitEvent) {
 		e.preventDefault();
 		if (loginBusy) return;
-		const tell = telling();
+		const [tell, open] = [telling(), sameOpening()];
 		loginBusy = true;
 		loginMessage = '';
 		const failed = await patch({ loginLink: loginText });
 		loginError = tell(failed);
-		if (!failed) loginMessage = 'Login page saved.';
+		if (!failed && open()) loginMessage = 'Login page saved.';
 		loginBusy = false;
 	}
 

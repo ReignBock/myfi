@@ -268,6 +268,7 @@
 	title="Remove {removing?.paySource.name ?? 'income'}?"
 	confirmLabel="Remove"
 	busyLabel="Removing"
+	about={removing?.paySource.name}
 	onconfirm={remove}
 >
 	{#snippet body()}

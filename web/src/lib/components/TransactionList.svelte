@@ -29,7 +29,7 @@
 	} from '#lib/account.ts';
 	import { billToSplit, canLink, canMakeBill, canSplit } from '#lib/links.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { formatMoney } from '#lib/overview.ts';
 	import { popupOpen } from '#lib/popup.ts';
 	import Button from './Button.svelte';
 	import LevelIcon from './LevelIcon.svelte';
@@ -244,9 +244,13 @@
 
 	const late = lateAnswers();
 
-	/** Says in its row what failed, or in the page's notice when the list is gone. */
+	/** Whether a row is listed and open, so that it shows what fails. */
+	const rowOpen = (t: Transaction) =>
+		expanded.has(t.id) && !!rows && rows.some((r) => r.id === t.id);
+
+	/** Says in its row what failed, or in the page's notice when the row does not show it. */
 	function rowFailed(t: Transaction, e: unknown, fallback: string) {
-		if (!late.lost(e, fallback, t.description))
+		if (!late.lost(e, fallback, t.description, rowOpen(t)))
 			rowError = { id: t.id, text: problemText(e, fallback) };
 	}
 
@@ -436,6 +440,12 @@
 		if (!late.shown()) return;
 		await reload();
 		onchanged();
+	}
+
+	/** After a link: its form closes, also in a row that closed meanwhile. */
+	async function linked(id: number) {
+		await changed();
+		if (linking === id) linking = null;
 	}
 
 	function askRemove(t: Transaction, from: HTMLElement) {
@@ -659,7 +669,7 @@
 	function askPaidAnotherWay(t: Transaction, from: HTMLElement) {
 		if (today && t.postedOn <= today) {
 			void paidAnotherWay(t).then((text) => {
-				if (text && !late.said(text, t.description)) rowError = { id: t.id, text };
+				if (text && !late.said(text, t.description, rowOpen(t))) rowError = { id: t.id, text };
 			});
 			return;
 		}
@@ -780,7 +790,9 @@
 							</span><span class="note">From {p.accountName}</span>
 						</td>
 						<td class="amt">
-							<span class="amount"><span class="sum">{formatCents(p.amountCents)}</span></span>
+							<span class="amount">
+								<span class="sum">{formatMoney(p.amountCents, currency)}</span>
+							</span>
 						</td>
 						<td class="act"></td>
 					</tr>
@@ -839,7 +851,7 @@
 									</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<LevelIcon
 										level="warning"
 										label="Needs your answer"
-									/>{/if}<span class="sum">{formatCents(t.amountCents)}</span>
+									/>{/if}<span class="sum">{formatMoney(t.amountCents, currency)}</span>
 							</span>
 						</td>
 						<td class="act">
@@ -925,6 +937,7 @@
 										name={t.description}
 										charge={t.description}
 										match={t.match}
+										{currency}
 										href={matchedBill(t)}
 										place="account"
 										{editable}
@@ -991,10 +1004,7 @@
 										transaction={t}
 										{ownerId}
 										{currency}
-										onlinked={changed}
-										ondone={() => {
-											if (linking === t.id) linking = null;
-										}}
+										onlinked={() => linked(t.id)}
 										oncancel={() => (linking = null)}
 									/>
 								{/if}
@@ -1040,7 +1050,7 @@
 					<td class="desc"><span class="name">{first.label}</span></td>
 					<td class="amt">
 						<span class="amount">
-							<span class="sum">{formatCents(first.cents)}</span>
+							<span class="sum">{formatMoney(first.cents, currency)}</span>
 						</span>
 					</td>
 					<td class="act"></td>
@@ -1076,7 +1086,7 @@
 	{#snippet body()}
 		{#if removing}
 			<p>
-				{removing.description}, {formatCents(removing.amountCents)} on {formatDate(
+				{removing.description}, {formatMoney(removing.amountCents, currency)} on {formatDate(
 					removing.postedOn
 				)}, leaves the account and its history keeps a record.
 			</p>
@@ -1114,8 +1124,9 @@
 	{#snippet body()}
 		{#if paying}
 			<p>
-				{paying.description}, {formatCents(paying.amountCents)} on {formatDate(paying.postedOn)},
-				has not happened yet. {paying.repeat === 'none'
+				{paying.description}, {formatMoney(paying.amountCents, currency)} on {formatDate(
+					paying.postedOn
+				)}, has not happened yet. {paying.repeat === 'none'
 					? 'It leaves the account.'
 					: 'It moves to its next date.'} This cannot be undone.
 			</p>

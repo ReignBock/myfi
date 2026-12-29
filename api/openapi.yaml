@@ -8471,6 +8471,7 @@ components:
         - accountName
         - postedOn
         - amountCents
+        - currency
         - description
         - targetKind
         - targetId
@@ -8497,6 +8498,10 @@ components:
           format: int64
           description: The transaction's amount with the bank's sign.
           example: -12450
+        currency:
+          type: string
+          description: The currency of the transaction's account. A bill's amounts are in it too.
+          example: USD
         description:
           type: string
           example: UTILITY CO
@@ -9013,6 +9018,12 @@ components:
             short payoff, positive cents. Kinds due and bill: what is left to pay.
             Kinds difference, latePay and link: the amount, positive cents.
           example: 130000
+        currency:
+          type: string
+          description: >-
+            Kinds due, bill, difference, latePay and link. The currency of
+            `amountCents` and `expectedCents`.
+          example: USD
         amountUnknown:
           type: boolean
           description: >-

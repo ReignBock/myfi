@@ -13,9 +13,12 @@ export function lateAnswers(about: () => string = () => '') {
 	let here = true;
 	onDestroy(() => (here = false));
 
-	/** Says text in the page's notice when the form is gone, and whether it did. */
-	function said(text: string, name = of): boolean {
-		if (here && navigating.to === null) return false;
+	/**
+	 * Says text in the page's notice when the form is gone, and whether it did. inView is
+	 * false when the form is here, but the part of it that would show text is not.
+	 */
+	function said(text: string, name = of, inView = true): boolean {
+		if (here && inView && navigating.to === null) return false;
 		note(name ? `${name}: ${text}` : text);
 		return true;
 	}
@@ -25,6 +28,7 @@ export function lateAnswers(about: () => string = () => '') {
 		shown: () => here,
 		said,
 		/** As said, for what failed: its words as the form would say them. */
-		lost: (err: unknown, fallback: string, name?: string) => said(lateProblem(err, fallback), name)
+		lost: (err: unknown, fallback: string, name?: string, inView?: boolean) =>
+			said(lateProblem(err, fallback), name, inView)
 	};
 }

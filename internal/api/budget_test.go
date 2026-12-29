@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -785,5 +786,45 @@ func TestOverdueBillAttention(t *testing.T) {
 	if got := bills(casey); len(got) != 1 || got[0].Name != "Power Co" || got[0].On != "2026-11-05" || got[0].Amount != 10000 ||
 		got[0].AccountID != nil || *got[0].BillID != power.ID || got[0].GroupID == nil || *got[0].GroupID != g.ID || got[0].EntryID == nil {
 		t.Fatalf("Casey's = %+v", got)
+	}
+}
+
+// TestBillAmountsNameTheirCurrency: what waits for a bill paid in euros, and a payment
+// suggested for it, say that the amounts are in euros.
+func TestBillAmountsNameTheirCurrency(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	euros := syncedAccount(t, e, jordan, "Lisbon", "checking", 100000)
+	scalar(t, e, `update accounts set currency = 'EUR' where id = $1 returning 0`, euros)
+	newBill(t, e, jordan, billFrom(euros, "Flat", "2026-11-10", 6500, "never"))
+	water := newBill(t, e, jordan, billFrom(euros, "Water", "2026-11-12", 4500, "never"))
+	phone := newBill(t, e, jordan, billFrom(euros, "Phone", "2026-11-14", 2000, "never"))
+	paid := syncedTx(t, e, euros, "2026-11-12", -5500, "WATER CO")
+	wantStatus(t, e.As(jordan).Do("POST", at("/transactions/%d/links", paid),
+		map[string]any{"kind": "bill", "billId": water.ID, "scheduledOn": "2026-11-12"}), 204)
+	scalar(t, e, `insert into suggestions (transaction_id, person_id, target_kind, target_id, score)
+		select $1, $2, 'bill', id, 90 from bill_dues where bill_id = $3 returning 0`,
+		syncedTx(t, e, euros, "2026-11-14", -2100, "PHONE CO"), int64(jordan), phone.ID)
+
+	var waiting []struct {
+		Kind     string `json:"kind"`
+		Name     string `json:"name"`
+		Currency string `json:"currency"`
+	}
+	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&waiting)
+	got := map[string]string{}
+	for _, a := range waiting {
+		got[a.Kind+" "+a.Name] = a.Currency
+	}
+	if want := map[string]string{"bill Flat": "EUR", "bill Phone": "EUR", "difference Water": "EUR"}; !maps.Equal(got, want) {
+		t.Errorf("attention = %v, want %v", got, want)
+	}
+	var suggested []struct {
+		TargetName string `json:"targetName"`
+		Currency   string `json:"currency"`
+	}
+	e.As(jordan).Do("GET", at("/suggestions"), nil).Decode(&suggested)
+	if len(suggested) != 1 || suggested[0].TargetName != "Phone" || suggested[0].Currency != "EUR" {
+		t.Errorf("suggestions = %+v", suggested)
 	}
 }

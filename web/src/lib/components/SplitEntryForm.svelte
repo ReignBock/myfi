@@ -59,15 +59,16 @@
 		oncancel
 	}: {
 		open: OpenEntry;
-		/** Runs after a change with the month it counts in and its group, and after a removal. */
-		onsaved: (month: string, groupId: number) => Promise<void> | void;
+		/** Runs after a change with the month it counts in and what the form opened, and after a removal. */
+		onsaved: (month: string, saved: OpenEntry) => Promise<void> | void;
 		/** Closes the form after that, while it still shows. */
 		ondone: (month: string) => void;
 		oncancel: () => void;
 	} = $props();
 
 	// The form keeps what it opened with, so a late reload changes nothing typed.
-	const { detail, members, types, today } = untrack(() => open);
+	const mine = untrack(() => open);
+	const { detail, members, types, today } = mine;
 	const { entry, can } = detail;
 	const was = entryForm(detail, members, today);
 	const changes = can.change || can.payer || can.text || can.amount;
@@ -125,7 +126,7 @@
 	const unsaved = 'The bill could not be saved. Try again.';
 
 	async function finish(month: string) {
-		await told(month, entry.groupId);
+		await told(month, mine);
 		if (late.shown()) ondone(month);
 	}
 

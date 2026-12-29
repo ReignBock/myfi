@@ -837,3 +837,50 @@ func TestOverdueBillAlert(t *testing.T) {
 		t.Errorf("Riley has no Split bill: %+v", fd.Panels)
 	}
 }
+
+// TestBillAmountsNameTheirCurrency: overview and list_suggestions say that the amounts
+// of a bill paid in euros are in euros.
+func TestBillAmountsNameTheirCurrency(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, false)
+	euros := h.manual(jordan, "Lisbon", accounts.KindChecking, 100000)
+	h.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	for name, on := range map[string]string{"Flat": "2026-11-10", "Phone": "2026-11-14"} {
+		if _, err := h.Accounts.CreateBill(context.Background(), jordan, accounts.BillInput{Name: name, Expected: 6500,
+			FirstOn: day(on), Repeat: bills.Never, PaidFrom: &euros}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.exec(`delete from suggestions`)
+	h.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score)
+		select $1, $2, 'bill', d.id, 90 from bill_dues d join bills b on b.id = d.bill_id where b.name = 'Phone'`,
+		h.entry(jordan, euros, "2026-11-01", -6000, "TRAM"), int64(jordan))
+	cs := h.connect(h.token(oidctest.Jordan, "read:splits", "read:accounts"))
+
+	var waiting struct {
+		NeedsAttention []struct {
+			Kind     string `json:"kind"`
+			Name     string `json:"name"`
+			Currency string `json:"currency"`
+		} `json:"needs_attention"`
+	}
+	decode(t, callTool(t, cs, "overview", nil), &waiting)
+	got := map[string]string{}
+	for _, a := range waiting.NeedsAttention {
+		got[a.Kind+" "+a.Name] = a.Currency
+	}
+	if want := map[string]string{"bill Flat": "EUR", "bill Phone": "EUR"}; !maps.Equal(got, want) {
+		t.Errorf("needs attention = %v, want %v", got, want)
+	}
+	var out struct {
+		Suggestions []struct {
+			TargetName string `json:"target_name"`
+			Currency   string `json:"currency"`
+		} `json:"suggestions"`
+	}
+	decode(t, callTool(t, cs, "list_suggestions", nil), &out)
+	if len(out.Suggestions) != 1 || out.Suggestions[0].TargetName != "Phone" || out.Suggestions[0].Currency != "EUR" {
+		t.Errorf("suggestions = %+v", out.Suggestions)
+	}
+}

@@ -52,6 +52,22 @@ describe('attentionWords', () => {
 			})
 		).toEqual({ text: 'Water was $50, not $45 as expected', facts: ['Dec 12, 2026'] });
 	});
+	it('says the amounts of a bill in its currency', () => {
+		const euros = { on: '2026-12-12', amountCents: 6500, currency: 'EUR' };
+		expect(attentionWords({ ...alert, ...euros, kind: 'bill', name: 'Flat' }).facts).toEqual([
+			'Due Dec 12, 2026',
+			'65 EUR left to pay'
+		]);
+		expect(
+			attentionWords({
+				...warning,
+				...euros,
+				kind: 'difference',
+				name: 'Water',
+				expectedCents: 4500
+			}).text
+		).toBe('Water was 65 EUR, not 45 EUR as expected');
+	});
 	it('names pay that has not arrived, and a transaction that may be a link', () => {
 		const at = { on: '2026-12-21', amountCents: 40000 };
 		expect(attentionWords({ ...warning, ...at, kind: 'latePay', name: 'Side work' })).toEqual({

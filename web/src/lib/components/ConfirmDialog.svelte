@@ -25,8 +25,8 @@
 		confirmLabel: string;
 		/** The confirm button's text while the action runs, like "Deleting". */
 		busyLabel: string;
-		/** What the action changes, by name. Without it the notice has the message alone. */
-		about?: string;
+		/** What the action changes, by name. Undefined only while the dialog is about nothing yet. */
+		about: string | undefined;
 		body?: Snippet;
 		/** Runs before onconfirm. Returning false keeps the dialog open and skips the action. */
 		validate?: () => boolean;
