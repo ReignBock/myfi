@@ -197,9 +197,7 @@ func kindsInCode(t *testing.T, dir, prefix string) map[string]string {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if strings.Contains(value, ".") || value == accounts.ActionLink || value == accounts.ActionUnlink {
-					out[value] = id.Name
-				}
+				out[value] = id.Name
 			}
 			return true
 		})
