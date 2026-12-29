@@ -116,6 +116,7 @@ Due dates that hold something are stored, as is every one up to today. Later one
 
 - An entry's actual amount is the total of the transactions linked to its due date, up to the amount due. A link belongs to one due date and is never spread over two **(Claude's call)**. The account's own rules for what is paid and overdue stay as they are.
 - Money paid beyond the amount due, such as extra principal, is not shared **(Claude's call)**. It is the payer's choice, and the group agreed to share the payment.
+- The last payment of a loan, or the payoff of a promotion, is what the account still owes. Linking a payment late does not change the entry's amount, except in rare cases with several late payments in one month. When the balance stays overpaid for 7 days, the amount paid too much leaves the entry **(Claude's call)**.
 - An entry counts toward settling once its due date is paid in full or marked Paid another way. A part payment waits. Paid another way uses the amount due.
 - A payment typed on the account counts toward its due date while the bank has yet to report the other side. The bill lists it and reads Paid once the amount is reached. The entry waits until the payment is linked **(Claude's call)**.
 - When the bank corrects the amount of a payment, the due date and its entry follow until the month is settled. A payment that is no longer money out is unlinked by myFi, and so is one that the bank's new currency for an account puts between two currencies **(Claude's call)**.

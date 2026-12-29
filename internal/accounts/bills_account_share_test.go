@@ -23,6 +23,7 @@ func (f *correctionFixture) splitSynced(kind string, d accounts.Details, from st
 	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, acct)
 	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, acct, accounts.AccountUpdate{Kind: ptr(kind)}))
 	f.days(f.jordan, 17)
+	f.details = d
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, acct, d))
 	bill = f.billOf(acct)
 	f.split(f.jordan, bill, f.halves(from))
@@ -31,8 +32,10 @@ func (f *correctionFixture) splitSynced(kind string, d accounts.Details, from st
 
 // play runs events in order: "day 17" moves the clock to that day of November and
 // syncs, and "dec 2" to one of December. "days 18" sets Jordan's finance day, "owes 900"
-// is a new balance from the bank, "pay 100" links a payment dated today, "pay 100
-// 2026-11-16" one of that day, and "handled 25" marks a due date Paid another way.
+// is a new balance from the bank, "details 1" saves a rate that is 0.01% higher, and
+// "again 16" splits the bill again from the 16th. "pay 100" links a payment dated today,
+// "pay 100 2026-11-16" one of that day, and "handled 25" marks a due date Paid another
+// way.
 func (f *correctionFixture) play(acct int64, events string) {
 	f.t.Helper()
 	for e := range strings.SplitSeq(events, ", ") {
@@ -58,6 +61,14 @@ func (f *correctionFixture) play(acct int64, events string) {
 				on = f.sync.clk.now().Format(time.DateOnly)
 			}
 			f.pay(acct, on, money.Cents(n)*100)
+		case "details":
+			if f.details.RateBP++; f.details.PostPromoRateBP != nil {
+				f.details.PostPromoRateBP = ptr(*f.details.PostPromoRateBP + 1)
+			}
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, acct, f.details))
+		case "again": // the split ends, and is made again from that day of November
+			f.must(f.svc.EndBillSplit(f.ctx, f.jordan, f.billOf(acct)))
+			f.split(f.jordan, f.billOf(acct), f.halves(fmt.Sprintf("2026-11-%d", n)))
 		case "handled":
 			f.check(f.svc.MarkHandled(f.ctx, f.jordan, acct, time.Date(2026, 11, n, 0, 0, 0, 0, time.UTC), accounts.DueItem{}))
 		default:
@@ -395,4 +406,54 @@ func TestSharedLinkedLate(t *testing.T) {
 			t.Fatalf("%d links that pay no shared due date, want 1", n)
 		}
 	})
+}
+
+// TestSharedEndOfLoan: the last payments of a loan or promotion share what the lender
+// asked for, whatever is paid beyond it, linked weeks late, or done in between.
+func TestSharedEndOfLoan(t *testing.T) {
+	promo := func(due int, end string) accounts.Details {
+		return accounts.Details{DueDay: due, PaymentCents: cents(10000), PromoEndOn: ptr(day(end)), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
+	}
+	loan := func(payment money.Cents) accounts.Details {
+		return accounts.Details{DueDay: 16, RateBP: 600, PaymentCents: &payment, TermMonths: ptr(360)}
+	}
+	both := []string{"2026-11-16 10000/10000 Jordan", "2026-11-28 90000/90000 Jordan"}
+	payoff := func(amount string) []string { return []string{"2026-11-28 " + amount + "/" + amount + " Jordan"} }
+	for name, c := range map[string]struct {
+		kind    string
+		details accounts.Details
+		from    string
+		events  string
+		want    []string
+	}{
+		"overpaid, before the lender takes it off": {accounts.KindPromotion, promo(16, "2026-11-30"), "2026-11-16",
+			"day 17, pay 100 2026-11-16, pay 1000, day 19, owes -100", both},
+		"overpaid, weeks late": {accounts.KindPromotion, promo(16, "2026-11-30"), "2026-11-16",
+			"day 16, owes 900, day 17, owes -100, day 27, pay 100 2026-11-16, pay 1000 2026-11-17", both},
+		"the lender takes more, not linked": {accounts.KindPromotion, promo(16, "2026-11-30"), "2026-11-16",
+			"day 16, owes 900, pay 100, day 17, owes 0, pay 900, dec 10, owes -100", both},
+		"the lender takes more, linked": {accounts.KindPromotion, promo(16, "2026-11-30"), "2026-11-16",
+			"day 16, owes 900, pay 100, day 17, owes 0, pay 900, dec 10, owes -100, pay 100", both},
+		"overpaid after a refund": {accounts.KindPromotion, promo(10, "2026-11-30"), "2026-11-28",
+			"day 17, owes 700, day 25, pay 1000, day 26, owes -300", payoff("70000")},
+		"overpaid after a payment from before the finance day": {accounts.KindPromotion, promo(10, "2026-11-30"), "2026-11-28",
+			"day 16, pay 300, owes 700, day 25, pay 1000, day 26, owes -300", payoff("70000")},
+		"the details change while the bank shows $0": {accounts.KindPromotion, promo(10, "2026-11-30"), "2026-11-28",
+			"day 16, owes 0, day 18, details 1, day 20, pay 1000 2026-11-17", payoff("100000")},
+		"the split made again after a part": {accounts.KindPromotion, promo(10, "2026-11-30"), "2026-11-28",
+			"day 17, owes 700, day 19, again 28, day 27, pay 300 2026-11-17, pay 700, owes 0", payoff("100000")},
+		"two extra payments, weeks late": {accounts.KindLoan, loan(40000), "2026-11-16",
+			"day 16, owes 600, dec 12, dec 16, owes 200, dec 17, owes 0, dec 28, pay 400 2026-11-16, pay 400 2026-12-16, pay 200 2026-12-17, dec 35",
+			[]string{"2026-11-16 40000/40000 Jordan", "2026-12-16 40000/40000 Jordan", "2027-01-16 20000/20000 Jordan"}},
+		"the last payment linked first, weeks late": {accounts.KindLoan, loan(40000), "2026-11-16",
+			"day 16, owes 600, dec 12, dec 16, owes 200, dec 17, owes 0, dec 28, pay 200 2026-12-17, pay 400 2026-11-16, pay 400 2026-12-16, dec 35",
+			[]string{"2026-11-16 40000/40000 Jordan", "2026-12-16 40000/40000 Jordan", "2027-01-16 20000/20000 Jordan"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCorrectionFixture(t)
+			acct, bill := f.splitSynced(c.kind, c.details, c.from)
+			f.play(acct, c.events+", dec 40")
+			f.wantEntries(bill, c.want...)
+		})
+	}
 }

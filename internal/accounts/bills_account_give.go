@@ -147,6 +147,9 @@ type placed map[int64]int
 // dates by. So a payment counts for nobody only when no due date is open to it.
 func (p accountPlan) giveOut(pays []accountPayment, why change) (placed, error) {
 	slices.SortStableFunc(pays, func(a, b accountPayment) int { return a.on.Compare(b.on) })
+	if i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.covered }); i >= 0 {
+		p.pays = slices.DeleteFunc(slices.Clone(pays), func(l accountPayment) bool { return l.on.Before(p.dues[i].start) })
+	}
 	was := placed{}
 	for _, l := range pays {
 		was[l.id] = -1
@@ -420,7 +423,7 @@ func (p accountPlan) target(l accountPayment, strict bool) (i int, refused bool)
 func (p accountPlan) take(i int, l accountPayment) {
 	d := &p.dues[i]
 	if amount := p.raisedBy(i, l); amount > d.share.amount {
-		d.share.amount, d.raised, d.gone = amount, true, false
+		d.share, d.raised, d.gone = d.share.raise(amount), true, false
 		d.Expected = &amount
 	}
 	d.paid += l.amount
@@ -440,13 +443,27 @@ func (p accountPlan) raisedBy(i int, l accountPayment) money.Cents {
 	for _, g := range d.given {
 		links = append(links, g.paymentLink)
 	}
+	// The payments not given out lowered the balance too.
 	taken := d.share.private
+	for _, o := range p.pays {
+		if o.id != l.id {
+			taken -= toLoan(o.amount, d.share.escrow)
+		}
+	}
+	for _, e := range p.dues {
+		for _, g := range e.given {
+			if slices.ContainsFunc(p.pays, func(o accountPayment) bool { return o.id == g.id }) {
+				taken += toLoan(g.amount, d.share.escrow)
+			}
+		}
+	}
+	taken = min(taken, d.share.private)
 	for _, e := range p.dues[:i] {
 		if e.takes() && !e.gone && e.share.result != nil && e.paid < e.share.amount {
 			taken += toLoan(e.share.amount-e.paid, e.share.escrow)
 		}
 	}
-	return d.share.raised(d.share.result(taken, links), d.paid+l.amount)
+	return d.share.raised(d.share.result(taken, links), d.paid+l.amount, d.share.early(links))
 }
 
 // takes reports whether payments can go to the due date.

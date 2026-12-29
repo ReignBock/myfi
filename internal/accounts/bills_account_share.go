@@ -23,11 +23,14 @@ const shareWait = 7
 // a linked payment that is too high, and before a payment is linked it is too low.
 // So the amount follows the result with care: see next.
 type shareAmount struct {
-	amount  money.Cents  // 0 when nothing is due
-	highest *money.Cents // the most it can be, nil to work the amount out anew: see shareFacts.most
-	owed    *money.Cents // what the account owed when it was last worked out, nil to compare anew
+	amount    money.Cents  // 0 when nothing is due
+	highest   *money.Cents // the most it can be, nil to work the amount out anew: see shareFacts.most
+	highestOn *time.Time   // the day highest was worked out: see early
+	unraised  *money.Cents // the amount before a payment raised it, until the balance confirms the raise
+	owed      *money.Cents // what the account owed when it was last worked out, nil to compare anew
 	// The first day the result was lower than the amount, and the first day it was
-	// higher with no payment linked.
+	// higher with no payment linked. Of one paid in full, the first day the account was
+	// overpaid, and the first day the result was the amount.
 	lowerOn, higherOn *time.Time
 	// What accountPlan.raisedBy needs: the result for other payments than those linked
 	// now. result is nil when the account no longer lists the due date.
@@ -38,20 +41,25 @@ type shareAmount struct {
 
 // shareFacts are what a due date's amount follows. most is the result with nothing
 // taken off for the due dates before it: a payment of one of those can be out of the
-// balance and not linked yet. exact says that the balance has
-// every linked payment in it, as a manual account's has. wasPaid says that the
-// due date was paid in full when last stored.
+// balance and not linked yet. early is the part of linked that shareAmount.early
+// gives. overpaid is by how much the payments of the account, those that count for
+// nobody too, overpaid it, for its newest paid due date, and 0 for any other. limit is
+// the payment in the details. exact says that the balance has every linked payment in
+// it, as a manual account's has. wasPaid says that the due date was paid in full when
+// last stored.
 type shareFacts struct {
-	result, most, linked, owed money.Cents
-	exact, wasPaid             bool
-	today                      time.Time
+	result, most, linked, early, owed, overpaid, limit money.Cents
+	exact, wasPaid                                     bool
+	today                                              time.Time
 }
 
 // next returns the amount after the facts f. Payments raise it up to themselves: see
-// raised. One paid in full stays. A higher result counts when the account owes more,
+// raised. One paid in full stays, unless its payments raised it by more than the
+// account owed, for shareWait days. A higher result counts when the account owes more,
 // and the payments linked cannot be why: there are none, or the balance is exact.
 // With none linked, any higher result counts after shareWait days. A lower one
-// always waits that long, and one of 0 then ends a due date without payments.
+// always waits that long, and one of 0 then ends a due date without payments. Until
+// then, and for one worked out anew, a payment that is linked late brings it back.
 func (a shareAmount) next(f shareFacts) shareAmount {
 	rose := a.owed != nil && f.owed > *a.owed
 	a.owed = &f.owed
@@ -66,38 +74,82 @@ func (a shareAmount) next(f shareFacts) shareAmount {
 			a.amount = result
 		}
 		highest := max(a.amount, f.most)
-		a.highest = &highest
+		if a.amount == 0 {
+			highest = f.limit // its payment can be out of the balance already
+		}
+		a.highest, a.highestOn, a.unraised = &highest, &f.today, nil
 		return a
 	}
-	a.amount = a.raised(f.result, f.linked)
+	a = a.raise(a.raised(f.result, f.linked, f.early))
 	waited := func(since *time.Time) bool {
 		return since != nil && !f.today.Before(since.AddDate(0, 0, shareWait))
 	}
+	paid := a.amount > 0 && f.linked >= a.amount
+	if paid != f.wasPaid {
+		lower, higher = nil, nil
+	}
 	switch {
-	case a.amount > 0 && f.linked >= a.amount: // paid
+	case paid:
+		if a.unraised == nil {
+			break
+		}
+		low := max(*a.unraised, f.linked-f.overpaid)
+		over := f.overpaid > 0 && low > 0 && low < a.amount
+		switch {
+		case over && waited(lower):
+			a.amount, a.unraised = low, nil
+		case over:
+			a.lowerOn = cmp.Or(lower, &f.today)
+		case f.result == a.amount && waited(higher):
+			a.unraised = nil
+		case f.result == a.amount:
+			a.higherOn = cmp.Or(higher, &f.today)
+		}
 	case result > a.amount && (rose && (f.linked == 0 || f.exact) || f.linked == 0 && waited(higher)):
 		highest := max(*a.highest, result, f.most)
-		a.amount, a.highest = result, &highest
+		a.amount, a.highest, a.unraised = result, &highest, nil
 	case result > a.amount && f.linked == 0:
 		a.higherOn = cmp.Or(higher, &f.today)
 	case result < a.amount && !waited(lower):
 		a.lowerOn = cmp.Or(lower, &f.today)
 	case result < a.amount && (result > 0 || f.linked == 0):
-		a.amount = result
+		a.amount, a.unraised = result, nil
 	}
 	return a
 }
 
 // raised returns the amount once payments of linked are linked, with the result that
 // gives. They raise it up to themselves: a person who pays more than the amount shown
-// pays what the lender asked for.
-func (a shareAmount) raised(result, linked money.Cents) money.Cents {
-	return max(a.amount, min(*a.highest, result, linked))
+// pays what the lender asked for. early of them can add to the most it can be.
+func (a shareAmount) raised(result, linked, early money.Cents) money.Cents {
+	return max(a.amount, min(*a.highest+early, result, linked))
+}
+
+// raise gives the due date the amount that its payments raised it to.
+func (a shareAmount) raise(to money.Cents) shareAmount {
+	if to > a.amount {
+		was := a.amount
+		a.amount, a.unraised = to, cmp.Or(a.unraised, &was)
+	}
+	return a
+}
+
+// early returns what the payments links pay that are dated before the most the due date
+// can be was worked out: the balance could have them already then, with nothing linked.
+func (a shareAmount) early(links []paymentLink) money.Cents {
+	var n money.Cents
+	for _, l := range links {
+		if a.highestOn != nil && l.on.Before(*a.highestOn) {
+			n += l.amount
+		}
+	}
+	return n
 }
 
 // same reports whether two amounts are stored alike.
 func (a shareAmount) same(b shareAmount) bool {
-	return a.amount == b.amount && equalCents(a.owed, b.owed) && equalDate(a.lowerOn, b.lowerOn) && equalDate(a.higherOn, b.higherOn) && equalCents(a.highest, b.highest)
+	return a.amount == b.amount && equalCents(a.owed, b.owed) && equalDate(a.lowerOn, b.lowerOn) && equalDate(a.higherOn, b.higherOn) &&
+		equalCents(a.highest, b.highest) && equalDate(a.highestOn, b.highestOn) && equalCents(a.unraised, b.unraised)
 }
 
 // runs reports whether the running split covers the due date on on, which the
@@ -117,7 +169,7 @@ func countShared(ctx context.Context, q querier, a dueAccount, items []Due, link
 	if shared.from == nil {
 		return nil
 	}
-	if err := shareAmounts(ctx, q, a, det, items, links, shared, today); err != nil {
+	if err := shareAmounts(ctx, q, a, det, items, links, shared, days, today); err != nil {
 		return err
 	}
 	countPayments(items, links, shared, days, det, today)
@@ -155,7 +207,7 @@ func owesNow(ctx context.Context, q querier, a dueAccount, det *Details, due, to
 // oldest first. Each leaves the ones after it what the account owes less what is
 // still to pay of it, and so does an amount due nobody shares that is still to come.
 // The private ones already have what is paid of them.
-func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, items []Due, links []paymentLink, shared sharedDues, today time.Time) error {
+func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, items []Due, links []paymentLink, shared sharedDues, days financeday.Days, today time.Time) error {
 	var escrow []Escrow
 	var err error
 	if a.kind == KindLoan {
@@ -167,8 +219,12 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 	for i, d := range items {
 		on[i] = d.DueOn
 	}
+	since := startOf(*shared.from, days, det)
 	var taken, private money.Cents
-	for i, k := range shared.pair(on) {
+	pair := shared.pair(on)
+	newest := newestPaid(shared, on, pair)
+	spare := leftOver(items, links, escrow, since)
+	for i, k := range pair {
 		d := &items[i]
 		in := escrowOn(escrow, d.DueOn)
 		if !shared.runs(k, d.DueOn) {
@@ -197,16 +253,16 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		// result is what the due date comes to when the ones before it still take taken
 		// of what the account owes, and links are its payments. A payment pays the escrow
 		// first, and the rest is what it took off the loan.
+		limit := money.MaxBillCents
+		if !d.Payoff && det.PaymentCents != nil {
+			limit = *det.PaymentCents
+		}
 		result := func(taken money.Cents, links []paymentLink) money.Cents {
-			most := money.MaxBillCents
-			if !d.Payoff && det.PaymentCents != nil {
-				most = *det.PaymentCents
-			}
 			if !known {
 				if d.Payoff {
 					return row.share.amount
 				}
-				return most
+				return limit
 			}
 			var paid, off money.Cents
 			for _, l := range links {
@@ -219,27 +275,37 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 			if owed-taken+off <= 0 {
 				return 0
 			}
-			return min(most, owed-taken+off+in)
+			return min(limit, owed-taken+off+in)
 		}
 		comes := result(private+taken, linked)
 		now := shareAmount{owed: &owed}
+		// A hidden one is worked out anew until its payments count, and shows at once.
+		hidden := k >= 0 && row.hidden() && row.links == 0
 		switch {
-		case k >= 0 && row.Closed:
-			now = row.share
-		case k >= 0:
-			now = row.share.next(shareFacts{result: comes, most: result(0, linked), linked: row.paid, owed: owed, exact: exact, wasPaid: row.was.Actual != nil, today: today})
-			// Paid another way: a lower result does not wait, unless nothing is linked. The
-			// fall is then most likely the payment, and the person confirms what they see.
-			if d.Handled && row.paid > 0 && comes > 0 && comes < now.amount {
-				now.amount, now.lowerOn = comes, nil
-			}
-		default:
+		case k < 0 || hidden && today.Before(startOf(d.DueOn, days, det)):
 			now.amount = max(0, comes)
 			if known && owed <= 0 {
 				now.amount = d.Amount // its payment came first: the finance day still had it
 			}
 			highest := max(now.amount, result(0, linked))
-			now.highest = &highest
+			now.highest, now.highestOn = &highest, &today
+		case row.Closed:
+			now = row.share
+		case hidden && comes > 0:
+			now = row.share
+			now.owed, now.amount, now.higherOn, now.lowerOn = &owed, comes, nil, nil
+		default:
+			var overpaid money.Cents
+			if i == newest && known {
+				overpaid = max(0, -owed-spare)
+			}
+			now = row.share.next(shareFacts{result: comes, most: result(0, linked), linked: row.paid, early: row.share.early(linked), owed: owed,
+				overpaid: overpaid, limit: limit, exact: exact, wasPaid: row.was.Actual != nil, today: today})
+			// Paid another way: a lower result does not wait, unless nothing is linked. The
+			// fall is then most likely the payment, and the person confirms what they see.
+			if d.Handled && row.paid > 0 && comes > 0 && comes < now.amount {
+				now.amount, now.lowerOn = comes, nil
+			}
 		}
 		now.result, now.private, now.escrow = result, private, in
 		d.Amount, d.share = now.amount, &now
@@ -249,6 +315,39 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		}
 	}
 	return nil
+}
+
+// newestPaid returns the index of the newest amount due whose shared due date is paid in
+// full, -1 for none. on are the days of the amounts due, and pair their stored due
+// dates. A payment that overpays the account paid that one last. One that is settled
+// or Paid another way keeps its amount, so there is none then.
+func newestPaid(shared sharedDues, on []time.Time, pair []int) int {
+	for i := len(pair) - 1; i >= 0; i-- {
+		if k := pair[i]; k >= 0 && shared.runs(k, on[i]) && !shared.rows[k].gone && shared.rows[k].paidUp() {
+			if shared.rows[k].settled || shared.rows[k].Closed {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
+// leftOver returns what the payments since a day that count for nobody took off a loan.
+func leftOver(items []Due, links []paymentLink, escrow []Escrow, since time.Time) money.Cents {
+	private := map[int64]bool{}
+	for _, d := range items {
+		for _, c := range d.counted {
+			private[c.id] = !c.onWay
+		}
+	}
+	var n money.Cents
+	for _, l := range links {
+		if l.dueID == 0 && !l.onWay && !private[l.id] && !l.on.Before(since) {
+			n += toLoan(l.amount, escrowOn(escrow, l.on))
+		}
+	}
+	return n
 }
 
 // shareChange tells the shared due dates of a bill about a change by a person, before
@@ -267,14 +366,15 @@ func typedBalance(ctx context.Context, tx pgx.Tx, billID int64) error {
 // startAnew is the shareChange of the details and the escrow: the amounts become what
 // they come to now.
 func startAnew(ctx context.Context, tx pgx.Tx, billID int64) error {
-	_, err := tx.Exec(ctx, `update bill_dues set highest_cents = null, lower_on = null, higher_on = null where bill_id = $1 and closed_at is null`, billID)
+	_, err := tx.Exec(ctx, `update bill_dues set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null where bill_id = $1 and closed_at is null`, billID)
 	return err
 }
 
 // storeShare stores the amount a group shares on a due date. One of 0 is put away:
 // a payment linked later can bring it back.
 func storeShare(ctx context.Context, tx pgx.Tx, dueID int64, a shareAmount) error {
-	_, err := tx.Exec(ctx, `update bill_dues set highest_cents = $2, lower_on = $3, higher_on = $4, owed_cents = $5,
-		deleted_at = case when $6 then coalesce(deleted_at, now()) end where id = $1`, dueID, a.highest, a.lowerOn, a.higherOn, a.owed, a.amount == 0)
+	_, err := tx.Exec(ctx, `update bill_dues set highest_cents = $2, highest_on = $3, unraised_cents = $4, lower_on = $5, higher_on = $6, owed_cents = $7,
+		deleted_at = case when $8 then coalesce(deleted_at, now()) end where id = $1`,
+		dueID, a.highest, a.highestOn, a.unraised, a.lowerOn, a.higherOn, a.owed, a.amount == 0)
 	return err
 }

@@ -262,7 +262,7 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 			}
 		}
 		if d.raised {
-			if _, err := tx.Exec(ctx, `update bill_dues set expected_cents = $2, deleted_at = null where id = $1`, d.ID, d.share.amount); err != nil {
+			if _, err := tx.Exec(ctx, `update bill_dues set expected_cents = $2, unraised_cents = $3, deleted_at = null where id = $1`, d.ID, d.share.amount, d.share.unraised); err != nil {
 				return fmt.Errorf("raise due date %d: %w", d.ID, err)
 			}
 		}

@@ -827,6 +827,7 @@ type correctionFixture struct {
 	sync             *syncFixture
 	conn, acct, bill int64
 	charge           int64
+	details          accounts.Details // of splitSynced
 }
 
 func newCorrectionFixture(t *testing.T) *correctionFixture {
