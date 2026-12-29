@@ -137,7 +137,7 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 ## 12. History
 
 - Every change to shared or financial data records who made it, when, and the values before and after. Display settings and dismissed warnings are not recorded. A change made through an AI app is marked AI.
-- A recorded amount keeps the currency it was in then. A record from before currencies were recorded says that its currency is not known.
+- A recorded amount keeps the currency it was in then. An older record without one is in US dollars when nothing in the database is in another currency, and for a manual account in dollars. Any other says that its currency is not known.
 - An account, a group and a panel each show their own changes. Profile shows changes to the person's finance days and AI switches. History in the sidebar shows everything the person can see.
 - A link to an expected transaction or to pay that myFi makes by itself names myFi. One made through a person's auto-confirm, or for the other side of a transaction they typed, names that person.
 

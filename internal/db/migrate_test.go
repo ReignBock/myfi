@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,18 +23,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 25 {
-		t.Fatalf("first Migrate version = %d, want 25", v)
+	if v != 26 {
+		t.Fatalf("first Migrate version = %d, want 26", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 25 {
-		t.Fatalf("second Migrate version = %d, want 25", v)
+	if v != 26 {
+		t.Fatalf("second Migrate version = %d, want 26", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -797,6 +798,115 @@ func TestRemovedEntriesStayWithTheOwner(t *testing.T) {
 	}
 	if want := "1 t USD; 2 t -; 3 f -; 4 f -; 5 t USD; 6 f USD"; got != want {
 		t.Errorf("due dates = %s, want %s", got, want)
+	}
+}
+
+// TestOlderHistoryInDollars: an older record with an amount is in dollars when the whole
+// database is. With another currency anywhere, only the records of a manual account in
+// dollars, and those of a bill that one pays, are certain. Nothing else in a record changes.
+func TestOlderHistoryInDollars(t *testing.T) {
+	// Accounts: 1 manual, 2 synced, 3 synced and removed.
+	const (
+		added   = `{"name": "Cash", "startingBalanceCents": 1000}`
+		kind    = `{"kind": "card", "details": {"rateBp": 600, "minPaymentCents": 2500}, "promotions": [{"id": 1, "balanceCents": -40000}]}`
+		renamed = `{"displayName": "Cents", "paymentCents": null, "note": "amountCents"}`
+		euros   = `{"amountCents": 700, "currency": "EUR"}`
+		listed  = `[{"amountCents": 700}]`
+		byOne   = `{"name": "Phone", "expectedCents": 6500, "paidFromAccountId": 1}`
+		byTwo   = `{"name": "Phone", "expectedCents": 6500, "paidFromAccountId": 2}`
+		byNone  = `{"name": "Phone", "expectedCents": 6500}`
+	)
+	in := func(r string) string { return strings.TrimSuffix(r, "}") + `, "currency": "USD"}` }
+	type row struct {
+		table         string
+		of            int
+		before, after string // "" for null
+	}
+	rows := []row{
+		{"account_history", 1, "", added},
+		{"account_history", 1, kind, renamed},
+		{"account_history", 2, added, added},
+		{"account_history", 3, kind, ""},
+		{"account_history", 2, renamed, listed},
+		{"bill_history", 1, "", byOne},
+		{"bill_history", 1, byOne, byTwo},
+		{"bill_history", 1, byTwo, byNone},
+	}
+	allDollars := []row{
+		{"account_history", 1, "", in(added)},
+		{"account_history", 1, in(kind), renamed},
+		{"account_history", 2, in(added), in(added)},
+		{"account_history", 3, in(kind), ""},
+		{"account_history", 2, renamed, listed},
+		{"bill_history", 1, "", in(byOne)},
+		{"bill_history", 1, in(byOne), in(byTwo)},
+		{"bill_history", 1, in(byTwo), in(byNone)},
+	}
+	certain := []row{
+		{"account_history", 1, "", in(added)},
+		{"account_history", 1, in(kind), renamed},
+		{"account_history", 2, added, added},
+		{"account_history", 3, kind, ""},
+		{"account_history", 2, renamed, listed},
+		{"bill_history", 1, "", in(byOne)},
+		{"bill_history", 1, in(byOne), byTwo},
+		{"bill_history", 1, byTwo, byNone},
+	}
+	labeled := row{"account_history", 1, euros, in(added)}
+	for name, c := range map[string]struct {
+		setup string
+		more  []row // stay as they are
+		want  []row
+	}{
+		"only dollars":               {`select 1`, []row{{"account_history", 1, "", in(added)}}, allDollars},
+		"an account in euros":        {`update accounts set currency = 'EUR' where id = 2`, nil, certain},
+		"a removed account in euros": {`update accounts set currency = 'EUR' where id = 3`, nil, certain},
+		"a bill in euros":            {`update bills set currency = 'EUR'`, nil, certain},
+		"a due date in euros": {`insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents, currency)
+			values (1, '2026-08-10', '2026-08-10', 6500, 'EUR')`, nil, certain},
+		"a record in euros": {`select 1`, []row{labeled}, certain},
+		"a bill's record in euros": {`select 1`, []row{{"bill_history", 1,
+			`{"scheduledOn": "2026-08-10", "actualCents": 700, "currency": "EUR"}`, ""}}, certain},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			pool := testdb.Empty(t)
+			if err := db.MigrateTo(ctx, pool, 25); err != nil {
+				t.Fatal(err)
+			}
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := pool.Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`)
+			exec(`insert into simplefin_connections (id, person_id, access_url_enc, sync_minute) values (1, 1, 'x', 0)`)
+			exec(`insert into accounts (id, owner_id, connection_id, simplefin_id, bank_name, manual, kind, name, removed_at) values
+				(1, 1, null, null, 'Manual', true, 'checking', 'Cash', null), (2, 1, 1, 'A', 'Bank', false, 'checking', 'Everyday', null),
+				(3, 1, 1, 'B', 'Bank', false, 'card', 'Card', '2026-09-01')`)
+			exec(`insert into bills (id, owner_id, name, repeat, first_on, from_on) values (1, 1, 'Phone', 'monthly', '2026-08-10', '2026-08-10')`)
+			exec(c.setup)
+			all := append(slices.Clone(rows), c.more...)
+			for i, r := range all {
+				exec(`insert into `+r.table+` (id, `+strings.TrimSuffix(r.table, "_history")+`_id, actor_id, action, at, before, after)
+					values ($1, $2, 1, 'x', '2026-08-01', nullif($3, '')::jsonb, nullif($4, '')::jsonb)`, i+1, r.of, r.before, r.after)
+			}
+			if err := db.MigrateTo(ctx, pool, 26); err != nil {
+				t.Fatal(err)
+			}
+			for i, w := range append(slices.Clone(c.want), c.more...) {
+				var same bool
+				var before, after string
+				if err := pool.QueryRow(ctx, `select (before, after, action, at) is not distinct from (nullif($2, '')::jsonb, nullif($3, '')::jsonb, 'x'::text, '2026-08-01'::timestamptz),
+					coalesce(before::text, ''), coalesce(after::text, '') from `+w.table+` where id = $1`, i+1, w.before, w.after).Scan(&same, &before, &after); err != nil {
+					t.Fatal(err)
+				}
+				if !same {
+					t.Errorf("%s of %d:\n%s > %s\nwant\n%s > %s", w.table, w.of, before, after, w.before, w.after)
+				}
+			}
+		})
 	}
 }
 
