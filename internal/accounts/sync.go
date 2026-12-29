@@ -287,13 +287,14 @@ func (s *Service) syncOnce(ctx context.Context, connID int64, kind string) error
 }
 
 // runSync runs one sync under the connection's lock. After a response was
-// stored, and once the lock and its pool connection are released, it brings the
-// payments of cards, loans and promotions in line with corrected amounts, the splits
-// of loan and promotion payments in line with the new balances, and the payments of
-// private bills in line with corrected amounts, and makes link suggestions. Those never fail the sync.
+// stored, and once the lock and its pool connection are released, the manually added
+// sides of transfers, the payments of cards, loans and promotions, and those of private
+// bills follow corrected amounts, and the splits of loan and promotion payments the new
+// balances. Then it makes link suggestions. None of these fails the sync.
 func (s *Service) runSync(ctx context.Context, connID int64, kind string) (SyncResult, error) {
 	res, applied, err := s.runSyncLocked(ctx, connID, kind)
 	if err == nil && applied {
+		s.followPairsQuietly(ctx, connID)
 		s.followPaymentsQuietly(ctx, connID)
 		s.followSplitsQuietly(ctx, ofConnection, connID)
 		s.followAmountsQuietly(ctx, connID)
