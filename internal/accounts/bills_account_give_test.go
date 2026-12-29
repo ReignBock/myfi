@@ -528,6 +528,27 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 			t.Fatalf("names = %q, want %q", got, want)
 		}
 	})
+	t.Run("a payment linked to another loan by mistake gets its month back", func(t *testing.T) {
+		f, loan, _, casey := setup(t)
+		twin := f.manualOf(f.jordan, accounts.KindLoan, "Cabin", -25000000, "2026-11-20")
+		f.exec(`update accounts set created_at = '2026-09-20T00:00:00Z' where id = $1`, twin)
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, twin, mortgageTerms))
+		f.split(f.jordan, f.billOf(twin), f.halves("2026-10-15"))
+		f.share(twin, f.casey, accounts.RightsEdit)
+		hers, err := casey("2026-10-14", mortgagePayment)
+		f.check(err)
+		f.pay(loan, "2026-10-05", 85000)
+		before := []string{"2026-10-05 for none", "2026-10-14 for 2026-10-15"}
+		f.wantPays(loan, before...)
+		f.check(f.svc.Unlink(f.ctx, f.casey, hers))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15")
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, twin, nil))
+		f.wantPays(twin, "2026-10-14 for 2026-10-15")
+		f.check(f.svc.Unlink(f.ctx, f.casey, hers))
+		f.rename(loan, "Home loan")
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
+		f.wantPays(loan, before...)
+	})
 	t.Run("a payment linked in its place stays", func(t *testing.T) {
 		f, loan, _, casey := setup(t)
 		wrong := f.pay(loan, "2026-10-14", mortgagePayment)

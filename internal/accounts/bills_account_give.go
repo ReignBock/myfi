@@ -53,15 +53,18 @@ func (l accountPayment) named() hadDue {
 
 // accountPayments returns the payments of an account by date, and those of one date
 // by transaction. group is the one that splits its bill. One that counts for 0, since
-// nobody knows what arrived, pays no due date and is left out.
+// nobody knows what arrived, pays no due date and is left out. A payment's had are the
+// due dates of this account's bill only: what it paid of another bill stays there.
 func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]accountPayment, error) {
 	rows, err := q.Query(ctx, `select l.id, coalesce(a.owner_id, 0),
 			a.id is null or exists (select 1 from group_members m where m.group_id = $2 and m.person_id = a.owner_id),
 			l.snap_posted_on, l.counted_cents, coalesce(l.bill_due_id, 0),
-			(select coalesce(array_agg(p.bill_due_id order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id),
-			(select coalesce(array_agg(p.seq order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id),
-			(select coalesce(array_agg(p.how order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id)
+			coalesce(h.dues, '{}'), coalesce(h.seqs, '{}'), coalesce(h.how, '{}')
 		from payment_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
+		left join lateral (select array_agg(p.bill_due_id order by p.seq desc) as dues, array_agg(p.seq order by p.seq desc) as seqs,
+				array_agg(p.how order by p.seq desc) as how
+			from payment_dues p join bill_dues d on d.id = p.bill_due_id join bills b on b.id = d.bill_id
+			where p.transaction_id = l.transaction_id and b.account_id = l.target_account_id) h on true
 		where l.target_account_id = $1 and l.counted_cents > 0 and (t.id is null or t.source <> 'expected')
 		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group)
 	if err != nil {
@@ -111,9 +114,10 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	}
 	// Only the next link takes back the due date that a payment was unlinked from. The
 	// due date that the payment has now, it has by a person's link, also when it got that
-	// one free before.
-	if _, err := tx.Exec(ctx, `update payment_dues p set how = $2 where p.transaction_id = $1
-		and (p.how = $3 or p.bill_due_id = (select l.bill_due_id from payment_links l where l.id = $4))`, payTx, gotLinked, unlinked, linkID); err != nil {
+	// one free before. Both are about this account's bill: a due date of another bill that
+	// the payment was unlinked from still waits for it.
+	if _, err := tx.Exec(ctx, `update payment_dues p set how = $2 from bill_dues d where p.transaction_id = $1 and d.id = p.bill_due_id and d.bill_id = $5
+		and (p.how = $3 or p.bill_due_id = (select l.bill_due_id from payment_links l where l.id = $4))`, payTx, gotLinked, unlinked, linkID, b.ID); err != nil {
 		return fmt.Errorf("end the wait of payment %d for its due date: %w", payTx, err)
 	}
 	return leaveAs(ctx, tx, b)
