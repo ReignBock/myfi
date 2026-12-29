@@ -3,6 +3,7 @@ package accounts_test
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"slices"
@@ -411,7 +412,7 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.check(f.svc.LinkPayment(f.ctx, f.jordan, october, loan, nil))
 		f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-11-05 for 2026-11-15")
 	})
-	t.Run("an unlink lets a left-over payment in by date", func(t *testing.T) {
+	t.Run("a part payment keeps its month, though a left-over payment could pay it in full", func(t *testing.T) {
 		f, loan, _, casey := setup(t)
 		first, err := casey("2026-10-06", 100000)
 		f.check(err)
@@ -425,7 +426,8 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		before := []string{"2026-10-05 for none", "2026-10-06 for 2026-10-15", "2026-11-05 for 2026-10-15", "2026-11-06 for 2026-11-15", "2026-12-05 for 2026-12-15"}
 		f.wantPays(loan, before...)
 		f.check(f.svc.Unlink(f.ctx, f.casey, first))
-		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-11-05 for 2026-11-15", "2026-11-06 for 2026-11-15", "2026-12-05 for 2026-12-15")
+		// November is paid, so her $850 would count for nobody there.
+		f.wantPays(loan, "2026-10-05 for none", "2026-11-05 for 2026-10-15", "2026-11-06 for 2026-11-15", "2026-12-05 for 2026-12-15")
 		f.check(f.svc.LinkPayment(f.ctx, f.casey, first, loan, nil))
 		f.wantPays(loan, before...)
 	})
@@ -449,26 +451,31 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
 		f.wantPays(loan, before...)
 	})
-	t.Run("and after its owner linked one more", func(t *testing.T) {
-		f, loan, hers, _, before := moved(t)
+	t.Run("but not after its owner linked one more to that month", func(t *testing.T) {
+		f, loan, hers, _, _ := moved(t)
 		f.moveTo("2027-01-02")
 		f.pay(loan, "2026-12-10", 20000)
 		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-12-05 for 2026-10-15", "2026-12-10 for 2026-10-15")
 		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
-		f.wantPays(loan, append(before, "2026-12-10 for 2026-11-15")...)
+		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-10-14 for none", "2026-12-05 for 2026-10-15", "2026-12-10 for 2026-10-15")
 	})
-	t.Run("and after its owner linked it again", func(t *testing.T) {
-		for _, month := range []string{"", "2027-01-02"} {
-			f, loan, hers, small, before := moved(t)
-			f.check(f.svc.Unlink(f.ctx, f.jordan, small))
-			if month != "" {
-				f.moveTo(month)
-			}
-			f.check(f.svc.LinkPayment(f.ctx, f.jordan, small, loan, nil))
-			f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-12-05 for 2026-10-15")
-			f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
-			f.wantPays(loan, before...)
-		}
+	t.Run("and after its owner linked it again, while nothing else changed", func(t *testing.T) {
+		f, loan, hers, small, before := moved(t)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, small))
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, small, loan, nil))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-12-05 for 2026-10-15")
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
+		f.wantPays(loan, before...)
+	})
+	t.Run("but not after its owner linked it again in a new month", func(t *testing.T) {
+		f, loan, hers, small, _ := moved(t)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, small))
+		f.moveTo("2027-01-02")
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, small, loan, nil))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-12-05 for 2026-10-15")
+		// His $100 has October by his link now.
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-10-14 for none", "2026-12-05 for 2026-10-15")
 	})
 	t.Run("a payment linked since that finds no other month keeps it", func(t *testing.T) {
 		f, loan, hers, _, _ := moved(t)
@@ -528,6 +535,20 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 			t.Fatalf("names = %q, want %q", got, want)
 		}
 	})
+	t.Run("a payment linked again takes no month that the other person linked a payment to", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		small, err := casey("2026-11-05", 10000)
+		f.check(err)
+		f.wantPays(loan, "2026-11-05 for 2026-10-15")
+		f.check(f.svc.Unlink(f.ctx, f.casey, small))
+		f.pay(loan, "2026-11-05", mortgagePayment)
+		f.pay(loan, "2026-11-14", 85000)
+		his := []string{"2026-11-05 for 2026-10-15", "2026-11-14 for 2026-11-15"}
+		f.wantPays(loan, his...)
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, small, loan, nil))
+		f.wantPays(loan, append([]string{"2026-11-05 for none"}, his...)...)
+		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+	})
 	t.Run("a payment linked to another loan by mistake gets its month back", func(t *testing.T) {
 		f, loan, _, casey := setup(t)
 		twin := f.manualOf(f.jordan, accounts.KindLoan, "Cabin", -25000000, "2026-11-20")
@@ -548,6 +569,43 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.rename(loan, "Home loan")
 		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
 		f.wantPays(loan, before...)
+	})
+	t.Run("paid months stay paid when going by date pays less", func(t *testing.T) {
+		for _, then := range []string{"a correction by 1 cent", "a new payment", "an unlink in a new month"} {
+			f, loan, bill, casey := setup(t)
+			must := func(tx int64, err error) int64 {
+				t.Helper()
+				f.check(err)
+				return tx
+			}
+			his := f.pay(loan, "2026-12-20", mortgagePayment)
+			must(casey("2026-12-14", mortgagePayment))
+			part := must(casey("2026-12-14", 100000))
+			must(casey("2026-12-05", 85000))
+			// Her $1,850 pays October, and her $1,000 and $850 December. By date, the $850
+			// would go to October too, and no month would have the $1,000 in full.
+			paid := []string{"2026-12-05 for 2026-12-15", "2026-12-14 for 2026-10-15", "2026-12-14 for 2026-12-15"}
+			f.wantPays(loan, append(paid, "2026-12-20 for 2026-11-15")...)
+			f.check(f.svc.Unlink(f.ctx, f.jordan, his))
+			f.wantPays(loan, paid...)
+			november := "2026-11-15 185000/- Jordan"
+			switch then {
+			case "a correction by 1 cent":
+				f.exec(`update transactions set amount_cents = -100001 where id = $1`, part)
+				f.check(f.svc.FollowPayments(f.ctx, f.scalar(`select a.connection_id from accounts a join transactions t on t.account_id = a.id where t.id = $1`, part)))
+			case "a new payment":
+				must(casey("2026-12-21", 10000))
+				paid, november = append(paid, "2026-12-21 for 2026-11-15"), "2026-11-15 185000/- Casey"
+			case "an unlink in a new month":
+				extra := must(casey("2026-12-21", 10000))
+				f.moveTo("2027-01-02")
+				f.check(f.svc.Unlink(f.ctx, f.casey, extra))
+			}
+			f.wantPays(loan, paid...)
+			if got := f.entryAmounts(bill)[:3]; !slices.Equal(got, []string{"2026-10-15 185000/185000 Casey", november, "2026-12-15 185000/185000 Casey"}) {
+				t.Fatalf("%s: entries = %q", then, got)
+			}
+		}
 	})
 	t.Run("a payment linked in its place stays", func(t *testing.T) {
 		f, loan, _, casey := setup(t)
@@ -570,33 +628,94 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 
 // TestSharedTwoPayers: two people link, unlink and link again payments of a split loan
 // at random. The bank corrects them, months begin, and months are settled and opened
-// again. After every step:
+// again. A person's credit is what their payments pay of the amounts due: for each due
+// date the total of their payments on it, at most its amount. After every step:
 //
 //  1. A payment counts for nobody only when no due date is open to it.
 //  2. One person pays each due date.
-//  3. An unlink or a correction leaves every payment of the other person on a due date.
-//     When the other's last payment goes, one person has as many paid in full as before.
-//  4. A payment that was linked before is never refused. It takes a due date only from a
-//     payment that counted for nobody and got one when it came free.
-//  5. A new payment leaves every payment of the other person on a due date.
+//  3. No step lowers the other person's credit, or how many due dates they paid in full.
+//  4. Only an unlink or a correction to a lower amount lowers a person's own credit, by
+//     no more than the payment paid where it was.
+//  5. A new payment that is refused changes nothing. One linked before is never refused.
 //  6. Payments that are unlinked and linked again, in any order, give the state before.
 //  7. A settled month stays.
 //
-// MYFI_TEST_TWO_PAYER_RUNS sets how many orders run. The orders that found a fault once
-// always run.
+// The exceptions to 3 and 4, each with its reason:
+//
+//   - A payment that is linked again takes back the due date it was unlinked from. The
+//     payments that hold a due date without a person's link give way: one that counted
+//     for nobody and got it free, or one that moved. So after that step the other
+//     person has at least what the payments that a person linked paid before.
+//   - The link that brings back the last of the payments of an earlier moment, with only
+//     unlinks and links of those payments since, gives the state of that moment (rule 6).
+//     Nobody has less than at that moment, but a person can have less than one step ago:
+//     a payment that counted for nobody at that moment does so again.
+//   - A correction to a lower amount waits while its month is settled (rule 7). It counts
+//     when the month is opened again, so that step can lower a person's credit by it.
+//   - When the loan ends with these payments, the balance lowers the last amounts due,
+//     and they follow the payments. A payment then can go by date from a due date that
+//     it paid in full to an older one that it pays in part, for the same credit. So
+//     these orders check the credit, and not how many due dates are paid in full.
+//
+// MYFI_TEST_TWO_PAYER_RUNS sets how many orders run. MYFI_TEST_TWO_PAYER_PART, as "2/8",
+// runs every 8th of them from the third on, so several processes can share them. The
+// orders that found a fault once always run.
 func TestSharedTwoPayers(t *testing.T) {
-	runs := int64(40)
+	runs, part, parts := int64(40), int64(0), int64(1)
 	if n, err := strconv.ParseInt(os.Getenv("MYFI_TEST_TWO_PAYER_RUNS"), 10, 64); err == nil {
 		runs = n
 	}
-	for seed := range runs {
-		t.Run(fmt.Sprint(seed), func(t *testing.T) { sharedTwoPayers(t, seed) })
+	if _, err := fmt.Sscanf(os.Getenv("MYFI_TEST_TWO_PAYER_PART"), "%d/%d", &part, &parts); err != nil {
+		part, parts = 0, 1
 	}
-	for _, seed := range []int64{902, 1075, 1887, 2107} {
-		if seed >= runs {
+	seeds := []int64{902, 1075, 1887, 2107}
+	for seed := range runs {
+		if !slices.Contains(seeds, seed) {
+			seeds = append(seeds, seed)
+		}
+	}
+	for _, seed := range seeds {
+		if seed%parts == part {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) { sharedTwoPayers(t, seed) })
 		}
 	}
+}
+
+// twoPayerPayment is a payment in an order of TestSharedTwoPayers.
+type twoPayerPayment struct {
+	tx, from int64
+	who      money.PersonID
+	linked   bool
+	ever     bool   // it was linked before
+	got      string // how it got its due date, if not by a person's link: free or moved
+	wasOn    int64  // the due date it was unlinked from, 0 for none
+	linkedAt int    // the step of its last link
+}
+
+// twoPayerLinks is what the payments of the loan pay at one moment.
+type twoPayerLinks struct {
+	who    map[int64]money.PersonID
+	amount map[int64]money.Cents
+	due    map[int64]int64       // by payment, 0 for none
+	owed   map[int64]money.Cents // the amount of each due date
+}
+
+// credit returns what the payments of who pay of the amounts due, and how many due
+// dates they pay in full. only leaves payments out.
+func (l twoPayerLinks) credit(who money.PersonID, only func(tx int64) bool) (credit money.Cents, full int) {
+	paid := map[int64]money.Cents{}
+	for tx, due := range l.due {
+		if due != 0 && l.who[tx] == who && (only == nil || only(tx)) {
+			paid[due] += l.amount[tx]
+		}
+	}
+	for due, n := range paid {
+		credit += min(n, l.owed[due])
+		if n >= l.owed[due] {
+			full++
+		}
+	}
+	return credit, full
 }
 
 func sharedTwoPayers(t *testing.T, seed int64) {
@@ -604,13 +723,6 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 	amounts := []money.Cents{10000, 85000, 100000, mortgagePayment}
 	toSettle := []months.Month{{Year: 2026, Month: time.October}, {Year: 2026, Month: time.November}}
 	toBegin := []string{"2027-01-02", "2027-02-02"}
-	type payment struct {
-		tx, from int64
-		who      money.PersonID
-		linked   bool
-		ever     bool // it was linked before
-		spare    bool // it counted for nobody, and got its due date when that came free
-	}
 	r := rand.New(rand.NewSource(seed)) //nolint:gosec // the same orders on every run
 	f := newLinkFixture(t)
 	loan, bill := f.autumnLoan()
@@ -670,101 +782,184 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 		}
 		return out
 	}
-	var ps []*payment
-	// While payments are unlinked to be linked again, those that counted for nobody
-	// before: they do so again in the end.
-	var hadNone map[int64]bool
-	// dueOf returns the due date of each linked payment that has one.
-	dueOf := func() map[int64]string {
-		out := map[int64]string{}
-		for _, row := range text(`select concat_ws(' ', l.transaction_id, d.scheduled_on) from payment_links l join bill_dues d on d.id = l.bill_due_id
-			where l.target_account_id = $1`, loan) {
-			var tx int64
-			var on string
-			_, err := fmt.Sscan(row, &tx, &on)
-			f.check(err)
-			out[tx] = on
+	links := func() twoPayerLinks {
+		t.Helper()
+		out := twoPayerLinks{who: map[int64]money.PersonID{}, amount: map[int64]money.Cents{}, due: map[int64]int64{}, owed: map[int64]money.Cents{}}
+		rows, err := f.db.Query(f.ctx, `select l.transaction_id, a.owner_id, l.counted_cents, coalesce(l.bill_due_id, 0), coalesce(d.expected_cents, 0)
+			from payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+			left join bill_dues d on d.id = l.bill_due_id where l.target_account_id = $1`, loan)
+		f.check(err)
+		defer rows.Close()
+		for rows.Next() {
+			var tx, due int64
+			var who money.PersonID
+			var amount, owed money.Cents
+			f.check(rows.Scan(&tx, &who, &amount, &due, &owed))
+			out.who[tx], out.amount[tx], out.due[tx], out.owed[due] = who, amount, due, owed
 		}
+		f.check(rows.Err())
 		return out
 	}
-	// paidBy returns the due dates that the other person than who paid in full.
-	paidBy := func(who money.PersonID) []string {
-		return text(`select distinct d.scheduled_on::text from bill_dues d join payment_links l on l.bill_due_id = d.id
-			join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
-			where d.bill_id = $1 and d.actual_cents is not null and a.owner_id <> $2`, bill, int64(who))
+	// A moment is the state before an unlink, by the payments linked then. It holds
+	// while nothing happens but unlinks and links of those payments.
+	type moment struct {
+		state []string
+		got   map[int64]string // how each payment had its due date
+		at    int              // the step
 	}
-	var settled []months.Month
-	// try makes a change to the payment p and checks what it did to the other payments.
-	// again says that p is linked and was linked before.
-	try := func(p *payment, name string, again bool, act func() error) error {
+	moments := map[string]moment{}
+	linkedNow := func(l twoPayerLinks) string {
+		return fmt.Sprint(slices.Sorted(maps.Keys(l.due)))
+	}
+	var ps []*twoPayerPayment
+	steps := 0
+	other := func(who money.PersonID) money.PersonID {
+		if who == f.jordan {
+			return f.casey
+		}
+		return f.jordan
+	}
+	// noLess fails when who has less credit in now than in was, or fewer due dates paid
+	// in full. only leaves payments of was out.
+	noLess := func(what string, who money.PersonID, was, now twoPayerLinks, only func(tx int64) bool) {
 		t.Helper()
-		was, paid := dueOf(), paidBy(p.who)
+		credit, full := was.credit(who, only)
+		got, gotFull := now.credit(who, nil)
+		if gotFull < full && !ends || got < credit {
+			fail("%s: person %d has %d on %d due dates paid in full, before %d on %d", what, who, got, gotFull, credit, full)
+		}
+	}
+	// change makes one change to the payment p, and checks what it did to each person's
+	// payments. to is its new amount after a correction.
+	change := func(p *twoPayerPayment, name string, to money.Cents, act func() error) error {
+		t.Helper()
+		before, was := state(), links()
 		err := act()
 		var conflict *accounts.ConflictError
 		if err != nil && !errors.As(err, &conflict) {
 			t.Fatal(err)
 		}
-		log = append(log, fmt.Sprintf("%s %d: %v => %q", name, p.tx, err, state()))
-		now := dueOf()
-		// A payment on a settled due date stays there, and is not given out with the others.
-		alone := f.count(`payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
-			where l.target_account_id = $1 and a.owner_id = $2 and not exists (select 1 from split_entries e
-				join settled_months m on m.group_id = e.group_id and m.month = e.month where e.bill_due_id = l.bill_due_id)`,
-			loan, int64(p.who)) == 0
-		for _, q := range ps {
-			switch {
-			case q == p:
-			case was[q.tx] == "" && now[q.tx] != "":
-				q.spare = true
-			case now[q.tx] == "":
-				lost := was[q.tx] != "" && q.who != p.who && !alone && (!again || !q.spare && !hadNone[q.tx])
-				if q.spare = false; lost {
-					fail("payment %d lost its due date", q.tx)
+		steps++
+		after, now := state(), links()
+		log = append(log, fmt.Sprintf("%s %d to %d: %v => %q", name, p.tx, to, err, after))
+		if err != nil {
+			if !slices.Equal(after, before) {
+				fail("a refused change left its mark")
+			}
+			return err
+		}
+		firm := func(tx int64) bool {
+			i := slices.IndexFunc(ps, func(q *twoPayerPayment) bool { return q.tx == tx })
+			return ps[i].got == ""
+		}
+		note := func() {
+			for _, q := range ps {
+				switch a, b := was.due[q.tx], now.due[q.tx]; {
+				case q == p && name == "link", b == 0:
+					q.got = ""
+				case a == b:
+				case a == 0 || q.got == "free":
+					q.got = "free"
+				default:
+					q.got = "moved"
 				}
 			}
 		}
-		if strings.HasPrefix(name, "link") {
-			p.spare = false // it has its due date by a person's link now
+		mine := was
+		switch name {
+		case "unlink":
+			moments[linkedNow(was)] = moment{state: before, got: map[int64]string{}, at: steps}
+			for _, q := range ps {
+				if _, linked := was.due[q.tx]; linked {
+					moments[linkedNow(was)].got[q.tx] = q.got
+				}
+			}
+			p.wasOn = was.due[p.tx]
+			mine = twoPayerLinks{who: was.who, amount: was.amount, owed: was.owed, due: maps.Clone(was.due)}
+			delete(mine.due, p.tx)
+		case "correct":
+			if now.amount[p.tx] != was.amount[p.tx] {
+				clear(moments)
+			}
+			mine = twoPayerLinks{who: was.who, due: was.due, owed: was.owed, amount: maps.Clone(was.amount)}
+			mine.amount[p.tx] = min(to, was.amount[p.tx])
+		case "link":
+			p.linkedAt = steps
+			// A payment that was not unlinked since an earlier moment ends them all.
+			if !slices.ContainsFunc(slices.Collect(maps.Values(moments)), func(m moment) bool { _, ok := m.got[p.tx]; return ok }) {
+				clear(moments)
+			}
+			if m, ok := moments[linkedNow(now)]; ok {
+				if !slices.Equal(after, m.state) {
+					fail("the payments of step %d are linked again\nthen %q\nnow %q", m.at, m.state, after)
+				}
+				for _, q := range ps {
+					if q.got = m.got[q.tx]; q.linkedAt > m.at {
+						q.got = ""
+					}
+				}
+				return nil
+			}
 		}
-		// One person's payments start over by date: they can move to an older due date,
-		// and one can be more than is due.
-		if got := paidBy(p.who); alone && len(got) < len(paid) {
-			fail("paid in full: %q, before %q", got, paid)
+		if again := name == "link" && p.ever && p.wasOn != 0; again {
+			noLess(name, other(p.who), was, now, firm)
+		} else {
+			noLess(name, other(p.who), was, now, nil)
 		}
-		return err
+		noLess(name, p.who, mine, now, nil)
+		note()
+		return nil
 	}
-	link := func(p *payment) {
+	link := func(p *twoPayerPayment) {
 		t.Helper()
-		again := p.ever
-		err := try(p, "link", again, func() error { return f.svc.LinkPayment(f.ctx, p.who, p.tx, loan, nil) })
-		if p.linked = err == nil; again && err != nil {
+		err := change(p, "link", 0, func() error { return f.svc.LinkPayment(f.ctx, p.who, p.tx, loan, nil) })
+		if p.linked = err == nil; p.ever && err != nil {
 			fail("payment %d is refused when it is linked again: %v", p.tx, err)
 		}
 		p.ever = p.ever || p.linked
 	}
-	unlink := func(p *payment) {
+	unlink := func(p *twoPayerPayment) {
 		t.Helper()
-		p.linked = try(p, "unlink", false, func() error { return f.svc.Unlink(f.ctx, p.who, p.tx) }) != nil
+		p.linked = change(p, "unlink", 0, func() error { return f.svc.Unlink(f.ctx, p.who, p.tx) }) != nil
+	}
+	// quiet makes a change that is about no payment: a month begins, is settled or is
+	// opened again. It ends the earlier moments, and nobody has less after it. Only the
+	// corrections that waited for a settled month count when it is opened again.
+	quiet := func(name string, act func()) {
+		t.Helper()
+		was := links()
+		for _, row := range text(`select concat_ws(' ', l.transaction_id, -t.amount_cents) from payment_links l join transactions t on t.id = l.transaction_id
+			where l.target_account_id = $1 and -t.amount_cents < l.counted_cents`, loan) {
+			var tx int64
+			var amount money.Cents
+			_, err := fmt.Sscan(row, &tx, &amount)
+			f.check(err)
+			was.amount[tx] = amount
+		}
+		act()
+		steps++
+		clear(moments)
+		now := links()
+		log = append(log, fmt.Sprintf("%s => %q", name, state()))
+		noLess(name, f.jordan, was, now, nil)
+		noLess(name, f.casey, was, now, nil)
+		for _, q := range ps {
+			switch a, b := was.due[q.tx], now.due[q.tx]; {
+			case b == 0:
+				q.got = ""
+			case a == b:
+			case a == 0 || q.got == "free":
+				q.got = "free"
+			default:
+				q.got = "moved"
+			}
+		}
 	}
 	// trip unlinks up to n payments and links them again, each in any order.
 	trip := func(n int) {
 		t.Helper()
-		before, due := state(), dueOf()
-		hadNone = map[int64]bool{}
-		for _, p := range ps {
-			hadNone[p.tx] = p.linked && due[p.tx] == ""
-		}
-		spare := map[*payment]bool{}
-		for _, p := range ps {
-			spare[p] = p.spare
-		}
-		defer func() {
-			hadNone = nil
-			for _, p := range ps {
-				p.spare = spare[p]
-			}
-		}()
-		var off []*payment
+		before := state()
+		var off []*twoPayerPayment
 		for _, i := range r.Perm(len(ps)) {
 			if p := ps[i]; p.linked && len(off) < n {
 				if unlink(p); !p.linked { // else its month is settled
@@ -783,10 +978,11 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 	follow := func(from int64) error {
 		return f.svc.FollowPayments(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, from))
 	}
+	var settled []months.Month
 	for range 16 {
 		n := r.Intn(15)
 		if n < 5 || len(ps) == 0 {
-			p := &payment{who: f.jordan, from: f.everyday}
+			p := &twoPayerPayment{who: f.jordan, from: f.everyday}
 			if r.Intn(2) == 0 {
 				p.who, p.from = f.casey, joint
 			}
@@ -806,26 +1002,27 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 		case n < 10 && p.linked:
 			amount := amounts[r.Intn(len(amounts))]
 			f.exec(`update transactions set amount_cents = $2 where id = $1`, p.tx, -int64(amount))
-			if err := try(p, fmt.Sprint("correct to ", amount), false, func() error { return follow(p.from) }); err != nil {
+			if err := change(p, "correct", amount, func() error { return follow(p.from) }); err != nil {
 				t.Fatal(err)
 			}
 		case n == 10 && len(settled) < len(toSettle):
 			m := toSettle[len(settled)]
-			if _, err := f.sp.SettleMonth(f.ctx, f.jordan, f.group, m, f.month(m.Year, m.Month).Version); err == nil {
-				settled = append(settled, m)
-				log = append(log, fmt.Sprint("settle ", m))
-			}
-			kept = inSettled()
+			quiet(fmt.Sprint("settle ", m), func() {
+				if _, err := f.sp.SettleMonth(f.ctx, f.jordan, f.group, m, f.month(m.Year, m.Month).Version); err == nil {
+					settled = append(settled, m)
+				}
+				kept = inSettled()
+			})
 		case n == 11 && len(settled) > 0:
 			m := settled[len(settled)-1]
 			settled = settled[:len(settled)-1]
-			_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, m)
-			f.check(err)
-			log = append(log, fmt.Sprint("open ", m))
-			kept = inSettled()
+			quiet(fmt.Sprint("open ", m), func() {
+				_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, m)
+				f.check(err)
+				kept = inSettled()
+			})
 		case n == 12 && len(toBegin) > 0:
-			f.moveTo(toBegin[0])
-			log = append(log, "today is "+toBegin[0])
+			quiet("today is "+toBegin[0], func() { f.moveTo(toBegin[0]) })
 			toBegin = toBegin[1:]
 		case n > 12:
 			trip(1 + r.Intn(4))
