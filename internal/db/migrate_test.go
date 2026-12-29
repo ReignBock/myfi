@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/db"
 	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/testdb"
@@ -907,8 +908,9 @@ func TestPaymentsKeepTheirDueDates(t *testing.T) {
 }
 
 // TestExpectedSidesOfTransfers: the expected other side goes once the transaction it
-// belongs to is in a transfer. A repeating one stays, on its own. One that still waits, and
-// a plain expected transaction, stay as they are.
+// belongs to is in a transfer. A repeating one moves to its next date that is not over,
+// counted from its anchor, and stands on its own. One that still waits, and a plain
+// expected transaction, stay as they are.
 func TestExpectedSidesOfTransfers(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Empty(t)
@@ -923,13 +925,21 @@ func TestExpectedSidesOfTransfers(t *testing.T) {
 			(10, 1, '2026-09-02', -5000, 'VISA', 'manual'), (11, 1, '2026-09-03', 700, 'JAR', 'manual'), (12, 1, '2026-09-04', -900, 'SHOP', 'manual'), (13, 1, '2026-09-05', 800, 'JAR', 'manual'),
 			(20, 2, '2026-09-01', 5000, 'Payment', 'manual'), (21, 3, '2026-09-01', -700, 'To checking', 'manual'), (22, 2, '2026-09-01', 6000, 'Payment', 'manual'),
 			(23, 3, '2026-09-01', -800, 'To checking', 'manual')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
+			select n, 3, '2026-09-01'::date, -n, 'To checking', 'manual' from generate_series(40, 46) n union all
+			select n + 10, 1, '2026-09-02'::date, n, 'JAR', 'manual' from generate_series(40, 46) n`,
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor, other_side_id) values
 			(30, 1, '2026-09-01', -5000, 'Payment', 'expected', 'none', null, 20), (31, 1, '2026-09-01', 700, 'To checking', 'expected', 'none', null, 21),
 			(32, 1, '2026-09-01', -6000, 'Payment', 'expected', 'none', null, 22), (33, 1, '2026-10-01', 800, 'To checking', 'expected', 'monthly', '2026-10-01', 23),
-			(34, 1, '2026-09-01', 5000, 'Refund', 'expected', 'none', null, null)`,
+			(34, 1, '2026-09-01', 5000, 'Refund', 'expected', 'none', null, null),
+			(60, 1, '2026-09-30', 40, 'Rent back', 'expected', 'monthly', '2026-08-31', 40), (61, 1, '2099-01-31', 41, 'Rent back', 'expected', 'monthly', '2026-08-31', 41),
+			(62, 1, '2095-02-28', 42, 'Bonus', 'expected', 'yearly', '2024-02-29', 42), (63, 1, '2025-12-05', 43, 'Bonus', 'expected', 'yearly', '2024-12-05', 43),
+			(64, 1, '2099-09-20', 44, 'Rent back', 'expected', 'monthly', '2026-08-15', 44), (65, 1, '2099-09-10', 45, 'Rent back', 'expected', 'monthly', '2026-08-15', 45),
+			(66, 1, '2026-09-10', 46, 'Rent back', 'expected', 'monthly', '2026-09-10', 46)`,
 		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (10, 20, 1, false), (21, 11, 1, false), (23, 13, 1, false)`,
+		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) select n, n + 10, 1, false from generate_series(40, 45) n`,
 		`insert into suggestions (transaction_id, person_id, target_kind, target_id, score, state) values
-			(12, 1, 'expected', 30, 80, 'open'), (12, 1, 'expected', 32, 80, 'open'), (12, 1, 'expected', 34, 80, 'rejected'), (12, 1, 'payment', 30, 80, 'open')`,
+			(12, 1, 'expected', 30, 80, 'open'), (12, 1, 'expected', 33, 80, 'open'), (12, 1, 'expected', 32, 80, 'open'), (12, 1, 'expected', 34, 80, 'rejected'), (12, 1, 'payment', 30, 80, 'open')`,
 	} {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -938,11 +948,25 @@ func TestExpectedSidesOfTransfers(t *testing.T) {
 	if err := db.MigrateTo(ctx, pool, 35); err != nil {
 		t.Fatalf("migrate to 35: %v", err)
 	}
+	var today time.Time
+	if err := pool.QueryRow(ctx, `select current_date`).Scan(&today); err != nil {
+		t.Fatal(err)
+	}
+	// next is the date of a repeat that was due by today.
+	next := func(anchor, kind string) string {
+		on, err := time.Parse(time.DateOnly, anchor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return budget.Repeat(on, kind, today, today.AddDate(1, 1, 0))[0].Format(time.DateOnly)
+	}
 	for _, c := range []struct{ name, sql, want string }{
 		{"expected transactions", `select string_agg(concat_ws(' ', id, posted_on, repeat, 'of', other_side_id), ', ' order by id) from transactions where source = 'expected'`,
-			"32 2026-09-01 none of 22, 33 2026-10-01 monthly of, 34 2026-09-01 none of"},
-		{"other transactions", `select count(*)::text from transactions where source <> 'expected'`, "8"},
-		{"transfers", `select count(*)::text from transfer_pairs`, "3"},
+			"32 2026-09-01 none of 22, 33 " + next("2026-10-01", "monthly") + " monthly of, 34 2026-09-01 none of, " +
+				"60 " + next("2026-08-31", "monthly") + " monthly of, 61 2099-02-28 monthly of, 62 2096-02-29 yearly of, 63 " + next("2024-12-05", "yearly") + " yearly of, " +
+				"64 2099-10-15 monthly of, 65 2099-09-15 monthly of, 66 2026-09-10 monthly of 46"},
+		{"other transactions", `select count(*)::text from transactions where source <> 'expected'`, "22"},
+		{"transfers", `select count(*)::text from transfer_pairs`, "9"},
 		{"suggestions", `select string_agg(concat_ws(' ', target_kind, target_id, state), ', ' order by target_kind, target_id) from suggestions`,
 			"expected 32 open, expected 34 rejected, payment 30 open"},
 	} {
