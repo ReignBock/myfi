@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -126,6 +127,19 @@ func TestSplitsTogether(t *testing.T) {
 			f.t.Fatalf("%d entries of a group that does not split the bill", n)
 		}
 	}
+	// Both can win, one after the other. One that loses is refused by a rule of myFi: the
+	// loan is split already, by someone else or with another group.
+	oneWins := func(t *testing.T, errs []error) {
+		t.Helper()
+		for _, err := range errs {
+			if err != nil && conflictReason(err) == "" && !errors.Is(err, accounts.ErrForbidden) {
+				t.Fatalf("errors = %v, want a refusal", errs)
+			}
+		}
+		if len(succeeded(errs)) == 0 {
+			t.Fatalf("errors = %v, want one that wins", errs)
+		}
+	}
 	t.Run("two people, one loan", func(t *testing.T) {
 		f := newLinkFixture(t)
 		loan := f.homeLoan()
@@ -134,10 +148,7 @@ func TestSplitsTogether(t *testing.T) {
 		cabin := f.cabin("2026-12-15", f.casey, f.jordan)
 		errs := f.together(bill, split(f, f.jordan, bill, f.halves("2026-12-15")),
 			split(f, f.casey, bill, cabin))
-		won := succeeded(errs)
-		if len(won) == 0 {
-			t.Fatalf("errors = %v", errs)
-		}
+		oneWins(t, errs)
 		running(f, bill, f.scalar(`select group_id from bill_splits where bill_id = $1 and ended_on is null`, bill))
 	})
 	t.Run("two groups, one bill", func(t *testing.T) {
@@ -146,9 +157,7 @@ func TestSplitsTogether(t *testing.T) {
 		cabin := f.cabinWith(f.casey, "2026-11-20")
 		errs := f.together(bill, split(f, f.jordan, bill, f.halves("2026-11-20")),
 			split(f, f.jordan, bill, cabin))
-		if len(succeeded(errs)) == 0 {
-			t.Fatalf("errors = %v", errs)
-		}
+		oneWins(t, errs)
 		running(f, bill, f.scalar(`select group_id from bill_splits where bill_id = $1 and ended_on is null`, bill))
 	})
 	t.Run("the generator", func(t *testing.T) {
