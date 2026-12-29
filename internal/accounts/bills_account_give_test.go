@@ -499,6 +499,21 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 			f.wantEntries(bill, "2026-10-15 185000/185000 Casey", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan")
 		}
 	})
+	t.Run("a left-over payment that its owner linked again keeps the month", func(t *testing.T) {
+		f, loan, _, casey := setup(t)
+		hers, err := casey("2026-10-14", mortgagePayment)
+		f.check(err)
+		his := f.pay(loan, "2026-10-05", 85000)
+		f.wantPays(loan, "2026-10-05 for none", "2026-10-14 for 2026-10-15")
+		f.check(f.svc.Unlink(f.ctx, f.casey, hers))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15")
+		// Jordan links his own payment again: it is on October by his link now.
+		f.check(f.svc.Unlink(f.ctx, f.jordan, his))
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, his, loan, nil))
+		f.rename(loan, "Cabin loan")
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, hers, loan, nil))
+		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-10-14 for none")
+	})
 	t.Run("a due date keeps the loan's new name when its payment is linked again", func(t *testing.T) {
 		f, loan, bill, _ := setup(t)
 		f.pay(loan, "2026-10-14", mortgagePayment)
@@ -546,7 +561,8 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 //  6. Payments that are unlinked and linked again, in any order, give the state before.
 //  7. A settled month stays.
 //
-// MYFI_TEST_TWO_PAYER_RUNS sets how many orders run.
+// MYFI_TEST_TWO_PAYER_RUNS sets how many orders run. The orders that found a fault once
+// always run.
 func TestSharedTwoPayers(t *testing.T) {
 	runs := int64(40)
 	if n, err := strconv.ParseInt(os.Getenv("MYFI_TEST_TWO_PAYER_RUNS"), 10, 64); err == nil {
@@ -554,6 +570,11 @@ func TestSharedTwoPayers(t *testing.T) {
 	}
 	for seed := range runs {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { sharedTwoPayers(t, seed) })
+	}
+	for _, seed := range []int64{902, 1075, 1887, 2107} {
+		if seed >= runs {
+			t.Run(fmt.Sprint(seed), func(t *testing.T) { sharedTwoPayers(t, seed) })
+		}
 	}
 }
 
@@ -651,6 +672,7 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 			where d.bill_id = $1 and d.actual_cents is not null and a.owner_id <> $2`, bill, int64(who))
 	}
+	var settled []months.Month
 	// try makes a change to the payment p and checks what it did to the other payments.
 	// again says that p is linked and was linked before.
 	try := func(p *payment, name string, again bool, act func() error) error {
@@ -663,8 +685,11 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 		}
 		log = append(log, fmt.Sprintf("%s %d: %v => %q", name, p.tx, err, state()))
 		now := dueOf()
+		// A payment on a settled due date stays there, and is not given out with the others.
 		alone := f.count(`payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
-			where l.target_account_id = $1 and a.owner_id = $2`, loan, int64(p.who)) == 0
+			where l.target_account_id = $1 and a.owner_id = $2 and not exists (select 1 from split_entries e
+				join settled_months m on m.group_id = e.group_id and m.month = e.month where e.bill_due_id = l.bill_due_id)`,
+			loan, int64(p.who)) == 0
 		for _, q := range ps {
 			switch {
 			case q == p:
@@ -677,7 +702,9 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 				}
 			}
 		}
-		p.spare = false
+		if strings.HasPrefix(name, "link") {
+			p.spare = false // it has its due date by a person's link now
+		}
 		// One person's payments start over by date: they can move to an older due date,
 		// and one can be more than is due.
 		if got := paidBy(p.who); alone && len(got) < len(paid) {
@@ -735,7 +762,6 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 	follow := func(from int64) error {
 		return f.svc.FollowPayments(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, from))
 	}
-	var settled []months.Month
 	for range 16 {
 		n := r.Intn(15)
 		if n < 5 || len(ps) == 0 {

@@ -109,8 +109,11 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 			return err
 		}
 	}
-	// Only the next link takes back the due date that a payment was unlinked from.
-	if _, err := tx.Exec(ctx, `update payment_dues set how = $2 where transaction_id = $1 and how = $3`, payTx, gotLinked, unlinked); err != nil {
+	// Only the next link takes back the due date that a payment was unlinked from. The
+	// due date that the payment has now, it has by a person's link, also when it got that
+	// one free before.
+	if _, err := tx.Exec(ctx, `update payment_dues p set how = $2 where p.transaction_id = $1
+		and (p.how = $3 or p.bill_due_id = (select l.bill_due_id from payment_links l where l.id = $4))`, payTx, gotLinked, unlinked, linkID); err != nil {
 		return fmt.Errorf("end the wait of payment %d for its due date: %w", payTx, err)
 	}
 	return leaveAs(ctx, tx, b)
@@ -121,6 +124,7 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 type change struct {
 	added int64 // the payment just linked, 0 for none
 	again bool  // it was linked to this account before
+	left  int64 // the person whose payment was unlinked, 0 for none
 }
 
 // takenOff is a payment that was just unlinked from an account.
@@ -204,7 +208,12 @@ func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if _, err := tx.Exec(ctx, `update payment_dues set seq = default, how = $3 where transaction_id = $1 and bill_due_id = $2`, p.tx, p.due, unlinked); err != nil {
 		return fmt.Errorf("remember what payment %d was unlinked from: %w", p.tx, err)
 	}
-	if err := s.givePayments(ctx, tx, actor, b, sp, change{}); err != nil {
+	var payer int64
+	if err := tx.QueryRow(ctx, `select coalesce((select a.owner_id from transactions t join accounts a on a.id = t.account_id where t.id = $1), 0)`,
+		p.tx).Scan(&payer); err != nil {
+		return fmt.Errorf("read who paid transaction %d: %w", p.tx, err)
+	}
+	if err := s.givePayments(ctx, tx, actor, b, sp, change{left: payer}); err != nil {
 		return err
 	}
 	return leaveAs(ctx, tx, b)
@@ -304,8 +313,10 @@ type placed map[int64]int
 
 // giveOut gives out the payments, and returns those that change.
 //
-// While one person pays, all go by date. With more than one, a payment that has a
-// due date is never left without:
+// While one person pays, all go by date. When that is so because another person's last
+// payment was unlinked, they keep their due dates if more are paid in full that way, or
+// as many and more of the amounts due. With
+// more than one person, a payment that has a due date is never left without:
 //
 //   - One linked again gets back the due date it had: see giveBack.
 //   - Else the added one goes by date with those that have a due date: see byDate.
@@ -335,6 +346,15 @@ func (p accountPlan) giveOut(pays []accountPayment, why change) (placed, error) 
 		var err error
 		if out, err = p.give(pays, true); err != nil {
 			return nil, err
+		}
+		// The last payment of another person went. What stays pays no less for that.
+		if why.left != 0 && !slices.ContainsFunc(pays, func(l accountPayment) bool { return l.payer == why.left }) {
+			full, part := p.paidUp(), p.covered(start)
+			kept := p.fill(start, pays, was)
+			if n := p.paidUp(); n > full || n == full && p.covered(start) > part {
+				out = kept
+			}
+			p.put(start, pays, out)
 		}
 	} else {
 		out = was
@@ -516,6 +536,16 @@ func onePayer(pays []accountPayment, dues []splitDue) bool {
 	}
 	return !slices.ContainsFunc(pays, func(l accountPayment) bool { return !same(l.payer) }) &&
 		!slices.ContainsFunc(dues, func(d splitDue) bool { return d.takes() && !same(d.payer) })
+}
+
+// paidUp returns how many of the due dates that take payments are paid in full.
+func (p accountPlan) paidUp() (n int) {
+	for _, d := range p.dues {
+		if d.takes() && d.Actual != nil {
+			n++
+		}
+	}
+	return n
 }
 
 // covered returns what the payments pay of the amounts that the due dates had in was,
