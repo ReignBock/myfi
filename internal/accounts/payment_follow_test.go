@@ -264,6 +264,31 @@ func TestCorrectedPaymentAcrossCurrencies(t *testing.T) {
 	})
 }
 
+// TestPaymentTakenBackInOneCurrency: the bank of the account paid reported the money in,
+// and now says that nothing arrived. The payment counts for nothing, and myFi unlinks it
+// and its transfer.
+func TestPaymentTakenBackInOneCurrency(t *testing.T) {
+	for _, now := range []int64{0, -5000} {
+		f := newCorrectionFixture(t)
+		f.conns[f.jordan] = f.conn
+		card := f.syncedAccount(f.jordan, accounts.KindCard, "Visa")
+		in := f.tx(card, "2026-11-15", 5000, "THANK YOU")
+		f.bankPayment("2026-11-15", -5000, card)
+		if n := f.count(`transfer_pairs where in_transaction_id = $1`, in); n != 1 {
+			t.Fatalf("%d transfer pairs, want 1", n)
+		}
+		f.exec(`update transactions set amount_cents = $2 where id = $1`, in, now)
+		f.syncAgain()
+		f.wantPayments("taken back", card)
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Errorf("%d transfer pairs, want 0", n)
+		}
+		if got, want := f.lastChange(card), "-5000 USD, 5000 USD arrived > -5000 USD"; got != want {
+			t.Errorf("history = %q, want %q", got, want)
+		}
+	}
+}
+
 // euroPayment is bankPayment of 50.00 euros on 2026-11-15, of which arrived reached target.
 func (f *correctionFixture) euroPayment(target int64, arrived money.Cents) (int64, func(money.Cents)) {
 	f.t.Helper()

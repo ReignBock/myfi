@@ -50,6 +50,26 @@ func TestReopenFollowsTheBank(t *testing.T) {
 				f.wantEntries(bill, "2026-12-15 185000/- Jordan")
 			}}
 		},
+		"a loan's payment that the lender took back": func(t *testing.T) settled {
+			f := newCorrectionFixture(t)
+			loan, bill := f.splitHomeLoan()
+			// The lender reports the money in, as a synced loan's bank does.
+			in := f.tx(loan, "2026-12-10", mortgagePayment, "PAYMENT RECEIVED")
+			out, _ := f.bankPayment("2026-12-10", -mortgagePayment, loan)
+			f.exec(`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic, out_cents, out_currency, in_cents, in_currency)
+				values ($1, $2, $3, false, $4, 'USD', $5, 'USD')`, out, in, int64(f.jordan), -int64(mortgagePayment), int64(mortgagePayment))
+			f.settleMonth(2026, time.December)
+			f.exec(`update transactions set amount_cents = 0 where id = $1`, in)
+			f.syncAgain()
+			f.wantPayments("settled", loan, mortgagePayment)
+			return settled{f, december, 0, func() {
+				f.wantPayments("reopened", loan)
+				f.wantEntries(bill, "2026-12-15 185000/- Jordan")
+				if n := f.count(`transfer_pairs`); n != 0 {
+					t.Errorf("%d transfer pairs, want 0", n)
+				}
+			}}
+		},
 		"with a typed side": func(t *testing.T) settled {
 			f, loan, _, half := loan(t, -100000, true)
 			return settled{f, december, 0, func() {
