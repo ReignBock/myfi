@@ -111,14 +111,22 @@ func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 // link to match the two.
 const nearBP money.BasisPoints = 100
 
-// otherSideOn selects the day of the other side of the manually added transaction t when
-// the transaction $2 can be it: the day of the side that t expects on the account of $2,
-// or that of $2 itself when the two were a transfer before, which was undone (former).
-const otherSideOn = `(select e.posted_on as day, false as former from transactions e join transactions o on o.account_id = e.account_id
-		where e.other_side_id = t.id and o.id = $2
-	union all select o.posted_on, true from transactions o where o.id = $2 and t.source = 'manual'
-		and exists (select 1 from account_history h where h.account_id = t.account_id and h.action = 'unlink' and h.before->>'kind' = 'transfer'
-			and h.before->>'transactionId' = o.id::text and h.before->>'inTransactionId' = t.id::text))`
+// otherSideOn selects the day of the side that the manually added transaction t expects
+// on the account of the transaction $2, which can then be that side.
+const otherSideOn = `(select e.posted_on as day from transactions e join transactions o on o.account_id = e.account_id
+		where e.other_side_id = t.id and o.id = $2)`
+
+// wasWith is the SQL test that the manually added transaction t and the transaction $2
+// were a transfer before, which was undone.
+const wasWith = `(t.source = 'manual' and exists (select 1 from account_history h where h.account_id = t.account_id and h.action = 'unlink'
+		and h.before->>'kind' = 'transfer' and h.before->>'transactionId' = ($2::bigint)::text and h.before->>'inTransactionId' = t.id::text))`
+
+// near reports whether the bank's amount is within nearBP of the manually added one, the
+// other way round.
+func near(typed, bank money.Cents) bool {
+	low, high := match.Around(abs(typed), nearBP)
+	return typed < 0 != (bank < 0) && abs(bank) >= low && abs(bank) <= high
+}
 
 // nearlyWaits returns the manually added transaction on the target account whose other
 // side t can be (otherSideOn), at most expectedDays from t and within nearBP of its amount.
@@ -127,24 +135,56 @@ func nearlyWaits(ctx context.Context, tx pgx.Tx, t Transaction, targetAccountID 
 	if one, err := sameCurrency(ctx, tx, t.AccountID, targetAccountID); err != nil || !one {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions t where t.account_id = $1
-		and exists (select 1 from `+otherSideOn+` w where abs(w.day - $3::date) <= $4)
-		and `+noLinks+` order by t.id for update`, targetAccountID, t.ID, t.PostedOn, expectedDays)
+	waiting, err := typedHalves(ctx, tx, t, targetAccountID, `exists (select 1 from `+otherSideOn+` w where abs(w.day - $3::date) <= $4)`)
 	if err != nil {
-		return nil, fmt.Errorf("list what waits for the other side: %w", err)
+		return nil, err
 	}
-	waiting, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) })
-	if err != nil {
-		return nil, fmt.Errorf("list what waits for the other side: %w", err)
-	}
-	waiting = slices.DeleteFunc(waiting, func(h Transaction) bool {
-		low, high := match.Around(abs(h.Amount), nearBP)
-		return h.Amount < 0 == (t.Amount < 0) || abs(t.Amount) < low || abs(t.Amount) > high
-	})
+	waiting = slices.DeleteFunc(waiting, func(h Transaction) bool { return !near(h.Amount, t.Amount) })
 	if len(waiting) != 1 {
 		return nil, nil
 	}
 	return &waiting[0], nil
+}
+
+// formerHalf returns the manually added transaction on the target account that t was a
+// transfer with before (wasWith), when the two are at most expectedDays apart. It is the
+// one that has what arrived of t, counted. Else, with nearly set and in one currency, it
+// is one within nearBP of t's amount. Of several, the nearest day and then the lower ID
+// decide. nil means none.
+func formerHalf(ctx context.Context, tx pgx.Tx, t Transaction, targetAccountID int64, counted money.Cents, nearly bool) (*Transaction, error) {
+	was, err := typedHalves(ctx, tx, t, targetAccountID, wasWith+` and abs(t.posted_on - $3::date) <= $4`)
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.IndexFunc(was, func(h Transaction) bool { return h.Amount == counted }); i >= 0 {
+		return &was[i], nil
+	}
+	if !nearly {
+		return nil, nil
+	}
+	if one, err := sameCurrency(ctx, tx, t.AccountID, targetAccountID); err != nil || !one {
+		return nil, err
+	}
+	if i := slices.IndexFunc(was, func(h Transaction) bool { return near(h.Amount, t.Amount) }); i >= 0 {
+		return &was[i], nil
+	}
+	return nil, nil
+}
+
+// typedHalves returns the manually added transactions without links on the target account
+// that pass a SQL test, the nearest to t's day first, then the lower ID. The test takes
+// $1 as that account, $2 as t, $3 as its day and $4 as expectedDays.
+func typedHalves(ctx context.Context, tx pgx.Tx, t Transaction, targetAccountID int64, test string) ([]Transaction, error) {
+	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions t where t.account_id = $1 and `+test+`
+		and `+noLinks+` order by abs(t.posted_on - $3::date), t.id for update`, targetAccountID, t.ID, t.PostedOn, expectedDays)
+	if err != nil {
+		return nil, fmt.Errorf("list what waits for the other side: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) })
+	if err != nil {
+		return nil, fmt.Errorf("list what waits for the other side: %w", err)
+	}
+	return out, nil
 }
 
 // followOtherSide gives a manually added transaction the amount of its other side, which

@@ -612,23 +612,36 @@ func countsFor(ctx context.Context, q querier, t Transaction, src, target linkAc
 }
 
 // pairIncoming pairs the payment t of the account acct with the money in it makes
-// on the target account. That is the one it was paired with before, or the nearest one
-// typed there that expects its other side on acct (otherSideOn), else the one transaction
-// that can be it. counted is what arrived. A payment that a person links is also the other
-// side of the only typed one within 1% of it, which gets its amount.
+// on the target account. That is the one it was paired with before (formerHalf), or the
+// nearest one typed there that expects its other side on acct (otherSideOn), else the one
+// transaction that can be it. counted is what arrived. A payment that a person links is
+// also the other side of a typed one within 1% of it, which gets its amount: the one it
+// was with before, else the only one that waits.
 func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, acct int64, manual bool, targetAccountID int64, counted money.Cents, automatic bool) error {
 	// The money in is synced on a synced target and manually added on a manual
 	// one.
 	source := SourceSynced
 	if manual {
 		source = SourceManual
+		half, err := formerHalf(ctx, tx, t, targetAccountID, counted, !automatic)
+		if err != nil {
+			return err
+		}
+		if half != nil {
+			if half.Amount != counted {
+				if _, err := followOtherSide(ctx, tx, &actor, *half, t.Amount); err != nil {
+					return err
+				}
+			}
+			return pairTransfer(ctx, tx, actor, t.ID, acct, half.ID, targetAccountID, automatic)
+		}
 	}
 	rows, err := tx.Query(ctx, `select t.id, w.day is not null from transactions t left join lateral `+otherSideOn+` w on true
 		where t.account_id = $1 and t.amount_cents = $3 and t.source = $6 and not t.pending
 		  and (abs(w.day - $4::date) <= $7 or w.day is null and abs(t.posted_on - $4::date) <= $5
 			and not exists (select 1 from transactions e where e.other_side_id = t.id))
 		  and `+noLinks+`
-		order by w.day is null, not w.former, abs(w.day - $4::date), t.id limit 2`, targetAccountID, t.ID, int64(counted), t.PostedOn, transferDays, source, expectedDays)
+		order by w.day is null, abs(w.day - $4::date), t.id limit 2`, targetAccountID, t.ID, int64(counted), t.PostedOn, transferDays, source, expectedDays)
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
 	}

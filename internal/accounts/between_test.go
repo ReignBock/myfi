@@ -357,8 +357,10 @@ func TestTypedPaymentFindsItsRecord(t *testing.T) {
 			f.t.Fatalf("Finance day = %+v, want %+v", got, want)
 		}
 	}
+	// A bank posts on or after the day a person pays: up to 7 days later, or 3 days
+	// before the date that the person types.
 	t.Run("typed last", func(t *testing.T) {
-		for _, on := range []string{"2026-12-03", "2026-12-06", "2026-12-14"} {
+		for _, on := range []string{"2026-12-03", "2026-12-06", "2026-12-13"} {
 			f, loan, bill, typed := setup(t)
 			f.pay(loan, "2026-12-10", half)
 			typed(on)
@@ -366,11 +368,85 @@ func TestTypedPaymentFindsItsRecord(t *testing.T) {
 		}
 	})
 	t.Run("typed last, too many days apart", func(t *testing.T) {
+		for _, on := range []string{"2026-12-02", "2026-12-14"} {
+			f, loan, _, typed := setup(t)
+			f.pay(loan, "2026-12-10", half)
+			typed(on)
+			if n := f.count(`transfer_pairs`); n != 0 {
+				t.Fatalf("typed on %s: %d transfer pairs, want 0", on, n)
+			}
+		}
+	})
+	t.Run("this week's payment typed after last week's record", func(t *testing.T) {
+		for _, on := range []string{"2026-12-10", "2026-12-12", "2026-12-13"} {
+			f, loan, bill, typed := setup(t)
+			f.pay(loan, "2026-12-06", half)
+			e := typed(on)
+			if n := f.count(`transfer_pairs`); n != 0 {
+				t.Fatalf("typed on %s: it is paired with last week's record", on)
+			}
+			if n := f.count(`transactions where source = 'expected' and other_side_id = $1`, e.ID); n != 1 {
+				t.Fatalf("typed on %s: %d expected sides, want 1", on, n)
+			}
+			paid := func(when string) {
+				t.Helper()
+				_, dues := f.readBill(f.jordan, bill)
+				if d := dues[0]; d.Status != accounts.BillPaid || d.Left != 0 {
+					t.Fatalf("typed on %s, %s: the bill says %s, %d left", on, when, d.Status, d.Left)
+				}
+				if got := f.account(f.jordan, loan).Balance; got != 2*half-owed {
+					t.Fatalf("typed on %s, %s: balance = %d, want %d", on, when, got, 2*half-owed)
+				}
+			}
+			paid("typed")
+			week2 := f.pay(loan, "2026-12-14", half)
+			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, week2, e.ID); n != 1 {
+				t.Fatalf("typed on %s: this week's record is not with the typed payment", on)
+			}
+			paid("reported")
+			if n := f.count(`transactions where source = 'expected'`); n != 0 {
+				t.Fatalf("typed on %s: %d expected transactions, want 0", on, n)
+			}
+		}
+	})
+	t.Run("typed last, within 1%", func(t *testing.T) {
+		f, loan, bill, typed := setup(t)
+		f.pay(loan, "2026-12-10", 92750)
+		e := typed("2026-12-09")
+		f.wantOnePayment(loan, bill, 92750)
+		if got := f.scalar(`select amount_cents from transactions where id = $1`, e.ID); got != 92750 {
+			t.Fatalf("the typed side is %d", got)
+		}
+		if got := f.account(f.jordan, loan).Balance; got != 92750-owed {
+			t.Fatalf("balance = %d, want %d", got, 92750-owed)
+		}
+		if n := f.count(`account_history where account_id = $1 and action = 'transaction.changed' and actor_id = $2
+			and before->>'amountCents' = '92500' and after->>'amountCents' = '92750'`, loan, int64(f.jordan)); n != 1 {
+			t.Fatal("the history does not say that the typed amount changed")
+		}
+	})
+	t.Run("typed last, an exact amount before a nearer one within 1%", func(t *testing.T) {
 		f, loan, _, typed := setup(t)
-		f.pay(loan, "2026-12-10", half)
-		typed("2026-12-02")
-		if n := f.count(`transfer_pairs`); n != 0 {
-			t.Fatalf("%d transfer pairs, want 0", n)
+		f.pay(loan, "2026-12-09", 92750)
+		exact := f.pay(loan, "2026-12-12", half)
+		e := typed("2026-12-09")
+		if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, exact, e.ID); n != 1 {
+			t.Fatal("the typed payment is not with the record of its amount")
+		}
+	})
+	t.Run("typed last, not within 1%", func(t *testing.T) {
+		for name, linked := range map[string][]money.Cents{"further off": {93500}, "two that fit": {92750, 92600}} {
+			f, loan, _, typed := setup(t)
+			for _, amount := range linked {
+				f.pay(loan, "2026-12-10", amount)
+			}
+			e := typed("2026-12-09")
+			if n := f.count(`transfer_pairs`); n != 0 {
+				t.Fatalf("%s: %d transfer pairs, want 0", name, n)
+			}
+			if got := f.scalar(`select amount_cents from transactions where id = $1`, e.ID); got != int64(half) {
+				t.Fatalf("%s: the typed side is %d", name, got)
+			}
 		}
 	})
 	t.Run("typed last, on the loan alone", func(t *testing.T) {
@@ -424,6 +500,43 @@ func TestTypedPaymentFindsItsRecord(t *testing.T) {
 		f.wantOnePayment(loan, bill, 92750)
 		if got := f.scalar(`select amount_cents from transactions where id = $1`, e.ID); got != 92750 {
 			t.Fatalf("the typed side is %d", got)
+		}
+	})
+	t.Run("linked again with a corrected amount, another typed one waits", func(t *testing.T) {
+		for _, second := range []money.Cents{half, 92750} {
+			f, loan, _, typed := setup(t)
+			first := typed("2026-12-02")
+			a := f.pay(loan, "2026-12-06", half)
+			e, err := f.svc.AddEntryBetween(f.ctx, f.jordan, loan, f.everyday, accounts.EntryInput{PostedOn: day("2026-12-09"), Amount: second, Description: "To the lender"})
+			f.check(err)
+			f.check(f.svc.Unlink(f.ctx, f.jordan, a))
+			f.exec(`update transactions set amount_cents = -92750 where id = $1`, a)
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, a, loan, nil))
+			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, a, first.ID); n != 1 {
+				t.Fatalf("with %d waiting: the payment is not with the one it was with before", second)
+			}
+			if got := f.scalar(`select amount_cents from transactions where id = $1`, first.ID); got != 92750 {
+				t.Fatalf("with %d waiting: the typed side is %d", second, got)
+			}
+			if got := f.scalar(`select amount_cents from transactions where id = $1`, e.ID); got != int64(second) {
+				t.Fatalf("the typed payment that waits is %d, want %d", got, second)
+			}
+			if got := f.account(f.jordan, loan).Balance; got != 92750+second-owed {
+				t.Fatalf("with %d waiting: balance = %d, want %d", second, got, 92750+second-owed)
+			}
+		}
+	})
+	t.Run("linked again, the typed one moved to another day", func(t *testing.T) {
+		for _, on := range []string{"2026-11-25", "2026-12-24"} {
+			f, loan, _, typed := setup(t)
+			e := typed("2026-12-09")
+			tx := f.pay(loan, "2026-12-13", half)
+			f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+			f.must(f.svc.UpdateEntry(f.ctx, f.jordan, e.ID, accounts.EntryInput{PostedOn: day(on), Amount: half, Description: "To the lender"}))
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil))
+			if n := f.count(`transfer_pairs`); n != 0 {
+				t.Fatalf("typed for %s: paired with a record of 2026-12-13", on)
+			}
 		}
 	})
 	t.Run("two weekly payments, linked again", func(t *testing.T) {
