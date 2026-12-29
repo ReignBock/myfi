@@ -135,7 +135,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a member
-         * @description Removes a member, who may be the caller. A member can be removed only when they have 0% in every active bill type, no share or payment in a bill of an unsettled month, and neither pay nor have a share in a split bill that repeats and is not stopped. Otherwise the answer is 409 and the detail names what blocks it. The last member cannot be removed.
+         * @description Removes a member, who may be the caller. A member can be removed only when they have 0% in every active bill type, no share or payment in a bill of an unsettled month, and neither pay nor have a share in a split bill with due dates that the group has no entry for yet. Otherwise the answer is 409 and the detail names what blocks it. The last member cannot be removed.
          */
         delete: operations["removeGroupMember"];
         options?: never;
@@ -1142,7 +1142,7 @@ export interface paths {
         put?: never;
         /**
          * Link a transaction
-         * @description Links a posted transaction whole: to a due date of a bill, whose actual amount becomes the total of its links; to an unpaid payment of a group's month from `listEntriesToLink`, by the same rules; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved. A due date that a group splits also needs membership of that group, and any other due date edit rights on the bill. A transaction already linked answers 409, as does a due date in a settled month. Each link is recorded in the history of each account involved. A card, loan or promotion's bill answers 409: link a payment instead. So does a bill in another currency than the transaction's account: a bill that a group splits or that names no paying account is in US dollars.
+         * @description Links a posted transaction whole: to a due date of a bill, whose actual amount becomes the total of its links; to an unpaid payment of a group's month from `listEntriesToLink`, by the same rules; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved. A due date that a group splits also needs membership of that group, and any other due date edit rights on the bill. A transaction already linked answers 409, as does a due date in a settled month. Each link is recorded in the history of each account involved. A card, loan or promotion's bill answers 409: link a payment instead. So does a bill in another currency than the transaction's account. A bill that a group splits is in US dollars, and so is one that names no paying account, unless it lost an account in another currency.
          */
         post: operations["linkTransaction"];
         /**
@@ -1246,7 +1246,7 @@ export interface paths {
         get: operations["readBill"];
         /**
          * Change a bill
-         * @description Replaces what was entered for a bill. `revision` is that of the bill the caller was shown: 409 when the bill changed since. `split` answers 422, and so does `actualCents`: each has its own operation. A new amount, first due date or repeat applies to the unpaid due dates of today or later. Leaving out `paidFromAccountId` clears the account. A caller who is not shown the account leaves it out, and nothing changes. While a group splits the bill, only its payer changes the account: 403 for anyone else. A stopped bill, one that follows its account and one in a settled month answer 409. The answer has no due dates: read the bill for those. 204 means that the change was made and the caller does not see the bill any longer.
+         * @description Replaces what was entered for a bill. `revision` is that of the bill the caller was shown: 409 when the bill changed since. `split` answers 422, and so does `actualCents`: each has its own operation. A new amount, first due date or repeat applies to the unpaid due dates of today or later. Leaving out `paidFromAccountId` clears the account. A caller who is not shown the account leaves it out, and nothing changes. The amount is in the currency of the account, or in US dollars without one. When that is another currency than before, every unpaid due date takes the amount, overdue ones too. While a group splits the bill, only its payer changes the account: 403 for anyone else. A stopped bill, one that follows its account and one in a settled month answer 409. The answer has no due dates: read the bill for those. 204 means that the change was made and the caller does not see the bill any longer.
          */
         put: operations["changeBill"];
         post?: never;
@@ -2570,7 +2570,7 @@ export interface components {
              */
             dueOn: string;
             /**
-             * @description The currency of its amounts. It is the bill's, except on a due date that a group shared before the split ended: that one stays in USD.
+             * @description The currency of its amounts. It is the bill's, except on a paid due date from before the bill had another currency, and on one that a group shared before the split ended: that one is in USD.
              * @example USD
              */
             currency: string;

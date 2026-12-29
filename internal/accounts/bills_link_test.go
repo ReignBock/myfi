@@ -1044,17 +1044,16 @@ func TestDueBeforeSplitInDollars(t *testing.T) {
 // shows in US dollars and counts apart, whatever the bill's account is in.
 func TestKeptDueInDollars(t *testing.T) {
 	f := newLinkFixture(t)
-	euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
-	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), euros)).ID
+	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), f.everyday)).ID
 	f.split(f.jordan, bill, f.halves("2026-11-10"))
 	paid := accounts.DueInput{Actual: ptr(money.Cents(6400))}
 	if _, err := f.svc.UpdateDue(f.ctx, f.jordan, bill, day("2026-11-10"), paid); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
 	if _, err := f.svc.EndBillSplit(f.ctx, f.jordan, bill); err != nil {
 		t.Fatal(err)
 	}
+	f.must(f.update(f.jordan, bill, f.paidFrom(phone("2026-11-10"), f.inEuros())))
 	v, dues := f.readBill(f.jordan, bill)
 	if v.Currency != "EUR" || dues[0].Currency != "USD" || v.Last == nil || v.Last.Currency != "USD" {
 		t.Errorf("bill in %s, paid due date in %s, last %+v", v.Currency, dues[0].Currency, v.Last)

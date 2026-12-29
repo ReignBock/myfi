@@ -292,14 +292,23 @@ func TestRemoveMemberBlocked(t *testing.T) {
 				bill := f.repeating(g, bt, "Bank", jordan, "2026-11-01")
 				f.exec(`update bill_split_portions set bp = 5000 where split_id = (select id from bill_splits where bill_id = $1)`, bill)
 			},
-			reason: "has a share in a bill that repeats",
+			reason: "has a share in a split bill. Change or end its split first.",
 		},
 		"usual payer": {
 			seed: func(f *fixture, g int64, jordan, casey money.PersonID) {
 				bt := f.billType(g, "Mortgage", map[money.PersonID]int{jordan: 10000, casey: 0})
 				f.repeating(g, bt, "Bank", casey, "2026-11-01")
 			},
-			reason: "pays a bill that repeats",
+			reason: "pays a split bill. Change or end its split first.",
+		},
+		"payer of a stopped bill with no entry": {
+			seed: func(f *fixture, g int64, jordan, casey money.PersonID) {
+				bt := f.billType(g, "Mortgage", map[money.PersonID]int{jordan: 10000, casey: 0})
+				bill := f.repeating(g, bt, "Bank", casey, "2026-11-01")
+				f.exec(`insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values ($1, '2026-11-01', '2026-11-01', 90000)`, bill)
+				f.exec(`update bills set stopped_on = '2026-11-02', made_through = '2026-11-30' where id = $1`, bill)
+			},
+			reason: "pays a split bill. Change or end its split first.",
 		},
 	}
 	for name, c := range cases {
@@ -333,7 +342,7 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 			f.exec(`update bill_type_portions set bp = case when person_id = $2 then 10000 else 0 end where bill_type_id = $1`, mortgage, int64(jordan))
 		}},
 		{"unsettled month", func() { f.settle(g.ID, "2026-10-01", jordan) }},
-		{"a bill that repeats", func() {
+		{"pays a split bill", func() {
 			f.exec(`update bills set stopped_on = '2026-11-02', made_through = '2026-11-30' where id = $1`, repeating)
 		}},
 	}

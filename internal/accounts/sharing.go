@@ -86,35 +86,28 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 // it, after a change to who can: a bill is never paid from an account its owner
 // does not see. writePaying has locked the bills.
 func clearBillAccounts(ctx context.Context, tx pgx.Tx, accountID int64) error {
-	if err := keepBillCurrency(ctx, tx, accountID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `update bills b set paid_from_account_id = null, revision = b.revision + 1 from accounts a
-		where a.id = $1 and b.paid_from_account_id = a.id and b.owner_id <> a.owner_id
-		  and (a.hidden or not exists (select 1 from account_shares s
-			where s.account_id = a.id and s.person_id = b.owner_id and s.rights = $2))`, accountID, string(RightsEdit)); err != nil {
-		return fmt.Errorf("clear bill paying accounts: %w", err)
-	}
-	return nil
+	return clearPaying(ctx, tx, `select b.id from bills b join accounts a on a.id = b.paid_from_account_id
+		where a.id = $1 and b.owner_id <> a.owner_id and (a.hidden or not exists (select 1 from account_shares s
+			where s.account_id = a.id and s.person_id = b.owner_id and s.rights = $2))`, accountID, string(RightsEdit))
 }
 
-// keepBillCurrency gives what is paid of the private bills paid from an account
-// that account's currency, before they lose the account.
-func keepBillCurrency(ctx context.Context, tx pgx.Tx, accountID int64) error {
-	a, err := readLinkAccount(ctx, tx, accountID)
+// clearPaying takes the account they are paid from off the bills of a query, which
+// stay in its currency.
+func clearPaying(ctx context.Context, tx pgx.Tx, sql string, args ...any) error {
+	rows, err := tx.Query(ctx, sql, args...)
 	if err != nil {
-		return err
-	}
-	rows, err := tx.Query(ctx, `select b.id from bills b where b.paid_from_account_id = $1 and b.account_id is null
-		and not exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null)`, accountID)
-	if err != nil {
-		return fmt.Errorf("list bills of account %d: %w", accountID, err)
+		return fmt.Errorf("list the bills of a paying account: %w", err)
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return fmt.Errorf("list bills of account %d: %w", accountID, err)
+		return fmt.Errorf("list the bills of a paying account: %w", err)
 	}
-	return bills.KeepCurrency(ctx, tx, a.currency, ids...)
+	return bills.Revalue(ctx, tx, ids, func() error {
+		if _, err := tx.Exec(ctx, `update bills set paid_from_account_id = null, revision = revision + 1 where id = any($1)`, ids); err != nil {
+			return fmt.Errorf("clear bill paying accounts: %w", err)
+		}
+		return nil
+	})
 }
 
 // Comment is a note on a transaction.

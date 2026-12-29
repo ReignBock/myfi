@@ -309,8 +309,9 @@ func storeSplit(ctx context.Context, tx pgx.Tx, billID int64, cur *Split, in Spl
 // EndSplit ends the bill's running split today, for a member of its group.
 // Entries with an actual amount and settled months stay. An unpaid entry in a
 // month that is not settled is deleted, and lets go of its due date, which goes
-// on with the bill. A bill with no running split, or split with a group the
-// actor is not in, is ErrNotFound.
+// on with the bill. The bill stays in US dollars and lets go of an account in
+// another currency, so load it again. A bill with no running split, or split with a
+// group the actor is not in, is ErrNotFound.
 func (s *Service) EndSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill) error {
 	sp, err := SplitOf(ctx, tx, b.ID)
 	if err != nil {
@@ -330,7 +331,10 @@ func (s *Service) EndSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 // FinishSplit is EndSplit for the running split sp, whoever the actor is. It is
 // for the owner of an account that has no payments any more.
 func (s *Service) FinishSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp Split) error {
-	if _, err := tx.Exec(ctx, `update bill_splits set ended_on = $2 where id = $1`, sp.ID, s.today()); err != nil {
+	if err := bills.Revalue(ctx, tx, []int64{sp.BillID}, func() error {
+		_, err := tx.Exec(ctx, `update bill_splits set ended_on = $2 where id = $1`, sp.ID, s.today())
+		return err
+	}); err != nil {
 		return fmt.Errorf("end split: %w", err)
 	}
 	return s.RemoveUnpaid(ctx, tx, actor, sp.BillID, sp.GroupID, time.Time{}, nil)
@@ -392,21 +396,28 @@ func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 	return nil
 }
 
-// RemoveEntry deletes an entry of a group, which lets go of its due date. The
-// caller has checked that its month is not settled. actor is nil when no person
-// made the change.
+// RemoveEntry deletes an entry of a group, which lets go of its due date. An
+// unpaid due date of a bill in another currency takes the bill's expected amount.
+// The caller has checked that its month is not settled. actor is nil when no
+// person made the change.
 func (s *Service) RemoveEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, groupID, id int64) error {
 	cur, err := s.loadEntryIn(ctx, tx, groupID, id)
 	if err != nil {
 		return err
 	}
-	if err := s.deleteEntry(ctx, tx, actor, cur); err != nil {
-		return err
+	var billIDs []int64 // none when a member split a transaction alone
+	if cur.BillID != nil {
+		billIDs = []int64{*cur.BillID}
 	}
-	if _, err := tx.Exec(ctx, `update split_entries set bill_due_id = null where id = $1`, id); err != nil {
-		return fmt.Errorf("let go of a due date: %w", err)
-	}
-	return nil
+	return bills.Revalue(ctx, tx, billIDs, func() error {
+		if err := s.deleteEntry(ctx, tx, actor, cur); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update split_entries set bill_due_id = null where id = $1`, id); err != nil {
+			return fmt.Errorf("let go of a due date: %w", err)
+		}
+		return nil
+	})
 }
 
 // CheckOpen checks that the entry of a due date, if it has one, is not in a

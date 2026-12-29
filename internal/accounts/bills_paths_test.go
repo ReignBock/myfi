@@ -173,6 +173,8 @@ func TestMemberMovesNoHiddenMonth(t *testing.T) {
 	if _, ok := f.dueSeen(f.jordan, bill, "2026-11-20"); !ok {
 		t.Error("the owner's month is gone")
 	}
+	// So it is not owed on the loan too.
+	f.wantDue(f.jordan, loan, "2026-09-15 0/185000 overdue", "2026-10-15 0/185000 overdue", "2026-11-15 0/185000 handled", "2026-12-15 0/185000")
 }
 
 // TestClearedDueIsInTheBillsCurrency: the history of a clear has the currency that the

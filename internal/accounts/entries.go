@@ -301,10 +301,6 @@ func (s *Service) RemoveEntry(ctx context.Context, actor money.PersonID, groupID
 		if err := bills.Unshare(ctx, tx, d.ID); err != nil {
 			return err
 		}
-		d.Currency = usd
-		if err := bills.SaveDue(ctx, tx, d, actor, s.now()); err != nil {
-			return err
-		}
 		if d, _, err = bills.LoadDue(ctx, tx, d.ID); err != nil {
 			return err
 		}

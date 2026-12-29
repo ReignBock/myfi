@@ -320,9 +320,9 @@ func (s *Service) removable(ctx context.Context, tx pgx.Tx, groupID int64, p mon
 	case unsettled:
 		return &ConflictError{Reason: name + " has bills in an unsettled month."}
 	case usualPayer:
-		return &ConflictError{Reason: name + " pays a bill that repeats. Change its split or stop it first."}
+		return &ConflictError{Reason: name + " pays a split bill. Change or end its split first."}
 	case shares:
-		return &ConflictError{Reason: name + " has a share in a bill that repeats. Change its split or stop it first."}
+		return &ConflictError{Reason: name + " has a share in a split bill. Change or end its split first."}
 	}
 	return nil
 }

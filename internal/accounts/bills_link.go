@@ -61,11 +61,11 @@ const noLinks = `not exists (select 1 from bill_links l where l.transaction_id =
 	and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`
 
 // paysPrivate is the SQL test that a charge on transaction t's account may pay
-// bill b on its own: the account it is paid from, or without one any account in US
-// dollars its owner can edit.
+// bill b on its own: the account it is paid from, or without one any account in its
+// currency that its owner can edit.
 const paysPrivate = `t.account_id in (select a.id from accounts a where a.removed_at is null
 	and case when b.paid_from_account_id is not null then a.id = b.paid_from_account_id
-		else a.currency = 'USD' and (a.owner_id = b.owner_id or (not a.hidden and exists (select 1 from account_shares s
+		else a.currency = coalesce(b.currency, 'USD') and (a.owner_id = b.owner_id or (not a.hidden and exists (select 1 from account_shares s
 			where s.account_id = a.id and s.person_id = b.owner_id and s.rights = 'edit'))) end)`
 
 // payable is a due date with what a payment of it needs. group is the group that
@@ -283,7 +283,7 @@ func (s *Service) linkToDueTx(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if err != nil {
 		return err
 	}
-	if err := s.setPaid(ctx, tx, p, total); err != nil {
+	if _, err := s.setPaid(ctx, tx, p, total); err != nil {
 		return err
 	}
 	if p.entry != 0 {
@@ -301,8 +301,8 @@ func (s *Service) linkToDueTx(ctx context.Context, tx pgx.Tx, actor *money.Perso
 }
 
 // setPaid gives a due date the total of its payments as its actual amount, nil
-// for none, and takes Paid another way off it.
-func (s *Service) setPaid(ctx context.Context, tx pgx.Tx, p payable, total *money.Cents) error {
+// for none, and takes Paid another way off it. It returns the due date as it is then.
+func (s *Service) setPaid(ctx context.Context, tx pgx.Tx, p payable, total *money.Cents) (bills.Due, error) {
 	d := p.due
 	d.Actual, d.Closed = total, false
 	return bills.SaveDue(ctx, tx, d, p.bill.Owner, s.now())
@@ -338,10 +338,7 @@ func (s *Service) afterDueUnlink(ctx context.Context, tx pgx.Tx, actor money.Per
 // openAgain is setPaid for a due date with no split entry that lost a payment. One
 // that is in the bill's currency from now on may be its split's.
 func (s *Service) openAgain(ctx context.Context, tx pgx.Tx, p payable, total *money.Cents) error {
-	if err := s.setPaid(ctx, tx, p, total); err != nil {
-		return err
-	}
-	d, _, err := bills.LoadDue(ctx, tx, p.due.ID)
+	d, err := s.setPaid(ctx, tx, p, total)
 	if err != nil {
 		return err
 	}
@@ -444,7 +441,8 @@ func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID
 		return false, err
 	}
 	if !unlink {
-		return false, s.setPaid(ctx, tx, p, total)
+		_, err := s.setPaid(ctx, tx, p, total)
+		return false, err
 	}
 	if err := s.openAgain(ctx, tx, p, total); err != nil {
 		return false, err
@@ -1017,8 +1015,7 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 		left join bill_splits sp on sp.id = run.id and `+splits.CoversSQL+`
 		left join split_groups g on g.id = coalesce(e.group_id, sp.group_id)
 		where d.deleted_at is null and d.expected_cents is not null and b.account_id is null
-		  and (select a.currency from accounts a where a.id = $4) = case when g.id is not null or run.id is not null or b.paid_from_account_id is null then 'USD'
-			else (select a.currency from accounts a where a.id = b.paid_from_account_id) end
+		  and (select a.currency from accounts a where a.id = $4) = case when g.id is not null then 'USD' else `+bills.CurrencySQL+` end
 		  and not exists (select 1 from bill_links l where l.bill_due_id = d.id)
 		  and (d.closed_at is null and coalesce(e.actual_cents, d.actual_cents) is null or e.id = any($3))
 		  and case when g.id is not null then

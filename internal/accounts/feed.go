@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -65,9 +66,8 @@ type FeedPage struct {
 }
 
 // billCurrency is the SQL for what the amounts of bill bi are in, null without a
-// bill: US dollars while a group splits it, else what its account is in.
-const billCurrency = `case when bi.account_id is null and exists (select 1 from bill_splits sp where sp.bill_id = bi.id and sp.ended_on is null) then 'USD'
-	when bi.id is not null then coalesce((select ba.currency from accounts ba where ba.id = coalesce(bi.account_id, bi.paid_from_account_id)), 'USD') end`
+// bill.
+const billCurrency = `(select ` + bills.CurrencySQL + ` from bills b where b.id = bi.id)`
 
 // MaxFeedLimit is the most entries Feed returns in one call.
 const MaxFeedLimit = 100

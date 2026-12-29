@@ -635,7 +635,7 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 		if actor != nil {
 			by = *actor
 		}
-		if err := bills.SaveDue(ctx, tx, d.Due, by, s.now()); err != nil {
+		if _, err := bills.SaveDue(ctx, tx, d.Due, by, s.now()); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `update bill_dues set scheduled_on = $2, name = $3 where id = $1`, d.ID, d.ScheduledOn, d.name); err != nil {
@@ -735,7 +735,7 @@ func (s *Service) splitAccount(ctx context.Context, tx pgx.Tx, actor money.Perso
 			return err
 		}
 	} else if sp != nil {
-		if err := s.endSplit(ctx, tx, actor, b, sp); err != nil {
+		if b, err = s.endSplit(ctx, tx, actor, b, sp); err != nil {
 			return err
 		}
 	}
@@ -1018,9 +1018,9 @@ func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills
 // account's bill from the month of the first due date after the last paid one, with
 // the same group, bill type, payer and percentages. The entered bill stops, and
 // its unpaid due dates go. What is paid stays as it is, with its entries and
-// transactions. The account's own due dates before the move are Paid another way
-// in the months the entered bill was. In a month neither paid, the account's
-// stays as it is.
+// transactions, and so does what another group or the owner alone still has. The
+// account's own due dates before the move are Paid another way in the months that
+// stay on the entered bill. In any other month the account's stays as it is.
 //
 // It needs edit rights on both, and membership of the group for a split bill. An
 // account that is no loan or promotion with details is a ValidationError on
@@ -1088,7 +1088,7 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 		if err != nil {
 			return err
 		}
-		if err := s.closePaidMonths(ctx, tx, actor, a, billID, on, unpaid); err != nil {
+		if err := s.closeOldMonths(ctx, tx, actor, a, billID, on, unpaid); err != nil {
 			return err
 		}
 		if sp != nil && unpaid {
@@ -1171,19 +1171,19 @@ func (s *Service) moveTargets(ctx context.Context, q querier, actor money.Person
 	return out, nil
 }
 
-// closePaidMonths marks the due dates of a loan or promotion account Paid another
-// way in the months that the bill billID paid or closed, before the month of on.
-// With unpaid false there is no such end.
-func (s *Service) closePaidMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, billID int64, on time.Time, unpaid bool) error {
-	paid := map[months.Month]bool{}
-	if err := collect(ctx, tx, `select d.due_on from bill_dues d where d.bill_id = $1 and d.deleted_at is null
-		and (d.actual_cents is not null or d.closed_at is not null or exists (select 1 from bill_links l where l.bill_due_id = d.id))`, billID, func(r pgx.Rows) error {
+// closeOldMonths marks the due dates of a loan or promotion account Paid another
+// way in the months that the stopped bill billID still has, before the month of on:
+// what it paid, and what is owed there still, so a month is owed once. With unpaid
+// false there is no such end.
+func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, billID int64, on time.Time, unpaid bool) error {
+	old := map[months.Month]bool{}
+	if err := collect(ctx, tx, `select d.due_on from bill_dues d where d.bill_id = $1 and d.deleted_at is null`, billID, func(r pgx.Rows) error {
 		var day time.Time
 		err := r.Scan(&day)
-		paid[months.Of(day)] = true
+		old[months.Of(day)] = true
 		return err
 	}); err != nil {
-		return fmt.Errorf("read the paid due dates of bill %d: %w", billID, err)
+		return fmt.Errorf("read the due dates of bill %d: %w", billID, err)
 	}
 	days, err := financeDaysOf(ctx, tx, actor)
 	if err != nil {
@@ -1195,7 +1195,7 @@ func (s *Service) closePaidMonths(ctx context.Context, tx pgx.Tx, actor money.Pe
 	}
 	for _, d := range items {
 		m := months.Of(d.DueOn)
-		if !paid[m] || d.shared || d.Payoff || d.Covered || d.Handled || unpaid && !m.Before(months.Of(on)) {
+		if !old[m] || d.shared || d.Payoff || d.Covered || d.Handled || unpaid && !m.Before(months.Of(on)) {
 			continue
 		}
 		if err := handleDue(ctx, tx, actor, a.id, d.DueOn, DueItem{}); err != nil {
@@ -1206,10 +1206,11 @@ func (s *Service) closePaidMonths(ctx context.Context, tx pgx.Tx, actor money.Pe
 }
 
 // stopFromUnpaid ends the split sp of a locked bill and stops the bill on its
-// first due date not paid yet, of those the split shares if it has one, overdue or
-// not. That due date and the unpaid ones after it go, except those of keptDues. It
-// returns the date of the first unpaid one after the last that is paid or that the
-// split does not share, or false when nothing is left to pay.
+// first due date not paid yet, overdue or not, of those the split shares if it has
+// one, and without those a group has an entry for since an earlier split. That due
+// date and the unpaid ones after it go, except those of keptDues. It returns the
+// date of the first unpaid one after the last that stays, or false when nothing is
+// left to pay.
 func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (time.Time, bool, error) {
 	before, err := s.billState(ctx, tx, b, sp)
 	if err != nil {
@@ -1236,7 +1237,7 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	}
 	private := func(d bills.Due) bool {
 		if e, ok := entries[d.ID]; ok && d.ID != 0 {
-			return sp != nil && e.GroupID != sp.GroupID
+			return sp == nil || e.GroupID != sp.GroupID
 		}
 		return sp != nil && !sp.Covers(d)
 	}
@@ -1262,6 +1263,9 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	}
 	if sp != nil {
 		if err := s.splits.EndSplit(ctx, tx, actor, b); err != nil {
+			return time.Time{}, false, err
+		}
+		if b, err = bills.Load(ctx, tx, b.ID); err != nil {
 			return time.Time{}, false, err
 		}
 	}

@@ -84,22 +84,25 @@ func (f *linkFixture) linkedTo(bill int64) []int64 {
 	return ids
 }
 
-// TestPaidDueKeepsItsCurrency: a bill that gets an account in another currency, or
-// loses its account, leaves what is paid as it was. What is not paid follows.
+// TestPaidDueKeepsItsCurrency: a bill saved with an account in another currency, or
+// with none, leaves what is paid as it was. What is not paid follows.
 func TestPaidDueKeepsItsCurrency(t *testing.T) {
-	for name, change := range map[string]func(f *linkFixture, bill, euros int64){
-		"another account": func(f *linkFixture, bill, _ int64) {
+	for name, change := range map[string]func(f *linkFixture, bill int64){
+		"another account": func(f *linkFixture, bill int64) {
 			f.must(f.update(f.jordan, bill, f.paidFrom(phone("2026-10-10"), f.everyday)))
 		},
-		"no account":        func(f *linkFixture, bill, _ int64) { f.must(f.update(f.jordan, bill, phone("2026-10-10"))) },
-		"a removed account": func(f *linkFixture, _, euros int64) { f.check(f.svc.RemoveAccount(f.ctx, f.jordan, euros)) },
+		"no account": func(f *linkFixture, bill int64) { f.must(f.update(f.jordan, bill, phone("2026-10-10"))) },
+		"no account after a removed one": func(f *linkFixture, bill int64) {
+			v, _ := f.readBill(f.jordan, bill)
+			f.check(f.svc.RemoveAccount(f.ctx, f.jordan, *v.PaidFrom))
+			f.must(f.update(f.jordan, bill, phone("2026-10-10")))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
-			euros := f.inEuros()
-			bill := f.addBill(f.jordan, f.paidFrom(phone("2026-10-10"), euros)).ID
+			bill := f.addBill(f.jordan, f.paidFrom(phone("2026-10-10"), f.inEuros())).ID
 			f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{Actual: cents(6400)}))
-			change(f, bill, euros)
+			change(f, bill)
 			paid, _ := f.dueSeen(f.jordan, bill, "2026-10-10")
 			next, _ := f.dueSeen(f.jordan, bill, "2026-11-10")
 			if paid.Currency != "EUR" || next.Currency != "USD" {
@@ -117,8 +120,8 @@ func TestPaidDueKeepsItsCurrency(t *testing.T) {
 	}
 }
 
-// TestUnsharedAccountKeepsTheCurrency: so does a bill whose owner may not use its
-// account any more.
+// TestUnsharedAccountKeepsTheCurrency: a bill whose owner may not use its account any
+// more stays in that currency, with what is paid.
 func TestUnsharedAccountKeepsTheCurrency(t *testing.T) {
 	f := newLinkFixture(t)
 	euros := f.inEuros()
@@ -128,7 +131,7 @@ func TestUnsharedAccountKeepsTheCurrency(t *testing.T) {
 	f.check(f.svc.Share(f.ctx, f.jordan, euros, f.casey, ""))
 	v, _ := f.readBill(f.casey, bill)
 	paid, _ := f.dueSeen(f.casey, bill, "2026-10-10")
-	if v.Currency != "USD" || paid.Currency != "EUR" {
+	if v.Currency != "EUR" || paid.Currency != "EUR" {
 		t.Fatalf("bill in %s, paid in %s", v.Currency, paid.Currency)
 	}
 }

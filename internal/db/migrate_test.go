@@ -22,18 +22,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 24 {
-		t.Fatalf("first Migrate version = %d, want 24", v)
+	if v != 25 {
+		t.Fatalf("first Migrate version = %d, want 25", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 24 {
-		t.Fatalf("second Migrate version = %d, want 24", v)
+	if v != 25 {
+		t.Fatalf("second Migrate version = %d, want 25", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -380,8 +380,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update recurring_bills set stopped_at = '2026-12-05T08:00:00Z' where id = 8`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.MigrateTo(ctx, pool, 24); err != nil {
-		t.Fatalf("migrate to 24: %v", err)
+	if err := db.MigrateTo(ctx, pool, 25); err != nil {
+		t.Fatalf("migrate to 25: %v", err)
 	}
 	now := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
 	if _, err := splits.NewService(pool, time.UTC, func() time.Time { return now }).GenerateDue(ctx); err != nil {
@@ -404,8 +404,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 func TestGenerateOnConvertedBills(t *testing.T) {
 	ctx := context.Background()
 	pool := beforeBills(t)
-	if err := db.MigrateTo(ctx, pool, 24); err != nil {
-		t.Fatalf("migrate to 24: %v", err)
+	if err := db.MigrateTo(ctx, pool, 25); err != nil {
+		t.Fatalf("migrate to 25: %v", err)
 	}
 	rows := func(where string) string {
 		t.Helper()

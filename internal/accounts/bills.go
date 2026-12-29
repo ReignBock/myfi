@@ -466,7 +466,7 @@ func (s *Service) createBill(ctx context.Context, actor money.PersonID, in BillI
 				return err
 			}
 			d.Actual = in.Actual
-			if err := bills.SaveDue(ctx, tx, d, actor, s.now()); err != nil {
+			if _, err := bills.SaveDue(ctx, tx, d, actor, s.now()); err != nil {
 				return err
 			}
 		}
@@ -533,6 +533,10 @@ func (s *Service) createBill(ctx context.Context, actor money.PersonID, in BillI
 // One from before the split never moves into it: see bills.ToMove. One with an
 // entry that would leave the split is a ConflictError.
 //
+// The amount is in the currency of the account it is saved with, or in US dollars
+// without one. When that is another currency than before, every unpaid due date takes
+// it, overdue or not: bills.Save.
+//
 // PaidFrom replaces the account the view shows, and nil clears it. A person who
 // cannot see that account gives nil and changes nothing. While a group splits
 // the bill only its payer changes it: ErrForbidden for anyone else. The view
@@ -578,6 +582,9 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, id int64
 		picked, err := changePaying(ctx, tx, actor, &b, sp, in.PaidFrom)
 		if err != nil {
 			return err
+		}
+		if b.PaidFrom == nil {
+			b.Currency = "" // the amount of a bill saved without an account is in US dollars
 		}
 		b.Name = in.Name
 		var shared []int64
@@ -632,7 +639,7 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	expected money.Cents, next bills.Schedule, picked bool) (bills.Bill, *splits.Split, error) {
 	moved := !next.First.Equal(old.Schedule.First) || next.Repeat != old.Schedule.Repeat
 	changed := moved || old.Expected == nil || *old.Expected != expected
-	if !changed && !picked && b.Name == old.Name && equalID(b.PaidFrom, old.PaidFrom) {
+	if !changed && !picked && b.Name == old.Name && equalID(b.PaidFrom, old.PaidFrom) && b.Currency == old.Currency {
 		return b, sp, nil
 	}
 	b.Expected = &expected
@@ -817,15 +824,8 @@ func changePaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, b *bills
 			return false, err
 		}
 	}
-	was, err := currencyOf(ctx, tx, *b, nil)
-	if err != nil {
-		return false, err
-	}
 	b.PaidFrom = account
-	if is, err := currencyOf(ctx, tx, *b, nil); err != nil || is == was {
-		return false, err
-	}
-	return false, bills.KeepCurrency(ctx, tx, was, b.ID)
+	return false, nil
 }
 
 // StopBill stops a bill today, so nothing is due from today on. Paid and
@@ -1046,7 +1046,7 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 				return ErrNotFound
 			}
 			if sp != nil {
-				if err := s.endSplit(ctx, tx, actor, b, sp); err != nil {
+				if b, err = s.endSplit(ctx, tx, actor, b, sp); err != nil {
 					return err
 				}
 			}
@@ -1148,6 +1148,13 @@ func checkSplittable(ctx context.Context, q querier, b bills.Bill, sp *splits.Sp
 	if b.AccountID != nil {
 		return checkSplitAccount(ctx, q, *b.AccountID)
 	}
+	if sp == nil {
+		if currency, err := currencyOf(ctx, q, b, nil); err != nil {
+			return err
+		} else if currency != usd {
+			return &ConflictError{Reason: reasonBillDollars}
+		}
+	}
 	paying := []*int64{b.PaidFrom}
 	if sp != nil {
 		paying = append(paying, sp.PaidFrom)
@@ -1216,16 +1223,20 @@ func (s *Service) canSplit(ctx context.Context, q querier, actor money.PersonID,
 	return false, nil
 }
 
-// endSplit ends the running split sp of a locked bill. It makes the entries that
-// are due by now first, so a payment made ahead of its month still counts.
-func (s *Service) endSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) error {
+// endSplit ends the running split sp of a locked bill and returns the bill as it is
+// then. It makes the entries that are due by now first, so a payment made ahead of
+// its month still counts.
+func (s *Service) endSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (bills.Bill, error) {
 	if err := s.makeDue(ctx, tx, b, sp); err != nil {
-		return err
+		return b, err
 	}
-	if err := s.splits.EndSplit(ctx, tx, actor, b); err != nil || b.AccountID == nil {
-		return err
+	if err := s.splits.EndSplit(ctx, tx, actor, b); err != nil {
+		return b, err
 	}
-	return releaseDues(ctx, tx, b.ID)
+	if b.AccountID != nil {
+		return b, releaseDues(ctx, tx, b.ID)
+	}
+	return bills.Load(ctx, tx, b.ID)
 }
 
 // EndBillSplit ends a bill's running split, for a member of its group. The rules
@@ -1244,7 +1255,7 @@ func (s *Service) EndBillSplit(ctx context.Context, actor money.PersonID, billID
 		if err != nil {
 			return err
 		}
-		if err := s.endSplit(ctx, tx, actor, b, sp); err != nil {
+		if b, err = s.endSplit(ctx, tx, actor, b, sp); err != nil {
 			return err
 		}
 		if b, err = bills.Save(ctx, tx, b); err != nil {
@@ -1495,10 +1506,7 @@ func (s *Service) changeDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 			return b, sp, d, err
 		}
 	}
-	if err := bills.SaveDue(ctx, tx, d, actor, s.now()); err != nil {
-		return b, sp, d, err
-	}
-	if d, _, err = bills.LoadDue(ctx, tx, d.ID); err != nil {
+	if d, err = bills.SaveDue(ctx, tx, d, actor, s.now()); err != nil {
 		return b, sp, d, err
 	}
 	if only {

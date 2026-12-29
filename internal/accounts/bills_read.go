@@ -449,13 +449,17 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 }
 
 // currencyOf returns what the amounts of the bill b are in: US dollars while a
-// group splits it, else the currency of its account.
+// group splits it, else the currency of its account, or without one its own. It is
+// bills.CurrencySQL for a bill that may not be saved yet.
 func currencyOf(ctx context.Context, q querier, b bills.Bill, sp *splits.Split) (string, error) {
 	id := b.PaidFrom
-	if b.AccountID != nil {
+	switch {
+	case b.AccountID != nil:
 		id = b.AccountID
-	} else if sp != nil || id == nil {
+	case sp != nil || id == nil && b.Currency == "":
 		return usd, nil
+	case id == nil:
+		return b.Currency, nil
 	}
 	a, err := readLinkAccount(ctx, q, *id)
 	return a.currency, err

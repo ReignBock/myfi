@@ -438,7 +438,7 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 	}
 	private, err := b.svc.privateDues(ctx, q, b.actor, func(x bills.Bill) ([]bills.Due, error) {
 		return bills.Dues(ctx, q, x, b.today, time.Time{}, b.end)
-	}, `b.paid_from_account_id = any($1) or b.paid_from_account_id is null and b.owner_id = $2`, ids, int64(b.actor))
+	}, `b.paid_from_account_id = any($1) or b.paid_from_account_id is null and b.currency is null and b.owner_id = $2`, ids, int64(b.actor))
 	if err != nil {
 		return err
 	}
