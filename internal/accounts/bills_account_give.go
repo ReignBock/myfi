@@ -344,7 +344,8 @@ type placed map[int64]int
 //
 // So a payment counts for nobody only when no due date is open to it. What a person's
 // payments pay gets less only by what that person's own unlink or correction takes
-// away, or when a payment that is linked again takes its due date back: see giveBack.
+// away. One thing more can take from it: a payment that is linked again takes its due
+// date back from one that got it free. See add and giveBack.
 func (p accountPlan) giveOut(pays []accountPayment, why change) (placed, error) {
 	slices.SortStableFunc(pays, func(a, b accountPayment) int { return a.on.Compare(b.on) })
 	if i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.covered }); i >= 0 {
@@ -401,23 +402,35 @@ func (p accountPlan) arrange(start []splitDue, pays []accountPayment, at placed)
 }
 
 // add gives the payment l, which was just linked, a due date beside those in at. One
-// that was unlinked from a due date gets that one back if it can: see giveBack. Its own
-// payer never has less for that than before the link, in total or in due dates that are
-// paid in full. Else all go by date with it, when nobody has less that way than before
-// the link: see byDate. Else each stays, and it goes to the oldest due date open to it.
-// When another person pays that one, it is refused, unless again says that it was
-// linked to the account before: then it passes that due date by, as fill has it.
+// that was unlinked from a due date gets that one back if it can: see giveBack. Nobody
+// has less for that than before the link. Its own payer has no less in total or in due
+// dates that are paid in full. Each other person has no less in total, but for what
+// their payments paid that got a due date free. Else all go by date with it, when nobody
+// has less that way than before the link: see byDate. Else each stays, and it goes to
+// the oldest due date open to it. When another person pays that one, it is refused,
+// unless again says that it was linked to the account before: then it passes that due
+// date by, as fill has it.
 func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l accountPayment, again bool) (placed, error) {
 	if i := slices.IndexFunc(l.had, func(h hadDue) bool { return h.how == unlinked }); i >= 0 {
 		if got := p.giveBack(start, pays, at, l, l.had[i].due, l.had[i].seq); got != nil {
-			// A payment that moved here and cannot go back must find another due date. Else
+			// A payment that moved here and does not go back must find another due date. Else
 			// all stay, and l goes like a new payment.
 			after := p.arrange(start, pays, got)
 			lost := slices.ContainsFunc(pays, func(o accountPayment) bool { return got[o.id] < 0 && after[o.id] < 0 && o.named().how == gotMoved })
-			now := p.credits(start, pays, after)[l.payer]
+			now := p.credits(start, pays, after)
 			full := p.paidInFull(l.payer)
+			// What a payment paid that got its due date free does not count as its payer's.
+			firm := maps.Clone(at)
+			for _, o := range pays {
+				if o.named().how == gotFree {
+					firm[o.id] = -1
+				}
+			}
+			for who, was := range p.credits(start, pays, firm) {
+				lost = lost || who != l.payer && now[who] < was
+			}
 			was := p.credits(start, pays, at)[l.payer]
-			if !lost && now >= was && full >= p.paidInFull(l.payer) {
+			if !lost && now[l.payer] >= was && full >= p.paidInFull(l.payer) {
 				return got, nil
 			}
 		}
@@ -522,13 +535,13 @@ func (p accountPlan) byDate(start []splitDue, pays []accountPayment, at placed, 
 // that got it when it came free, and those that moved there. One that moved goes back to
 // the due date it came from in the same way. The caller finds the others a due date. It
 // is nil when another person pays the due date with a payment that a person linked, or
-// when the person's own payments linked since pay it in full.
+// when the payments that keep it pay it in full.
 func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed, l accountPayment, due, left int64) placed {
 	i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.ID == due && d.takes() })
 	if i < 0 {
 		return nil
 	}
-	out, since := maps.Clone(at), false
+	out := maps.Clone(at)
 	var moved []accountPayment
 	for _, o := range pays {
 		n := o.named()
@@ -541,12 +554,10 @@ func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed
 			moved = append(moved, o)
 		case gotFree:
 			out[o.id] = -1
-		default:
-			since = true
 		}
 	}
 	p.put(start, pays, out)
-	if d := p.dues[i]; d.payer != 0 && l.payer != 0 && d.payer != l.payer || since && !d.open() {
+	if d := p.dues[i]; d.payer != 0 && l.payer != 0 && d.payer != l.payer || !d.open() {
 		return nil
 	}
 	out[l.id] = i
