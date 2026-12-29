@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,16 +19,17 @@ type linkedPayment struct {
 	tx, acct, target int64
 	due              int64
 	automatic        bool
+	on               time.Time // the day of its transaction now
 	linked, now      paidAmounts
 }
 
-// linkedPayments selects payments l that differ from their transactions t, unless a
-// settled month holds them. What a payment counts for is its own amount in one
+// linkedPayments selects payments l that differ from their transactions t, in their
+// amounts, currencies or date, unless a settled month holds them. What a payment counts for is its own amount in one
 // currency. Between two it is the money in of its transfer when a bank reported that.
 // Once that bank says that nothing arrived, in one currency or two, it counts for
 // nothing. What a person said, typed as that money in or when they linked the payment,
 // holds for the amount they said it of.
-const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0), l.automatic,
+const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0), l.automatic, t.posted_on,
 		l.snap_amount_cents, coalesce(l.snap_currency, ''), l.counted_cents, l.counted_currency,
 		t.amount_cents, a.currency, n.counted, b.currency
 	from payment_links l join transactions t on t.id = l.transaction_id
@@ -43,13 +45,13 @@ const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_
 			(select l.counted_cents where t.amount_cents = l.snap_amount_cents and l.snap_currency <> l.counted_currency
 				and (l.snap_currency, l.counted_currency) = (a.currency, b.currency)), 0) end as counted) n
 	where ((t.amount_cents, n.counted, b.currency) <> (l.snap_amount_cents, l.counted_cents, l.counted_currency)
-		or a.currency is distinct from l.snap_currency or n.counted = 0)
+		or a.currency is distinct from l.snap_currency or n.counted = 0 or t.posted_on <> l.snap_posted_on)
 	  and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
 		where e.bill_due_id = l.bill_due_id and e.deleted_at is null)`
 
 func scanLinkedPayment(r pgx.CollectableRow) (linkedPayment, error) {
 	var p linkedPayment
-	err := r.Scan(&p.tx, &p.acct, &p.target, &p.due, &p.automatic, &p.linked.amount, &p.linked.currency, &p.linked.arrived, &p.linked.arrivedIn,
+	err := r.Scan(&p.tx, &p.acct, &p.target, &p.due, &p.automatic, &p.on, &p.linked.amount, &p.linked.currency, &p.linked.arrived, &p.linked.arrivedIn,
 		&p.now.amount, &p.now.currency, &p.now.arrived, &p.now.arrivedIn)
 	return p, err
 }
@@ -127,7 +129,8 @@ func (s *Service) followPayments(ctx context.Context, of followed) error {
 	return errors.Join(errs...)
 }
 
-// followPayment corrects one payment, and records it on both accounts. One that is no
+// followPayment corrects one payment. It records new amounts on both accounts, but not a
+// new date. One that is no
 // longer money out pays nothing, and one whose arrival nobody knows any more counts for
 // nothing: myFi unlinks both.
 func (s *Service) followPayment(ctx context.Context, tx pgx.Tx, found linkedPayment) error {
@@ -160,15 +163,16 @@ func (s *Service) followPayment(ctx context.Context, tx pgx.Tx, found linkedPaym
 	if p.now.amount >= 0 || p.now.arrived == 0 {
 		return s.unlinkPaymentAndTransfer(ctx, tx, nil, p.tx, p.acct, p.target)
 	}
-	if _, err := tx.Exec(ctx, `update payment_links set snap_amount_cents = $2, snap_currency = $3, counted_cents = $4, counted_currency = $5
-		where transaction_id = $1`, p.tx, int64(p.now.amount), p.now.currency, int64(p.now.arrived), p.now.arrivedIn); err != nil {
+	if _, err := tx.Exec(ctx, `update payment_links set snap_amount_cents = $2, snap_currency = $3, counted_cents = $4, counted_currency = $5,
+			snap_posted_on = $6
+		where transaction_id = $1`, p.tx, int64(p.now.amount), p.now.currency, int64(p.now.arrived), p.now.arrivedIn, p.on); err != nil {
 		return fmt.Errorf("correct a payment: %w", err)
 	}
 	return s.afterCorrection(ctx, tx, p)
 }
 
 // afterCorrection brings the due dates a group shares in line after the payment p of a
-// locked account got another amount. The running split gives its payments out again. A
+// locked account got another amount or date. The running split gives its payments out again. A
 // due date kept from a split that ended waits for no more money, so its amount is what
 // was paid of it, unless it was Paid another way.
 func (s *Service) afterCorrection(ctx context.Context, tx pgx.Tx, p linkedPayment) error {

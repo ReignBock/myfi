@@ -767,7 +767,7 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 }
 
 // TestSharedTwoPayers: two people link, unlink and link again payments of a split loan
-// at random. The bank corrects them, months begin, and months are settled and opened
+// at random. The bank corrects their amounts and dates, months begin, and months are settled and opened
 // again. In some orders the loan's payment changes in the middle. A person's credit is what their payments pay of the amounts due: for each due
 // date the total of their payments on it, at most its amount. After every step:
 //
@@ -802,9 +802,10 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 //     amount. So these orders check the credit, and not how many due dates are paid in
 //     full.
 //
-// MYFI_TEST_TWO_PAYER_RUNS sets how many orders run. MYFI_TEST_TWO_PAYER_PART, as "2/8",
-// runs every 8th of them from the third on, so several processes can share them. The
-// orders that found a fault once always run.
+// MYFI_TEST_TWO_PAYER_RUNS sets how many orders run, each once without and once with
+// corrected dates. MYFI_TEST_TWO_PAYER_PART, as "2/8", runs every 8th of them from the
+// third on, so several processes can share them. The orders that found a fault once
+// always run.
 func TestSharedTwoPayers(t *testing.T) {
 	t.Parallel()
 	runs, part, parts := int64(40), int64(0), int64(1)
@@ -824,7 +825,21 @@ func TestSharedTwoPayers(t *testing.T) {
 		if seed%parts == part {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) {
 				t.Parallel()
-				sharedTwoPayers(t, seed)
+				sharedTwoPayers(t, seed, false)
+			})
+		}
+	}
+	dated := []int64{796, 3563}
+	for seed := range runs {
+		if !slices.Contains(dated, seed) {
+			dated = append(dated, seed)
+		}
+	}
+	for _, seed := range dated {
+		if seed%parts == part {
+			t.Run(fmt.Sprint(seed, " with dates"), func(t *testing.T) {
+				t.Parallel()
+				sharedTwoPayers(t, seed, true)
 			})
 		}
 	}
@@ -868,12 +883,15 @@ func (l twoPayerLinks) credit(who money.PersonID, only func(tx int64) bool) (cre
 	return credit, full
 }
 
-func sharedTwoPayers(t *testing.T, seed int64) {
+// sharedTwoPayers runs the order of a seed. With redate set, the bank also corrects the
+// dates of payments between its steps.
+func sharedTwoPayers(t *testing.T, seed int64, redate bool) {
 	dates := []string{"2026-10-05", "2026-10-14", "2026-10-20", "2026-11-05", "2026-11-14", "2026-12-05"}
 	amounts := []money.Cents{10000, 85000, 100000, mortgagePayment}
 	toSettle := []months.Month{{Year: 2026, Month: time.October}, {Year: 2026, Month: time.November}}
 	toBegin := []string{"2027-01-02", "2027-02-02"}
-	r := rand.New(rand.NewSource(seed)) //nolint:gosec // the same orders on every run
+	r := rand.New(rand.NewSource(seed))     //nolint:gosec // the same orders on every run
+	dater := rand.New(rand.NewSource(seed)) //nolint:gosec // of its own, so the steps are the same without it
 	f := newLinkFixture(t)
 	loan, bill := f.autumnLoan()
 	f.share(loan, f.casey, accounts.RightsEdit)
@@ -909,6 +927,9 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			from payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 			left join bill_dues d on d.id = l.bill_due_id where l.target_account_id = $1 order by l.transaction_id`, loan), f.entryAmounts(bill)...)
 		for fault, sql := range map[string]string{
+			"a payment has another date than its transaction": `payment_links l join transactions t on t.id = l.transaction_id left join bill_dues d on d.id = l.bill_due_id
+				where l.snap_posted_on <> t.posted_on and coalesce(d.bill_id, $1) = $1 and not exists (select 1 from split_entries e
+					join settled_months m on m.group_id = e.group_id and m.month = e.month where e.bill_due_id = l.bill_due_id and e.deleted_at is null)`,
 			// The finance days are the 1st and the 15th: a due date counts payments of its month.
 			"a payment counts for nobody with a due date open": `payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 				join bill_dues d on d.bill_id = $1 and d.actual_cents is null and l.snap_posted_on >= date_trunc('month', d.scheduled_on)
@@ -1045,6 +1066,10 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 			}
 			mine = twoPayerLinks{who: was.who, due: was.due, owed: was.owed, amount: maps.Clone(was.amount)}
 			mine.amount[p.tx] = min(to, was.amount[p.tx])
+		case "date":
+			if !slices.Equal(after, before) {
+				clear(moments)
+			}
 		case "link":
 			p.linkedAt = steps
 			// A payment that was not unlinked since an earlier moment ends them all.
@@ -1158,6 +1183,18 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 				terms.PaymentCents = ptr(mortgagePayment - 15000)
 			}
 			quiet(fmt.Sprint("the payment is ", *terms.PaymentCents), func() { f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms)) })
+		}
+		if redate && len(ps) > 0 && dater.Intn(3) == 0 {
+			if p := ps[dater.Intn(len(ps))]; p.linked {
+				on := dates[dater.Intn(len(dates))]
+				log = append(log, fmt.Sprintf("%d is of %s now", p.tx, on))
+				if err := change(p, "date", 0, func() error {
+					f.exec(`update transactions set posted_on = $2 where id = $1`, p.tx, on)
+					return follow(p.from)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 		n := r.Intn(15)
 		if n < 5 || len(ps) == 0 {

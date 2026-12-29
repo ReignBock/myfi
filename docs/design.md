@@ -104,7 +104,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - Each month settles with the fewest transfers. Months settle in order. A settled month is locked, and only the latest one can be reopened (open). Settling moves every unpaid entry to the next unsettled month (open).
 - The amount of an entry comes from its linked transactions when it has any. It cannot be typed over while a link exists (open). An entry has one payer, so all its linked transactions come from one person's accounts (open). The first linked transaction makes the owner of its account the payer. The link is refused when that person is not in the group. When a person unlinks the last transaction, the due date is open again: the amount goes, and the earlier payer is back.
-- When a bank corrects a transaction, its entry follows until the month is settled. In a settled month it follows once the month is reopened.
+- When a bank corrects the amount of a transaction, its entry follows until the month is settled. So does the due date that a payment of a loan or promotion counts for when the bank corrects its date. In a settled month it follows once the month is reopened.
 
 **Accepted limits**
 

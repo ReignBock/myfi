@@ -120,6 +120,75 @@ func TestBankChangesACurrency(t *testing.T) {
 	f.wantPayments("with its transfer", card, 5000)
 }
 
+// TestCorrectedDate: a linked payment takes the date that the bank corrects, and what is
+// due follows. In a settled month it waits until that is open again.
+func TestCorrectedDate(t *testing.T) {
+	t.Parallel()
+	redate := func(f *linkFixture, tx int64, on string) {
+		f.t.Helper()
+		f.exec(`update transactions set posted_on = $2 where id = $1`, tx, on)
+		f.svc.FollowCorrections(f.ctx)
+	}
+	t.Run("a card, before and after the finance day", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.days(f.jordan, 1)
+		card := f.visa()
+		tx := f.pay(card, "2026-11-02", 5000)
+		redate(f, tx, "2026-10-30")
+		if n := f.count(`payment_links where transaction_id = $1 and snap_posted_on = '2026-10-30'`, tx); n != 1 {
+			t.Fatal("the payment has its old date")
+		}
+		if h := f.history(card); h[len(h)-1].Action != accounts.ActionLink {
+			t.Errorf("history = %+v, and no amount changed", h[len(h)-1])
+		}
+	})
+	t.Run("a loan nobody shares", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan := f.homeLoan()
+		tx := f.pay(loan, "2026-12-16", mortgagePayment)
+		f.wantDue(f.jordan, loan, "2026-12-15 185000/185000 covered")
+		redate(f, tx, "2026-11-29")
+		f.wantDue(f.jordan, loan, "2026-12-15 0/185000")
+	})
+	t.Run("a split loan", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill := f.autumnLoan()
+		tx := f.pay(loan, "2026-11-14", mortgagePayment)
+		f.pay(loan, "2026-12-14", mortgagePayment)
+		f.wantPays(loan, "2026-11-14 for 2026-10-15", "2026-12-14 for 2026-11-15")
+		f.settleMonth(2026, time.October)
+		redate(f, tx, "2026-10-14")
+		f.wantPays(loan, "2026-11-14 for 2026-10-15", "2026-12-14 for 2026-11-15")
+		_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.October})
+		f.check(err)
+		f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-12-14 for 2026-11-15")
+		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan")
+	})
+	t.Run("a bill", func(t *testing.T) {
+		f := newLinkFixture(t)
+		bill := f.addBill(f.jordan, f.paidFrom(utilities("2026-11-10"), f.everyday)).ID
+		tx := f.tx(f.everyday, "2026-11-10", -14000, "CITY UTILITIES")
+		f.linkDue(f.jordan, tx, bill, "2026-11-10")
+		f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true}))
+		redate(f, tx, "2026-11-12")
+		if _, dues := f.readBill(f.jordan, bill); len(dues) == 0 || len(dues[0].Links) != 1 || !dues[0].Links[0].PostedOn.Equal(day("2026-11-12")) {
+			t.Fatalf("dues = %+v", dues)
+		}
+		if n := f.count(`bill_links where transaction_id = $1 and acknowledged_at is not null`, tx); n != 1 {
+			t.Error("the answer to the difference is gone")
+		}
+	})
+	t.Run("a transaction split alone", func(t *testing.T) {
+		f := newLinkFixture(t)
+		tx := f.dinner()
+		f.splitTx(f.jordan, tx, f.halves("2026-11-10"))
+		redate(f, tx, "2026-11-12")
+		if n := f.count(`bill_links where transaction_id = $1 and snap_posted_on = '2026-11-12'`, tx); n != 1 {
+			t.Fatal("the link has the old date")
+		}
+	})
+}
+
 // TestSplitLoanChangesCurrency: groups count US dollars, so the split of a loan ends once
 // its account is in another currency. The months that are done stay.
 func TestSplitLoanChangesCurrency(t *testing.T) {

@@ -351,9 +351,12 @@ func (s *Service) afterDueUnlink(ctx context.Context, tx pgx.Tx, actor *money.Pe
 	return s.makeEntry(ctx, tx, p.bill, p.split, d)
 }
 
+// corrected is the SQL test that transaction t differs from its link l of a bill.
+const corrected = `(t.amount_cents, t.posted_on) <> (l.snap_amount_cents, l.snap_posted_on)`
+
 // followAmounts brings the payments of due dates from a connection's accounts, and the
 // transactions split alone there, or those of a group's entries, in line with the amounts
-// the bank gives now, but for those of settled months. It looks for every one that differs,
+// and dates the bank gives now, but for those of settled months. It looks for every one that differs,
 // not only those of the last sync, so it also finishes what an earlier run did not. A
 // failure for one does not stop the others.
 func (s *Service) followAmounts(ctx context.Context, of followed) error {
@@ -364,7 +367,7 @@ func (s *Service) followAmounts(ctx context.Context, of followed) error {
 	rows, err := s.db.Query(ctx, `select t.id, t.account_id, d.id, d.bill_id
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join bill_dues d on d.id = l.bill_due_id
-		where ($3 or a.connection_id = $1 or `+paysGroup+`) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents
+		where ($3 or a.connection_id = $1 or `+paysGroup+`) and a.removed_at is null and `+corrected+`
 		  and d.deleted_at is null and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
 			where e.bill_due_id = d.id and e.deleted_at is null)
 		order by t.id`, of.args()...)
@@ -405,7 +408,7 @@ func (s *Service) followAlone(ctx context.Context, of followed) error {
 	rows, err := s.db.Query(ctx, `select t.id, t.account_id, e.group_id, e.id
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join split_entries e on e.id = l.entry_id
-		where ($3 or a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents and e.deleted_at is null
+		where ($3 or a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and `+corrected+` and e.deleted_at is null
 		  and (a.currency = 'USD' or t.amount_cents >= 0)
 		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
 		order by t.id`, of.args()...)
@@ -439,7 +442,8 @@ func (s *Service) followAlone(ctx context.Context, of followed) error {
 // A group counts in US dollars, so an amount that is in another currency by now changes
 // nothing.
 // A transaction that is no longer money out is not split any more, and it reports true.
-// Its entry goes, also with a typed amount, which the group's history keeps.
+// Its entry goes, also with a typed amount, which the group's history keeps. A new date
+// is the link's alone: the entry stays in its month.
 func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group, entry int64) (bool, error) {
 	e, open, err := s.splits.LockOpenEntry(ctx, tx, group, entry)
 	if err != nil || !open {
@@ -449,12 +453,12 @@ func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group,
 		return false, err
 	}
 	var amount, was, others int64
-	var automatic bool
-	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic, x.total, x.others from bill_links l join transactions t on t.id = l.transaction_id
+	var automatic, dateOnly bool
+	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic, t.amount_cents = l.snap_amount_cents, x.total, x.others from bill_links l join transactions t on t.id = l.transaction_id
 		join accounts a on a.id = t.account_id
 		cross join lateral (select -sum(o.snap_amount_cents)::bigint total, count(*) - 1 others from bill_links o where o.entry_id = l.entry_id) x
-		where t.id = $1 and l.entry_id = $2 and t.amount_cents <> l.snap_amount_cents
-		  and (a.currency = 'USD' or t.amount_cents >= 0)`, txID, entry).Scan(&amount, &automatic, &was, &others)
+		where t.id = $1 and l.entry_id = $2 and `+corrected+`
+		  and (a.currency = 'USD' or t.amount_cents >= 0)`, txID, entry).Scan(&amount, &automatic, &dateOnly, &was, &others)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -465,10 +469,13 @@ func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group,
 	if unlink {
 		_, err = tx.Exec(ctx, `delete from bill_links where transaction_id = $1`, txID)
 	} else {
-		_, err = tx.Exec(ctx, `update bill_links set snap_amount_cents = $2 where transaction_id = $1`, txID, amount)
+		err = correctLink(ctx, tx, txID)
 	}
 	if err != nil {
 		return false, fmt.Errorf("correct a split transaction: %w", err)
+	}
+	if dateOnly && !unlink {
+		return false, nil
 	}
 	switch typed := e.Actual != nil && int64(*e.Actual) != was; {
 	case unlink && others == 0:
@@ -483,8 +490,16 @@ func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group,
 	return true, record(ctx, tx, acct, nil, ActionUnlink, linkRecord{Kind: linkBill, TransactionID: txID, Automatic: automatic, GroupID: &group, BillID: &entry}, nil)
 }
 
+// correctLink gives the link of a transaction to a bill the amount and date that the
+// transaction has now.
+func correctLink(ctx context.Context, tx pgx.Tx, txID int64) error {
+	_, err := tx.Exec(ctx, `update bill_links l set snap_amount_cents = t.amount_cents, snap_posted_on = t.posted_on
+		from transactions t where t.id = l.transaction_id and t.id = $1`, txID)
+	return err
+}
+
 // followAmount gives the link of txID, a transaction of acct, to a due date the
-// transaction's amount, and the due date and its split entry their new total. An
+// transaction's date and amount, and the due date and its split entry their new total. An
 // amount of a shared one that a person typed stays, and so does one in a settled
 // month. Answers to a difference were for the old total, so they go from every payment
 // of the due date. A transaction that is no longer money out pays nothing: myFi
@@ -509,9 +524,9 @@ func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID
 		return false, err
 	}
 	var amount money.Cents
-	var automatic bool
-	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic from bill_links l join transactions t on t.id = l.transaction_id
-		where t.id = $1 and l.bill_due_id = $2 and t.amount_cents <> l.snap_amount_cents`, txID, dueID).Scan(&amount, &automatic)
+	var automatic, dateOnly bool
+	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic, t.amount_cents = l.snap_amount_cents from bill_links l join transactions t on t.id = l.transaction_id
+		where t.id = $1 and l.bill_due_id = $2 and `+corrected, txID, dueID).Scan(&amount, &automatic, &dateOnly)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -522,10 +537,13 @@ func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID
 	if unlink {
 		_, err = tx.Exec(ctx, `delete from bill_links where transaction_id = $1`, txID)
 	} else {
-		_, err = tx.Exec(ctx, `update bill_links set snap_amount_cents = $2 where transaction_id = $1`, txID, int64(amount))
+		err = correctLink(ctx, tx, txID)
 	}
 	if err != nil {
 		return false, fmt.Errorf("correct a payment: %w", err)
+	}
+	if dateOnly && !unlink {
+		return false, nil
 	}
 	if _, err := tx.Exec(ctx, `update bill_links set acknowledged_by = null, acknowledged_at = null, amount_answer = null
 		where bill_due_id = $1`, dueID); err != nil {

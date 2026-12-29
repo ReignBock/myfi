@@ -270,6 +270,12 @@ func (s *Service) giveAsBefore(ctx context.Context, tx pgx.Tx, actor money.Perso
 		where s.account_id = $1 and s.payments = $2 and d.id = was.id`, *b.AccountID, key); err != nil {
 		return false, fmt.Errorf("bring the due dates of bill %d back: %w", b.ID, err)
 	}
+	// One made since then has no share to keep, so the plan can end it.
+	if _, err := tx.Exec(ctx, `update bill_dues d set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null
+		from payment_states s where s.account_id = $1 and s.payments = $2 and d.bill_id = $3
+			and not exists (select 1 from jsonb_populate_recordset(null::bill_dues, s.dues) was where was.id = d.id)`, *b.AccountID, key, b.ID); err != nil {
+		return false, fmt.Errorf("clear the new due dates of bill %d: %w", b.ID, err)
+	}
 	moved, err := collectIDs(ctx, tx, `update payment_links l set bill_due_id = was.bill_due_id
 		from payment_states s cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint)
 		where s.account_id = $1 and s.payments = $2 and l.target_account_id = s.account_id and `+linkKey+` = was.transaction_id
@@ -520,7 +526,8 @@ func (p accountPlan) paidInFull(who int64) int {
 // counts for nobody. It is nil unless that is as good for each person as at is: no two
 // people meet on a due date, and the person's payments pay at least as much of the
 // amounts due as they do where at has them. While the amounts due are the same, they
-// then pay at least as many due dates in full too.
+// pay at least as many due dates in full too: a payment that the bank gave an earlier
+// date can count for a later due date only, and must not leave it half paid.
 //
 // This is the one rule for giving payments out again, whatever the reason: a link, an
 // unlink, a correction or a new month, of one person's payments or of two. While
@@ -533,8 +540,20 @@ func (p accountPlan) byDate(start []splitDue, pays []accountPayment, at placed, 
 		return nil
 	}
 	now := p.credit()
-	for who, was := range p.credits(start, pays, at) {
-		if now[who] < was {
+	full, owed := map[int64]int{}, map[money.Cents]bool{}
+	for _, d := range p.dues {
+		if d.takes() && d.links > 0 && d.Expected != nil {
+			full[d.payer], owed[*d.Expected] = p.paidInFull(d.payer), true
+		}
+	}
+	credits := p.credits(start, pays, at)
+	for _, d := range p.dues {
+		if d.takes() && d.links > 0 && d.Expected != nil {
+			owed[*d.Expected] = true
+		}
+	}
+	for who, was := range credits {
+		if now[who] < was || len(owed) == 1 && full[who] < p.paidInFull(who) {
 			return nil
 		}
 	}
