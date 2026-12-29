@@ -793,7 +793,10 @@ func TestMoveTo(t *testing.T) {
 		}
 	}
 	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan))
+	// Jordan is not in the group that splits Casey's loan, and may edit the loan.
+	other := f.addBill(f.jordan, phone("2026-11-20")).ID
 	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, private, inEuros))
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, other, theirs))
 }
 
 func TestMoveBillRefusals(t *testing.T) {

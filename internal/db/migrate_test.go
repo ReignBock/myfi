@@ -251,8 +251,8 @@ func beforeBills(t *testing.T) *pgxpool.Pool {
 	exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values (1, 'recurring', 5, true, 4), (1, 'account', 5, false, 1)`)
 	exec(`insert into suggestions (id, transaction_id, person_id, target_kind, target_id, score, state) values
 		(1, 105, 1, 'bill', 12, 90, 'open'), (2, 105, 1, 'bill', 14, 80, 'open'), (3, 106, 1, 'bill', 12, 70, 'rejected'),
-		(4, 105, 1, 'payment', 12, 60, 'open')`)
-	// These name no bill. The IDs are those the due dates of bills 10 to 16 get,
+		(4, 105, 1, 'payment', 12, 60, 'open'), (5, 105, 1, 'bill', 20, 60, 'open')`)
+	// Entry 20 has no due date to suggest. These name no bill. The IDs are those the due dates of bills 10 to 16 get,
 	// so each would meet a converted suggestion.
 	exec(`insert into suggestions (id, transaction_id, person_id, target_kind, target_id, score, state)
 		select 10 + id, 105, 1, 'bill', id, 50, 'open' from generate_series(1, 7) id`)

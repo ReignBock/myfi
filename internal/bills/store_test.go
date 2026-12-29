@@ -330,13 +330,15 @@ func TestRescheduleToAnEarlierDay(t *testing.T) {
 // TestRescheduleBeforeAnyDueDate: a bill with nothing stored takes a new
 // first date, also one that due dates were made past already.
 func TestRescheduleBeforeAnyDueDate(t *testing.T) {
-	s := newStore(t)
-	b := s.insert(Bill{Expected: cents(6500), Schedule: Schedule{First: date("2027-01-20"), Repeat: Never}})
-	s.run(b.ID, "2026-12-26")
-	s.want(s.stored(b.ID))
-	s.reschedule(b.ID, 6500, Schedule{First: date("2026-12-30"), Repeat: Never}, "2026-12-26")
-	s.run(b.ID, "2026-12-26")
-	s.want(s.stored(b.ID), "2026-12-30")
+	for _, to := range []string{"2026-12-30", "2026-12-20"} {
+		s := newStore(t)
+		b := s.insert(Bill{Expected: cents(6500), Schedule: Schedule{First: date("2027-01-20"), Repeat: Never}})
+		s.run(b.ID, "2026-12-26")
+		s.want(s.stored(b.ID))
+		s.reschedule(b.ID, 6500, Schedule{First: date(to), Repeat: Never}, "2026-12-26")
+		s.run(b.ID, "2026-12-26")
+		s.want(s.stored(b.ID), to)
+	}
 }
 
 // TestRescheduleToStop: stopping a bill takes its untouched later due dates
@@ -553,6 +555,11 @@ func TestAlignDuesKeepsOne(t *testing.T) {
 	b := s.monthly("2026-11-28")
 	s.run(b.ID, "2026-12-26")
 	s.exec(`update bill_dues set actual_cents = 6500 where bill_id = $1 and scheduled_on = '2026-11-28'`, b.ID)
+	// January is stored ahead and holds nothing, so it goes.
+	s.tx(func(tx pgx.Tx) error {
+		_, err := StoreDue(context.Background(), tx, b, date("2027-01-28"))
+		return err
+	})
 	s.tx(func(tx pgx.Tx) error {
 		ctx, today := context.Background(), date("2026-12-26")
 		b, err := Lock(ctx, tx, b.ID)

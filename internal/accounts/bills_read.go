@@ -30,10 +30,6 @@ const (
 // KindBill is the kind of a bill a person entered.
 const KindBill = "bill"
 
-// anonymousName is the name of a split bill for someone who may not know which
-// it is.
-const anonymousName = "Split bill"
-
 // BillDue is one due date of a bill as one person sees it. A link keeps its
 // TransactionID only when they can edit that transaction's account. On a due date
 // of an account's payment that nobody shares, a link has the part of the payment
@@ -632,7 +628,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		return BillView{}, nil, err
 	}
 	if r.Anonymous {
-		v.Bill, v.Kind = bills.Bill{ID: b.ID, Name: anonymousName, Expected: v.Expected, PaidFrom: v.PaidFrom}, KindBill
+		v.Bill, v.Kind = bills.Bill{ID: b.ID, Name: LabelSplitBill, Expected: v.Expected, PaidFrom: v.PaidFrom}, KindBill
 	} else if sp != nil && (r.EditSplit || actor == b.Owner) {
 		seen := *sp
 		seen.PaidFrom = v.PaidFrom

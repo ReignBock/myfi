@@ -811,6 +811,15 @@ func TestDueDatesUntilABillStops(t *testing.T) {
 		stored(f, b.ID, "2027-01-01", "2027-01-03 entry")
 		stored(f, b.ID, "2027-03-01", "2027-01-03 entry")
 	})
+	t.Run("stored a week ahead, and the server was down until after the stop", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.today("2026-12-30")
+		b := f.addBill(f.jordan, phone("2027-01-03"))
+		f.split(f.jordan, b.ID, f.halves("2027-01-03"))
+		stored(f, b.ID, "2026-12-30", "2027-01-03")
+		f.exec(`update bills set stopped_on = '2027-01-05' where id = $1`, b.ID)
+		stored(f, b.ID, "2027-03-01", "2027-01-03 entry")
+	})
 }
 
 // TestStoppedSplitHoldsNothingBack: a bill that stops where its split starts
