@@ -326,7 +326,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 		union all
 		select h.posted_on, h.amount_cents, h.id, 0, true from transactions h join transactions e on e.other_side_id = h.id
-		where h.account_id = $1 and h.amount_cents > 0
+		where h.account_id = $1 and h.amount_cents > 0 and not exists (select 1 from transfer_pairs p where p.in_transaction_id = h.id)
 		order by 1, 3`, a.id, func(r pgx.Rows) error {
 		var l paymentLink
 		var amount int64

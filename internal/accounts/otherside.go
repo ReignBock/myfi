@@ -18,7 +18,8 @@ import (
 // expectedDays from the expected date, then takes its place: the two real
 // sides are linked as a transfer, and as a payment when the money goes into
 // a card, loan or promotion. One of another amount is left to the person as
-// a suggestion.
+// their first suggestion. Once accepted, the manually added side gets the bank's
+// amount.
 
 // insertOtherSide adds the expected transaction on a synced account that is
 // the other side of half. The caller holds both accounts' locks and has
@@ -72,8 +73,8 @@ func halfOf(ctx context.Context, q querier, expID int64) (*Transaction, error) {
 
 // arrived links the synced transaction t, which is already checked to be
 // free of links, to the manually added transaction half in place of the
-// expected transaction e. It needs edit rights on both accounts.
-func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, t, e, half Transaction, automatic bool) error {
+// expected one. It needs edit rights on both accounts.
+func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, t, half Transaction, automatic bool) error {
 	if err := lockForEdit(ctx, tx, actor, t.AccountID, half.AccountID); err != nil {
 		return err
 	}
@@ -84,10 +85,23 @@ func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 	if l.any() {
 		return &ConflictError{Reason: reasonLinked}
 	}
-	if _, err := closeExpected(ctx, tx, e); err != nil {
+	if half, err = followOtherSide(ctx, tx, &actor, half, t.Amount); err != nil {
 		return err
 	}
 	return s.linkSides(ctx, tx, actor, t, half, automatic)
+}
+
+// followOtherSide gives a manually added transaction the amount of its other side, which
+// a bank reported as other, and records the change. actor is nil when no person made it.
+func followOtherSide(ctx context.Context, tx pgx.Tx, actor *money.PersonID, half Transaction, other money.Cents) (Transaction, error) {
+	now := half
+	if now.Amount = -other; now.Amount == half.Amount {
+		return half, nil
+	}
+	if _, err := tx.Exec(ctx, `update transactions set amount_cents = $2 where id = $1`, half.ID, int64(now.Amount)); err != nil {
+		return half, fmt.Errorf("correct transaction %d: %w", half.ID, err)
+	}
+	return now, record(ctx, tx, half.AccountID, actor, ActionEntryChanged, half.record(), now.record())
 }
 
 // linkSides links two real transactions, money out and money in, as a transfer,

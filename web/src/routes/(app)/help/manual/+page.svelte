@@ -93,7 +93,10 @@
 			reports it. myFi then puts the bank's transaction in its place and links the two, so the money
 			counts once.
 		</li>
-		<li>A bank transaction of another amount is not linked by itself.</li>
+		<li>
+			A bank transaction of another amount is not linked by itself. It is the first suggestion.
+			Accept it, and the transaction you added gets the bank's amount.
+		</li>
 		<li>A withdrawal to a synced card, loan, or 0% promotion is linked as a payment.</li>
 		<li>An expected transaction has no other account.</li>
 	</ul>

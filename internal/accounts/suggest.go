@@ -166,10 +166,15 @@ type autoKey struct {
 // candidate is a scored link target with what linking it needs.
 type candidate struct {
 	match.Candidate
-	score  int
-	key    *autoKey // nil when the target has no auto-confirm
-	shared bool     // a due date that a group shares
+	score     int
+	key       *autoKey // nil when the target has no auto-confirm
+	shared    bool     // a due date that a group shares
+	otherSide bool     // the other side of a manually added transaction
 }
+
+// otherSideSQL is true when the suggestion s is the other side of a manually added
+// transaction. A payment would count beside that one, so it is offered first.
+const otherSideSQL = `(s.target_kind = '` + TargetExpected + `' and exists (select 1 from transactions e where e.id = s.target_id and e.other_side_id is not null))`
 
 // suggestCache keeps what one run reads once per person.
 type suggestCache struct {
@@ -454,7 +459,8 @@ func canEdit(ctx context.Context, q querier, actor money.PersonID, acct int64) (
 }
 
 // candidates returns the person's candidates for t at or above the
-// threshold, best first. owner is the owner of t's account.
+// threshold, best first, the other side of a manually added transaction before the
+// rest. owner is the owner of t's account.
 func (s *Service) candidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, undoneEntries []int64, cache *suggestCache) ([]candidate, error) {
 	txn := txnOf(t)
 	// kept scores candidates and keeps those at or above the threshold.
@@ -502,6 +508,12 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 	out = slices.Concat(out, kept(exp), kept(pays))
 	order := map[string]int{TargetBill: 0, TargetPayment: 1, TargetTransfer: 2, TargetExpected: 3, TargetPay: 4}
 	slices.SortStableFunc(out, func(a, b candidate) int {
+		if a.otherSide != b.otherSide {
+			if a.otherSide {
+				return -1
+			}
+			return 1
+		}
 		if a.score != b.score {
 			return b.score - a.score
 		}
@@ -691,9 +703,14 @@ func expectedCandidates(ctx context.Context, q querier, t Transaction) ([]candid
 	}
 	var out []candidate
 	for _, e := range got {
-		if fitsExpected(t, e) {
-			out = append(out, candidate{Candidate: expectedCandidate(e)})
+		if !fitsExpected(t, e) {
+			continue
 		}
+		half, err := halfOf(ctx, q, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, candidate{Candidate: expectedCandidate(e), otherSide: half != nil})
 	}
 	return out, nil
 }
@@ -793,7 +810,7 @@ func (s *Service) storeSuggestions(ctx context.Context, p money.PersonID, txID i
 }
 
 // Suggestions lists the actor's open suggestions, newest transaction first,
-// then best first. It leaves out any the actor could no longer accept: the
+// then best first, the other side of a manually added transaction before the rest. It leaves out any the actor could no longer accept: the
 // transaction is linked or its account no longer editable by the actor, or
 // the target is gone, linked, or out of the actor's reach.
 func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Suggestion, error) {
@@ -811,7 +828,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
-			order by t.posted_on desc, t.id desc, s.score desc, s.id`, int64(actor))
+			order by t.posted_on desc, t.id desc, `+otherSideSQL+` desc, s.score desc, s.id`, int64(actor))
 		if err != nil {
 			return fmt.Errorf("list suggestions: %w", err)
 		}
@@ -1140,6 +1157,15 @@ func oneCurrency(ctx context.Context, tx pgx.Tx, a, b int64) error {
 	return nil
 }
 
+// lockAccounts locks accounts in ID order. It checks no rights. One that is gone or
+// removed is no error.
+func lockAccounts(ctx context.Context, tx pgx.Tx, ids ...int64) error {
+	if _, err := tx.Exec(ctx, `select 1 from accounts where id = any($1) order by id for update`, ids); err != nil {
+		return fmt.Errorf("lock accounts %v: %w", ids, err)
+	}
+	return nil
+}
+
 // matchedRecord is what an expected transaction's match records.
 type matchedRecord struct {
 	TransactionID int64   `json:"transactionId"`
@@ -1180,15 +1206,19 @@ func lockAccount(ctx context.Context, tx pgx.Tx, acct int64) error {
 // transaction was; then a one-off one goes and a repeating one moves to its
 // next date. The real transaction becomes a budget bill, so budgeting counts it
 // as a bill, not as spending. Its suggestions go, and the match is recorded.
-// When expID is the other side of a manually added transaction and the amounts
-// agree, txID is linked to that one instead (arrived). That is all that automatic
-// allows: myFi matches nothing else by itself, so it is errNotAutomatic.
+// When expID is the other side of a manually added transaction, txID is linked to that
+// one instead (arrived). For another amount that takes a person who can edit the account
+// of that one. Automatic allows only this link, of the exact amount: myFi matches
+// nothing else by itself, so it is errNotAutomatic.
 func (s *Service) matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64, automatic bool) error {
 	// The match can become a payment into the account of the manually added side.
 	if half, err := halfOf(ctx, tx, expID); err != nil {
 		return err
 	} else if half != nil {
 		if err := lockAccountBills(ctx, tx, half.AccountID); err != nil {
+			return err
+		}
+		if err := lockAccounts(ctx, tx, acct, half.AccountID); err != nil {
 			return err
 		}
 	}
@@ -1221,8 +1251,16 @@ func (s *Service) matchExpected(ctx context.Context, tx pgx.Tx, actor money.Pers
 	if err != nil {
 		return err
 	}
-	if half != nil && t.Amount == -half.Amount {
-		return s.arrived(ctx, tx, actor, t, e, *half, automatic)
+	if half != nil {
+		links := t.Amount == -half.Amount
+		if !links && !automatic {
+			if links, err = canEdit(ctx, tx, actor, half.AccountID); err != nil {
+				return err
+			}
+		}
+		if links {
+			return s.arrived(ctx, tx, actor, t, *half, automatic)
+		}
 	}
 	if automatic {
 		// Another amount than the manually added side is for a person to answer.

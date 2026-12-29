@@ -245,3 +245,110 @@ func TestOtherSideFollowsEntry(t *testing.T) {
 		t.Fatalf("%d transactions left, want 0", n)
 	}
 }
+
+// typedHalf is the split loan with $925 typed on it from Everyday, whose side the
+// bank has yet to report.
+func (f *linkFixture) typedHalf() (loan, bill int64, half accounts.Transaction) {
+	f.t.Helper()
+	loan, bill = f.splitHomeLoan()
+	half, err := f.svc.AddEntryBetween(f.ctx, f.jordan, loan, f.everyday, accounts.EntryInput{PostedOn: day("2026-12-09"), Amount: 92500, Description: "To the lender"})
+	f.check(err)
+	return loan, bill, half
+}
+
+// wantOnePayment fails unless December's $1,850 has one payment of this amount, on the
+// bill and among the amounts due, and nothing is expected any more.
+func (f *linkFixture) wantOnePayment(loan, bill int64, paid money.Cents) {
+	f.t.Helper()
+	_, dues := f.readBill(f.jordan, bill)
+	if d := dues[0]; d.Status != accounts.BillNotPaid || d.Left != mortgagePayment-paid || len(d.Links) != 1 {
+		f.t.Fatalf("the bill says %s, %d left, payments %+v", d.Status, d.Left, d.Links)
+	}
+	if d := f.dueOn(f.dueFor(f.jordan, loan), "2026-12-15"); d.Paid != paid || d.Covered {
+		f.t.Fatalf("due = %+v", d)
+	}
+	if n := f.count(`transactions where source = 'expected'`); n != 0 {
+		f.t.Fatalf("%d expected transactions, want 0", n)
+	}
+	if n := f.count(`transfer_pairs`); n != 1 {
+		f.t.Fatalf("%d transfer pairs, want 1", n)
+	}
+}
+
+// TestOtherSideLinkedByHand: a payment typed on the loan counts once, however its bank
+// record is linked.
+func TestOtherSideLinkedByHand(t *testing.T) {
+	t.Run("as a payment", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill, _ := f.typedHalf()
+		f.pay(loan, "2026-12-10", 92500)
+		f.wantOnePayment(loan, bill, 92500)
+	})
+	t.Run("as a payment, 6 days later", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill, _ := f.typedHalf()
+		f.pay(loan, "2026-12-15", 92500)
+		f.wantOnePayment(loan, bill, 92500)
+	})
+	t.Run("as a transfer, then a payment", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill, half := f.typedHalf()
+		tx := f.tx(f.everyday, "2026-12-10", -92500, "HOME LENDER")
+		f.check(f.svc.LinkTransfer(f.ctx, f.jordan, tx, half.ID))
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil))
+		f.wantOnePayment(loan, bill, 92500)
+	})
+	t.Run("before it is typed", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill := f.splitHomeLoan()
+		f.pay(loan, "2026-12-10", 92500)
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, loan, f.everyday, accounts.EntryInput{PostedOn: day("2026-12-09"), Amount: 92500, Description: "To the lender"}))
+		f.wantOnePayment(loan, bill, 92500)
+	})
+	t.Run("a pair whose expected side stayed", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, _, half := f.typedHalf()
+		tx := f.pay(loan, "2026-12-20", 92500)
+		f.exec(`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values ($1, $2, $3, false)`, tx, half.ID, int64(f.jordan))
+		if d := f.dueOn(f.dueFor(f.jordan, loan), "2026-12-15"); d.Paid != 92500 {
+			t.Fatalf("due = %+v", d)
+		}
+	})
+	t.Run("from another account than the one typed", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, _, _ := f.typedHalf()
+		other := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+		tx := f.tx(other, "2026-12-10", -92500, "HOME LENDER")
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil))
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Fatal("two payments became one")
+		}
+		if d := f.dueOn(f.dueFor(f.jordan, loan), "2026-12-15"); d.Paid != mortgagePayment {
+			t.Fatalf("due = %+v", d)
+		}
+	})
+}
+
+// TestOtherSideFirst: a charge of nearly the typed amount is offered as its other side
+// before anything else, and the typed amount follows the bank's once a person says so.
+func TestOtherSideFirst(t *testing.T) {
+	f := newLinkFixture(t)
+	loan, bill, half := f.typedHalf()
+	f.pay(loan, "2026-10-14", 1000) // LENDER paid this loan before
+	charge := f.tx(f.everyday, "2026-12-10", -92750, "HOME LENDER")
+	f.check(f.svc.SuggestLinks(f.ctx, []int64{charge}))
+	got, err := f.svc.Suggestions(f.ctx, f.jordan)
+	f.check(err)
+	if len(got) < 2 || got[0].TargetKind != accounts.TargetExpected || got[1].TargetKind != accounts.TargetPayment {
+		t.Fatalf("suggestions = %+v", got)
+	}
+	f.check(f.svc.Accept(f.ctx, f.jordan, got[0].ID))
+	f.wantOnePayment(loan, bill, 92750)
+	if n := f.count(`transactions where id = $1 and amount_cents = 92750`, half.ID); n != 1 {
+		t.Fatal("the typed amount did not follow the bank's")
+	}
+	if n := f.count(`account_history where account_id = $1 and action = 'transaction.changed' and actor_id = $2
+		and before->>'amountCents' = '92500' and after->>'amountCents' = '92750'`, loan, int64(f.jordan)); n != 1 {
+		t.Fatal("the history does not say that the typed amount changed")
+	}
+}

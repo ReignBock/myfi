@@ -176,9 +176,9 @@ func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID 
 			return err
 		}
 		if source == SourceManual && paymentKind(kind) && out.Amount > 0 {
-			return pairLinkedPayment(ctx, tx, actor, out)
+			_, err = pairLinkedPayment(ctx, tx, actor, out, 0)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return Transaction{}, err
@@ -207,7 +207,8 @@ func insertEntry(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID
 // A manual other account gets the opposite amount on the same day, and the
 // two are linked as a transfer, and as a payment when the money goes into a
 // card, loan or promotion. A synced checking or savings account gets it as
-// an expected transaction, which the bank's own replaces (otherside.go). A
+// an expected transaction, which the bank's own replaces (otherside.go), unless the
+// bank's is linked as the payment already: the two are then linked as a transfer. A
 // synced card, loan or promotion only receives money: the transaction is
 // linked to it as a payment, and the bank reports the rest. All of it is
 // stored, or none.
@@ -266,8 +267,16 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 				return err
 			}
 		default:
-			if expected, err = insertOtherSide(ctx, tx, actor, otherID, out); err != nil {
-				return err
+			paired := false
+			if v.Amount > 0 && paymentKind(acct.kind) {
+				if paired, err = pairLinkedPayment(ctx, tx, actor, out, otherID); err != nil {
+					return err
+				}
+			}
+			if !paired {
+				if expected, err = insertOtherSide(ctx, tx, actor, otherID, out); err != nil {
+					return err
+				}
 			}
 		}
 		filled := []Transaction{out}
@@ -294,18 +303,19 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 // most 3 days apart and in no transfer pair. The account then counts the
 // payment once, whichever is entered first. The pair takes the payment link's
 // automatic flag. It needs edit rights on the payment's account; without them
-// the entry stays unpaired.
-func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction) error {
+// the entry stays unpaired. from is the account the payment is from, 0 for any. It
+// reports whether it paired.
+func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction, from int64) (bool, error) {
 	type match struct {
 		id, acct  int64
 		automatic bool
 	}
 	rows, err := tx.Query(ctx, `select t.id, t.account_id, pl.automatic from payment_links pl join transactions t on t.id = pl.transaction_id
-		where pl.target_account_id = $1 and pl.counted_cents = $2 and abs(t.posted_on - $3::date) <= $4
+		where pl.target_account_id = $1 and pl.counted_cents = $2 and abs(t.posted_on - $3::date) <= $4 and $5::bigint in (0, t.account_id)
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		order by t.id limit 2`, in.AccountID, int64(in.Amount), in.PostedOn, transferDays)
+		order by t.id limit 2`, in.AccountID, int64(in.Amount), in.PostedOn, transferDays, from)
 	if err != nil {
-		return fmt.Errorf("find the linked payment: %w", err)
+		return false, fmt.Errorf("find the linked payment: %w", err)
 	}
 	found, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (match, error) {
 		var m match
@@ -313,22 +323,22 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 		return m, err
 	})
 	if err != nil {
-		return fmt.Errorf("find the linked payment: %w", err)
+		return false, fmt.Errorf("find the linked payment: %w", err)
 	}
 	if len(found) != 1 {
-		return nil
+		return false, nil
 	}
 	m := found[0]
 	// Pairing writes on the payment's account, so it needs edit rights there
 	// too. Without them the entry stays unpaired.
 	have, err := rightsOn(ctx, tx, actor, m.acct)
 	if errors.Is(err, ErrNotFound) || (err == nil && !have.atLeast(RightsEdit)) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	return pairTransfer(ctx, tx, actor, m.id, m.acct, in.ID, in.AccountID, m.automatic)
+	return true, pairTransfer(ctx, tx, actor, m.id, m.acct, in.ID, in.AccountID, m.automatic)
 }
 
 // UpdateEntry changes a manually added or expected transaction. It needs edit

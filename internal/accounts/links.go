@@ -581,8 +581,8 @@ func countsFor(ctx context.Context, q querier, t Transaction, src, target linkAc
 }
 
 // pairIncoming pairs the payment t of the account acct with the money in it makes
-// on the target account, when exactly one transaction there can be that. counted is
-// what arrived.
+// on the target account. That is the nearest one typed there that expects its other side
+// on acct, else the one transaction that can be it. counted is what arrived.
 func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, acct int64, manual bool, targetAccountID int64, counted money.Cents, automatic bool) error {
 	// The money in is synced on a synced target and manually added on a manual
 	// one.
@@ -590,25 +590,29 @@ func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transa
 	if manual {
 		source = SourceManual
 	}
-	rows, err := tx.Query(ctx, `select t.id from transactions t
+	rows, err := tx.Query(ctx, `select t.id, e.id is not null from transactions t left join transactions e on e.other_side_id = t.id
 		where t.account_id = $1 and t.amount_cents = $2 and t.source = $5 and not t.pending
-		  and abs(t.posted_on - $3::date) <= $4
+		  and (e.id is null and abs(t.posted_on - $3::date) <= $4 or e.account_id = $6 and abs(e.posted_on - $3::date) <= $7)
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 		  and not exists (select 1 from bill_links b where b.transaction_id = t.id)
 		  and not exists (select 1 from payment_links pl where pl.transaction_id = t.id)
 		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
-		order by t.id limit 2`, targetAccountID, int64(counted), t.PostedOn, transferDays, source)
+		order by e.id is null, abs(e.posted_on - $3::date), t.id limit 2`, targetAccountID, int64(counted), t.PostedOn, transferDays, source, acct, expectedDays)
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
 	}
-	match, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	type incoming struct {
+		ID    int64
+		Waits bool
+	}
+	match, err := pgx.CollectRows(rows, pgx.RowToStructByPos[incoming])
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
 	}
-	if len(match) != 1 {
+	if len(match) == 0 || len(match) > 1 && !match[0].Waits {
 		return nil
 	}
-	return pairTransfer(ctx, tx, actor, t.ID, acct, match[0], targetAccountID, automatic)
+	return pairTransfer(ctx, tx, actor, t.ID, acct, match[0].ID, targetAccountID, automatic)
 }
 
 // paymentKind reports whether an account of kind takes payments.
@@ -616,11 +620,23 @@ func paymentKind(kind string) bool {
 	return kind == KindCard || kind == KindLoan || kind == KindPromotion
 }
 
-// pairTransfer stores a transfer pair and records it on both accounts.
+// pairTransfer stores a transfer pair and records it on both accounts. The other side
+// that a manually added half still expects goes: it is here now.
 func pairTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, outID, outAcct, inID, inAcct int64, automatic bool) error {
 	if _, err := tx.Exec(ctx, `insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values ($1, $2, $3, $4)`,
 		outID, inID, int64(actor), automatic); err != nil {
 		return fmt.Errorf("link transfer: %w", err)
+	}
+	for _, id := range []int64{outID, inID} {
+		e, err := otherSideOf(ctx, tx, actor, id)
+		if err != nil {
+			return err
+		}
+		if e != nil {
+			if _, err := closeExpected(ctx, tx, *e); err != nil {
+				return err
+			}
+		}
 	}
 	if err := clearSuggestions(ctx, tx, outID, inID); err != nil {
 		return err
