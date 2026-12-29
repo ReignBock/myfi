@@ -9,6 +9,7 @@ import { formatMoney } from './overview.ts';
 
 type EntryToLink = components['schemas']['EntryToLink'];
 type LinkSummary = components['schemas']['LinkSummary'];
+type Suggestion = components['schemas']['Suggestion'];
 type Source = components['schemas']['Transaction']['source'];
 
 type Row = {
@@ -21,7 +22,7 @@ type Row = {
 };
 
 /** What the picker can link a row to. */
-export type LinkKind = 'bill' | 'payment' | 'transfer';
+export type LinkKind = 'expected' | 'bill' | 'payment' | 'transfer';
 
 /**
  * Whether a row gets Link: edit rights on its account, posted, not
@@ -36,10 +37,20 @@ export function canLink(
 
 /**
  * The links a row can make. Only money out pays a bill or a card; money in can
- * only be the other half of a transfer.
+ * only be the other half of a transfer. When the transaction can be the other side of
+ * one added manually on another account, that comes first: the money then counts once.
  */
-export function linkKinds(amountCents: number): LinkKind[] {
-	return amountCents < 0 ? ['bill', 'payment', 'transfer'] : ['transfer'];
+export function linkKinds(amountCents: number, otherSides = false): LinkKind[] {
+	const kinds: LinkKind[] = amountCents < 0 ? ['bill', 'payment', 'transfer'] : ['transfer'];
+	return otherSides ? ['expected', ...kinds] : kinds;
+}
+
+type OtherSide = Pick<Suggestion, 'targetName' | 'targetOn' | 'targetAmountCents'>;
+
+/** An expected other side as the picker lists it: "To the lender, Dec 9, 2026, $925". */
+export function otherSideText(s: OtherSide, currency: string): string {
+	const amount = s.targetAmountCents != null && formatMoney(s.targetAmountCents, currency);
+	return [s.targetName, s.targetOn && formatDate(s.targetOn), amount].filter(Boolean).join(', ');
 }
 
 /** Whether a row gets Make a bill: money out that may be linked. */

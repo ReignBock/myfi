@@ -4583,6 +4583,8 @@ export interface components {
              * @example Utility Co
              */
             targetName: string;
+            /** @description True for the expected other side of a transaction that someone added manually on another account. Accepting it links the two, so the money counts once. In one currency, that transaction gets this one's amount. */
+            otherSide: boolean;
             /**
              * Format: int64
              * @description The group that splits the due date.

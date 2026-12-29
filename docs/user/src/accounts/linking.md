@@ -42,6 +42,8 @@ Choose A payment to a card, loan or promotion, then the Account. You need edit r
 
 On a manual account, the payment shows in that account's Transactions, with a Payment tag and the account it came from. On a synced account, the bank sends its own payment row. Either way, it counts toward covering the amount due.
 
+When a payment you added manually expects this one and the two amounts are within 1%, myFi links them, so the money counts once. The payment you added gets the bank's amount. When several fit, or the amounts are further apart, choose An expected transaction.
+
 When the account is in another currency, enter the Amount that arrived, in that currency. The payment counts for that amount. When the bank changes the payment later, myFi unlinks it. Link it again with the new amount that arrived.
 
 ## Link a transfer

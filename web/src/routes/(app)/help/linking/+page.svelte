@@ -62,6 +62,11 @@
 		it counts toward covering the amount due.
 	</p>
 	<p>
+		When a payment you added manually expects this one and the two amounts are within 1%, myFi links
+		them, so the money counts once. The payment you added gets the bank's amount. When several fit,
+		or the amounts are further apart, choose An expected transaction.
+	</p>
+	<p>
 		When the account is in another currency, enter the Amount that arrived, in that currency. The
 		payment counts for that amount. When the bank changes the payment later, myFi unlinks it. Link
 		it again with the new amount that arrived.

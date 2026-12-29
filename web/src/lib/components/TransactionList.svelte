@@ -1005,6 +1005,7 @@
 										transaction={t}
 										{ownerId}
 										{currency}
+										otherSides={waiting.filter((x) => x.otherSide)}
 										onlinked={() => linked(t.id)}
 										oncancel={() => (linking = null)}
 									/>

@@ -8501,6 +8501,7 @@ components:
         - targetKind
         - targetId
         - targetName
+        - otherSide
         - score
       properties:
         id:
@@ -8561,6 +8562,12 @@ components:
           type: string
           description: The bill's name, the account's name, the expected transaction's description, or the pay's name.
           example: Utility Co
+        otherSide:
+          type: boolean
+          description: >-
+            True for the expected other side of a transaction that someone added
+            manually on another account. Accepting it links the two, so the money
+            counts once. In one currency, that transaction gets this one's amount.
         groupId:
           type: integer
           format: int64

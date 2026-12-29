@@ -117,7 +117,7 @@ func (s *Server) ListSuggestions(ctx context.Context, _ gen.ListSuggestionsReque
 	for _, g := range gs {
 		out = append(out, gen.Suggestion{Id: g.ID, TransactionId: g.TransactionID, AccountId: g.AccountID, AccountName: g.AccountName,
 			PostedOn: date(g.PostedOn), AmountCents: int64(g.Amount), Currency: g.Currency, Description: g.Description,
-			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: g.TargetID, TargetName: g.TargetName, GroupId: g.GroupID, BillId: g.BillID,
+			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: g.TargetID, TargetName: g.TargetName, OtherSide: g.OtherSide, GroupId: g.GroupID, BillId: g.BillID,
 			ScheduledOn: datePtr(g.ScheduledOn), EntryId: g.EntryID,
 			GroupName: g.GroupName, TargetOn: datePtr(g.TargetOn), TargetAmountCents: centsPtr(g.TargetAmount),
 			ShareCents: centsPtr(g.Share), PaidCents: centsPtr(g.Paid), Score: g.Score})

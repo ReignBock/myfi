@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
 )
 
@@ -19,7 +21,7 @@ import (
 // sides are linked as a transfer, and as a payment when the money goes into
 // a card, loan or promotion. One of another amount is left to the person as
 // their first suggestion. Once accepted, the manually added side gets the bank's
-// amount.
+// amount, when both accounts are in one currency.
 
 // insertOtherSide adds the expected transaction on a synced account that is
 // the other side of half. The caller holds both accounts' locks and has
@@ -36,16 +38,24 @@ func insertOtherSide(ctx context.Context, tx pgx.Tx, actor money.PersonID, accou
 	return e, nil
 }
 
-// otherSideOf returns the expected transaction that is the other side of the
-// manually added transaction txID, when there is one on an account the actor
-// can edit. nil means none.
-func otherSideOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID int64) (*Transaction, error) {
+// awaitedSide returns the expected transaction that is the other side of the manually
+// added transaction txID, or nil.
+func awaitedSide(ctx context.Context, tx pgx.Tx, txID int64) (*Transaction, error) {
 	e, err := scanTransaction(tx.QueryRow(ctx, `select `+transactionColumns+` from transactions where other_side_id = $1 for update`, txID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the other side: %w", err)
+	}
+	return &e, nil
+}
+
+// otherSideOf is awaitedSide when the actor can edit the account it is on, else nil.
+func otherSideOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID int64) (*Transaction, error) {
+	e, err := awaitedSide(ctx, tx, txID)
+	if err != nil || e == nil {
+		return nil, err
 	}
 	have, err := rightsOn(ctx, tx, actor, e.AccountID)
 	if errors.Is(err, ErrNotFound) || (err == nil && !have.atLeast(RightsEdit)) {
@@ -54,7 +64,7 @@ func otherSideOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID int6
 	if err != nil {
 		return nil, err
 	}
-	return &e, nil
+	return e, nil
 }
 
 // halfOf returns the manually added transaction that the expected transaction
@@ -85,10 +95,48 @@ func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 	if l.any() {
 		return &ConflictError{Reason: reasonLinked}
 	}
-	if half, err = followOtherSide(ctx, tx, &actor, half, t.Amount); err != nil {
+	one, err := sameCurrency(ctx, tx, t.AccountID, half.AccountID)
+	if err != nil {
 		return err
 	}
+	if one {
+		if half, err = followOtherSide(ctx, tx, &actor, half, t.Amount); err != nil {
+			return err
+		}
+	}
 	return s.linkSides(ctx, tx, actor, t, half, automatic)
+}
+
+// nearBP is how far the bank's amount can be from a manually added side for a person's
+// link to match the two.
+const nearBP money.BasisPoints = 100
+
+// nearlyWaits returns the manually added transaction on the target account that expects
+// its other side on t's account, at most expectedDays from t and within nearBP of its
+// amount. nil means none or several, or two currencies.
+func nearlyWaits(ctx context.Context, tx pgx.Tx, t Transaction, targetAccountID int64) (*Transaction, error) {
+	if one, err := sameCurrency(ctx, tx, t.AccountID, targetAccountID); err != nil || !one {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions h where h.account_id = $1
+		and exists (select 1 from transactions e where e.other_side_id = h.id and e.account_id = $2 and abs(e.posted_on - $3::date) <= $4)
+		and not exists (select 1 from transfer_pairs p where h.id in (p.out_transaction_id, p.in_transaction_id))
+		order by h.id for update`, targetAccountID, t.AccountID, t.PostedOn, expectedDays)
+	if err != nil {
+		return nil, fmt.Errorf("list what waits for the other side: %w", err)
+	}
+	waiting, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) })
+	if err != nil {
+		return nil, fmt.Errorf("list what waits for the other side: %w", err)
+	}
+	waiting = slices.DeleteFunc(waiting, func(h Transaction) bool {
+		low, high := match.Around(abs(h.Amount), nearBP)
+		return h.Amount < 0 == (t.Amount < 0) || abs(t.Amount) < low || abs(t.Amount) > high
+	})
+	if len(waiting) != 1 {
+		return nil, nil
+	}
+	return &waiting[0], nil
 }
 
 // followOtherSide gives a manually added transaction the amount of its other side, which

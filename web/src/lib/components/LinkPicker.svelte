@@ -19,6 +19,7 @@
 		linkKinds,
 		nearestBill,
 		nearestDue,
+		otherSideText,
 		transferDays,
 		transferMatches,
 		transferSince,
@@ -37,16 +38,19 @@
 	type Account = components['schemas']['Account'];
 	type EntryToLink = components['schemas']['EntryToLink'];
 	type LinkInput = components['schemas']['LinkInput'];
+	type Suggestion = components['schemas']['Suggestion'];
 
 	// Links one transaction manually: to a due date of a bill, to a payment a group
 	// kept from a split that ended, to a card, loan or promotion the person can edit as a payment, or as a transfer with the matching
-	// transaction on another account the person can edit. The lists offer only what
+	// transaction on another account the person can edit. An expected other side of a
+	// transaction added manually comes before them. The lists offer only what
 	// the person may link; the server checks again and its refusal shows as it is.
 	// onlinked runs after a link: it closes the picker.
 	let {
 		transaction: t,
 		ownerId,
 		currency,
+		otherSides = [],
 		onlinked,
 		oncancel
 	}: {
@@ -54,18 +58,21 @@
 		ownerId: number;
 		/** What the transaction's account is in. */
 		currency: string;
+		/** The suggestions that this is the other side of one added manually. */
+		otherSides?: Suggestion[];
 		onlinked: () => void | Promise<void>;
 		oncancel: () => void;
 	} = $props();
 
 	const labels: Record<LinkKind, string> = {
+		expected: 'An expected transaction',
 		bill: 'A bill',
 		payment: 'A payment to a card, loan or promotion',
 		transfer: 'A transfer'
 	};
 
 	const uid = $props.id();
-	const kinds = $derived(linkKinds(t.amountCents));
+	const kinds = $derived(linkKinds(t.amountCents, otherSides.length > 0));
 	let kind = $state<LinkKind>(untrack(() => kinds[0]!));
 
 	// What the lists hold, loaded when a kind first needs them. null while loading.
@@ -83,6 +90,7 @@
 	let scheduledOn = $state<string | null>(null);
 	let targetAccountId = $state<number | null>(null);
 	let otherId = $state<number | null>(null);
+	let suggestionId = $state<number | null>(untrack(() => otherSides[0]?.id ?? null));
 	let arrived = $state('');
 	let arrivedError = $state('');
 
@@ -109,6 +117,7 @@
 		const s = ++seq;
 		failure = null;
 		error = '';
+		if (k === 'expected') return;
 		try {
 			if (k === 'bill') {
 				if (!bills) {
@@ -278,6 +287,19 @@
 		}
 	}
 
+	function linkRequest(): (() => Promise<unknown>) | null {
+		if (kind === 'expected') {
+			const id = suggestionId;
+			if (id == null) return null;
+			const path = { params: { path: { suggestionId: id } } };
+			return () => call(api.POST('/suggestions/{suggestionId}/accept', path));
+		}
+		const req = linkBody();
+		if (!req) return null;
+		const path = { params: { path: { transactionId: req.id } }, body: req.body };
+		return () => call(api.POST('/transactions/{transactionId}/links', path));
+	}
+
 	const unlinked = 'The transaction could not be linked. Try again.';
 	const told = untrack(() => onlinked);
 
@@ -292,17 +314,12 @@
 				return;
 			}
 		}
-		const req = linkBody();
-		if (!req) return;
+		const request = linkRequest();
+		if (!request) return;
 		busy = true;
 		error = '';
 		try {
-			await call(
-				api.POST('/transactions/{transactionId}/links', {
-					params: { path: { transactionId: req.id } },
-					body: req.body
-				})
-			);
+			await request();
 		} catch (err) {
 			busy = false;
 			if (!late.lost(err, unlinked)) error = problemText(err, unlinked);
@@ -353,6 +370,16 @@
 					onretry={() => void choose(kind)}
 				/>
 			</div>
+		{:else if kind === 'expected'}
+			<Field label="Expected transaction">
+				{#snippet input({ id })}
+					<select {id} bind:value={suggestionId}>
+						{#each otherSides as s (s.id)}
+							<option value={s.id}>{otherSideText(s, currency)}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</Field>
 		{:else if kind === 'bill'}
 			{#if !bills}
 				<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
@@ -469,7 +496,7 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		<div class="buttons">
 			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
-			<Button type="submit" needsConnection disabled={busy || (!abroad && !linkBody())}>
+			<Button type="submit" needsConnection disabled={busy || (!abroad && !linkRequest())}>
 				{busy ? 'Linking' : 'Link'}
 			</Button>
 		</div>

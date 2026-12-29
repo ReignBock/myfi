@@ -611,7 +611,9 @@ func countsFor(ctx context.Context, q querier, t Transaction, src, target linkAc
 
 // pairIncoming pairs the payment t of the account acct with the money in it makes
 // on the target account. That is the nearest one typed there that expects its other side
-// on acct, else the one transaction that can be it. counted is what arrived.
+// on acct, else the one transaction that can be it. counted is what arrived. A payment
+// that a person links is also the other side of the only typed one within 1% of it,
+// which gets its amount.
 func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, acct int64, manual bool, targetAccountID int64, counted money.Cents, automatic bool) error {
 	// The money in is synced on a synced target and manually added on a manual
 	// one.
@@ -638,6 +640,16 @@ func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transa
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
 	}
+	if len(match) == 0 && !automatic {
+		half, err := nearlyWaits(ctx, tx, t, targetAccountID)
+		if err != nil || half == nil {
+			return err
+		}
+		if _, err := followOtherSide(ctx, tx, &actor, *half, t.Amount); err != nil {
+			return err
+		}
+		match = []incoming{{ID: half.ID, Waits: true}}
+	}
 	if len(match) == 0 || len(match) > 1 && !match[0].Waits {
 		return nil
 	}
@@ -650,14 +662,15 @@ func paymentKind(kind string) bool {
 }
 
 // pairTransfer stores a transfer pair and records it on both accounts. The other side
-// that a manually added half still expects goes: it is here now.
+// that a manually added half still expects goes, whoever can edit its account: it is here
+// now.
 func pairTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, outID, outAcct, inID, inAcct int64, automatic bool) error {
 	if _, err := tx.Exec(ctx, `insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values ($1, $2, $3, $4)`,
 		outID, inID, int64(actor), automatic); err != nil {
 		return fmt.Errorf("link transfer: %w", err)
 	}
 	for _, id := range []int64{outID, inID} {
-		e, err := otherSideOf(ctx, tx, actor, id)
+		e, err := awaitedSide(ctx, tx, id)
 		if err != nil {
 			return err
 		}

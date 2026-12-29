@@ -352,3 +352,123 @@ func TestOtherSideFirst(t *testing.T) {
 		t.Fatal("the history does not say that the typed amount changed")
 	}
 }
+
+// TestOtherSideNearlyTheAmount: a bank record that a person links by hand is the other
+// side of the one typed payment within 1% of it, which then has the bank's amount. With
+// two that fit, or one further off, nothing is matched alone.
+func TestOtherSideNearlyTheAmount(t *testing.T) {
+	typed := func(f *linkFixture, half int64) int64 {
+		f.t.Helper()
+		return f.scalar(`select amount_cents from transactions where id = $1`, half)
+	}
+	apart := func(f *linkFixture, expected int64) {
+		f.t.Helper()
+		if n := f.count(`transfer_pairs`); n != 0 {
+			f.t.Fatalf("%d transfer pairs, want 0", n)
+		}
+		if n := f.count(`transactions where source = 'expected'`); n != expected {
+			f.t.Fatalf("%d expected transactions, want %d", n, expected)
+		}
+	}
+	t.Run("within 1%", func(t *testing.T) {
+		for _, amount := range []money.Cents{92750, 93425, 91575} {
+			f := newLinkFixture(t)
+			loan, bill, half := f.typedHalf()
+			f.pay(loan, "2026-12-10", amount)
+			f.wantOnePayment(loan, bill, amount)
+			if got := typed(f, half.ID); got != int64(amount) {
+				t.Fatalf("the typed side is %d, want %d", got, amount)
+			}
+			if h := f.change(f.history(loan), accounts.ActionEntryChanged); h.ActorID == nil || *h.ActorID != f.jordan {
+				t.Fatalf("history = %+v", h)
+			}
+		}
+	})
+	t.Run("further off", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, _, half := f.typedHalf()
+		f.pay(loan, "2026-12-10", 93500)
+		apart(f, 1)
+		if got := typed(f, half.ID); got != 92500 {
+			t.Fatalf("the typed side is %d", got)
+		}
+	})
+	t.Run("too many days apart", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, _, _ := f.typedHalf()
+		f.pay(loan, "2026-12-17", 92750)
+		apart(f, 1)
+	})
+	t.Run("two that fit", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, _, _ := f.typedHalf()
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, loan, f.everyday, accounts.EntryInput{PostedOn: day("2026-12-09"), Amount: 92600, Description: "To the lender"}))
+		tx := f.pay(loan, "2026-12-10", 92750)
+		apart(f, 2)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+		// The picker offers both, before anything else.
+		if got := f.suggestions(f.jordan); len(got) < 2 || !got[0].OtherSide || !got[1].OtherSide {
+			t.Fatalf("suggestions = %+v", got)
+		}
+	})
+	t.Run("to another account", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.typedHalf()
+		card := f.manualOf(f.jordan, accounts.KindCard, "Card", -500000, "2026-10-01")
+		f.pay(card, "2026-12-10", 92750)
+		apart(f, 1)
+	})
+}
+
+// TestOtherSideInAnotherCurrency: once the bank says that the account is in euros, its
+// amount says nothing about what arrived, so the typed amount stays.
+func TestOtherSideInAnotherCurrency(t *testing.T) {
+	setup := func(t *testing.T, amount money.Cents) (f *linkFixture, loan, bill, half, tx int64) {
+		f = newLinkFixture(t)
+		loan, bill, typed := f.typedHalf()
+		f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+		return f, loan, bill, typed.ID, f.tx(f.everyday, "2026-12-10", amount, "HOME LENDER")
+	}
+	t.Run("accepted", func(t *testing.T) {
+		f, loan, bill, half, tx := setup(t, -92750)
+		f.check(f.svc.SuggestLinks(f.ctx, []int64{tx}))
+		first := f.suggestions(f.jordan)[0]
+		if !first.OtherSide {
+			t.Fatalf("suggestion = %+v", first)
+		}
+		f.check(f.svc.Accept(f.ctx, f.jordan, first.ID))
+		f.wantOnePayment(loan, bill, 92500)
+		f.wantPayments("accepted", loan, 92500)
+		if got := f.scalar(`select amount_cents from transactions where id = $1`, half); got != 92500 {
+			t.Fatalf("the typed side is %d", got)
+		}
+	})
+	t.Run("linked by hand", func(t *testing.T) {
+		f, loan, _, half, tx := setup(t, -92750)
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, ptr[money.Cents](92750)))
+		if got := f.scalar(`select amount_cents from transactions where id = $1`, half); got != 92500 || f.count(`transfer_pairs`) != 0 {
+			t.Fatalf("the typed side is %d, %d transfer pairs", got, f.count(`transfer_pairs`))
+		}
+	})
+	t.Run("the same number is no match", func(t *testing.T) {
+		f, _, _, _, tx := setup(t, -92500)
+		f.check(f.svc.SuggestLinks(f.ctx, []int64{tx}))
+		if n := f.count(`transfer_pairs`); n != 0 {
+			t.Fatal("myFi matched dollars with euros")
+		}
+	})
+}
+
+// TestOtherSideGoesWithoutRights: someone who links the typed side to another account's
+// money out also ends the wait on an account that they cannot edit.
+func TestOtherSideGoesWithoutRights(t *testing.T) {
+	f := newLinkFixture(t)
+	loan, _, half := f.typedHalf()
+	f.share(loan, f.casey, accounts.RightsEdit)
+	joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
+	tx := f.tx(joint, "2026-12-10", -92500, "HOME LENDER")
+	f.check(f.svc.LinkTransfer(f.ctx, f.casey, tx, half.ID))
+	if n := f.count(`transactions where source = 'expected'`); n != 0 {
+		t.Fatalf("%d expected transactions, want 0", n)
+	}
+}

@@ -142,6 +142,7 @@ type Suggestion struct {
 	ScheduledOn   *time.Time
 	EntryID       *int64
 	TargetName    string
+	OtherSide     bool // the target is the other side of a manually added transaction
 	GroupID       *int64
 	Score         int
 	TargetOn      *time.Time
@@ -824,14 +825,15 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		dues := &dueCache{items: map[int64][]Due{}}
 		rows, err := tx.Query(ctx, `select s.id, s.transaction_id, t.account_id, coalesce(a.display_name, a.name),
-				t.posted_on, t.amount_cents, a.currency, t.description, s.target_kind, s.target_id, s.score
+				t.posted_on, t.amount_cents, a.currency, t.description, s.target_kind, s.target_id, s.score,
+				`+otherSideSQL+` other_side
 			from suggestions s join transactions t on t.id = s.transaction_id join accounts a on a.id = t.account_id
 			where s.person_id = $1 and s.state = 'open' and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
 			  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
-			order by t.posted_on desc, t.id desc, `+otherSideSQL+` desc, s.score desc, s.id`, int64(actor))
+			order by t.posted_on desc, t.id desc, other_side desc, s.score desc, s.id`, int64(actor))
 		if err != nil {
 			return fmt.Errorf("list suggestions: %w", err)
 		}
@@ -839,7 +841,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			var g Suggestion
 			var amount int64
 			err := r.Scan(&g.ID, &g.TransactionID, &g.AccountID, &g.AccountName, &g.PostedOn, &amount, &g.Currency, &g.Description,
-				&g.TargetKind, &g.TargetID, &g.Score)
+				&g.TargetKind, &g.TargetID, &g.Score, &g.OtherSide)
 			g.Amount = money.Cents(amount)
 			return g, err
 		})
@@ -1150,14 +1152,20 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 // oneCurrency refuses a suggested transfer between accounts that no longer
 // have the same currency. The caller holds the locks of both, and rolls its link back.
 func oneCurrency(ctx context.Context, tx pgx.Tx, a, b int64) error {
-	var n int
-	if err := tx.QueryRow(ctx, `select count(distinct currency) from accounts where id in ($1, $2)`, a, b).Scan(&n); err != nil {
-		return fmt.Errorf("compare the currencies of accounts %d and %d: %w", a, b, err)
-	}
-	if n > 1 {
+	one, err := sameCurrency(ctx, tx, a, b)
+	if err == nil && !one {
 		return &ConflictError{Reason: reasonGone}
 	}
-	return nil
+	return err
+}
+
+// sameCurrency reports whether two accounts are in one currency.
+func sameCurrency(ctx context.Context, q querier, a, b int64) (bool, error) {
+	var n int
+	if err := q.QueryRow(ctx, `select count(distinct currency) from accounts where id in ($1, $2)`, a, b).Scan(&n); err != nil {
+		return false, fmt.Errorf("compare the currencies of accounts %d and %d: %w", a, b, err)
+	}
+	return n <= 1, nil
 }
 
 // lockAccounts locks accounts in ID order. It checks no rights. One that is gone or
@@ -1255,7 +1263,11 @@ func (s *Service) matchExpected(ctx context.Context, tx pgx.Tx, actor money.Pers
 		return err
 	}
 	if half != nil {
-		links := t.Amount == -half.Amount
+		one, err := sameCurrency(ctx, tx, acct, half.AccountID)
+		if err != nil {
+			return err
+		}
+		links := one && t.Amount == -half.Amount
 		if !links && !automatic {
 			if links, err = canEdit(ctx, tx, actor, half.AccountID); err != nil {
 				return err

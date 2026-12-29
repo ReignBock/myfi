@@ -28,6 +28,7 @@ function s(id: number, transactionId: number, targetKind: Kind, targetId: number
 		targetKind,
 		targetId,
 		targetName: name,
+		otherSide: false,
 		score: 90,
 		...(targetKind === 'bill' ? { groupId: 3 } : {})
 	};

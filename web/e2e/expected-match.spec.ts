@@ -296,3 +296,52 @@ test('Got it on a one-off match keeps the focus on its row', async ({ page }, in
 	await expect(amounts).toBeFocused();
 	await expect(needs).toHaveCount(0);
 });
+
+test('the picker offers the other side of a payment added manually first', async ({
+	page
+}, info) => {
+	await signInNew(page, info, 'Other side');
+	const { account, charge } = await billsCharge(page, -4530);
+	const card = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Store card',
+				kind: 'card',
+				startingBalanceCents: -90000,
+				startingOn: `${Number(charge.postedOn.slice(0, 4)) - 1}${charge.postedOn.slice(4, 8)}01`
+			}
+		})
+	);
+	await ok(
+		await page.request.post(`/api/v1/accounts/${card.id}/entries`, {
+			headers: origin,
+			data: {
+				postedOn: charge.postedOn,
+				amountCents: 4400,
+				description: 'To the store',
+				otherAccountId: account.id
+			}
+		})
+	);
+
+	await page.goto(`/accounts/${account.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const below = await openRow(list, charge.description);
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(
+		below.getByRole('group', { name: 'Link to' }).getByRole('radio').first()
+	).toBeChecked();
+	await expect(below.getByLabel('An expected transaction')).toBeChecked();
+	await expect(below.getByLabel('Expected transaction', { exact: true })).toContainText(
+		/^\s*To the store, .*, \$44\s*$/
+	);
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(below.getByRole('group', { name: 'Link to' })).toHaveCount(0);
+
+	// The money counts once, with the bank's amount.
+	const paid = await ok<{ balanceCents: number }>(
+		await page.request.get(`/api/v1/accounts/${card.id}`)
+	);
+	expect(paid.balanceCents).toBe(-85470);
+});

@@ -71,6 +71,8 @@ describe('linkKinds', () => {
 	it('offers money out every kind of link, money in only a transfer', () => {
 		expect(linkKinds(-500)).toEqual(['bill', 'payment', 'transfer']);
 		expect(linkKinds(500)).toEqual(['transfer']);
+		expect(linkKinds(-500, true)).toEqual(['expected', 'bill', 'payment', 'transfer']);
+		expect(linkKinds(500, true)).toEqual(['expected', 'transfer']);
 	});
 });
 
