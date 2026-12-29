@@ -1074,8 +1074,8 @@ func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills
 // MoveBillToAccount makes a bill a person entered the payment of a loan or
 // promotion account: This is a loan payment. The bill's split goes on with the
 // account's bill from the month of its oldest unpaid due date, with the same group,
-// bill type, payer and percentages. A later month that stays on the entered bill
-// stays out of the split for good. The entered bill stops, and
+// bill type, payer and percentages. A month that stays on the entered bill stays out
+// of every split of the account's for good. The entered bill stops, and
 // its unpaid due dates go. What is paid stays as it is, with its entries and
 // transactions, and so does what another group or the owner alone still has. The
 // account's own due dates are Paid another way in the months that stay on the
@@ -1147,13 +1147,17 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 		if err != nil {
 			return err
 		}
-		if err := s.closeOldMonths(ctx, tx, actor, a, billID, moved); err != nil {
+		stay, err := monthsLeft(ctx, tx, billID, moved)
+		if err != nil {
+			return err
+		}
+		if err := s.closeOldMonths(ctx, tx, actor, a, stay); err != nil {
+			return err
+		}
+		if err := leaveOut(ctx, tx, to, slices.Concat(stay, others)); err != nil {
 			return err
 		}
 		if sp != nil && !on.IsZero() {
-			if err := leaveOut(ctx, tx, to, months.Of(on), others); err != nil {
-				return err
-			}
 			if err := s.splitAccount(ctx, tx, actor, to, nil, splits.SplitInput{GroupID: sp.GroupID, BillTypeID: sp.BillTypeID,
 				Payer: sp.Payer, Portions: sp.Portions, FromOn: months.Of(on).FirstDay()}); err != nil {
 				return err
@@ -1233,15 +1237,33 @@ func (s *Service) moveTargets(ctx context.Context, q querier, actor money.Person
 	return out, nil
 }
 
-// leaveOut keeps the months ms from from on out of every split of an account's locked
-// bill. One that the bill has a stored due date in stays as it is.
-func leaveOut(ctx context.Context, tx pgx.Tx, b bills.Bill, from months.Month, ms []months.Month) error {
-	for _, m := range ms {
-		if m.Before(from) {
-			continue
+// monthsLeft returns the months that a stopped bill still has a due date in, oldest
+// first: what it paid, and what is owed there still. The months in moved are not among
+// them.
+func monthsLeft(ctx context.Context, q querier, billID int64, moved []months.Month) ([]months.Month, error) {
+	var out []months.Month
+	if err := collect(ctx, q, `select scheduled_on from bill_dues where bill_id = $1 and deleted_at is null order by scheduled_on`, billID, func(r pgx.Rows) error {
+		var day time.Time
+		err := r.Scan(&day)
+		if m := months.Of(day); !slices.Contains(moved, m) && !slices.Contains(out, m) {
+			out = append(out, m)
 		}
-		if _, err := tx.Exec(ctx, `insert into bill_dues (bill_id, scheduled_on, due_on, unshared) select $1, $2, $2, true
-			where not exists (select 1 from bill_dues where bill_id = $1 and scheduled_on >= $3 and scheduled_on < $4)`,
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("read the due dates of bill %d: %w", billID, err)
+	}
+	return out, nil
+}
+
+// leaveOut keeps the months ms out of every split of an account's locked bill. One that
+// has a payment or a split entry there stays as it is.
+func leaveOut(ctx context.Context, tx pgx.Tx, b bills.Bill, ms []months.Month) error {
+	for _, m := range ms {
+		if _, err := tx.Exec(ctx, `with stored as (
+				update bill_dues d set unshared = d.unshared or not exists (select 1 from payment_links l where l.bill_due_id = d.id)
+					and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)
+				where d.bill_id = $1 and d.scheduled_on >= $3 and d.scheduled_on < $4 returning d.id)
+			insert into bill_dues (bill_id, scheduled_on, due_on, unshared) select $1, $2, $2, true where not exists (select 1 from stored)`,
 			b.ID, months.DueDate(m, b.Schedule.First.Day()), m.FirstDay(), m.Next().FirstDay()); err != nil {
 			return fmt.Errorf("leave %s out of the split of bill %d: %w", m, b.ID, err)
 		}
@@ -1249,20 +1271,9 @@ func leaveOut(ctx context.Context, tx pgx.Tx, b bills.Bill, from months.Month, m
 	return nil
 }
 
-// closeOldMonths marks the due dates of a loan or promotion account Paid another
-// way in the months that the stopped bill billID still has: what it paid, and what is
-// owed there still, so a month is owed once. A month of moved, the months that are
-// owed on the account from now on, stays as it is.
-func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, billID int64, moved []months.Month) error {
-	old := map[months.Month]bool{}
-	if err := collect(ctx, tx, `select d.scheduled_on from bill_dues d where d.bill_id = $1 and d.deleted_at is null`, billID, func(r pgx.Rows) error {
-		var day time.Time
-		err := r.Scan(&day)
-		old[months.Of(day)] = true
-		return err
-	}); err != nil {
-		return fmt.Errorf("read the due dates of bill %d: %w", billID, err)
-	}
+// closeOldMonths marks the due dates of a loan or promotion account Paid another way in
+// the months old, which stay on the bill it takes over from, so a month is owed once.
+func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, old []months.Month) error {
 	days, err := financeDaysOf(ctx, tx, actor)
 	if err != nil {
 		return err
@@ -1276,7 +1287,7 @@ func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 		if d.DueOn.After(last) {
 			last = d.DueOn
 		}
-		if m := months.Of(d.DueOn); !old[m] || slices.Contains(moved, m) || d.shared || d.Payoff || d.Covered || d.Handled {
+		if !slices.Contains(old, months.Of(d.DueOn)) || d.shared || d.Payoff || d.Covered || d.Handled {
 			continue
 		}
 		if err := handleDue(ctx, tx, actor, a.id, d.DueOn, DueItem{}); err != nil {
@@ -1288,9 +1299,9 @@ func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err != nil {
 		return err
 	}
-	for m := range old {
+	for _, m := range old {
 		on := months.DueDate(m, det.DueDay)
-		if !on.After(last) || slices.Contains(moved, m) {
+		if !on.After(last) {
 			continue
 		}
 		if err := handleDue(ctx, tx, actor, a.id, on, DueItem{}); err != nil {

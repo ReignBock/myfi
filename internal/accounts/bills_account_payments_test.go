@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
@@ -599,6 +601,63 @@ func TestMoveBillWithAMovedDate(t *testing.T) {
 	})
 }
 
+// TestMoveBillMonthsStayOut: no split of the loan ever shares a month that stays on the
+// typed bill, also one from before the bill became its payment.
+func TestMoveBillMonthsStayOut(t *testing.T) {
+	again := func(f *linkFixture, bill int64, want ...string) {
+		f.t.Helper()
+		f.split(f.jordan, bill, f.halves("2026-09-15"))
+		f.generate()
+		f.wantEntries(bill, want...)
+	}
+	const october, november, december = "2026-10-15 185000/- Jordan", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan"
+	t.Run("split again from an earlier day", func(t *testing.T) {
+		f := newLinkFixture(t)
+		bill, loan := f.typedMortgage("2026-09", "2026-11")
+		v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
+		f.check(err)
+		f.must(f.svc.EndBillSplit(f.ctx, f.jordan, v.ID))
+		again(f, v.ID, october, december)
+		f.wantNet(2026, 9, 90000, -90000)
+	})
+	t.Run("a month from before the typed bill was split", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.moveTo("2026-09-10")
+		bill := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Home payment", Expected: 180000, FirstOn: day("2026-09-18"), Repeat: bills.Monthly}, f.everyday)).ID
+		loan := f.oldLoan(nil)
+		f.linkDue(f.jordan, f.tx(f.everyday, "2026-09-14", -180000, "HOME LENDER"), bill, "2026-09-18")
+		f.split(f.jordan, bill, f.halves("2026-10-18"))
+		v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
+		f.check(err)
+		f.must(f.svc.EndBillSplit(f.ctx, f.jordan, v.ID))
+		again(f, v.ID, october, november, december)
+	})
+	t.Run("a typed bill nobody splits", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.moveTo("2026-09-10")
+		bill := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Home payment", Expected: 180000, FirstOn: day("2026-09-18"), Repeat: bills.Monthly}, f.everyday)).ID
+		loan := f.oldLoan(nil)
+		f.linkDue(f.jordan, f.tx(f.everyday, "2026-10-14", -180000, "HOME LENDER"), bill, "2026-10-18")
+		v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
+		f.check(err)
+		again(f, v.ID, "2026-09-15 185000/- Jordan", november, december)
+	})
+	t.Run("nothing left to pay", func(t *testing.T) {
+		f := newLinkFixture(t)
+		bill, loan := f.typedMortgage("2026-09", "2026-10", "2026-11", "2026-12")
+		f.moveTo("2027-01-02")
+		f.generate()
+		f.must(f.changeDue(f.jordan, bill, "2027-01-18", accounts.DueInput{Closed: ptr(true)}))
+		v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
+		f.check(err)
+		f.moveTo("2027-02-02")
+		if v.Split != nil {
+			f.must(f.svc.EndBillSplit(f.ctx, f.jordan, v.ID))
+		}
+		again(f, v.ID, "2027-02-15 185000/- Jordan")
+	})
+}
+
 // TestMoveBillPaidAhead: a month paid ahead on the entered bill is not owed on the loan
 // when it comes.
 func TestMoveBillPaidAhead(t *testing.T) {
@@ -613,6 +672,25 @@ func TestMoveBillPaidAhead(t *testing.T) {
 	f.wantEntries(v.ID, "2026-12-15 185000/- Jordan", "2027-02-15 185000/- Jordan")
 	f.wantDue(f.jordan, loan, "2026-09-15 0/185000 handled", "2026-10-15 0/185000 handled", "2026-11-15 0/185000 handled", "2026-12-15 0/185000 overdue",
 		"2027-01-15 0/185000 handled", "2027-02-15 0/185000")
+}
+
+// TestMoveBillHistoryByMonth: the loan's history names the months it closes in order.
+func TestMoveBillHistoryByMonth(t *testing.T) {
+	f := newLinkFixture(t)
+	bill, loan := f.typedMortgage("2026-09", "2026-10", "2026-11")
+	f.moveTo("2026-12-10")
+	for _, on := range []string{"2027-01-18", "2027-02-18", "2027-03-18", "2027-04-18", "2027-05-18", "2027-06-18"} {
+		f.linkDue(f.jordan, f.tx(f.everyday, "2026-12-09", -180000, "HOME LENDER"), bill, on)
+	}
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan))
+	rows, err := f.db.Query(f.ctx, `select after ->> 'dueOn' from account_history where account_id = $1 and action = 'due.handled' order by id`, loan)
+	f.check(err)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	f.check(err)
+	want := []string{"2026-09-15", "2026-10-15", "2026-11-15", "2027-01-15", "2027-02-15", "2027-03-15", "2027-04-15", "2027-05-15", "2027-06-15"}
+	if !slices.Equal(got, want) {
+		t.Errorf("months in the history = %q, want %q", got, want)
+	}
 }
 
 // TestMoveBillPrivate: a bill nobody splits closes the same months.
