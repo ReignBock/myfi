@@ -141,7 +141,7 @@ dev database="myfi_dev": db web-deps
         MYFI_LOG_LEVEL=debug \
         "$bin/myfi" &
     if [ -n "$fresh" ] && [ "{{ database }}" = myfi_demo ]; then
-        ( (cd web && node demo/import.mjs) ||
+        ( (cd web && node demo/import.mjs "{{ database }}") ||
             echo "The demo import failed. Fix the cause, then run just demo-reset.") &
     fi
     cd web && npm exec --no -- vite dev

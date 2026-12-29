@@ -1,14 +1,16 @@
-// Fills a fresh myfi_demo through the running app, for `just demo`: a made-up
-// household, Jordan and Casey. Every date is counted from today, so the data
-// ends today whenever it is imported. bank.json is the demo bank; it keeps
-// posting pay and payments on their days after the import.
+// Fills a fresh demo database through the running app, for `just demo`: a made-up
+// household, Jordan and Casey. The argument is the database that the app uses.
+// Every date is counted from today, so the data ends today whenever it is
+// imported. bank.json is the demo bank; it keeps posting pay and payments on
+// their days after the import.
 
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const BASE = 'http://localhost:5173';
 const BANK = 'http://localhost:9997';
-const DATABASE = 'myfi_demo';
+const DATABASE = process.argv[2];
+if (!DATABASE) throw new Error('usage: node demo/import.mjs <database>');
 
 for (let i = 0; ; i++) {
 	const up = await fetch(`${BASE}/api/v1/me`).then(
