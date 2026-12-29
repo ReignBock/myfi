@@ -449,7 +449,8 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 // TestSharedTwoPayers: two people link and unlink payments of a split loan at random,
 // the bank corrects them, and months are settled and opened again. A payment counts for
 // nobody only when no due date is open to it, one person pays each due date, no payment
-// loses its due date to a change of the other person's, a settled month stays as it is, and a
+// loses its due date to a change of the other person's while both pay, and one person
+// has as many paid in full as before when the other's last payment goes. A settled month stays, and a
 // payment that is unlinked and linked again gives back the state before.
 func TestSharedTwoPayers(t *testing.T) {
 	for seed := range int64(40) {
@@ -527,15 +528,30 @@ func sharedTwoPayers(t *testing.T, seed int64) {
 		return text(`select l.transaction_id::text from payment_links l join payment_dues p on p.transaction_id = l.transaction_id and p.bill_due_id = l.bill_due_id
 			join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id where not p.left_over and a.owner_id <> $1`, int64(who))
 	}
+	// paidBy returns the due dates that the other person than who paid in full.
+	paidBy := func(who money.PersonID) []string {
+		return text(`select distinct d.scheduled_on::text from bill_dues d join payment_links l on l.bill_due_id = d.id
+			join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+			where d.bill_id = $1 and d.actual_cents is not null and a.owner_id <> $2`, bill, int64(who))
+	}
 	try := func(p *payment, name string, act func() error) {
 		t.Helper()
-		was := named(p.who)
+		was, paid := named(p.who), paidBy(p.who)
 		err := act()
 		var conflict *accounts.ConflictError
 		if err != nil && !errors.As(err, &conflict) {
 			t.Fatal(err)
 		}
 		log = append(log, fmt.Sprintf("%s %d: %v => %q", name, p.tx, err, state()))
+		if f.count(`payment_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+			where l.target_account_id = $1 and a.owner_id = $2`, loan, int64(p.who)) == 0 {
+			// One person's payments start over by date: they can move to an older due
+			// date, and one can be more than is due.
+			if now := paidBy(p.who); len(now) < len(paid) && !ends {
+				t.Fatalf("paid in full: %q, before %q\nlog %s", now, paid, strings.Join(log, "\n    "))
+			}
+			return
+		}
 		now := named(p.who)
 		for _, id := range was {
 			if !slices.Contains(now, id) {
