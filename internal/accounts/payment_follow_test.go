@@ -120,6 +120,52 @@ func TestBankChangesACurrency(t *testing.T) {
 	f.wantPayments("with its transfer", card, 5000)
 }
 
+// TestSplitLoanChangesCurrency: groups count US dollars, so the split of a loan ends once
+// its account is in another currency. The months that are done stay.
+func TestSplitLoanChangesCurrency(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(f *correctionFixture, loan int64){
+		"a sync": func(f *correctionFixture, _ int64) {
+			f.bank.SetAccounts([]simplefin.Account{
+				{ID: "a1", ConnID: "c1", Name: "Everyday Checking", Currency: "USD", Balance: 100000, BalanceDate: f.clk.now()},
+				{ID: "l1", ConnID: "c1", Name: "Sofa", Currency: "EUR", Balance: -100000, BalanceDate: f.clk.now()},
+			})
+			f.syncAgain()
+		},
+		"the hourly run": func(f *correctionFixture, loan int64) {
+			f.exec(`update accounts set currency = 'EUR' where id = $1`, loan)
+			f.generate()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCorrectionFixture(t)
+			loan, bill := f.splitSynced(accounts.KindLoan, accounts.Details{DueDay: 16, RateBP: 600, PaymentCents: cents(10000), TermMonths: ptr(360)}, "2026-11-16")
+			f.play(loan, "day 17, handled 16")
+			f.settleMonth(2026, time.November)
+			f.play(loan, "dec 17, handled 46")
+			f.sync.clk.set(time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC))
+			f.syncAgain()
+			f.generate()
+			paid := []string{"2026-11-16 10000/10000 Jordan", "2026-12-16 10000/10000 Jordan"}
+			f.wantEntries(bill, append(paid, "2027-01-16 10000/- Jordan")...)
+			change(f, loan)
+			f.wantEntries(bill, paid...)
+			f.sync.clk.set(time.Date(2027, 2, 4, 12, 0, 0, 0, time.UTC))
+			f.generate()
+			f.wantEntries(bill, paid...)
+			if n := f.count(`bill_splits where bill_id = $1 and ended_on is null`, bill); n != 0 {
+				t.Fatal("the split still runs")
+			}
+			for _, of := range []string{`bill_history where action = 'bill.changed' and bill_id = $1 and before ? 'split' and not after ? 'split' and actor_id is null`,
+				`history where kind = 'bill.removed' and (before->>'id')::bigint = $1 and actor_id is null`} {
+				if n := f.count(of, bill); n != 1 {
+					t.Errorf("%d lines in %s", n, of)
+				}
+			}
+		})
+	}
+}
+
 // TestCorrectedPaymentPaidAnotherWay: the person said the due date is paid, so a
 // correction changes nothing of an entry that a split left.
 func TestCorrectedPaymentPaidAnotherWay(t *testing.T) {

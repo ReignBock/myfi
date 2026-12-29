@@ -385,13 +385,13 @@ func sharedRecordOf(s *SharedBill) *sharedRecord {
 
 // RecordBill records a change to a bill in the history of a group that splits
 // it. before is nil when the group starts to and after when it no longer does. A
-// change the group may not see, to the paying account, is not recorded.
-func (s *Service) RecordBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, kind string, groupID int64, before, after *SharedBill) error {
+// change the group may not see, to the paying account, is not recorded. actor is nil when no person made it.
+func (s *Service) RecordBill(ctx context.Context, tx pgx.Tx, actor *money.PersonID, kind string, groupID int64, before, after *SharedBill) error {
 	b, a := sharedRecordOf(before), sharedRecordOf(after)
 	if same, err := sameJSON(b, a); err != nil || same {
 		return err
 	}
-	return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: kind, Before: b, After: a})
+	return s.record(ctx, tx, Event{GroupID: groupID, Actor: actor, Kind: kind, Before: b, After: a})
 }
 
 // DueRecord is what a change to one due date shows, in the history of its bill

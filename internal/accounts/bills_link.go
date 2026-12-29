@@ -1064,7 +1064,7 @@ func (s *Service) answerAmount(ctx context.Context, tx pgx.Tx, actor money.Perso
 		if err != nil {
 			return err
 		}
-		if err := s.recordBill(ctx, tx, actor, splits.KindSharedChanged, before, after); err != nil {
+		if err := s.recordBill(ctx, tx, &actor, splits.KindSharedChanged, before, after); err != nil {
 			return err
 		}
 		if err := s.makeDue(ctx, tx, next, sp); err != nil {

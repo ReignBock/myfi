@@ -341,12 +341,13 @@ func (s *Service) EndSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	} else if !ok {
 		return ErrNotFound
 	}
-	return s.FinishSplit(ctx, tx, actor, *sp)
+	return s.FinishSplit(ctx, tx, &actor, *sp)
 }
 
 // FinishSplit is EndSplit for the running split sp, whoever the actor is. It is
-// for the owner of an account that has no payments any more.
-func (s *Service) FinishSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp Split) error {
+// for an account that has no payments any more, or none in US dollars. actor is nil when
+// no person made the change.
+func (s *Service) FinishSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonID, sp Split) error {
 	if err := bills.Revalue(ctx, tx, []int64{sp.BillID}, func() error {
 		_, err := tx.Exec(ctx, `update bill_splits set ended_on = $2 where id = $1`, sp.ID, s.today())
 		return err
@@ -390,8 +391,8 @@ func (s *Service) CheckUnsettled(ctx context.Context, tx pgx.Tx, actor money.Per
 
 // RemoveUnpaid deletes a group's entries for a bill that have no actual amount
 // and are in a month that is not settled, for due dates due from from on and not
-// in except. Each lets go of its due date.
-func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, billID, groupID int64, from time.Time, except []int64) error {
+// in except. Each lets go of its due date. actor is nil when no person made the change.
+func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor *money.PersonID, billID, groupID int64, from time.Time, except []int64) error {
 	rows, err := tx.Query(ctx, `select e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
 		where d.bill_id = $1 and e.group_id = $2 and e.actual_cents is null and e.deleted_at is null and d.due_on >= $3
 		  and d.id <> all(coalesce($4::bigint[], '{}'))
@@ -405,7 +406,7 @@ func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 		return fmt.Errorf("list unpaid entries: %w", err)
 	}
 	for _, id := range unpaid {
-		if err := s.RemoveEntry(ctx, tx, &actor, groupID, id); err != nil {
+		if err := s.RemoveEntry(ctx, tx, actor, groupID, id); err != nil {
 			return err
 		}
 	}

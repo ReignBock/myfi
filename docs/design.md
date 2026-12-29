@@ -98,7 +98,7 @@ Success means the family uses it. When a family member wants a change, the owner
 - The last payment shares what the account still owes. When what it owes falls, the amount shared goes down only after 7 days, because a bank can report a payment and the balance on different days.
 - Two people can pay the same loan. Each payment keeps its due date, and what one person links or unlinks never lowers what the other has paid. A payment that is not needed counts for nobody. When it takes a due date that an unlink left free, it gives that one back once the payment that had it is linked again.
 - An entry that an ended split kept stays with its group, and so do its payments, also when a split with another group covers its month. When its payment is unlinked, the entry goes and the running split takes the month.
-- When the account is removed, or no longer has payments, the split ends and its entries stay.
+- When the account is removed, no longer has payments, or is no longer in US dollars, the split ends. Its paid and settled entries stay.
 
 **Settling**
 

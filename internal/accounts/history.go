@@ -297,8 +297,8 @@ func (st *billState) record() *billRecord {
 // group that splits it, which reads the first date its split covers as the
 // bill's. For a group that starts or ends sharing it, it is a bill added or
 // removed. before is nil for a new bill. A change that leaves the record as it
-// was is not recorded.
-func (s *Service) recordBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, action string, before, after *billState) error {
+// was is not recorded. actor is nil when no person made the change.
+func (s *Service) recordBill(ctx context.Context, tx pgx.Tx, actor *money.PersonID, action string, before, after *billState) error {
 	if err := recordBillHistory(ctx, tx, after.bill.ID, actor, action, before.record(), after.record()); err != nil {
 		return err
 	}
@@ -378,7 +378,7 @@ func (s *Service) recordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	if err != nil {
 		return err
 	}
-	if err := recordBillHistory(ctx, tx, b.ID, actor, splits.KindSharedDue, before, after); err != nil {
+	if err := recordBillHistory(ctx, tx, b.ID, &actor, splits.KindSharedDue, before, after); err != nil {
 		return err
 	}
 	if after.group == 0 || before.DueRecord == after.DueRecord {
@@ -389,7 +389,7 @@ func (s *Service) recordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 
 // recordBillHistory writes a record into a bill's history in tx, unless before
 // and after are the same.
-func recordBillHistory(ctx context.Context, tx pgx.Tx, billID int64, actor money.PersonID, action string, before, after any) error {
+func recordBillHistory(ctx context.Context, tx pgx.Tx, billID int64, actor *money.PersonID, action string, before, after any) error {
 	b, err := jsonOrNull(before)
 	if err != nil {
 		return err
@@ -402,7 +402,7 @@ func recordBillHistory(ctx context.Context, tx pgx.Tx, billID int64, actor money
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `insert into bill_history (bill_id, actor_id, action, before, after, via_ai)
-		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, billID, int64(actor), action, b, a, origin.IsAI(ctx)); err != nil {
+		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, billID, (*int64)(actor), action, b, a, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", action, err)
 	}
 	return nil

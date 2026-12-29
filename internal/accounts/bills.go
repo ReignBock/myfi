@@ -490,7 +490,7 @@ func (s *Service) createBill(ctx context.Context, actor money.PersonID, in BillI
 		if err != nil {
 			return err
 		}
-		if err := s.recordBill(ctx, tx, actor, splits.KindSharedAdded, nil, added); err != nil {
+		if err := s.recordBill(ctx, tx, &actor, splits.KindSharedAdded, nil, added); err != nil {
 			return err
 		}
 		if err := s.makeDue(ctx, tx, b, sp); err != nil {
@@ -600,7 +600,7 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, id int64
 		if err != nil {
 			return err
 		}
-		if err := s.recordBill(ctx, tx, actor, splits.KindSharedChanged, before, after); err != nil {
+		if err := s.recordBill(ctx, tx, &actor, splits.KindSharedChanged, before, after); err != nil {
 			return err
 		}
 		if err := s.makeDue(ctx, tx, b, sp); err != nil {
@@ -793,7 +793,7 @@ func (s *Service) removeUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 		groups[e.GroupID] = true
 	}
 	for _, g := range slices.Sorted(maps.Keys(groups)) {
-		if err := s.splits.RemoveUnpaid(ctx, tx, actor, billID, g, s.today(), except); err != nil {
+		if err := s.splits.RemoveUnpaid(ctx, tx, &actor, billID, g, s.today(), except); err != nil {
 			return err
 		}
 	}
@@ -857,7 +857,7 @@ func (s *Service) StopBill(ctx context.Context, actor money.PersonID, id int64) 
 		if err != nil {
 			return err
 		}
-		if err := s.recordBill(ctx, tx, actor, splits.KindSharedStopped, before, after); err != nil {
+		if err := s.recordBill(ctx, tx, &actor, splits.KindSharedStopped, before, after); err != nil {
 			return err
 		}
 		// Dates before today that were not made yet are overdue.
@@ -895,7 +895,7 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64
 			if err != nil {
 				return err
 			}
-			if err := s.splits.RecordBill(ctx, tx, actor, splits.KindSharedRemoved, sp.GroupID, before.shared(), nil); err != nil {
+			if err := s.splits.RecordBill(ctx, tx, &actor, splits.KindSharedRemoved, sp.GroupID, before.shared(), nil); err != nil {
 				return err
 			}
 		}
@@ -1088,7 +1088,7 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 		if err != nil {
 			return err
 		}
-		if err := s.recordBill(ctx, tx, actor, splits.KindSharedChanged, before, after); err != nil {
+		if err := s.recordBill(ctx, tx, &actor, splits.KindSharedChanged, before, after); err != nil {
 			return err
 		}
 		if err := s.makeDue(ctx, tx, b, &now); err != nil {
@@ -1260,7 +1260,7 @@ func (s *Service) EndBillSplit(ctx context.Context, actor money.PersonID, billID
 		if err != nil {
 			return err
 		}
-		if err := s.recordBill(ctx, tx, actor, splits.KindSharedChanged, before, after); err != nil {
+		if err := s.recordBill(ctx, tx, &actor, splits.KindSharedChanged, before, after); err != nil {
 			return err
 		}
 		out, _, err = s.viewBill(ctx, tx, actor, billID)
@@ -1611,7 +1611,7 @@ func (s *Service) RemoveDue(ctx context.Context, actor money.PersonID, id int64,
 		if suggested, err = collectIDs(ctx, tx, `delete from suggestions where target_kind = 'bill' and target_id = $1 returning transaction_id`, d.ID); err != nil {
 			return err
 		}
-		if err := recordBillHistory(ctx, tx, b.ID, actor, splits.KindSharedDueRemoved, before, nil); err != nil {
+		if err := recordBillHistory(ctx, tx, b.ID, &actor, splits.KindSharedDueRemoved, before, nil); err != nil {
 			return err
 		}
 		if before.group == 0 {

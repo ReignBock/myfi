@@ -221,6 +221,13 @@ func (s *Service) finishSplit(ctx context.Context, tx pgx.Tx, actor money.Person
 	if err := s.syncSplit(ctx, tx, &actor, b, sp); err != nil {
 		return err
 	}
+	return s.dropSplit(ctx, tx, &actor, b, sp, before)
+}
+
+// dropSplit ends the running split sp of an account's bill as it stands, without
+// bringing it in line with the account first. before is the bill as it was. actor is nil
+// when no person made the change.
+func (s *Service) dropSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, before *billState) error {
 	if err := s.splits.FinishSplit(ctx, tx, actor, *sp); err != nil {
 		return err
 	}
@@ -822,7 +829,7 @@ func (s *Service) splitAccount(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if err != nil {
 		return err
 	}
-	if err := s.recordBill(ctx, tx, actor, splits.KindSharedChanged, before, after); err != nil {
+	if err := s.recordBill(ctx, tx, &actor, splits.KindSharedChanged, before, after); err != nil {
 		return err
 	}
 	if !starts {
@@ -912,7 +919,8 @@ func (s *Service) MakeSplitDues(ctx context.Context) (int, error) {
 }
 
 // followSplit brings the running split of an account's payment, if it has one, in
-// line with the account, in its own transaction. It returns how many entries it
+// line with the account, in its own transaction. Groups count US dollars, so the split
+// ends when the account is in another currency by now. It returns how many entries it
 // made.
 func (s *Service) followSplit(ctx context.Context, accountID int64) (int, error) {
 	made := 0
@@ -927,6 +935,15 @@ func (s *Service) followSplit(ctx context.Context, accountID int64) (int, error)
 		b, sp, ok, err := accountBill(ctx, tx, accountID)
 		if err != nil || !ok || sp == nil {
 			return err
+		}
+		if ok, err := inDollars(ctx, tx, accountID); err != nil {
+			return err
+		} else if !ok {
+			before, err := s.billState(ctx, tx, b, sp)
+			if err != nil {
+				return err
+			}
+			return s.dropSplit(ctx, tx, nil, b, sp, before)
 		}
 		count := func(n *int) error {
 			if err := tx.QueryRow(ctx, `select count(*) from split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1`, b.ID).Scan(n); err != nil {
@@ -1412,7 +1429,7 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err != nil {
 		return time.Time{}, nil, nil, err
 	}
-	if err := s.recordBill(ctx, tx, actor, splits.KindSharedStopped, before, after); err != nil {
+	if err := s.recordBill(ctx, tx, &actor, splits.KindSharedStopped, before, after); err != nil {
 		return time.Time{}, nil, nil, err
 	}
 	return on, moved, others, nil
