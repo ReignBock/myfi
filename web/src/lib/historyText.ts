@@ -614,16 +614,23 @@ function arrived(v: unknown, r: Rec): string | null {
  * currency.
  */
 function paymentTold(before: Rec, after: Rec, names: HistoryNames): Told {
-	const paid: Read = (v, r) => (isInt(v) ? money(Math.abs(v), r) : null);
+	const paid: Read = (v, r) => {
+		const amount = isInt(v) ? money(Math.abs(v), r) : null;
+		return amount && (v as number) > 0 ? `${amount} came back` : amount;
+	};
 	const what = text(after.description);
 	const link = after.kind === 'transfer' ? linkNames.transfer! : linkNames.payment!;
 	// In one currency what arrived is the amount, unless one of the two banks took it back.
 	const onlyArrived =
 		before.amountCents === after.amountCents && before.currency === after.currency;
+	const arrivedIn = text(before.arrivedCurrency) ?? text(after.arrivedCurrency);
+	const twoCurrencies = [before, after].some(
+		(r) => (text(r.arrivedCurrency) ?? arrivedIn) !== text(r.currency)
+	);
 	const [was, is] = [before, after].map((r) =>
-		onlyArrived && isInt(r.arrivedCents) && text(r.arrivedCurrency)
+		(onlyArrived || twoCurrencies) && isInt(r.arrivedCents) && text(r.arrivedCurrency)
 			? formatMoney(r.arrivedCents, r.arrivedCurrency as string)
-			: arrived(r.arrivedCents, r)
+			: null
 	);
 	const pays = isInt(after.targetAccountId) ? names.accounts?.get(after.targetAccountId) : null;
 	return {

@@ -543,6 +543,100 @@ describe('historyRow for an account', () => {
 		],
 		[
 			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: 5000,
+				currency: 'USD'
+			},
+			'Changed VISA (Payment): Amount $50 > $50 came back'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: 0,
+				currency: 'USD'
+			},
+			'Changed VISA (Payment): Amount $50 > $0'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: 5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Transfer): Amount 50 EUR > 50 EUR came back'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Payment): Amount 50 EUR > $50; Amount that arrived $54 > $50'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR'
+			},
+			'Changed VISA (Payment): Amount $50 > 50 EUR; Amount that arrived $50 > -'
+		],
+		[
+			'payment.changed',
 			{ targetAccountId: 21, arrivedCents: 5000, arrivedCurrency: 'USD' },
 			{ targetAccountId: 21, arrivedCents: 5500, arrivedCurrency: 'USD' },
 			'Changed Payment (Savings): Amount that arrived $50 > $55'
