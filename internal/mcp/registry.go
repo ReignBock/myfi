@@ -37,6 +37,8 @@ var registry = []Tool{
 	overviewTool,
 	getGroupTool,
 	getMonthTool,
+	listBillsTool,
+	getBillTool,
 	getAccountTool,
 	listTransactionsTool,
 	listSuggestionsTool,
@@ -50,6 +52,9 @@ var registry = []Tool{
 	updateGroupTool,
 	saveBillTypeTool,
 	setMonthSettledTool,
+	saveBillTool,
+	saveSplitTool,
+	saveSplitEntryTool,
 
 	createAccountTool,
 	updateAccountTool,

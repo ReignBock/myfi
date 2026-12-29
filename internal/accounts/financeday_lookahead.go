@@ -147,7 +147,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 			label = LabelSplitBill
 		}
 		items = append(items, budget.Item{AccountID: paidFrom(pl.account), On: pl.Date, Amount: -pl.pays, Label: label, Expected: true,
-			Kind: pl.kind, RefID: pl.ref(), BillID: pl.billID()})
+			Kind: pl.kind, RefID: pl.ref(), BillID: pl.billID(), GroupID: pl.group()})
 	}
 	spend := func(on, at time.Time) {
 		if a := amountAt(amounts, at); a != nil && *a > 0 {

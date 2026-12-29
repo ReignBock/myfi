@@ -258,7 +258,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 	var actions []string
 	for _, e := range fd.History {
 		actions = append(actions, e.Action)
-		if e.Action == "budget.amount" && e.After["amountDollars"] != "500.00" {
+		if e.Action == "budget.amount" && e.After["amount"] != "500.00" {
 			t.Errorf("budget.amount record = %v", e.After)
 		}
 	}

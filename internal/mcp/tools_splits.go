@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -353,5 +355,200 @@ func registerSetMonthSettled(s *sdk.Server, e env, t Tool) {
 			return setMonthSettledOut{}, err
 		}
 		return setMonthSettledOut{MonthView: toMonthOut(v, targets)}, nil
+	})
+}
+
+type saveSplitIn struct {
+	Action            string      `json:"action" jsonschema:"split_bill, end_bill_split, set_paid_from, split_transaction, or unsplit_transaction"`
+	BillID            int64       `json:"bill_id,omitempty" jsonschema:"split_bill, end_bill_split and set_paid_from: the bill, from list_bills"`
+	TransactionID     int64       `json:"transaction_id,omitempty" jsonschema:"split_transaction and unsplit_transaction: the transaction, from list_transactions"`
+	GroupID           int64       `json:"group_id,omitempty" jsonschema:"split_bill and split_transaction: a group of yours, from get_group"`
+	BillTypeID        int64       `json:"bill_type_id,omitempty" jsonschema:"split_bill and split_transaction: an active bill type of the group, from get_group"`
+	PayerID           int64       `json:"payer_id,omitempty" jsonschema:"split_bill: the member who pays; split_transaction: the member who paid, the account's owner when left out"`
+	Portions          []portionIn `json:"portions,omitempty" jsonschema:"split_bill and split_transaction: each member's percentage; every member once, adding up to 100; the bill type's when left out"`
+	FromOn            string      `json:"from_on,omitempty" jsonschema:"split_bill: the first due date the split covers, YYYY-MM-DD, by its scheduled_on; needed for a bill that no group splits"`
+	PaidFromAccountID *int64      `json:"paid_from_account_id,omitempty" jsonschema:"set_paid_from: your checking or savings account in US dollars; 0 for none"`
+	Name              *string     `json:"name,omitempty" jsonschema:"split_transaction: its name in the group, 1 to 80 characters; the transaction's description when left out"`
+	Comment           *string     `json:"comment,omitempty" jsonschema:"split_transaction: up to 500 characters"`
+}
+
+type saveSplitOut struct {
+	Bill        *billOut  `json:"bill,omitempty" jsonschema:"split_bill and end_bill_split: the bill now; get_bill has its due dates"`
+	Entry       *entryOut `json:"entry,omitempty" jsonschema:"split_transaction: the payment in the group's month"`
+	OutOfSight  bool      `json:"out_of_sight,omitempty" jsonschema:"true when the split ended and you do not see the bill any longer"`
+	Ended       bool      `json:"ended,omitempty" jsonschema:"true after end_bill_split and unsplit_transaction"`
+	PaidFromSet bool      `json:"paid_from_set,omitempty" jsonschema:"true after set_paid_from"`
+}
+
+var saveSplitSchema = enumSchema[saveSplitIn](map[string][]string{
+	"action": {"split_bill", "end_bill_split", "set_paid_from", "split_transaction", "unsplit_transaction"}})
+
+var saveSplitTool = Tool{Name: "save_split",
+	Ops:   []string{"splitBill", "endBillSplit", "setSplitPaidFrom", "splitTransaction", "unsplitTransaction"},
+	Write: true, Register: registerSaveSplit}
+
+func registerSaveSplit(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title:       "Split a bill or a transaction",
+		InputSchema: saveSplitSchema,
+		Description: "Splits a bill or one transaction with a group, in US dollars only. A split bill makes one payment in the " +
+			"group's month for each due date. " +
+			"action split_bill splits a bill from one of its due dates on: bill_id, group_id, bill_type_id, payer_id and from_on. On " +
+			"a bill that the group splits already it changes the split, and what you leave out stays, except that another bill type " +
+			"brings its percentages. Months already split stay as they are: change one with save_bill change_due. Another group ends " +
+			"the split before it. Splitting a loan or promotion shows the group its payments, never its balance or rate. A card's " +
+			"payment cannot be split: split the purchase. " +
+			"action set_paid_from sets the account you pay a split bill from (bill_id and paid_from_account_id); only its payer can. " +
+			"action split_transaction splits a transaction that pays no bill, such as a dinner: transaction_id, group_id and " +
+			"bill_type_id. On one that is split already it replaces the payer and percentages: use save_split_entry to change only " +
+			"part of it. " +
+			"These cannot be undone, so ask the person first. " +
+			"action end_bill_split ends a bill's split: the bill goes on as its owner's alone, paid " +
+			"payments and settled months stay split, and the group's unpaid payments in other months go. " +
+			"action unsplit_transaction deletes the split of a transaction from the group's month; the " +
+			"transaction stays on its account.",
+	}, e.saveSplit)
+}
+
+func (e env) saveSplit(ctx context.Context, in saveSplitIn) (saveSplitOut, error) {
+	me := e.p.PersonID
+	switch in.Action {
+	case "split_bill":
+		si, err := e.splitInput(ctx, in)
+		if err != nil {
+			return saveSplitOut{}, err
+		}
+		v, err := e.d.Accounts.SplitBill(ctx, me, in.BillID, si)
+		if err != nil {
+			return saveSplitOut{}, err
+		}
+		return saveSplitOut{Bill: toBillOut(v)}, nil
+	case "end_bill_split":
+		v, err := e.d.Accounts.EndBillSplit(ctx, me, in.BillID)
+		if err != nil {
+			return saveSplitOut{}, err
+		}
+		if !v.Rights.See {
+			return saveSplitOut{Ended: true, OutOfSight: true}, nil
+		}
+		return saveSplitOut{Ended: true, Bill: toBillOut(v)}, nil
+	case "set_paid_from":
+		if in.PaidFromAccountID == nil {
+			return saveSplitOut{}, toolMessage("paid_from_account_id: Choose the account, or 0 for none.")
+		}
+		if err := e.d.Accounts.SetSplitPaidFrom(ctx, me, in.BillID, accountOrNone(*in.PaidFromAccountID)); err != nil {
+			return saveSplitOut{}, err
+		}
+		return saveSplitOut{PaidFromSet: true}, nil
+	case "split_transaction":
+		portions, err := portionsArg(in.Portions)
+		if err != nil {
+			return saveSplitOut{}, err
+		}
+		b, err := e.d.Accounts.SplitTransaction(ctx, me, in.TransactionID, accounts.TransactionSplit{GroupID: in.GroupID,
+			BillTypeID: in.BillTypeID, Payer: money.PersonID(in.PayerID), Portions: portions, Name: in.Name, Comment: in.Comment})
+		if err != nil {
+			return saveSplitOut{}, err
+		}
+		out := toEntryOut(b, accounts.EntryTarget{TransactionID: &in.TransactionID}, nil)
+		return saveSplitOut{Entry: &out}, nil
+	case "unsplit_transaction":
+		if err := e.d.Accounts.UnsplitTransaction(ctx, me, in.TransactionID); err != nil {
+			return saveSplitOut{}, err
+		}
+		return saveSplitOut{Ended: true}, nil
+	}
+	return saveSplitOut{}, badAction("split_bill, end_bill_split, set_paid_from, split_transaction, or unsplit_transaction")
+}
+
+// splitInput reads a bill's split. On a bill that the group splits already, what is
+// left out is what the split has. Its percentages go with its bill type.
+func (e env) splitInput(ctx context.Context, in saveSplitIn) (splits.SplitInput, error) {
+	out := splits.SplitInput{GroupID: in.GroupID, BillTypeID: in.BillTypeID, Payer: money.PersonID(in.PayerID)}
+	var err error
+	if out.Portions, err = portionsArg(in.Portions); err != nil {
+		return out, err
+	}
+	if out.FromOn, err = dateArg("from_on", in.FromOn); err != nil {
+		return out, err
+	}
+	v, _, err := e.d.Accounts.GetBill(ctx, e.p.PersonID, in.BillID)
+	if err != nil {
+		return out, err
+	}
+	sp := v.Split
+	if sp == nil || in.GroupID != 0 && in.GroupID != sp.GroupID {
+		return out, nil
+	}
+	out.GroupID, out.BillTypeID, out.Payer = sp.GroupID, cmp.Or(out.BillTypeID, sp.BillTypeID), cmp.Or(out.Payer, sp.Payer)
+	if out.Portions == nil && out.BillTypeID == sp.BillTypeID {
+		out.Portions = sp.Portions
+	}
+	return out, nil
+}
+
+type saveSplitEntryIn struct {
+	Action      string      `json:"action" jsonschema:"change or remove"`
+	GroupID     int64       `json:"group_id" jsonschema:"the group"`
+	EntryID     int64       `json:"entry_id" jsonschema:"the payment in the group's month, from get_month"`
+	Name        *string     `json:"name,omitempty" jsonschema:"change: 1 to 80 characters"`
+	Comment     *string     `json:"comment,omitempty" jsonschema:"change: up to 500 characters; empty removes it"`
+	BillTypeID  *int64      `json:"bill_type_id,omitempty" jsonschema:"change: an active bill type of the group; another type brings its percentages unless you give portions"`
+	PayerID     *int64      `json:"payer_id,omitempty" jsonschema:"change: the member who paid"`
+	Portions    []portionIn `json:"portions,omitempty" jsonschema:"change: each member's percentage; every member once, adding up to 100"`
+	Date        string      `json:"date,omitempty" jsonschema:"change: YYYY-MM-DD"`
+	Actual      string      `json:"actual,omitempty" jsonschema:"change: US dollars paid, positive, such as 138.40"`
+	ClearActual bool        `json:"clear_actual,omitempty" jsonschema:"change: true removes the actual amount, so the payment waits to be paid again"`
+}
+
+type saveSplitEntryOut struct {
+	Entry   *entryOut `json:"entry,omitempty" jsonschema:"change: the payment now"`
+	Removed bool      `json:"removed,omitempty" jsonschema:"true after remove"`
+}
+
+var saveSplitEntrySchema = enumSchema[saveSplitEntryIn](map[string][]string{"action": {"change", "remove"}})
+
+var saveSplitEntryTool = Tool{Name: "save_split_entry", Ops: []string{"changeSplitEntry", "removeSplitEntry"},
+	Write: true, Register: registerSaveSplitEntry}
+
+func registerSaveSplitEntry(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title:       "Change one payment of a month",
+		InputSchema: saveSplitEntrySchema,
+		Description: "Changes or removes one payment in a group's month (group_id and entry_id from get_month) that no running " +
+			"split covers: a transaction split alone, or a due date of a split that ended. Any member can, while the month is not " +
+			"settled; can in get_month with entry_id says what. A due date of a running split changes with save_bill change_due instead. " +
+			"action change changes what you give and leaves the rest. Its amount and date cannot change while a transaction pays " +
+			"it. action remove takes the payment out of the month, for every member, and cannot be undone, so ask the person first: the bill or " +
+			"the transaction behind it stays with its owner.",
+	}, func(ctx context.Context, in saveSplitEntryIn) (saveSplitEntryOut, error) {
+		me := e.p.PersonID
+		switch in.Action {
+		case "change":
+		case "remove":
+			if err := e.d.Accounts.RemoveEntry(ctx, me, in.GroupID, in.EntryID); err != nil {
+				return saveSplitEntryOut{}, err
+			}
+			return saveSplitEntryOut{Removed: true}, nil
+		default:
+			return saveSplitEntryOut{}, badAction("change or remove")
+		}
+		up := accounts.EntryUpdate{ClearActual: in.ClearActual}
+		var err error
+		if up.EntryChange, err = entryChangeArg(in.BillTypeID, in.PayerID, in.Portions); err != nil {
+			return saveSplitEntryOut{}, err
+		}
+		up.Name, up.Comment = in.Name, in.Comment
+		if up.On, err = optDateArg("date", in.Date); err != nil {
+			return saveSplitEntryOut{}, err
+		}
+		if up.Actual, err = optDollarsArg("actual", in.Actual); err != nil {
+			return saveSplitEntryOut{}, err
+		}
+		v, err := e.d.Accounts.ChangeEntry(ctx, me, in.GroupID, in.EntryID, up)
+		if err != nil {
+			return saveSplitEntryOut{}, err
+		}
+		return saveSplitEntryOut{Entry: toEntryViewOut(v)}, nil
 	})
 }

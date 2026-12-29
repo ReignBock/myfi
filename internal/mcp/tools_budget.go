@@ -133,13 +133,16 @@ type payItemOut struct {
 	Predicted     bool           `json:"predicted"`
 	Expected      bool           `json:"expected"`
 	RefKind       string         `json:"ref_kind,omitempty" jsonschema:"the kind of the matching look-ahead change; none for an item with a match"`
-	RefID         int64          `json:"ref_id,omitempty" jsonschema:"the ref_id of the matching look-ahead change"`
+	RefID         int64          `json:"ref_id,omitempty" jsonschema:"the ref_id of the matching look-ahead change; a bill's has the same bill_id or entry_id instead"`
 }
 
 func toPayItemOut(it accounts.PayItem) payItemOut {
 	out := payItemOut{Kind: it.Kind, On: it.On.Format(dateOnly), Name: it.Name, Amount: money.FormatDollars(it.Amount),
 		AmountUnknown: it.AmountUnknown, Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected, RefKind: it.RefKind,
-		RefID: it.RefID, BillID: it.BillID, ScheduledOn: dateOf(it.ScheduledOn), AccountID: it.AccountID, Match: toMatchOut(it.Match)}
+		BillID: it.BillID, ScheduledOn: dateOf(it.ScheduledOn), AccountID: it.AccountID, Match: toMatchOut(it.Match)}
+	if !ofBill(it.RefKind) {
+		out.RefID = it.RefID
+	}
 	if it.Due != nil {
 		out.AccountID = it.Due.AccountID
 	}
@@ -159,7 +162,9 @@ type changeOut struct {
 	Kind      string   `json:"kind" jsonschema:"pay, spending, expected, due, bill (a whole bill), or share (a share of a split one)"`
 	Label     string   `json:"label"`
 	AccountID int64    `json:"account_id" jsonschema:"the account line it moves; 0 when the panel has no checking or savings account"`
-	RefID     int64    `json:"ref_id,omitempty" jsonschema:"the pay source, expected transaction, account due, or the split bill's payment in its group's month, which get_month takes as entry_id"`
+	RefID     int64    `json:"ref_id,omitempty" jsonschema:"the pay source, expected transaction, or account due"`
+	GroupID   int64    `json:"group_id,omitempty" jsonschema:"bill and share: the group that splits it, with entry_id"`
+	EntryID   int64    `json:"entry_id,omitempty" jsonschema:"bill and share: the payment in the group's month, which get_month takes"`
 	BillID    int64    `json:"bill_id,omitempty" jsonschema:"the bill it is a due date of; missing for a transaction split alone, for a Split bill of a group you are not in, and for a bill you cannot see"`
 	Dates     []string `json:"dates" jsonschema:"each date it falls on, YYYY-MM-DD"`
 	Amount    string   `json:"amount" jsonschema:"total dollars with the bank's sign: negative is money out"`
@@ -182,6 +187,9 @@ func toPointOut(p budget.Point) pointOut {
 		Expected: p.Expected, Predicted: p.Predicted}
 }
 
+// ofBill reports whether the RefID of look-ahead changes of a kind is a split entry.
+func ofBill(kind string) bool { return kind == budget.ItemBill || kind == budget.ItemShare }
+
 // changesOf adds up items per thing, in the order each first appears.
 func changesOf(items []budget.Item) []changeOut {
 	type key struct {
@@ -197,8 +205,13 @@ func changesOf(items []budget.Item) []changeOut {
 		if !ok {
 			i = len(out)
 			at[k] = i
-			out = append(out, changeOut{Kind: it.Kind, Label: it.Label, AccountID: it.AccountID, RefID: it.RefID,
-				BillID: it.BillID, Dates: []string{}})
+			c := changeOut{Kind: it.Kind, Label: it.Label, AccountID: it.AccountID, BillID: it.BillID, Dates: []string{}}
+			if ofBill(it.Kind) {
+				c.GroupID, c.EntryID = it.GroupID, it.RefID
+			} else {
+				c.RefID = it.RefID
+			}
+			out = append(out, c)
 			sums = append(sums, 0)
 		}
 		c := &out[i]
@@ -450,7 +463,7 @@ func (e env) budgetHistory(ctx context.Context, in getFinanceDayIn) (getFinanceD
 		})
 	}
 	out := getFinanceDayOut{Panels: []panelOut{}}
-	if out.History, err = accountEntries(hs); err != nil {
+	if out.History, err = accountEntries(hs, ""); err != nil {
 		return getFinanceDayOut{}, err
 	}
 	if len(hs) == limit {
@@ -517,7 +530,7 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 		InputSchema: saveBudgetSchema,
 		Description: "Changes what the finance day's look-ahead plans with. A field left out never changes or " +
 			"clears anything. action set changes a panel (members: its member IDs from get_finance_day): " +
-			"spending_amount, the the Spending Budget: dollars planned for spending each period from the current one on, and " +
+			"spending_amount, the Spending Budget: dollars planned for spending each period from the current one on, and " +
 			"default_account_id, the checking or savings account bills come from (0 for none). " +
 			"action add_pay adds pay to a checking or savings account (account_id): name, amount (dollars each " +
 			"time), schedule (weekly, biweekly, semimonthly or monthly), day1 for monthly, day1 and day2 for " +

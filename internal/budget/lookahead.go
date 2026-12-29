@@ -26,6 +26,9 @@ type Item struct {
 	// BillID is the bill an item is a due date of, 0 for none. A bill with RefID
 	// 0 is named here. LookAhead does not read it.
 	BillID int64
+	// GroupID is the group whose split entry RefID is, 0 without one. LookAhead does
+	// not read it.
+	GroupID int64
 }
 
 // The kinds of Item.

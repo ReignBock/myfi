@@ -512,7 +512,7 @@ type monthSummaryOut struct {
 type billLinkOut struct {
 	TransactionID *int64 `json:"transaction_id,omitempty"`
 	PostedOn      string `json:"posted_on" jsonschema:"YYYY-MM-DD"`
-	Amount        string `json:"amount" jsonschema:"dollars the transaction spent, positive"`
+	Amount        string `json:"amount" jsonschema:"what the transaction spent, positive, in the currency of what it pays"`
 	Description   string `json:"description"`
 	AccountName   string `json:"account_name"`
 	Automatic     bool   `json:"automatic" jsonschema:"true when auto-confirm made the link"`
@@ -522,6 +522,7 @@ type billLinkOut struct {
 // transaction split alone.
 type entryOut struct {
 	EntryID       int64         `json:"entry_id" jsonschema:"the payment's ID in the group's month; not a bill's ID"`
+	GroupID       int64         `json:"group_id"`
 	BillID        *int64        `json:"bill_id,omitempty" jsonschema:"the bill it is a due date of; missing for a transaction split alone and for a bill you cannot see"`
 	ScheduledOn   string        `json:"scheduled_on,omitempty" jsonschema:"with bill_id: the due date's date on the bill's schedule, YYYY-MM-DD, which link_transaction takes"`
 	TransactionID *int64        `json:"transaction_id,omitempty" jsonschema:"the transaction split alone, when you can see its account"`
@@ -539,14 +540,25 @@ type entryOut struct {
 	Portions      []portionOut  `json:"portions"`
 	Overdue       bool          `json:"overdue"`
 	Links         []billLinkOut `json:"links,omitzero" jsonschema:"the transactions that pay it"`
+	Settled       bool          `json:"settled,omitempty" jsonschema:"with entry_id: true when its month is settled"`
+	Can           []string      `json:"can,omitzero" jsonschema:"with entry_id: what save_split_entry may do now: change (bill_type_id and portions), payer (payer_id), text (name and comment), amount (date, actual and clear_actual), remove. Empty for a due date of a running split, which changes with save_bill change_due"`
 }
 
 func toEntryOut(b splits.Entry, t accounts.EntryTarget, n names) entryOut {
-	return entryOut{EntryID: b.ID, BillID: t.BillID, ScheduledOn: dateOf(t.ScheduledOn), TransactionID: t.TransactionID, AccountID: t.AccountID,
+	return entryOut{EntryID: b.ID, GroupID: b.GroupID, BillID: t.BillID, ScheduledOn: dateOf(t.ScheduledOn), TransactionID: t.TransactionID, AccountID: t.AccountID,
 		Name: b.Payee, BillTypeID: b.BillTypeID, BillTypeName: b.BillTypeName,
 		PayerID: int64(b.Payer), PayerName: n[b.Payer], Date: b.Date.Format(dateOnly), Month: b.Month.String(),
 		Expected: dollarsOf(b.Expected), Actual: dollarsOf(b.Actual),
 		Comment: b.Comment, Portions: portionsOut(b.Portions, n), Overdue: b.Overdue}
+}
+
+// toEntryViewOut is one payment read by itself, with its transactions and what the
+// person may change.
+func toEntryViewOut(v accounts.EntryView) *entryOut {
+	out := toEntryOut(v.Entry, v.Opens, namesOf(v.People))
+	out.Links, out.Settled = toBillLinkOuts(v.Links), v.Settled
+	out.Can = allowed([]string{"change", "payer", "text", "amount", "remove"}, v.Can.Change, v.Can.Payer, v.Can.Text, v.Can.Amount, v.Can.Remove)
+	return &out
 }
 
 type balanceOut struct {
@@ -578,20 +590,32 @@ type monthOut struct {
 }
 
 type getMonthIn struct {
-	GroupID int64  `json:"group_id"`
+	GroupID int64  `json:"group_id,omitempty" jsonschema:"the group, from get_group; needed without to_link"`
 	Month   string `json:"month,omitempty" jsonschema:"the month to show, YYYY-MM"`
 	EntryID *int64 `json:"entry_id,omitempty" jsonschema:"one payment of a month to show, with its linked transactions"`
+	ToLink  bool   `json:"to_link,omitempty" jsonschema:"true alone: list the unpaid payments, of all your groups, that link_transaction action entry takes"`
+}
+
+// toLinkOut is an unpaid payment that a transaction links to by itself.
+type toLinkOut struct {
+	GroupID   int64  `json:"group_id"`
+	GroupName string `json:"group_name"`
+	EntryID   int64  `json:"entry_id"`
+	Name      string `json:"name" jsonschema:"its name in the group"`
+	Date      string `json:"date" jsonschema:"when it is due, YYYY-MM-DD"`
+	Expected  string `json:"expected,omitempty" jsonschema:"dollars expected, positive"`
 }
 
 type getMonthOut struct {
 	Months    []monthSummaryOut `json:"months,omitzero" jsonschema:"the group's months with bills or settled, when neither month nor entry_id is given"`
 	MonthView *monthOut         `json:"month_view,omitempty"`
 	Entry     *entryOut         `json:"entry,omitempty"`
+	ToLink    []toLinkOut       `json:"to_link,omitzero" jsonschema:"with to_link: due dates of splits that ended, on bills you cannot see, by date"`
 }
 
 var getMonthTool = Tool{
 	Name:     "get_month",
-	Ops:      []string{"listMonths", "getMonth", "getSplitEntry"},
+	Ops:      []string{"listMonths", "getMonth", "getSplitEntry", "listEntriesToLink"},
 	Register: registerGetMonth,
 }
 
@@ -601,7 +625,8 @@ func registerGetMonth(s *sdk.Server, e env, t Tool) {
 		Description: "Bill splitting months of one group. With only group_id, lists the months that have bills or " +
 			"are settled. With month (YYYY-MM), shows that month: its bills, what each person paid and owes, " +
 			"the transfers that settle it, and whether it can be settled. With entry_id, from a month's bills, shows one of them with " +
-			"its linked transactions. Give month or entry_id, not both. " +
+			"its linked transactions. Give month or entry_id, not both. With to_link true alone, lists the unpaid payments of splits that " +
+			"ended that a transaction of yours can pay by link_transaction action entry. " +
 			"Amounts are dollar strings such as \"123.45\"; percent strings such as \"50.00\" are shares of a bill.",
 	}, e.getMonth)
 }
@@ -609,6 +634,21 @@ func registerGetMonth(s *sdk.Server, e env, t Tool) {
 func (e env) getMonth(ctx context.Context, in getMonthIn) (getMonthOut, error) {
 	me := e.p.PersonID
 	switch {
+	case in.ToLink && (in.GroupID != 0 || in.Month != "" || in.EntryID != nil):
+		return getMonthOut{}, toolMessage("Give to_link alone.")
+	case in.ToLink:
+		list, err := e.d.Accounts.EntriesToLink(ctx, me)
+		if err != nil {
+			return getMonthOut{}, err
+		}
+		out := getMonthOut{ToLink: make([]toLinkOut, 0, len(list))}
+		for _, x := range list {
+			out.ToLink = append(out.ToLink, toLinkOut{GroupID: x.GroupID, GroupName: x.GroupName, EntryID: x.EntryID, Name: x.Name,
+				Date: x.On.Format(dateOnly), Expected: dollarsOf(x.Expected)})
+		}
+		return out, nil
+	case in.GroupID == 0:
+		return getMonthOut{}, toolMessage("group_id: Choose the group.")
 	case in.Month != "" && in.EntryID != nil:
 		return getMonthOut{}, toolMessage("Give month or entry_id, not both.")
 	case in.EntryID != nil:
@@ -616,14 +656,7 @@ func (e env) getMonth(ctx context.Context, in getMonthIn) (getMonthOut, error) {
 		if err != nil {
 			return getMonthOut{}, err
 		}
-		out := toEntryOut(v.Entry, v.Opens, namesOf(v.People))
-		out.Links = make([]billLinkOut, 0, len(v.Links))
-		for _, l := range v.Links {
-			out.Links = append(out.Links, billLinkOut{TransactionID: l.TransactionID, PostedOn: l.PostedOn.Format(dateOnly),
-				Amount: money.FormatDollars(-l.Amount), Description: l.Description, AccountName: l.AccountName,
-				Automatic: l.Automatic})
-		}
-		return getMonthOut{Entry: &out}, nil
+		return getMonthOut{Entry: toEntryViewOut(v)}, nil
 	case in.Month != "":
 		// A month that is not YYYY-MM goes on as the zero month, which the
 		// service refuses after its membership check, as the API does.
@@ -830,10 +863,10 @@ func registerGetAccount(s *sdk.Server, e env, t Tool) {
 		Title: "Account",
 		Description: "Shows one account by its ID (from overview): its balance, its details (due day, rate, payments), " +
 			"promotions inside a card, amounts due, predicted balances, linked payments, who it is shared with, " +
-			"and your auto-confirm switch. Amounts are dollar strings such as \"334.30\"; rates are percent " +
+			"and your auto-confirm switch. Amounts are text such as \"334.30\", in the account's currency; rates are percent " +
 			"strings such as \"6.00\". Balances keep the bank's sign: negative is owed. Due and payment amounts " +
 			"are positive. A value marked predicted is myFi's estimate, not a bank figure. " +
-			"Give bill_id (from get_month) instead of account_id to see only your auto-confirm switch " +
+			"Give bill_id (from list_bills) instead of account_id to see only your auto-confirm switch " +
 			"for that split bill, which must repeat. Give exactly one of the two.",
 	}, e.getAccount)
 }
@@ -951,7 +984,8 @@ type transactionOut struct {
 	ScheduledOn string       `json:"scheduled_on,omitempty" jsonschema:"with bill_due and bill_id: its date on the bill's schedule, YYYY-MM-DD; posted_on is the day it is due"`
 	AccountID   int64        `json:"account_id"`
 	PostedOn    string       `json:"posted_on" jsonschema:"YYYY-MM-DD"`
-	Amount      string       `json:"amount" jsonschema:"in the currency of its account, which overview gives, with the bank's sign: negative is money out, positive is money in"`
+	Amount      string       `json:"amount" jsonschema:"in currency, with the bank's sign: negative is money out, positive is money in"`
+	Currency    string       `json:"currency,omitempty" jsonschema:"the currency of its account"`
 	Description string       `json:"description"`
 	Source      string       `json:"source" jsonschema:"synced (from the bank), manual (added manually), or expected"`
 	Pending     bool         `json:"pending"`
@@ -989,7 +1023,7 @@ func registerListTransactions(s *sdk.Server, e env, t Tool) {
 		Title: "Transactions",
 		Description: "Lists an account's transactions, newest first, 100 at a time, with what each is linked to. " +
 			"The unpaid due dates of bills that are paid from the account are among them, with id 0 and bill_due true. " +
-			"Pass next_cursor back as cursor for the next page. Amounts are dollar strings with the bank's sign: " +
+			"Pass next_cursor back as cursor for the next page. Amounts are text such as \"-45.99\", in the currency beside them, with the bank's sign: " +
 			"negative is money out, positive is money in. Set include_comments to add comments.",
 	}, e.listTransactions)
 }
@@ -1024,12 +1058,16 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 	if err != nil {
 		return listTransactionsOut{}, err
 	}
+	acct, err := e.d.Accounts.GetAccount(ctx, me, in.AccountID)
+	if err != nil {
+		return listTransactionsOut{}, err
+	}
 	out := listTransactionsOut{Transactions: make([]transactionOut, 0, len(page))}
 	if c := api.EncodeCursor(next); c != nil {
 		out.NextCursor = *c
 	}
 	for _, t := range page {
-		x := toTransactionOut(t)
+		x := toTransactionOut(t, acct.Currency)
 		if in.IncludeComments && !t.BillDue {
 			cs, err := e.d.Accounts.Comments(ctx, me, t.ID)
 			if err != nil {
@@ -1046,8 +1084,9 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 	return out, nil
 }
 
-func toTransactionOut(t accounts.Transaction) transactionOut {
-	x := transactionOut{ID: t.ID, AccountID: t.AccountID, PostedOn: t.PostedOn.Format(dateOnly),
+// toTransactionOut shows a transaction of an account in currency.
+func toTransactionOut(t accounts.Transaction, currency string) transactionOut {
+	x := transactionOut{ID: t.ID, AccountID: t.AccountID, Currency: currency, PostedOn: t.PostedOn.Format(dateOnly),
 		Amount: money.FormatDollars(t.Amount), Description: t.Description, Source: t.Source, Pending: t.Pending,
 		BillDue: t.BillDue, BillID: t.BillID, ScheduledOn: dateOf(t.ScheduledOn),
 		Links: make([]linkOut, 0, len(t.Links))}
@@ -1097,7 +1136,7 @@ type suggestionOut struct {
 	Currency      string `json:"currency" jsonschema:"the currency of every amount here, that of the transaction's account"`
 	Description   string `json:"description"`
 	TargetKind    string `json:"target_kind" jsonschema:"bill, payment, transfer, or expected"`
-	TargetID      int64  `json:"target_id" jsonschema:"the bill's due date, the account paid, the money in of a transfer, the expected transaction, or the pay source"`
+	TargetID      int64  `json:"target_id,omitempty" jsonschema:"missing for a bill, which bill_id or entry_id names: the account paid, the money in of a transfer, the expected transaction, or the pay source"`
 	BillID        *int64 `json:"bill_id,omitempty" jsonschema:"the bill whose due date is suggested; missing when you cannot see that bill"`
 	ScheduledOn   string `json:"scheduled_on,omitempty" jsonschema:"with bill_id: the due date's date on the bill's schedule, YYYY-MM-DD"`
 	EntryID       *int64 `json:"entry_id,omitempty" jsonschema:"the due date's payment in its group's month, which get_month takes; missing until it has one"`
@@ -1146,6 +1185,9 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 			Amount: money.FormatDollars(g.Amount), Currency: g.Currency, Description: g.Description, TargetKind: g.TargetKind,
 			TargetID: g.TargetID, TargetName: g.TargetName, BillID: g.BillID, ScheduledOn: dateOf(g.ScheduledOn), EntryID: g.EntryID, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
 			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Paid: dollarsOf(g.Paid), Score: g.Score}
+		if g.TargetKind == accounts.TargetBill {
+			s.TargetID = 0 // a due date, which no tool takes by ID
+		}
 		if g.GroupName != nil {
 			s.GroupName = *g.GroupName
 		}
@@ -1162,9 +1204,11 @@ type historyEntryOut struct {
 	ActorID   *int64         `json:"actor_id,omitempty" jsonschema:"the person who made the change; missing when myFi made it"`
 	ActorName string         `json:"actor_name,omitempty"`
 	ViaAI     bool           `json:"via_ai" jsonschema:"true when an AI app made the change"`
-	EntryID   *int64         `json:"entry_id,omitempty" jsonschema:"the payment of a group's month that changed"`
+	GroupID   *int64         `json:"group_id,omitempty" jsonschema:"the group whose history it is in"`
+	EntryID   *int64         `json:"entry_id,omitempty" jsonschema:"with group_id: the payment of a group's month that changed, which get_month takes"`
 	BillID    *int64         `json:"bill_id,omitempty" jsonschema:"the bill it is about, when you can see that bill"`
 	Month     string         `json:"month,omitempty" jsonschema:"YYYY-MM"`
+	Currency  string         `json:"currency,omitempty" jsonschema:"the currency of the amounts in before and after, unless a record has its own; US dollars when missing"`
 	Before    map[string]any `json:"before,omitempty" jsonschema:"the record before the change"`
 	After     map[string]any `json:"after,omitempty" jsonschema:"the record after the change"`
 }
@@ -1201,8 +1245,8 @@ func registerGetHistory(s *sdk.Server, e env, t Tool) {
 			"every change you can see with everything, or your own profile changes (finance days) with none of them. " +
 			"Give only one of them. " +
 			"Each entry says who made the change, whether an AI app made it, and the record before and after. " +
-			"In records, amounts are dollar strings in fields ending in Dollars, and rates and shares are percent " +
-			"strings in fields ending in Percent.",
+			"In records, amounts are text such as \"138.40\", in the entry's currency, and rates and shares are percent " +
+			"strings in fields ending in Percent. A bill's own changes are in get_bill with history.",
 	}, e.getHistory)
 }
 
@@ -1232,7 +1276,7 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 		out.People = peopleOut(page.People)
 		out.Entries = make([]historyEntryOut, 0, len(page.Entries))
 		for i, h := range page.Entries {
-			x := historyEntryOut{ID: h.ID, At: h.At, Action: h.Kind, ViaAI: h.ViaAI, EntryID: h.EntryID, BillID: page.Opens[i].BillID}
+			x := historyEntryOut{ID: h.ID, At: h.At, Action: h.Kind, ViaAI: h.ViaAI, GroupID: in.GroupID, EntryID: h.EntryID, BillID: page.Opens[i].BillID}
 			if h.Actor != nil {
 				id := int64(h.Actor.ID)
 				x.ActorID, x.ActorName = &id, h.Actor.Name
@@ -1256,7 +1300,11 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 		// The service gives account history oldest first; every path here is
 		// newest first.
 		slices.Reverse(hs)
-		if out.Entries, err = accountEntries(hs); err != nil {
+		acct, err := e.d.Accounts.GetAccount(ctx, me, *in.AccountID)
+		if err != nil {
+			return getHistoryOut{}, err
+		}
+		if out.Entries, err = accountEntries(hs, acct.Currency); err != nil {
 			return getHistoryOut{}, err
 		}
 		return out, nil
@@ -1268,7 +1316,7 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 		if err != nil {
 			return getHistoryOut{}, err
 		}
-		if out.Entries, err = accountEntries(hs); err != nil {
+		if out.Entries, err = accountEntries(hs, ""); err != nil {
 			return getHistoryOut{}, err
 		}
 		if len(hs) > 0 {
@@ -1300,19 +1348,19 @@ func (e env) allHistory(ctx context.Context, cursor string, limit int) (getHisto
 	for i, x := range page.Entries {
 		hs[i] = x.HistoryEntry
 	}
-	out := getHistoryOut{People: []personOut{}, NextCursor: api.EncodeFeedCursor(page.Next)}
-	if out.Entries, err = accountEntries(hs); err != nil {
+	out := getHistoryOut{NextCursor: api.EncodeFeedCursor(page.Next)}
+	if out.Entries, err = accountEntries(hs, ""); err != nil {
 		return getHistoryOut{}, err
 	}
 	for i, x := range page.Entries {
 		o := &out.Entries[i]
-		o.EntryID, o.BillID = x.EntryID, x.Opens.BillID
+		o.EntryID, o.BillID, o.Currency = x.EntryID, x.Opens.BillID, x.Currency
 		if x.Month != nil {
 			o.Month = x.Month.String()
 		}
 		switch x.Source {
 		case accounts.FeedGroup:
-			o.Where = x.GroupName
+			o.Where, o.GroupID = x.GroupName, &x.GroupID
 		case accounts.FeedAccount:
 			o.Where = x.AccountName
 		case accounts.FeedBudget:
@@ -1327,16 +1375,24 @@ func (e env) allHistory(ctx context.Context, cursor string, limit int) (getHisto
 			o.Where = "Profile"
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(page.People)) {
-		out.People = append(out.People, personOut{ID: int64(id), Name: page.People[id]})
-	}
+	out.People = namedPeople(page.People)
 	return out, nil
 }
 
-func accountEntries(hs []accounts.HistoryEntry) ([]historyEntryOut, error) {
+// namedPeople lists people by their IDs.
+func namedPeople(people map[money.PersonID]string) []personOut {
+	out := make([]personOut, 0, len(people))
+	for _, id := range slices.Sorted(maps.Keys(people)) {
+		out = append(out, personOut{ID: int64(id), Name: people[id]})
+	}
+	return out
+}
+
+// accountEntries shows entries whose amounts are in currency, "" for US dollars.
+func accountEntries(hs []accounts.HistoryEntry, currency string) ([]historyEntryOut, error) {
 	out := make([]historyEntryOut, 0, len(hs))
 	for _, h := range hs {
-		x := historyEntryOut{ID: h.ID, At: h.At, Action: h.Action, ViaAI: h.ViaAI}
+		x := historyEntryOut{ID: h.ID, At: h.At, Action: h.Action, ViaAI: h.ViaAI, Currency: currency}
 		if h.ActorID != nil {
 			id := int64(*h.ActorID)
 			x.ActorID, x.ActorName = &id, h.ActorName
@@ -1366,9 +1422,10 @@ func records(before, after json.RawMessage) (map[string]any, map[string]any, err
 
 // record reads a stored history record. Null or empty is nil. Amounts are
 // stored in cents under keys ending in Cents (or "cents"), and rates and
-// shares in basis points under keys ending in Bp (or "bp"). Those become
-// dollar strings under ...Dollars and percent strings under ...Percent, so a
-// model never reads cents as dollars. Numbers are read exactly.
+// shares in basis points under keys ending in Bp (or "bp"). Those become amounts
+// such as "138.40" under the key without Cents (or "amount") and percent strings
+// under ...Percent, so a model never reads cents as an amount. Numbers are read
+// exactly.
 func record(raw json.RawMessage) (map[string]any, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
@@ -1425,9 +1482,9 @@ func convertRecord(v any) any {
 func recordKey(k string) (string, func(int64) (string, bool)) {
 	switch {
 	case k == "cents":
-		return "dollars", dollarString
+		return "amount", dollarString
 	case strings.HasSuffix(k, "Cents"):
-		return strings.TrimSuffix(k, "Cents") + "Dollars", dollarString
+		return strings.TrimSuffix(k, "Cents"), dollarString
 	case k == "bp":
 		return "percent", percentString
 	case strings.HasSuffix(k, "Bp"):

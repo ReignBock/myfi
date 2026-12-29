@@ -54,6 +54,14 @@ func (pl placedBill) ref() int64 {
 	return pl.ID
 }
 
+// group is the group of the split entry that ref names, 0 without one.
+func (pl placedBill) group() int64 {
+	if pl.ref() == 0 {
+		return 0
+	}
+	return pl.GroupID
+}
+
 // billID is the bill the due date is of as items name it: 0 for a transaction
 // split alone, and for a bill that the viewer cannot open.
 func (pl placedBill) billID() int64 {

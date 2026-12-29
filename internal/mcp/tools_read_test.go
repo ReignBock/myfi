@@ -45,7 +45,7 @@ func callTool(t *testing.T, cs *sdk.ClientSession, name string, args map[string]
 func decode(t *testing.T, res *sdk.CallToolResult, v any) {
 	t.Helper()
 	if res.IsError {
-		t.Fatalf("tool error: %v", res.Content)
+		t.Fatalf("tool error: %v", toolText(t, res))
 	}
 	b, err := json.Marshal(res.StructuredContent)
 	if err != nil {
@@ -684,7 +684,7 @@ func TestGetHistoryTool(t *testing.T) {
 	for _, e := range group.Entries {
 		if e.After != nil && e.After["payee"] == "Power Co" && e.Action == "bill.paid" {
 			found = true
-			if e.After["actualDollars"] != "123.45" {
+			if e.After["actual"] != "123.45" {
 				t.Errorf("bill record = %+v", e)
 			}
 			if _, ok := e.After["actualCents"]; ok {
@@ -718,11 +718,11 @@ func TestGetHistoryTool(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("account actions = %v", acct.actions())
 	}
-	if a := acct.Entries[i].After; a["ratePercent"] != "6.00" || a["paymentDollars"] != "334.30" {
+	if a := acct.Entries[i].After; a["ratePercent"] != "6.00" || a["payment"] != "334.30" {
 		t.Errorf("details record = %v", a)
 	}
 	j := slices.Index(acct.actions(), "account.created")
-	if j < 0 || acct.Entries[j].After["startingBalanceDollars"] != "-8412.00" {
+	if j < 0 || acct.Entries[j].After["startingBalance"] != "-8412.00" {
 		t.Errorf("account.created = %+v", acct.Entries)
 	}
 

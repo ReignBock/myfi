@@ -99,7 +99,7 @@ func (e env) incomeHistory(ctx context.Context, in getIncomeIn) (getIncomeOut, e
 		return getIncomeOut{}, err
 	}
 	out := getIncomeOut{}
-	if out.History, err = accountEntries(hs); err != nil {
+	if out.History, err = accountEntries(hs, ""); err != nil {
 		return getIncomeOut{}, err
 	}
 	if len(hs) == limit {

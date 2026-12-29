@@ -735,11 +735,11 @@ func TestWriteToolHints(t *testing.T) {
 	}
 	addOnly := []string{"create_group", "create_account", "add_comment", "sync_now"}
 	writes := []string{"create_group", "update_group", "save_bill_type",
-		"set_month_settled", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
+		"set_month_settled", "save_bill", "save_split", "save_split_entry", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
 		"confirm_balance", "add_comment", "link_transaction", "answer_suggestion", "set_auto_confirm",
 		"set_finance_days", "sync_now", "save_budget", "save_savings"}
-	if len(registry) != 29 {
-		t.Errorf("%d tools in the registry, want 29", len(registry))
+	if len(registry) != 34 {
+		t.Errorf("%d tools in the registry, want 34", len(registry))
 	}
 	if len(res.Tools) != len(readTools)+len(writes) {
 		t.Errorf("%d tools listed, want %d", len(res.Tools), len(readTools)+len(writes))
@@ -768,7 +768,12 @@ func TestWriteToolHints(t *testing.T) {
 		"update_group":      {"action": {"rename", "add_member", "remove_member"}},
 		"save_bill_type":    {"action": {"create", "update", "archive"}},
 		"set_month_settled": {"action": {"settle", "reopen"}},
-		"create_account":    {"kind": {"checking", "savings", "card", "loan", "promotion"}},
+		"save_bill": {"action": {"add", "change", "change_due", "remove_due", "stop", "delete", "move_to_account"},
+			"repeat": {"never", "monthly", "yearly"}},
+		"save_split": {"action": {"split_bill", "end_bill_split", "set_paid_from", "split_transaction",
+			"unsplit_transaction"}},
+		"save_split_entry": {"action": {"change", "remove"}},
+		"create_account":   {"kind": {"checking", "savings", "card", "loan", "promotion"}},
 		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
 		"share_account": {"rights": {"view", "edit", "none"}},
@@ -777,7 +782,7 @@ func TestWriteToolHints(t *testing.T) {
 			"repeat": {"none", "monthly", "yearly"}},
 		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay"},
 			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}, "closed_day": {"before", "after", "keep"}},
-		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "match"}, "amount": {"change", "keep"}},
+		"link_transaction":  {"action": {"bill", "entry", "payment", "transfer", "unlink", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
 		"save_savings": {"action": {"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
 			"clear_interest_mark", "dismiss_rate_warning", "dismiss_shortfall_warning"}},
