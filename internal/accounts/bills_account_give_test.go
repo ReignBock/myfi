@@ -268,6 +268,61 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.check(f.svc.Unlink(f.ctx, f.casey, extra))
 		f.wantEntries(bill, append(paid, "2026-12-15 185000/- Jordan")...)
 	})
+	// removeHers removes the account that Casey pays from.
+	removeHers := func(f *linkFixture) {
+		f.t.Helper()
+		f.check(f.svc.RemoveAccount(f.ctx, f.casey, f.scalar(`select id from accounts where owner_id = $1`, f.casey)))
+	}
+	t.Run("a payment that moves after its account is removed", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		october := f.pay(loan, "2026-10-14", mortgagePayment)
+		f.must(casey("2026-11-14", mortgagePayment))
+		paid := []string{"2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Casey", "2026-12-15 185000/- Jordan"}
+		f.wantEntries(bill, paid...)
+		removeHers(f)
+		f.wantEntries(bill, paid...)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, october))
+		f.wantEntries(bill, "2026-10-15 185000/185000 Casey", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+		f.wantNet(2026, 10, -92500, 92500)
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, october, loan, nil))
+		f.wantEntries(bill, paid...)
+	})
+	t.Run("a part payment from a removed account", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		f.must(casey("2026-10-13", 100000))
+		removeHers(f)
+		tx := f.tx(f.everyday, "2026-10-14", -85000, "HOME LENDER")
+		if r := conflictReason(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil)); r != splits.ReasonOneOwner {
+			t.Fatalf("reason = %q", r)
+		}
+		f.wantEntries(bill, "2026-10-15 185000/- Casey", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+	})
+	t.Run("a payment whose payer nobody knows", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		october := f.pay(loan, "2026-10-14", mortgagePayment)
+		f.must(casey("2026-11-14", 100000))
+		removeHers(f)
+		f.exec(`update payment_links set payer_id = null where transaction_id is null`)
+		// It stays where it is, and nobody adds to it.
+		f.check(f.svc.Unlink(f.ctx, f.jordan, october))
+		f.wantPays(loan, "2026-11-14 for 2026-11-15")
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, october, loan, nil))
+		tx := f.tx(f.everyday, "2026-11-16", -85000, "HOME LENDER")
+		if r := conflictReason(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil)); r != splits.ReasonOneOwner {
+			t.Fatalf("reason = %q", r)
+		}
+		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/- Casey", "2026-12-15 185000/- Jordan")
+	})
+	t.Run("a payment that nobody knows the payer of, when the split starts", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan := f.homeLoan()
+		f.pay(loan, "2026-12-10", mortgagePayment)
+		f.exec(`update payment_links set payer_id = null, transaction_id = null`)
+		bill := f.billOf(loan)
+		f.split(f.jordan, bill, f.halves("2026-12-15"))
+		f.wantPays(loan, "2026-12-10 for none")
+		f.wantEntries(bill, "2026-12-15 185000/- Jordan")
+	})
 	t.Run("an unlinked month gets its payer back", func(t *testing.T) {
 		f, loan, bill, casey := setup(t)
 		october, err := casey("2026-10-14", mortgagePayment)

@@ -261,7 +261,7 @@ type splitDue struct {
 	covered  bool        // by the running split: see of
 	paid     money.Cents // the total of its payments
 	links    int
-	payer    int64 // whose account paid it, 0 for nobody's
+	payer    int64 // who paid it, 0 for nobody, or unknownPayer
 	entry    int64
 	group    int64 // that has the entry
 	settled  bool
@@ -473,12 +473,11 @@ func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, er
 			d.closed_at is not null, d.name, coalesce(e.id, 0), coalesce(e.group_id, 0),
 			exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month),
 			(select count(*) from payment_links l where l.bill_due_id = d.id and l.counted_cents > 0),
-			(select coalesce(min(a.owner_id), 0) from payment_links l join transactions t on t.id = l.transaction_id
-				join accounts a on a.id = t.account_id where l.bill_due_id = d.id and l.counted_cents > 0),
+			(select coalesce(min(coalesce(l.payer_id, $2)), 0) from payment_links l where l.bill_due_id = d.id and l.counted_cents > 0),
 			(select coalesce(sum(l.counted_cents), 0)::bigint from payment_links l where l.bill_due_id = d.id),
 			d.highest_cents, d.highest_on, d.unraised_cents, d.lower_on, d.higher_on, d.owed_cents, d.deleted_at is not null
 		from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
-		where d.bill_id = $1 and not d.unshared order by d.scheduled_on`, billID)
+		where d.bill_id = $1 and not d.unshared order by d.scheduled_on`, billID, unknownPayer)
 	if err != nil {
 		return nil, fmt.Errorf("list the shared due dates of bill %d: %w", billID, err)
 	}

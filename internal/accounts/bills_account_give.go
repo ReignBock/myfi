@@ -20,11 +20,15 @@ import (
 // the stored due date it names, 0 for none, and had those it has named so far, the
 // latest first.
 type accountPayment struct {
-	payer   int64 // the owner of the account it is from, 0 when that is gone
-	inGroup bool  // the payer is in the group, or nobody
+	payer   int64 // the owner of the account it is from, or unknownPayer
+	inGroup bool  // the payer is known and in the group
 	had     []hadDue
 	paymentLink
 }
+
+// unknownPayer is the payer of a payment when nobody knows who made it: its account was
+// removed before myFi kept that. It is nobody else's payment.
+const unknownPayer int64 = -1
 
 // How a payment got a due date.
 const (
@@ -56,17 +60,17 @@ func (l accountPayment) named() hadDue {
 // nobody knows what arrived, pays no due date and is left out. A payment's had are the
 // due dates of this account's bill only: what it paid of another bill stays there.
 func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]accountPayment, error) {
-	rows, err := q.Query(ctx, `select l.id, coalesce(a.owner_id, 0),
-			a.id is null or exists (select 1 from group_members m where m.group_id = $2 and m.person_id = a.owner_id),
+	rows, err := q.Query(ctx, `select l.id, coalesce(l.payer_id, $3),
+			exists (select 1 from group_members m where m.group_id = $2 and m.person_id = l.payer_id),
 			l.snap_posted_on, l.counted_cents, coalesce(l.bill_due_id, 0),
 			coalesce(h.dues, '{}'), coalesce(h.seqs, '{}'), coalesce(h.how, '{}')
-		from payment_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
+		from payment_links l left join transactions t on t.id = l.transaction_id
 		left join lateral (select array_agg(p.bill_due_id order by p.seq desc) as dues, array_agg(p.seq order by p.seq desc) as seqs,
 				array_agg(p.how order by p.seq desc) as how
 			from payment_dues p join bill_dues d on d.id = p.bill_due_id join bills b on b.id = d.bill_id
 			where p.transaction_id = l.transaction_id and b.account_id = l.target_account_id) h on true
 		where l.target_account_id = $1 and l.counted_cents > 0 and (t.id is null or t.source <> 'expected')
-		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group)
+		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group, unknownPayer)
 	if err != nil {
 		return nil, fmt.Errorf("list the payments of account %d: %w", accountID, err)
 	}
@@ -157,11 +161,15 @@ type takenOff struct {
 	amount  money.Cents
 }
 
-// The payments linked to account $1 as rows of (tx, id, day, cents, due). The payment
-// $2 is left out, or it is added with $3 to $5 when $6 is set.
-const linkedRows = `(select l.transaction_id as tx, l.id, l.snap_posted_on as day, l.counted_cents as cents, l.bill_due_id as due
+// The payments linked to account $1 as rows of (tx, id, day, cents, due). tx is linkKey.
+// The payment $2 is left out, or it is added with $3 to $5 when $6 is set.
+const linkedRows = `(select ` + linkKey + ` as tx, l.id, l.snap_posted_on as day, l.counted_cents as cents, l.bill_due_id as due
 		from payment_links l where l.target_account_id = $1 and l.transaction_id is distinct from $2
 	union all select $2::bigint, 0, $3::date, $4::bigint, nullif($5::bigint, 0) where $6::boolean)`
+
+// linkKey is the SQL that names the payment l: its transaction, or once that is gone the
+// link itself, which nobody can unlink and link again any more.
+const linkKey = `coalesce(l.transaction_id, -l.id)`
 
 // linkedArgs are the arguments of linkedRows.
 func linkedArgs(b bills.Bill, p takenOff, was bool) []any {
@@ -211,7 +219,7 @@ func leaveAs(ctx context.Context, tx pgx.Tx, b bills.Bill) error {
 }
 
 // The hash that names the payments in linkedRows.
-const linkedHash = `(select md5(coalesce(string_agg(concat_ws(' ', l.tx, l.day, l.cents), ', ' order by l.tx), '')) from ` + linkedRows + ` l where l.tx is not null)`
+const linkedHash = `(select md5(coalesce(string_agg(concat_ws(' ', l.tx, l.day, l.cents), ', ' order by l.tx), '')) from ` + linkedRows + ` l)`
 
 // giveWithout gives the payments of a locked account out again after p was unlinked. It
 // remembers how everything was before, for giveAsBefore.
@@ -222,7 +230,7 @@ func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if _, err := tx.Exec(ctx, `insert into payment_states (account_id, payments, links, dues, state)
 		select $1, `+linkedHash+`,
 			(select coalesce(jsonb_agg(jsonb_build_object('transaction_id', l.tx, 'bill_due_id', l.due, 'how', coalesce(p.how, 'linked'))), '[]')
-				from `+linkedRows+` l left join payment_dues p on p.transaction_id = l.tx and p.bill_due_id = l.due where l.tx is not null),
+				from `+linkedRows+` l left join payment_dues p on p.transaction_id = l.tx and p.bill_due_id = l.due),
 			(select coalesce(jsonb_agg(to_jsonb(d)), '[]') from bill_dues d where d.bill_id = $7), ''
 		on conflict (account_id, payments) do update set links = excluded.links, dues = excluded.dues`,
 		append(linkedArgs(b, p, true), b.ID)...); err != nil {
@@ -264,19 +272,23 @@ func (s *Service) giveAsBefore(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	moved, err := collectIDs(ctx, tx, `update payment_links l set bill_due_id = was.bill_due_id
 		from payment_states s cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint)
-		where s.account_id = $1 and s.payments = $2 and l.target_account_id = s.account_id and l.transaction_id = was.transaction_id
+		where s.account_id = $1 and s.payments = $2 and l.target_account_id = s.account_id and `+linkKey+` = was.transaction_id
 			and l.bill_due_id is distinct from was.bill_due_id
-		returning l.transaction_id`, *b.AccountID, key)
+		returning `+linkKey, *b.AccountID, key)
 	if err != nil {
 		return false, fmt.Errorf("bring the payments of bill %d back: %w", b.ID, err)
 	}
-	paid, err := collectIDs(ctx, tx, `insert into payment_dues (transaction_id, bill_due_id, how)
+	keys := slices.Collect(maps.Keys(moved))
+	paid, err := collectIDs(ctx, tx, `select l.bill_due_id from payment_links l where l.target_account_id = $1 and `+linkKey+` = any($2) and l.bill_due_id is not null`,
+		*b.AccountID, keys)
+	if err != nil {
+		return false, fmt.Errorf("read what the payments of bill %d pay: %w", b.ID, err)
+	}
+	if _, err := tx.Exec(ctx, `insert into payment_dues (transaction_id, bill_due_id, how)
 		select was.transaction_id, was.bill_due_id, was.how from payment_states s
 		cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint, how text)
-		where s.account_id = $1 and s.payments = $2 and was.transaction_id = any($3) and was.bill_due_id is not null
-		on conflict (transaction_id, bill_due_id) do update set seq = default, how = excluded.how returning bill_due_id`,
-		*b.AccountID, key, slices.Collect(maps.Keys(moved)))
-	if err != nil {
+		where s.account_id = $1 and s.payments = $2 and was.transaction_id = any($3) and was.transaction_id > 0 and was.bill_due_id is not null
+		on conflict (transaction_id, bill_due_id) do update set seq = default, how = excluded.how`, *b.AccountID, key, keys); err != nil {
 		return false, fmt.Errorf("remember the due dates of the payments of bill %d: %w", b.ID, err)
 	}
 	if _, err := tx.Exec(ctx, `update payment_dues p set how = was.how from payment_states s
@@ -558,7 +570,7 @@ func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed
 		}
 	}
 	p.put(start, pays, out)
-	if d := p.dues[i]; d.payer != 0 && l.payer != 0 && d.payer != l.payer || !d.open() {
+	if d := p.dues[i]; d.payer != 0 && d.payer != l.payer || !d.open() {
 		return nil
 	}
 	out[l.id] = i
@@ -577,7 +589,7 @@ func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed
 // release takes the payments off the due dates that wait for them and returns those
 // to give out again. A payment stays where it is when it names a due date that is
 // settled, marked Paid another way or not in the running split, when it counts for
-// an amount due nobody shares, or when its payer has left the group.
+// an amount due nobody shares, or when its payer has left the group or is unknown.
 func (p accountPlan) release(pays []accountPayment, added int64) []accountPayment {
 	for i := range p.dues {
 		if d := &p.dues[i]; d.takes() {
@@ -660,7 +672,7 @@ func (p accountPlan) give(pays []accountPayment, strict bool) (placed, error) {
 // person takes none. The finance days can change after a payment was linked, so it
 // also counts for the due dates it has named so far.
 func (p accountPlan) target(l accountPayment, strict bool) (i int, refused bool) {
-	other := func(d splitDue) bool { return d.payer != 0 && l.payer != 0 && d.payer != l.payer }
+	other := func(d splitDue) bool { return d.payer != 0 && d.payer != l.payer }
 	counts := func(d splitDue) bool {
 		return !l.on.Before(d.start) || d.ID != 0 && (l.dueID == d.ID || slices.ContainsFunc(l.had, func(h hadDue) bool { return h.due == d.ID }))
 	}

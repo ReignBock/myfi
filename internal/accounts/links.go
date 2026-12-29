@@ -558,9 +558,9 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 	}
 	var linkID int64
 	if err := tx.QueryRow(ctx, `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents,
-			snap_description, snap_account_name, counted_cents, snap_currency, counted_currency)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount),
-		t.Description, src.name, int64(counted), src.currency, target.currency).Scan(&linkID); err != nil {
+			snap_description, snap_account_name, counted_cents, snap_currency, counted_currency, payer_id)
+		select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, owner_id from accounts where id = $12 returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount),
+		t.Description, src.name, int64(counted), src.currency, target.currency, acct).Scan(&linkID); err != nil {
 		return fmt.Errorf("link payment: %w", err)
 	}
 	if err := clearSuggestions(ctx, tx, txID); err != nil {

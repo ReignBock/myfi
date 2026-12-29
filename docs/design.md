@@ -128,7 +128,7 @@ Success means the family uses it. When a family member wants a change, the owner
 - SimpleFIN sends no due dates, rates, minimum payments, or login page. People enter those.
 - **Linked payments** to a manual account show in its Transactions. There is no separate list of payments.
 - **Loan types:** mortgage, auto, student, personal, other (open). Escrow is offered on a mortgage only.
-- **Removing an account** deletes it, its transactions and its history, and cannot be undone. Transactions linked to a split bill or to a payment on another account stay there as a record. A later sync does not bring the account back.
+- **Removing an account** deletes it, its transactions and its history, and cannot be undone. Transactions linked to a split bill or to a payment on another account stay there as a record. Such a payment of a loan or promotion still counts as made by the person who paid it. A later sync does not bring the account back.
 
 ## 6. Sharing and privacy
 

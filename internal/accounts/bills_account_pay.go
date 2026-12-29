@@ -205,7 +205,7 @@ func (p accountPlan) next(on time.Time) int {
 
 // startPayments gives the payments made before the split sp started to the due
 // dates it covers. One stays with older due dates when these take as much of it
-// as the shared one would: they already count it.
+// as the shared one would: they already count it. So does one whose payer nobody knows.
 func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) error {
 	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
 		pays, err := accountPayments(ctx, tx, *b.AccountID, sp.GroupID)
@@ -217,7 +217,7 @@ func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.Pers
 		out := map[int64]int{}
 		for _, l := range pays {
 			takes, total := p.privateTakes(left, l.paymentLink)
-			if i := p.next(l.on); i >= 0 && min(l.amount, *p.dues[i].Expected-p.dues[i].paid) > total {
+			if i := p.next(l.on); i >= 0 && l.payer != unknownPayer && min(l.amount, *p.dues[i].Expected-p.dues[i].paid) > total {
 				p.take(i, l)
 				out[l.id] = i
 				continue

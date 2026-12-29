@@ -147,8 +147,7 @@ func (s *Service) LockOpenEntry(ctx context.Context, tx pgx.Tx, groupID, entryID
 
 // LinkedToDue returns what the transactions linked to a due date give its entry
 // in the group: the owner of their accounts as its payer, and their total as its
-// amount. Both are nil without a link, and the owner is once the accounts are
-// removed. The payments of a loan or promotion give no total: the due date has
+// amount. Both are nil without a link, and the owner is when nobody knows it. The payments of a loan or promotion give no total: the due date has
 // its amount already. Payments from two people's accounts, or from someone outside the
 // group, are a ConflictError.
 func LinkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.PersonID, *money.Cents, error) {
@@ -164,14 +163,17 @@ func LinkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.P
 }
 
 // payingOwner returns the owner of the accounts whose transactions pay a due
-// date, or nil without a link or once those accounts are removed. Accounts of two
-// people are a ConflictError. A payment that counts for 0 pays nothing.
+// date, or nil without a link. A payment of a loan or promotion keeps its payer when
+// the account is removed. A bill that a person entered does not know it any more, and it
+// is nil then. Accounts of two people are a ConflictError, and so is a payment whose
+// payer nobody knows beside another. A payment that counts for 0 pays nothing.
 func payingOwner(ctx context.Context, q querier, dueID int64) (*money.PersonID, error) {
 	var owners int
 	var owner *int64
-	if err := q.QueryRow(ctx, `select count(distinct a.owner_id), min(a.owner_id)
-		from `+linkRows+` l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
-		where l.bill_due_id = $1 and not exists (select 1 from payment_links p where p.transaction_id = l.transaction_id and p.counted_cents = 0)`,
+	if err := q.QueryRow(ctx, `select count(distinct coalesce(p.payer, 0)), min(p.payer) from (
+			select a.owner_id as payer from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+			where l.bill_due_id = $1
+			union all select payer_id from payment_links where bill_due_id = $1 and counted_cents > 0) p`,
 		dueID).Scan(&owners, &owner); err != nil {
 		return nil, fmt.Errorf("read who pays due date %d: %w", dueID, err)
 	}
