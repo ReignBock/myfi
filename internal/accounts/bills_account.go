@@ -1254,7 +1254,7 @@ func leaveOut(ctx context.Context, tx pgx.Tx, b bills.Bill, from months.Month, m
 // owed on the account from now on, stays as it is.
 func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, billID int64, moved []months.Month) error {
 	old := map[months.Month]bool{}
-	if err := collect(ctx, tx, `select d.due_on from bill_dues d where d.bill_id = $1 and d.deleted_at is null`, billID, func(r pgx.Rows) error {
+	if err := collect(ctx, tx, `select d.scheduled_on from bill_dues d where d.bill_id = $1 and d.deleted_at is null`, billID, func(r pgx.Rows) error {
 		var day time.Time
 		err := r.Scan(&day)
 		old[months.Of(day)] = true
@@ -1322,6 +1322,8 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err != nil {
 		return time.Time{}, nil, nil, err
 	}
+	// A person can have moved one past another. The month of each is the scheduled one.
+	slices.SortFunc(dues, func(a, b bills.Due) int { return a.ScheduledOn.Compare(b.ScheduledOn) })
 	linked, err := splits.DueLinks(ctx, tx, b.ID)
 	if err != nil {
 		return time.Time{}, nil, nil, err
@@ -1340,16 +1342,16 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	i := slices.IndexFunc(dues, waits)
 	for _, d := range dues {
 		if waits(d) {
-			moved = append(moved, months.Of(d.On))
+			moved = append(moved, months.Of(d.ScheduledOn))
 		}
 	}
 	for _, d := range dues {
-		if m := months.Of(d.On); !slices.Contains(moved, m) {
+		if m := months.Of(d.ScheduledOn); !slices.Contains(moved, m) {
 			others = append(others, m)
 		}
 	}
 	if i >= 0 {
-		on = dues[i].On
+		on = dues[i].ScheduledOn
 	} else if n := len(dues); n > 0 && private(dues[n-1]) {
 		// The split goes on after it.
 		next, ok, err := bills.FirstFrom(ctx, tx, b, s.today(), dues[n-1].ScheduledOn.AddDate(0, 0, 1))
@@ -1376,7 +1378,18 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	if i >= 0 && dues[i].ScheduledOn.Before(stop) {
 		stop = dues[i].ScheduledOn
 	}
-	if b, err = bills.Stop(ctx, tx, b, stop, stop, kept); err != nil {
+	from := stop
+	for _, d := range dues {
+		if waits(d) && d.On.Before(from) {
+			from = d.On
+		}
+	}
+	for _, d := range dues {
+		if !waits(d) && d.On.Before(stop) {
+			kept = append(kept, d.ID)
+		}
+	}
+	if b, err = bills.Stop(ctx, tx, b, stop, from, kept); err != nil {
 		return time.Time{}, nil, nil, err
 	}
 	after, err := s.billState(ctx, tx, b, nil)

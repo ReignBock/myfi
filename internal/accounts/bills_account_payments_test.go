@@ -545,6 +545,60 @@ func TestMoveBillStartsWithTheOldestUnpaid(t *testing.T) {
 	want("185000", "185000")
 }
 
+// TestMoveBillWithAMovedDate: a due date that someone moved into another month is still
+// that of its own month, so the group does not owe a paid month again.
+func TestMoveBillWithAMovedDate(t *testing.T) {
+	const overdue = "2026-10-15 0/185000 overdue"
+	for _, c := range []struct {
+		name, to string
+		paid     []string // the months paid on the typed bill
+		entries  []string
+		dues     []string
+	}{
+		{"October into the paid November", "2026-11-02", []string{"2026-09", "2026-11"},
+			[]string{"2026-10-15 185000/- Jordan", "2026-12-15 185000/- Jordan"},
+			[]string{"2026-09-15 0/185000 handled", overdue, "2026-11-15 0/185000 handled", "2026-12-15 0/185000"}},
+		{"October into the paid September", "2026-09-30", []string{"2026-09", "2026-11"},
+			[]string{"2026-10-15 185000/- Jordan", "2026-12-15 185000/- Jordan"},
+			[]string{"2026-09-15 0/185000 handled", overdue, "2026-11-15 0/185000 handled", "2026-12-15 0/185000"}},
+		{"October past the unpaid November", "2026-12-02", []string{"2026-09"},
+			[]string{"2026-10-15 185000/- Jordan", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan"},
+			[]string{"2026-09-15 0/185000 handled", overdue, "2026-11-15 0/185000 overdue", "2026-12-15 0/185000"}},
+		{"October into the unpaid November", "2026-11-02", []string{"2026-09"},
+			[]string{"2026-10-15 185000/- Jordan", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan"},
+			[]string{"2026-09-15 0/185000 handled", overdue, "2026-11-15 0/185000 overdue", "2026-12-15 0/185000"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			bill, loan := f.typedMortgage(c.paid...)
+			f.must(f.changeDue(f.jordan, bill, "2026-10-18", accounts.DueInput{On: ptr(day(c.to))}))
+			v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
+			f.check(err)
+			f.generate()
+			f.wantEntries(v.ID, c.entries...)
+			f.wantDue(f.jordan, loan, c.dues...)
+			left := []string{}
+			for _, m := range c.paid {
+				left = append(left, m+"-18 180000/180000 Jordan")
+			}
+			f.wantEntries(bill, left...)
+			if n := f.count(fmt.Sprintf(`bill_dues where bill_id = %d`, bill)); n != int64(len(c.paid)) {
+				t.Fatalf("%d due dates stay on the typed bill, want %d", n, len(c.paid))
+			}
+		})
+	}
+	t.Run("a paid October moved into November", func(t *testing.T) {
+		f := newLinkFixture(t)
+		bill, loan := f.typedMortgage("2026-09", "2026-10")
+		f.exec(`update bill_dues set due_on = '2026-11-02' where bill_id = $1 and scheduled_on = '2026-10-18'`, bill)
+		v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan)
+		f.check(err)
+		f.generate()
+		f.wantEntries(v.ID, "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+		f.wantDue(f.jordan, loan, "2026-09-15 0/185000 handled", "2026-10-15 0/185000 handled", "2026-11-15 0/185000 overdue", "2026-12-15 0/185000")
+	})
+}
+
 // TestMoveBillPaidAhead: a month paid ahead on the entered bill is not owed on the loan
 // when it comes.
 func TestMoveBillPaidAhead(t *testing.T) {
