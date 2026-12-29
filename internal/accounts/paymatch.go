@@ -398,8 +398,8 @@ func checkAutomaticPay(ctx context.Context, tx pgx.Tx, t Transaction, source int
 		return time.Time{}, errNotAutomatic
 	}
 	d := claims[0]
-	var undone bool
-	if _, err := readUndone(ctx, tx, t.AccountID, t.ID, &undone); err != nil {
+	undone, err := readUndone(ctx, tx, t.AccountID, t.ID)
+	if err != nil {
 		return time.Time{}, err
 	}
 	var no bool

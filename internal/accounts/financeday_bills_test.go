@@ -607,8 +607,7 @@ func (f *linkFixture) billMoney(bill int64, whole money.Cents, members ...money.
 }
 
 // TestUnlinkedBillCountsOnce: a payment moves a due date from the look-ahead to
-// Bills. An unlink moves a private one back, with the transaction as spending. A split
-// one keeps its amount and stays paid.
+// Bills. An unlink moves it back, split or not, with the transaction as spending.
 func TestUnlinkedBillCountsOnce(t *testing.T) {
 	for name, c := range map[string]struct {
 		share         bool
@@ -636,13 +635,8 @@ func TestUnlinkedBillCountsOnce(t *testing.T) {
 				t.Fatalf("paid = %+v, want %+v", got, paid)
 			}
 			f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
-			undone := open
-			if c.share {
-				undone = paid
-				undone.Spending = 13840
-			}
-			if got := f.billMoney(b.ID, 13840, f.jordan, f.riley); got != undone {
-				t.Fatalf("after the unlink = %+v, want %+v", got, undone)
+			if got := f.billMoney(b.ID, 13840, f.jordan, f.riley); got != open {
+				t.Fatalf("after the unlink = %+v, want %+v", got, open)
 			}
 		})
 	}

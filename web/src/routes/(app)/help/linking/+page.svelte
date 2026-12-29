@@ -85,6 +85,11 @@
 		Suggestions, and myFi does not link it automatically again.
 	</p>
 	<p>
+		A bill whose last transaction you unlink is not paid any more, also a split one. Its amount
+		goes, and nobody owes a share of it. When the link had changed the payer, the earlier one is
+		back.
+	</p>
+	<p>
 		Unlinking a transaction that was split on its own deletes that split. myFi asks first when the
 		split has a comment or its own percentages.
 	</p>

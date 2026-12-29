@@ -11,7 +11,6 @@ import (
 
 const (
 	paidEntry   = "This is already paid. Clear the actual amount first."
-	unlinkClear = "A linked transaction pays this bill. Unlink it and clear the actual amount, then delete the bill."
 	unlinkFirst = "A linked transaction pays this bill. Unlink it, then delete the bill."
 	clearFirst  = "This bill has an actual amount. Clear it, then delete the bill."
 	openFirst   = "This bill is marked Paid another way. Undo that, then delete the bill."
@@ -95,7 +94,9 @@ func TestClearAndLinkAnEndedEntry(t *testing.T) {
 		t.Errorf("the row names %+v", l)
 	}
 	f.check(f.svc.Unlink(f.ctx, f.casey, tx))
-	f.must(f.changeEntry(f.casey, id, accounts.EntryUpdate{ClearActual: true}))
+	if v := f.readEntry(f.casey, id); v.Actual != nil || v.Payer != f.jordan {
+		t.Errorf("unlinked: entry = %+v", v.Entry)
+	}
 }
 
 // TestEntriesOnlyTheirBillTakes: an entry that a running split has, in a settled
@@ -181,13 +182,9 @@ func TestDeletePaidOneTimeBill(t *testing.T) {
 		}, (*linkFixture).clear, clearFirst},
 		"split, linked": {true, func(f *linkFixture, bill int64) {
 			f.linkDue(f.jordan, f.tx(f.everyday, on, -9000, "PLUMBER"), bill, on)
-		}, func(f *linkFixture, who money.PersonID, bill int64) {
+		}, func(f *linkFixture, _ money.PersonID, bill int64) {
 			f.check(f.svc.Unlink(f.ctx, f.jordan, f.linkedTo(bill)[0]))
-			if err := f.svc.DeleteBill(f.ctx, who, bill); conflictReason(err) != clearFirst {
-				f.t.Fatalf("after Unlink = %v", err)
-			}
-			f.clear(who, bill)
-		}, unlinkClear},
+		}, unlinkFirst},
 		"split, Paid another way": {true, func(f *linkFixture, bill int64) {
 			f.must(f.changeDue(f.jordan, bill, on, accounts.DueInput{Closed: ptr(true)}))
 		}, func(f *linkFixture, who money.PersonID, bill int64) {

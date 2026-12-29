@@ -40,7 +40,6 @@ const (
 	reasonDateTaken   = "This bill has another due date on that day. Choose another day."
 	reasonHasPayment  = "This bill has a payment, so it cannot be deleted. Stop it instead."
 	reasonUnlinkFirst = "A linked transaction pays this bill. Unlink it, then delete the bill."
-	reasonUnlinkClear = "A linked transaction pays this bill. Unlink it and clear the actual amount, then delete the bill."
 	reasonClearFirst  = "This bill has an actual amount. Clear it, then delete the bill."
 	reasonOpenFirst   = "This bill is marked Paid another way. Undo that, then delete the bill."
 	reasonAmountOnDue = "This bill's due date is in another currency than the bill. Change it on the due date instead."
@@ -954,8 +953,6 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 	paid := linked || typed || closed
 	if sole && !others && !private && !stuck && (!made || free) {
 		switch {
-		case linked && made:
-			return reasonUnlinkClear, nil
 		case linked:
 			return reasonUnlinkFirst, nil
 		case closed:

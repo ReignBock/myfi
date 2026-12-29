@@ -189,7 +189,7 @@ func (s *Service) ChangeEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 	if v.equal(valuesOf(cur)) && slices.Equal(v.portions, cur.Portions) {
 		return cur, nil
 	}
-	return s.updateEntry(ctx, tx, &actor, cur, v, false)
+	return s.updateEntry(ctx, tx, &actor, cur, v)
 }
 
 // DeleteEntry deletes the entry of a transaction split alone in tx, and its link,

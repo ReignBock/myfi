@@ -613,8 +613,8 @@ func (s *Service) insertEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 }
 
 // updateEntry gives an entry the values v, raises its revision and records the
-// change. always records it even when no value changed.
-func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, cur Entry, v entryValues, always bool) (Entry, error) {
+// change, if a value changed.
+func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, cur Entry, v entryValues) (Entry, error) {
 	if _, err := tx.Exec(ctx, `
 		update split_entries set bill_type_id = $2, payee = $3, payer_id = $4, bill_date = $5, month = $6,
 			expected_cents = $7, actual_cents = $8, comment = $9, revision = revision + 1, updated_at = now()
@@ -639,7 +639,7 @@ func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if err != nil {
 		return b, err
 	}
-	if same && !always {
+	if same {
 		return b, nil
 	}
 	return b, s.record(ctx, tx, Event{GroupID: cur.GroupID, Actor: actor, Kind: KindBillUpdated,
@@ -707,7 +707,7 @@ func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 			return err
 		}
 	}
-	_, err = s.updateEntry(ctx, tx, actor, cur, v, false)
+	_, err = s.updateEntry(ctx, tx, actor, cur, v)
 	return err
 }
 
@@ -723,7 +723,7 @@ func rememberPayer(ctx context.Context, tx pgx.Tx, id int64, payer *money.Person
 
 // payerBack returns who the payer of an entry was before its due date had payments, once
 // it has none any more, and forgets it. On a bill that a person entered, the amount must
-// be gone too: one that stays after an unlink is what that payer paid. It is nil when
+// be gone too: one that a person typed is what that payer paid. It is nil when
 // there is nobody to give back, or when they have left the group since.
 func payerBack(ctx context.Context, tx pgx.Tx, id int64) (*money.PersonID, error) {
 	var before int64

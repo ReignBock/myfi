@@ -2473,7 +2473,8 @@ paths:
         split of the transaction alone is deleted. A transaction with no link
         answers 409. The transaction returns to the suggestions and is not
         linked automatically again, whether myFi or a person made the link.
-        A bill's due date that no group splits is unpaid again. This also
+        A bill's due date with no other transaction is unpaid again, and a
+        split one has its payer from before the link. This also
         undoes a match to an expected transaction, which comes back as it
         was. Only a match whose `undoable` is true can be undone, else 409.
       tags:

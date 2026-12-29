@@ -229,6 +229,98 @@ func TestLinkSplitDue(t *testing.T) {
 	}
 }
 
+// TestUnlinkOpensASplitBill: once a person unlinks the last transaction of a due date
+// that a group splits, it is as it was before the link: overdue, with its payer, and
+// nobody owes a share.
+func TestUnlinkOpensASplitBill(t *testing.T) {
+	setup := func(t *testing.T, automatic bool) (f *linkFixture, bill, groceries int64) {
+		f = newLinkFixture(t)
+		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
+		f.share(joint, f.jordan, accounts.RightsEdit)
+		bill = f.addBill(f.jordan, f.shared(utilities("2026-11-10"))).ID
+		f.wantEntries(bill, "2026-11-10 13840/- Jordan")
+		if automatic {
+			f.trust(f.casey, accounts.AutoBill, bill)
+			groceries = f.tx(joint, "2026-11-10", -13000, "GREEN BASKET MARKET")
+			f.suggestRun(f.casey)
+			if n := f.count(`bill_links where transaction_id = $1 and automatic`, groceries); n != 1 {
+				t.Fatalf("%d automatic links", n)
+			}
+			return f, bill, groceries
+		}
+		groceries = f.tx(joint, "2026-11-10", -13000, "GREEN BASKET MARKET")
+		f.linkDue(f.jordan, groceries, bill, "2026-11-10")
+		return f, bill, groceries
+	}
+	for name, automatic := range map[string]bool{"a person's link": false, "an automatic link": true} {
+		t.Run(name, func(t *testing.T) {
+			f, bill, groceries := setup(t, automatic)
+			f.wantEntries(bill, "2026-11-10 13840/13000 Casey")
+			f.wantNet(2026, 11, -7800, 7800)
+			if n := len(f.billAlerts(f.jordan)); n != 0 {
+				t.Fatalf("paid, with %d alerts", n)
+			}
+			f.check(f.svc.Unlink(f.ctx, f.jordan, groceries))
+			f.wantEntries(bill, "2026-11-10 13840/- Jordan")
+			f.wantNet(2026, 11, 0, 0)
+			if n := len(f.billAlerts(f.jordan)); n != 1 {
+				t.Fatalf("open again, with %d alerts", n)
+			}
+			if v, _ := f.readBill(f.jordan, bill); v.LeftThisMonth != 13840 || v.OverdueCount != 1 {
+				t.Fatalf("left this month = %d, %d overdue", v.LeftThisMonth, v.OverdueCount)
+			}
+			h, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 50)
+			f.check(err)
+			if e := h.Entries[0]; e.Actor == nil || e.Actor.ID != f.jordan || e.Kind != splits.KindBillUpdated ||
+				rec(t, e.Before, "actualCents") != 13000.0 || rec(t, e.After, "actualCents") != nil || rec(t, e.After, "payerId") != float64(f.jordan) {
+				t.Fatalf("history = %s > %s by %v", e.Before, e.After, e.Actor)
+			}
+			// The right one pays it.
+			f.linkDue(f.jordan, f.tx(f.everyday, "2026-11-12", -13840, "CITY UTILITIES"), bill, "2026-11-10")
+			f.wantEntries(bill, "2026-11-10 13840/13840 Jordan")
+		})
+	}
+	t.Run("one of two", func(t *testing.T) {
+		f, bill, groceries := setup(t, false)
+		joint := f.scalar(`select account_id from transactions where id = $1`, groceries)
+		f.linkDue(f.jordan, f.tx(joint, "2026-11-11", -840, "CITY UTILITIES"), bill, "2026-11-10")
+		f.check(f.svc.Unlink(f.ctx, f.jordan, groceries))
+		f.wantEntries(bill, "2026-11-10 13840/840 Casey")
+	})
+	t.Run("a settled month", func(t *testing.T) {
+		f, bill, groceries := setup(t, false)
+		f.settle("2026-11-01")
+		if reason, _ := isConflict(f.svc.Unlink(f.ctx, f.jordan, groceries)); reason != settledMonth {
+			t.Fatalf("unlink = %q", reason)
+		}
+		f.wantEntries(bill, "2026-11-10 13840/13000 Casey")
+	})
+	t.Run("without an expected amount", func(t *testing.T) {
+		for name, open := range map[string]func(f *linkFixture, tx int64) error{
+			"unlinked": func(f *linkFixture, tx int64) error { return f.svc.Unlink(f.ctx, f.jordan, tx) },
+			"corrected": func(f *linkFixture, tx int64) error {
+				f.exec(`update transactions set amount_cents = 100 where id = $1`, tx)
+				return f.svc.FollowAmounts(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, f.everyday))
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newLinkFixture(t)
+				bill := f.addBill(f.jordan, f.shared(plumber("2026-11-10"))).ID
+				tx := f.tx(f.everyday, "2026-11-10", -18000, "PLUMBER")
+				f.linkDue(f.jordan, tx, bill, "2026-11-10")
+				for _, sql := range []string{`update bills set expected_cents = null`, `update bill_dues set expected_cents = null`, `update split_entries set expected_cents = null`} {
+					f.exec(sql)
+				}
+				f.check(open(f, tx))
+				f.wantEntries(bill, "2026-11-10 18000/- Jordan")
+				if v, _ := f.readBill(f.jordan, bill); v.Expected == nil || *v.Expected != -18000 && *v.Expected != 18000 {
+					t.Fatalf("the bill expects %v", v.Expected)
+				}
+			})
+		}
+	})
+}
+
 // TestLinkBeforeTheMonth: a payment 5 days before a month starts finds the due
 // date on its first day.
 func TestLinkBeforeTheMonth(t *testing.T) {
@@ -1065,20 +1157,19 @@ func TestCorrectedPaymentGivesThePayerBack(t *testing.T) {
 	t.Run("a payer someone typed", func(t *testing.T) {
 		f, bill, tx, correct := setup(t, phone("2026-11-14"))
 		f.check(f.svc.Unlink(f.ctx, f.casey, tx))
-		f.wantEntries(bill, "2026-11-14 4000/4000 Casey")
-		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Comment: ptr("Cash")}))
-		f.wantEntries(bill, "2026-11-14 4000/4000 Casey")
-		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Split: splits.EntryChange{Payer: &f.jordan}}))
+		f.wantEntries(bill, unpaid)
 		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}}))
 		f.linkDue(f.casey, tx, bill, "2026-11-14")
 		correct(tx, 100)
 		f.wantEntries(bill, "2026-11-14 4000/- Casey")
 	})
-	t.Run("unlinked, then not paid", func(t *testing.T) {
+	t.Run("unlinked, then paid with cash", func(t *testing.T) {
 		f, bill, tx, _ := setup(t, phone("2026-11-14"))
 		f.check(f.svc.Unlink(f.ctx, f.casey, tx))
-		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{ClearActual: ptr(true)}))
 		f.wantEntries(bill, unpaid)
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Actual: cents(4200)}))
+		f.must(f.changeDue(f.jordan, bill, "2026-11-14", accounts.DueInput{Comment: ptr("Cash")}))
+		f.wantEntries(bill, "2026-11-14 4000/4200 Jordan")
 	})
 	t.Run("paid before the split", func(t *testing.T) {
 		f := newLinkFixture(t)

@@ -64,10 +64,11 @@ func TestRemovedEntryKeepsItsCurrency(t *testing.T) {
 				t.Errorf("the removal is in %v", got)
 			}
 			// Not paid after all: it is due in the bill's currency.
-			for _, id := range f.linkedTo(bill) {
-				f.check(f.svc.Unlink(f.ctx, f.jordan, id))
+			if ids := f.linkedTo(bill); len(ids) > 0 {
+				f.check(f.svc.Unlink(f.ctx, f.jordan, ids[0]))
+			} else {
+				f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{ClearActual: ptr(true)}))
 			}
-			f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{ClearActual: ptr(true)}))
 			if d, _ := f.dueSeen(f.jordan, bill, "2026-10-10"); d.Currency != "EUR" {
 				t.Errorf("with nothing paid it is in %s", d.Currency)
 			}

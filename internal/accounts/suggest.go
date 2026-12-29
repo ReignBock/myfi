@@ -306,8 +306,7 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 		if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, t.AccountID).Scan(&owner); err != nil {
 			return fmt.Errorf("read account: %w", err)
 		}
-		undoneEntries, err := readUndone(ctx, tx, t.AccountID, txID, &undone)
-		if err != nil {
+		if undone, err = readUndone(ctx, tx, t.AccountID, txID); err != nil {
 			return err
 		}
 		editors, err := editorsOf(ctx, tx, t.AccountID)
@@ -315,7 +314,7 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return err
 		}
 		for _, p := range editors {
-			cands, err := s.candidates(ctx, tx, p, money.PersonID(owner), t, undoneEntries, cache)
+			cands, err := s.candidates(ctx, tx, p, money.PersonID(owner), t, cache)
 			if err != nil {
 				return err
 			}
@@ -374,37 +373,16 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	return nil
 }
 
-// readUndone reads the links removed from the transaction, whoever made or
-// removed them. Any one sets *undone: the transaction never links automatically
-// again. It returns the split entries among them, which stay candidates though they
-// keep the actual amount their link gave them.
-func readUndone(ctx context.Context, q querier, acct, txID int64, undone *bool) ([]int64, error) {
-	rows, err := q.Query(ctx, `select before->>'kind', before->>'billId' from account_history
-		where account_id = $1 and action = $2 and before->>'transactionId' = $3`,
-		acct, ActionUnlink, strconv.FormatInt(txID, 10))
+// readUndone reports whether a link of the transaction was removed, whoever made or
+// removed it. The transaction never links automatically again.
+func readUndone(ctx context.Context, q querier, acct, txID int64) (undone bool, err error) {
+	err = q.QueryRow(ctx, `select exists (select 1 from account_history
+		where account_id = $1 and action = $2 and before->>'transactionId' = $3)`,
+		acct, ActionUnlink, strconv.FormatInt(txID, 10)).Scan(&undone)
 	if err != nil {
-		return nil, fmt.Errorf("read undone links: %w", err)
+		return false, fmt.Errorf("read undone links: %w", err)
 	}
-	type undoneRow struct{ kind, bill *string }
-	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (undoneRow, error) {
-		var u undoneRow
-		err := r.Scan(&u.kind, &u.bill)
-		return u, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read undone links: %w", err)
-	}
-	*undone = len(got) > 0
-	var bills []int64
-	for _, u := range got {
-		if u.kind == nil || *u.kind != linkBill || u.bill == nil {
-			continue
-		}
-		if id, err := strconv.ParseInt(*u.bill, 10, 64); err == nil {
-			bills = append(bills, id)
-		}
-	}
-	return bills, nil
+	return undone, nil
 }
 
 func txnOf(t Transaction) match.Txn {
@@ -464,7 +442,7 @@ func canEdit(ctx context.Context, q querier, actor money.PersonID, acct int64) (
 // candidates returns the person's candidates for t at or above the
 // threshold, best first, the other side of a manually added transaction before the
 // rest. owner is the owner of t's account.
-func (s *Service) candidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, undoneEntries []int64, cache *suggestCache) ([]candidate, error) {
+func (s *Service) candidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, cache *suggestCache) ([]candidate, error) {
 	txn := txnOf(t)
 	// kept scores candidates and keeps those at or above the threshold.
 	kept := func(cs []candidate) []candidate {
@@ -479,7 +457,7 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 	}
 	var out []candidate
 	if t.Amount < 0 {
-		dues, err := dueCandidates(ctx, q, p, owner, t, undoneEntries, cache)
+		dues, err := dueCandidates(ctx, q, p, owner, t, cache)
 		if err != nil {
 			return nil, err
 		}

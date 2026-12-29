@@ -308,9 +308,8 @@ func TestUnlinkRestoresManualEntry(t *testing.T) {
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
 	f.check(f.linkEntry(f.jordan, tx, b.ID))
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
-	got := f.getBill(b.ID)
-	if actual(got) != 12000 {
-		t.Fatalf("actual after unlink = %d, want it kept at 12000", actual(got))
+	if got := f.getBill(b.ID); got.Actual != nil || *got.Expected != 10000 || !got.Overdue {
+		t.Fatalf("after the unlink = %+v, want it open again", got)
 	}
 	if l := f.links(f.jordan, b.ID); len(l) != 0 {
 		t.Fatalf("links = %+v", l)

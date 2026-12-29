@@ -913,23 +913,25 @@ func TestSuggestionDescribesTransferAndExpected(t *testing.T) {
 	}
 }
 
+// TestSuggestionBillTotalIsActualFirst: a suggestion made before a person typed the
+// amount paid shows that total and its share. After an unlink it shows the expected one.
 func TestSuggestionBillTotalIsActualFirst(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
-	f.trust(f.jordan, accounts.AutoBill, r)
-	tx := f.tx(f.everyday, "2026-11-01", -140000, "MORTGAGE PMT")
+	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
 	f.suggestRun(f.jordan)
+	want := func(when string, total, share money.Cents) {
+		t.Helper()
+		if s := f.only(f.jordan, tx); centsOf(s.TargetAmount) != total || centsOf(s.Share) != share {
+			t.Fatalf("%s: total %d, share %d, want %d and %d", when, centsOf(s.TargetAmount), centsOf(s.Share), total, share)
+		}
+	}
+	want("open", 150000, 90000)
+	f.must(f.changeDue(f.jordan, r, "2026-11-01", accounts.DueInput{Actual: cents(140000)}))
+	want("typed", 140000, 84000)
+	f.linkDue(f.jordan, tx, r, "2026-11-01")
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
-	// The undone automatic link kept the bill's actual amount, which the
-	// bill page shows; the suggestion shows the same total and share.
-	bill := f.getBill(f.billFor(r, "2026-11-01"))
-	if bill.Actual == nil || *bill.Actual != 140000 {
-		t.Fatalf("bill actual = %v, want 140000", bill.Actual)
-	}
-	s := f.only(f.jordan, tx)
-	if centsOf(s.TargetAmount) != 140000 || centsOf(s.Share) != 84000 {
-		t.Fatalf("total %d, share %d, want 140000 and 84000", centsOf(s.TargetAmount), centsOf(s.Share))
-	}
+	want("unlinked", 150000, 90000)
 }
 
 func TestSuggestionBillWithoutShare(t *testing.T) {

@@ -205,30 +205,23 @@ func checkLinkedTotal(total money.Cents) error {
 }
 
 // SetLinkedActual brings an entry in line with its links after one was added
-// or removed, in tx. The caller has called LockEntryForLink. With links, the
-// actual amount is the total of the links' amounts, turned positive. With
-// none, the actual amount stays as it was and can be typed again. payer,
+// or removed, in tx, while it has any. The caller has called LockEntryForLink. The
+// actual amount is the total of the links' amounts, turned positive. payer,
 // when set, becomes the entry's payer and must be a member of the group:
 // otherwise a ConflictError. The entry remembers who it was before, for
 // SyncEntry. The revision goes up, because the entry's links
-// changed. A changed entry is recorded in the history, and so is one that
-// lost its last link.
+// changed. A changed entry is recorded in the history.
 func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, entryID int64, payer *money.PersonID) (Entry, error) {
 	cur, settled, err := s.editableEntry(ctx, tx, groupID, entryID)
 	if err != nil {
 		return Entry{}, err
 	}
-	n, total, err := linkedTotal(ctx, tx, entryID)
+	total, err := linkedTotal(ctx, tx, entryID)
 	if err != nil {
 		return Entry{}, err
 	}
 	v := valuesOf(cur)
-	if n > 0 {
-		if err := checkLinkedTotal(total); err != nil {
-			return Entry{}, err
-		}
-		v.actual = &total
-	}
+	v.actual = &total
 	if cur.DueID != nil {
 		if _, err := tx.Exec(ctx, `update bill_dues set actual_cents = $2 where id = $1`, *cur.DueID, v.actual); err != nil {
 			return Entry{}, fmt.Errorf("set linked actual: %w", err)
@@ -248,24 +241,19 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 			}
 		}
 	}
-	// Losing its last link changes the entry even when its amount and payer
-	// stay: the amount can be typed again.
-	return s.updateEntry(ctx, tx, &actor, cur, v, n == 0)
+	return s.updateEntry(ctx, tx, &actor, cur, v)
 }
 
 // FollowTransactions gives cur, an entry that LockOpenEntry returned, the total of the
 // transactions split alone in it. The history names no person.
 func (s *Service) FollowTransactions(ctx context.Context, tx pgx.Tx, cur Entry) error {
-	_, total, err := linkedTotal(ctx, tx, cur.ID)
+	total, err := linkedTotal(ctx, tx, cur.ID)
 	if err != nil {
-		return err
-	}
-	if err := checkLinkedTotal(total); err != nil {
 		return err
 	}
 	v := valuesOf(cur)
 	v.actual = &total
-	_, err = s.updateEntry(ctx, tx, nil, cur, v, false)
+	_, err = s.updateEntry(ctx, tx, nil, cur, v)
 	return err
 }
 
@@ -281,16 +269,16 @@ const linkRows = `(select id, entry_id, bill_due_id, transaction_id, automatic, 
 // or to the entry itself for a split transaction.
 const linkOfEntry = `(l.entry_id = $1 or l.bill_due_id = (select bill_due_id from split_entries where id = $1))`
 
-// linkedTotal returns how many links an entry has and their total amount,
-// turned positive: an entry is paid by money out of an account.
-func linkedTotal(ctx context.Context, q querier, entryID int64) (int, money.Cents, error) {
-	var n int
+// linkedTotal returns the total of an entry's links, turned positive: an entry is
+// paid by money out of an account. A total no bill can have is a ConflictError.
+func linkedTotal(ctx context.Context, q querier, entryID int64) (money.Cents, error) {
 	var sum int64
-	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(snap_amount_cents), 0) from bill_links l where `+linkOfEntry,
-		entryID).Scan(&n, &sum); err != nil {
-		return 0, 0, fmt.Errorf("read bill links: %w", err)
+	if err := q.QueryRow(ctx, `select coalesce(sum(snap_amount_cents), 0) from bill_links l where `+linkOfEntry,
+		entryID).Scan(&sum); err != nil {
+		return 0, fmt.Errorf("read bill links: %w", err)
 	}
-	return n, money.Cents(-sum), nil
+	total := money.Cents(-sum)
+	return total, checkLinkedTotal(total)
 }
 
 func sameJSON(a, b any) (bool, error) {

@@ -862,6 +862,11 @@ test('a member links a transaction to what an ended split kept', async ({
 	await unlink.click();
 	await expect(unlink).toHaveCount(0);
 	await expect(p.locator('dialog[open]')).toHaveCount(0);
+	// Nobody has paid it, so it has no amount any more.
+	const open = await ok<{ bills: { actualCents?: number }[] }>(
+		await p.request.get(`/api/v1/groups/${f.groupId}/months/${month}`)
+	);
+	expect(open.bills.map((b) => b.actualCents)).toEqual([undefined]);
 });
 
 test('a payment in a settled month is read-only in its popup', async ({ page, browser }, info) => {

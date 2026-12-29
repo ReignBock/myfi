@@ -46,6 +46,8 @@ Between two currencies, myFi unlinks the two when the bank later changes its sid
 
 Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap the due date, then Unlink or Undo link next to the transaction. The transaction goes back to Suggestions, and myFi does not link it automatically again.
 
+A bill whose last transaction you unlink is not paid any more, also a split one. Its amount goes, and nobody owes a share of it. When the link had changed the payer, the earlier one is back.
+
 Unlinking a transaction that was split on its own deletes that split. myFi asks first when the split has a comment or its own percentages.
 
 ## Alerts and warnings

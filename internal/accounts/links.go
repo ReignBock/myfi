@@ -794,10 +794,9 @@ func sameTransfer(ctx context.Context, q querier, out, in Transaction) error {
 // account, and for a bill link what LinkToDue needs, or membership of the group
 // of a transaction split alone. An entry in a settled month keeps its links, also
 // those of a loan or promotion payment that a group splits. The
-// due date's actual amount becomes the total of its other links. Without any it
-// stays as it was and can be typed again when the due date has a split entry, and
-// any other due date is open again. The entry of a transaction split alone is
-// deleted instead. A transaction with no link is a ConflictError.
+// due date's actual amount becomes the total of its other links. Without any it is
+// open again, and its split entry has its payer from before. The entry of a transaction
+// split alone is deleted instead. A transaction with no link is a ConflictError.
 func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) error {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
@@ -860,7 +859,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		case nowDue != due || nowEntry != entry:
 			return &ConflictError{Reason: reasonLinkChanged}
 		case due != 0:
-			if err := s.afterDueUnlink(ctx, tx, actor, p); err != nil {
+			if err := s.afterDueUnlink(ctx, tx, &actor, p); err != nil {
 				return err
 			}
 			return record(ctx, tx, acct, &actor, ActionUnlink, p.link(txID, automatic), nil)

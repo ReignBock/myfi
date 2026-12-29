@@ -301,11 +301,22 @@ func (s *Service) linkToDueTx(ctx context.Context, tx pgx.Tx, actor *money.Perso
 }
 
 // setPaid gives a due date the total of its payments as its actual amount, nil
-// for none, and takes Paid another way off it. It returns the due date as it is then.
+// for none, and takes Paid another way off it. One that has no expected amount, and
+// no payment any more, expects what it had as its actual one, and so does its bill
+// when it is the only due date. It returns the due date as it is then.
 func (s *Service) setPaid(ctx context.Context, tx pgx.Tx, p payable, total *money.Cents) (bills.Due, error) {
 	d := p.due
+	guess := total == nil && d.Expected == nil
+	if guess {
+		d.Expected = d.Actual
+	}
 	d.Actual, d.Closed = total, false
-	return bills.SaveDue(ctx, tx, d, p.bill.Owner, s.now())
+	d, err := bills.SaveDue(ctx, tx, d, p.bill.Owner, s.now())
+	if err != nil || !guess || !p.bill.IsOnly(d) {
+		return d, err
+	}
+	_, err = s.followOnly(ctx, tx, p.bill, p.split, d)
+	return d, err
 }
 
 // link is the history record of a payment of the due date. It names the split
@@ -320,27 +331,22 @@ func (p payable) link(txID int64, automatic bool) linkRecord {
 	return r
 }
 
-// afterDueUnlink brings a due date in line after it lost a payment. Without any
-// left, one with a split entry keeps its actual amount, which can be typed again,
-// and any other is open again.
-func (s *Service) afterDueUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, p payable) error {
-	if p.entry != 0 {
-		_, err := s.splits.SetLinkedActual(ctx, tx, actor, p.group, p.entry, nil)
-		return err
-	}
+// afterDueUnlink brings a due date in line after it lost a payment, or after the bank
+// changed one. Its split entry follows, and without any payment left the due date is
+// open again and the entry has its payer from before. One without an entry that is in
+// the bill's currency from now on may be its split's. actor is nil when no person made
+// the change.
+func (s *Service) afterDueUnlink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, p payable) error {
 	total, err := splits.DueTotal(ctx, tx, p.due.ID)
 	if err != nil {
 		return err
 	}
-	return s.openAgain(ctx, tx, p, total)
-}
-
-// openAgain is setPaid for a due date with no split entry that lost a payment. One
-// that is in the bill's currency from now on may be its split's.
-func (s *Service) openAgain(ctx context.Context, tx pgx.Tx, p payable, total *money.Cents) error {
 	d, err := s.setPaid(ctx, tx, p, total)
 	if err != nil {
 		return err
+	}
+	if p.entry != 0 {
+		return s.splits.SyncEntry(ctx, tx, actor, d.ID, nil)
 	}
 	return s.makeEntry(ctx, tx, p.bill, p.split, d)
 }
@@ -525,22 +531,8 @@ func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID
 		where bill_due_id = $1`, dueID); err != nil {
 		return false, fmt.Errorf("clear the answers to a payment: %w", err)
 	}
-	total, err := splits.DueTotal(ctx, tx, dueID)
-	if err != nil {
-		return false, err
-	}
-	typed := p.group != 0 && !equalCents(p.due.Actual, was)
-	switch {
-	case typed:
-	case p.entry != 0:
-		if _, err := s.setPaid(ctx, tx, p, total); err != nil {
-			return false, err
-		}
-		if err := s.splits.SyncEntry(ctx, tx, nil, dueID, nil); err != nil {
-			return false, err
-		}
-	default:
-		if err := s.openAgain(ctx, tx, p, total); err != nil {
+	if typed := p.group != 0 && !equalCents(p.due.Actual, was); !typed {
+		if err := s.afterDueUnlink(ctx, tx, nil, p); err != nil {
 			return false, err
 		}
 	}
@@ -654,8 +646,8 @@ func checkAutomatic(ctx context.Context, tx pgx.Tx, t Transaction, p payable) er
 	if !fitsDue(txnOf(t), c) {
 		return errNotAutomatic
 	}
-	var undone bool
-	if _, err := readUndone(ctx, tx, t.AccountID, t.ID, &undone); err != nil {
+	undone, err := readUndone(ctx, tx, t.AccountID, t.ID)
+	if err != nil {
 		return err
 	}
 	var rejected, pays bool
@@ -1105,15 +1097,13 @@ func paidPrivately(ctx context.Context, q querier, txID int64) (int64, error) {
 //
 // One that a group shares needs both p and owner in the group and an unsettled
 // month, and its bill's earlier payments help to recognize t. Before it has a
-// split entry it is for a t within expectedDays of it. One in undone,
-// whose link to t was removed, may keep the actual amount that link gave it.
-// While the running split covers a due date of a repeating bill, the bill has an
+// split entry it is for a t within expectedDays of it. While the running split covers a due date of a repeating bill, the bill has an
 // auto-confirm switch.
 //
 // A private one needs t to fit it (fitsDue) and p to be able to edit the bill. A
 // bill paid from an account takes charges of that account alone. One without an
 // account is for its owner, and so is what a running split does not cover.
-func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, undone []int64, cache *suggestCache) ([]candidate, error) {
+func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, cache *suggestCache) ([]candidate, error) {
 	rows, err := q.Query(ctx, `select d.id, d.bill_id, coalesce(e.payee, d.name, b.name), d.due_on, d.expected_cents,
 			g.id is not null, b.repeat <> 'never' and sp.group_id is not null and sp.group_id = g.id
 		from bill_dues d join bills b on b.id = d.bill_id
@@ -1122,20 +1112,20 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 		left join bill_splits sp on sp.id = run.id and `+splits.CoversSQL+`
 		left join split_groups g on g.id = coalesce(e.group_id, sp.group_id)
 		where d.deleted_at is null and d.expected_cents is not null and b.account_id is null
-		  and (select a.currency from accounts a where a.id = $4) = case when g.id is not null then 'USD' else `+bills.CurrencySQL+` end
+		  and (select a.currency from accounts a where a.id = $3) = case when g.id is not null then 'USD' else `+bills.CurrencySQL+` end
 		  and not exists (select 1 from bill_links l where l.bill_due_id = d.id)
-		  and (d.closed_at is null and coalesce(e.actual_cents, d.actual_cents) is null or e.id = any($3))
+		  and d.closed_at is null and coalesce(e.actual_cents, d.actual_cents) is null
 		  and case when g.id is not null then
 			exists (select 1 from group_members m where m.group_id = g.id and m.person_id = $1)
 			and exists (select 1 from group_members m where m.group_id = g.id and m.person_id = $2)
 			and not exists (select 1 from settled_months s where s.group_id = g.id and s.month = e.month)
-			and (e.id is not null or abs(d.due_on - $5::date) <= $6)
+			and (e.id is not null or abs(d.due_on - $4::date) <= $5)
 		  else
-			abs(d.due_on - $5::date) <= $6
-			and case when b.paid_from_account_id is null then b.owner_id = $1 else b.paid_from_account_id = $4 end
+			abs(d.due_on - $4::date) <= $5
+			and case when b.paid_from_account_id is null then b.owner_id = $1 else b.paid_from_account_id = $3 end
 			and (run.id is null or b.owner_id = $1)
 		  end
-		order by d.id`, int64(p), int64(owner), undone, t.AccountID, t.PostedOn, expectedDays)
+		order by d.id`, int64(p), int64(owner), t.AccountID, t.PostedOn, expectedDays)
 	if err != nil {
 		return nil, fmt.Errorf("list bill candidates: %w", err)
 	}
