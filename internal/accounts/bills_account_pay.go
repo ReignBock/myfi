@@ -28,11 +28,13 @@ import (
 // until no shared one does.
 
 // sharedDues are the due dates of an account's payment that a group shares: the
-// stored ones, and with from set, those its running split covers from that day on.
+// stored ones, and with from set, those its running split with group covers from that
+// day on.
 // apart are the months from then on that stay out of the split (bill_dues.unshared).
 type sharedDues struct {
 	rows  []splitDue
 	from  *time.Time
+	group int64
 	apart []months.Month
 }
 
@@ -44,7 +46,7 @@ func readShared(ctx context.Context, q querier, accountID int64) (sharedDues, er
 		return out, err
 	}
 	if sp != nil {
-		out.from = &sp.FromOn
+		out.from, out.group = &sp.FromOn, sp.GroupID
 	}
 	if out.rows, err = readSplitDues(ctx, q, b.ID); err != nil {
 		return out, err

@@ -156,7 +156,11 @@ func (a shareAmount) same(b shareAmount) bool {
 // runs reports whether the running split covers the due date on on, which the
 // stored one k stands for, -1 for none.
 func (s sharedDues) runs(k int, on time.Time) bool {
-	return s.covers(on) || k >= 0 && s.covers(s.rows[k].was.ScheduledOn)
+	if k < 0 {
+		return s.covers(on)
+	}
+	r := s.rows[k]
+	return (s.covers(on) || s.covers(r.was.ScheduledOn)) && r.of(s.group, time.Time{})
 }
 
 // countShared works out the amounts that a group shares and fills in what is paid
@@ -320,12 +324,16 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 
 // newestPaid returns the index of the newest amount due whose shared due date is paid in
 // full, -1 for none. on are the days of the amounts due, and pair their stored due
-// dates. A payment that overpays the account paid that one last. One that is settled
-// or Paid another way keeps its amount, so there is none then.
+// dates. A payment that overpays the account paid that one last. One that is settled,
+// Paid another way or of another group keeps its amount, so there is none then.
 func newestPaid(shared sharedDues, on []time.Time, pair []int) int {
 	for i := len(pair) - 1; i >= 0; i-- {
-		if k := pair[i]; k >= 0 && shared.runs(k, on[i]) && !shared.rows[k].gone && shared.rows[k].paidUp() {
-			if shared.rows[k].settled || shared.rows[k].Closed {
+		k := pair[i]
+		if k < 0 || !shared.covers(on[i]) && !shared.covers(shared.rows[k].was.ScheduledOn) {
+			continue
+		}
+		if r := shared.rows[k]; !r.gone && r.paidUp() {
+			if r.settled || r.Closed || !shared.runs(k, on[i]) {
 				return -1
 			}
 			return i
@@ -368,7 +376,8 @@ func typedBalance(ctx context.Context, tx pgx.Tx, billID int64) error {
 // they come to now. A due date kept from a split that ended keeps what it was.
 func startAnew(ctx context.Context, tx pgx.Tx, billID int64) error {
 	_, err := tx.Exec(ctx, `update bill_dues d set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null
-		from bill_splits sp where d.bill_id = $1 and d.closed_at is null and sp.bill_id = d.bill_id and sp.ended_on is null and `+splits.CoversSQL, billID)
+		from bill_splits sp where d.bill_id = $1 and d.closed_at is null and sp.bill_id = d.bill_id and sp.ended_on is null and `+splits.CoversSQL+`
+			and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.group_id <> sp.group_id and e.deleted_at is null)`, billID)
 	return err
 }
 

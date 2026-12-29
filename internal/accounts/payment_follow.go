@@ -181,7 +181,7 @@ func (s *Service) afterCorrection(ctx context.Context, tx pgx.Tx, p linkedPaymen
 		return err
 	}
 	for _, d := range dues {
-		if d.ID != p.due || d.gone || d.Closed || d.entry == 0 || sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
+		if d.ID != p.due || d.gone || d.Closed || d.entry == 0 || sp != nil && d.of(sp.GroupID, sp.FromOn) {
 			continue
 		}
 		amount := min(d.paid, d.own())
