@@ -609,6 +609,19 @@ func TestOtherSideFirst(t *testing.T) {
 		and before->>'amountCents' = '92500' and after->>'amountCents' = '92750'`, loan, int64(f.jordan)); n != 1 {
 		t.Fatal("the history does not say that the typed amount changed")
 	}
+	// Unlinked and linked again, the two are one payment again, of the bank's amount.
+	f.check(f.svc.Unlink(f.ctx, f.jordan, charge))
+	if n := f.count(`transfer_pairs`); n != 0 {
+		t.Fatalf("unlinked: %d transfer pairs, want 0", n)
+	}
+	if n := f.count(`transactions where id = $1 and amount_cents = 92750`, half.ID); n != 1 {
+		t.Fatal("unlinked: the typed amount did not stay")
+	}
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, charge, loan, nil))
+	f.wantOnePayment(loan, bill, 92750)
+	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, charge, half.ID); n != 1 {
+		t.Fatal("linked again: the charge is not with the typed payment")
+	}
 }
 
 // TestOtherSideNearlyTheAmount: a bank record that a person links by hand is the other
