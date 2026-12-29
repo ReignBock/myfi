@@ -933,8 +933,8 @@
 				<p>{bill!.name} stops. Past payments stay as they are.</p>
 				{#if bill!.split}
 					<p>
-						The split goes on with the account, from the oldest unpaid due date. The group will
-						see this payment's name, date and amount. It will not see the balance or the rate.
+						The split goes on with the account, from the oldest unpaid due date. The group will see
+						this payment's name, date and amount. It will not see the balance or the rate.
 					</p>
 				{/if}
 			{/snippet}

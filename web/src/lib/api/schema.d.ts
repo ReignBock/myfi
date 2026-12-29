@@ -4892,7 +4892,7 @@ export interface components {
              */
             amountCents?: number;
             /**
-             * @description Kinds due, bill, difference, latePay and link. The currency of `amountCents` and `expectedCents`.
+             * @description Kinds promotion, due, bill, difference, latePay and link. The currency of every amount here.
              * @example USD
              */
             currency?: string;

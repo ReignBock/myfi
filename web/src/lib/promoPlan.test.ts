@@ -25,6 +25,16 @@ const warning = {
 };
 
 describe('warningText', () => {
+	it("names its amounts in the promotion's currency", () => {
+		const euros = { ...warning, currency: 'EUR' };
+		expect(warningText(euros)).toBe(
+			'Pay off 1,300.00 EUR by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about 2,429.10 EUR.'
+		);
+		expect(warningText({ ...euros, ended: true })).toBe(
+			'Ended Jan 15, 2028 with 1,300.00 EUR left. Back-interest is about 2,429.10 EUR.'
+		);
+	});
+
 	it('names the amount, the payoff date and the back-interest estimate', () => {
 		expect(warningText(warning)).toBe(
 			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
@@ -145,6 +155,14 @@ describe('planRows', () => {
 			{ label: 'Owed today', value: '$1,500.00' },
 			{ label: 'Back-interest', value: '$2,429.10', tag: 'Estimate' }
 		]);
+	});
+
+	it("reads its amounts in the account's currency", () => {
+		expect(
+			planRows(plan, '2027-10-15', 'EUR')
+				.slice(3)
+				.map((r) => r.value)
+		).toEqual(['1,300.00 EUR', '1,500.00 EUR', '2,429.10 EUR']);
 	});
 
 	it('marks a predicted remaining balance', () => {
@@ -311,6 +329,11 @@ describe('promotion payoff settings', () => {
 			label: 'Bought',
 			value: 'Jan 15, 2025'
 		});
+		expect(
+			promotionRows(saved, 'EUR')
+				.slice(0, 2)
+				.map((r) => r.value)
+		).toEqual(['Jan 15, 2025 for 3,000 EUR', '50 EUR each due date']);
 	});
 
 	it('sends values, and clears what was left blank', () => {

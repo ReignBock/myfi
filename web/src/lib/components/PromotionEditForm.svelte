@@ -3,6 +3,7 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { promotionEditOf, promotionUpdateInput, type PromotionEdit } from '#lib/promoPlan.ts';
+	import { moneyUnit } from '#lib/bills.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -15,11 +16,14 @@
 	// the form.
 	let {
 		accountId,
+		currency,
 		promotion,
 		onsaved,
 		oncancel
 	}: {
 		accountId: number;
+		/** The account's currency, such as USD. */
+		currency: string;
 		promotion: Promotion;
 		onsaved: () => Promise<void>;
 		oncancel: () => void;
@@ -70,7 +74,7 @@
 	label: string,
 	key: keyof PromotionEdit,
 	mode: 'decimal' | 'numeric' | 'text' = 'decimal',
-	unit?: '$' | '%' | 'days'
+	unit?: string
 )}
 	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
@@ -89,7 +93,7 @@
 
 <form onsubmit={save} novalidate aria-label="Edit promotion: {promotion.name}">
 	{@render text('Name', 'name', 'text')}
-	{@render text('Purchase amount', 'purchase', 'decimal', '$')}
+	{@render text('Purchase amount', 'purchase', 'decimal', moneyUnit(currency))}
 	{@render text('Pay off before it ends', 'payoffDays', 'numeric', 'days')}
 	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 	<div class="buttons">

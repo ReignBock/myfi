@@ -104,10 +104,10 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At, Level: gen.AttentionLevel(a.Level)}
 		if a.Kind == accounts.KindAttentionPromotion {
 			// The service carries the promotion's name in Message.
-			name, amount := a.Message, int64(a.Amount)
+			name, amount, currency := a.Message, int64(a.Amount), a.Currency
 			unknown, predicted, ended := a.AmountUnknown, a.Predicted, a.Ended
 			g.PromotionName, g.PromotionId, g.AmountCents = &name, a.PromotionID, &amount
-			g.AmountUnknown, g.Predicted, g.PayoffOn, g.EndOn = &unknown, &predicted, datePtr(a.PayoffOn), datePtr(a.EndOn)
+			g.Currency, g.AmountUnknown, g.Predicted, g.PayoffOn, g.EndOn = &currency, &unknown, &predicted, datePtr(a.PayoffOn), datePtr(a.EndOn)
 			g.BackInterestCents, g.Ended = centsPtr(a.BackInterest), &ended
 			if a.SavingsChecked {
 				checked, short := true, int64(a.SavingsShort)

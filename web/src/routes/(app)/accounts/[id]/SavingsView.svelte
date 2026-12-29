@@ -10,7 +10,7 @@
 	import Popup from '#lib/components/Popup.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
-	import { exactDollars } from '#lib/expectedMatch.ts';
+	import { exactMoney } from '#lib/expectedMatch.ts';
 	import { monthName } from '#lib/months.ts';
 	import { checkReasonText } from '#lib/savings.ts';
 
@@ -168,7 +168,7 @@
 				{/if}
 				<p>
 					{savings.year}{today.startsWith(`${savings.year}-`) ? ' so far' : ''}:
-					<strong>{exactDollars(savings.yearTotalCents)}</strong>
+					<strong>{exactMoney(savings.yearTotalCents, account.currency)}</strong>
 					{#if pending}
 						<span class="muted">
 							{monthName(`${savings.year}-${String(pending.month).padStart(2, '0')}`)} not posted yet
@@ -178,7 +178,7 @@
 				{#if savings.yearTotalCents === 0 && !pending}
 					<p class="muted">No interest in {savings.year}.</p>
 				{:else}
-					<InterestChart months={savings.months} year={savings.year} />
+					<InterestChart months={savings.months} year={savings.year} currency={account.currency} />
 				{/if}
 			</div>
 		{/if}

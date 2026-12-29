@@ -663,6 +663,7 @@
 				{:else}
 					<PredictionList
 						predictions={panel.confirm}
+						currency="USD"
 						name={predictionName}
 						editable={(p) => canChange(p.accountId)}
 						onchanged={confirmed}

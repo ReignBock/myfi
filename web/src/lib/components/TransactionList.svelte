@@ -1187,6 +1187,7 @@
 			<div class="menu-body">
 				<ChargePromotionForm
 					{accountId}
+					{currency}
 					charge={promoCharge.t}
 					onsaved={onchanged}
 					ondone={() => promoPopup?.close()}

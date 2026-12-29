@@ -9043,8 +9043,8 @@ components:
         currency:
           type: string
           description: >-
-            Kinds due, bill, difference, latePay and link. The currency of
-            `amountCents` and `expectedCents`.
+            Kinds promotion, due, bill, difference, latePay and link. The currency
+            of every amount here.
           example: USD
         amountUnknown:
           type: boolean

@@ -80,6 +80,7 @@
 		<DueTable
 			accountId={account.id}
 			kind="promotion"
+			currency={account.currency}
 			{due}
 			hasDetails={!!details}
 			{editable}
@@ -88,7 +89,7 @@
 		/>
 	{:else if tab === 'plan'}
 		{#if plan}
-			<PromoPlanCard {plan} {today} />
+			<PromoPlanCard {plan} {today} currency={account.currency} />
 		{:else}
 			<p class="muted">Add the details to see the payoff plan.</p>
 		{/if}

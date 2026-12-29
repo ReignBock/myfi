@@ -190,6 +190,7 @@ describe('interestBars', () => {
 			pending: false,
 			future: false
 		});
+		expect(interestBars([month(2, 6210)], 'EUR')[0]!.amountText).toBe('62.10 EUR');
 		expect(bars[3]!.pending).toBe(true);
 		expect(bars[4]!.future).toBe(true);
 	});
@@ -200,20 +201,19 @@ describe('interestBars', () => {
 
 describe('pickText', () => {
 	it('names the latest payment like the pick', () => {
-		expect(
-			pickText({
-				description: 'INTEREST PAID',
-				transactionId: 5,
-				latest: {
-					transactionId: 9,
-					on: '2026-11-30',
-					amountCents: 6210,
-					description: 'INTEREST PAID'
-				}
-			})
-		).toBe(
-			'myFi counts transactions like this one as interest: "INTEREST PAID" on Nov 30, 2026, $62.10.'
-		);
+		const pick = {
+			description: 'INTEREST PAID',
+			transactionId: 5,
+			latest: {
+				transactionId: 9,
+				on: '2026-11-30',
+				amountCents: 6210,
+				description: 'INTEREST PAID'
+			}
+		};
+		const start = 'myFi counts transactions like this one as interest: "INTEREST PAID" on';
+		expect(pickText(pick)).toBe(`${start} Nov 30, 2026, $62.10.`);
+		expect(pickText(pick, 'EUR')).toBe(`${start} Nov 30, 2026, 62.10 EUR.`);
 	});
 	it('names the pick alone before a payment comes', () => {
 		expect(pickText({ description: 'INTEREST PAID 11/30' })).toBe(

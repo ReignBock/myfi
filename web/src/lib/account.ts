@@ -4,17 +4,11 @@
 // person types.
 
 import type { components } from './api/schema';
-import { exactDollars, showsUndo } from './expectedMatch.ts';
-import {
-	centsToInput,
-	formatBp,
-	formatCents,
-	parseDollars,
-	parseDollarsOrZero,
-	parsePercent
-} from './money.ts';
+import { exactMoney, showsUndo } from './expectedMatch.ts';
+import { centsToInput, formatBp, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 import { ordinal } from './financeday.ts';
+import { formatMoney } from './overview.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Rights = components['schemas']['Rights'];
@@ -389,18 +383,23 @@ function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boo
 
 /**
  * The note under an amount due: its finance day, its planned payment, and
- * whether it was marked paid another way, joined with commas.
+ * whether it was marked paid another way, joined with commas. currency is the
+ * account's.
  */
-export function dueNote(d: {
-	financeDay?: string;
-	plannedCents?: number;
-	handled: boolean;
-	onFinanceDay?: boolean;
-}): string {
+export function dueNote(
+	d: {
+		financeDay?: string;
+		plannedCents?: number;
+		handled: boolean;
+		onFinanceDay?: boolean;
+	},
+	currency = 'USD'
+): string {
 	const parts: string[] = [];
 	if (d.onFinanceDay) parts.push('Paid in full every finance day');
 	else if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
-	if (d.plannedCents != null) parts.push(`Planned payment ${formatCents(d.plannedCents)}`);
+	if (d.plannedCents != null)
+		parts.push(`Planned payment ${formatMoney(d.plannedCents, currency)}`);
 	if (d.handled) parts.push('Paid another way');
 	return parts.join(', ');
 }
@@ -534,8 +533,8 @@ export function payoffEntry(a: {
 }
 
 /** A predicted balance as people read it: negative when owed. */
-export function predictionLabel(p: { balanceCents: number }): string {
-	return formatCents(p.balanceCents);
+export function predictionLabel(p: { balanceCents: number }, currency = 'USD'): string {
+	return formatMoney(p.balanceCents, currency);
 }
 
 /**
@@ -755,9 +754,9 @@ export const cardPayments: [components['schemas']['CardPayment'], string][] = [
 	['amount', 'A set amount each month']
 ];
 
-function cardPaymentText(d: Details): string {
+function cardPaymentText(d: Details, currency: string): string {
 	if (d.cardPayment === 'amount' && d.paymentCents != null)
-		return `${formatCents(d.paymentCents)} each month`;
+		return `${formatMoney(d.paymentCents, currency)} each month`;
 	return cardPayments.find(([v]) => v === (d.cardPayment ?? 'dueDate'))![1];
 }
 
@@ -771,22 +770,30 @@ function row(label: string, value: string | null | undefined): DetailRow {
  * The saved details of a card, loan or promotion account, as groups of
  * labels and values: Payment first, then Interest, Loan, or Promotion and
  * Payoff. A value that is not set reads "Not set". nameOf names the paying
- * account; when it cannot, the account is not shared with the reader.
+ * account; when it cannot, the account is not shared with the reader. The
+ * amounts are in currency, the account's.
  */
 export function detailGroups(
 	kind: Kind,
 	d: Details,
-	nameOf: (id: number) => string | undefined = () => undefined
+	nameOf: (id: number) => string | undefined = () => undefined,
+	currency = 'USD'
 ): DetailGroup[] {
 	const payment: DetailRow[] = [{ label: 'Due', value: `${ordinal(d.dueDay)} of each month` }];
-	if (d.minPaymentCents != null) payment.push(row('Minimum', formatCents(d.minPaymentCents)));
+	if (d.minPaymentCents != null)
+		payment.push(row('Minimum', formatMoney(d.minPaymentCents, currency)));
 	if (d.minPaymentBp != null) {
 		const floor =
-			d.minPaymentFloorCents != null ? `, at least ${formatCents(d.minPaymentFloorCents)}` : '';
+			d.minPaymentFloorCents != null
+				? `, at least ${formatMoney(d.minPaymentFloorCents, currency)}`
+				: '';
 		payment.push(row('Minimum', `${formatBp(d.minPaymentBp)} of the balance${floor}`));
 	}
-	if (kind === 'card') payment.push(row('How you pay it', cardPaymentText(d)));
-	else payment.push(row('Payment', d.paymentCents != null ? formatCents(d.paymentCents) : null));
+	if (kind === 'card') payment.push(row('How you pay it', cardPaymentText(d, currency)));
+	else
+		payment.push(
+			row('Payment', d.paymentCents != null ? formatMoney(d.paymentCents, currency) : null)
+		);
 	if (d.paidFromAccountId == null) payment.push(row('Paid from', null));
 	else {
 		const name = nameOf(d.paidFromAccountId);
@@ -804,7 +811,7 @@ export function detailGroups(
 			title: 'Loan',
 			rows: [
 				row('Type', d.loanType ? loanTypeNames[d.loanType] : null),
-				row('Borrowed', d.originalCents != null ? exactDollars(d.originalCents) : null),
+				row('Borrowed', d.originalCents != null ? exactMoney(d.originalCents, currency) : null),
 				row('First payment', d.firstPaymentOn ? formatDate(d.firstPaymentOn) : null),
 				d.payoffOn
 					? row('Paid off by', formatDate(d.payoffOn))
@@ -818,7 +825,10 @@ export function detailGroups(
 				title: 'Promotion',
 				rows: [
 					row('Bought', d.purchaseOn ? formatDate(d.purchaseOn) : null),
-					row('Purchase amount', d.purchaseCents != null ? formatCents(d.purchaseCents) : null),
+					row(
+						'Purchase amount',
+						d.purchaseCents != null ? formatMoney(d.purchaseCents, currency) : null
+					),
 					row('Ends', d.promoEndOn ? formatDate(d.promoEndOn) : null),
 					row('Rate after', d.postPromoRateBp != null ? formatBp(d.postPromoRateBp) : null)
 				]

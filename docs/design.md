@@ -27,7 +27,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - Financial advice. myFi shows numbers and warns about dates and shortfalls. It does not say what to do with money.
 - Moving money.
-- Currencies other than US dollars. An account in another currency is listed and counts in no total (open).
+- Currencies other than US dollars. An account in another currency is listed, shows its amounts in that currency, and counts in no total (open).
 - Investments, taxes, spending categories, and money set aside in buckets.
 - Learning pay or bills from past transactions. People enter them; myFi matches what arrives.
 - Notifications outside the app.

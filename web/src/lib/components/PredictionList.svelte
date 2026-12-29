@@ -3,6 +3,7 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { owedInput, parseOwed, predictionLabel } from '#lib/account.ts';
+	import { moneyUnit } from '#lib/bills.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -18,11 +19,14 @@
 	// page reloads what the confirmation changed.
 	let {
 		predictions,
+		currency,
 		name,
 		editable,
 		onchanged
 	}: {
 		predictions: Prediction[];
+		/** The account's currency, such as USD. */
+		currency: string;
 		/** What the row is a balance of: the account, or a promotion in it. */
 		name: (p: Prediction) => string;
 		editable: (p: Prediction) => boolean;
@@ -95,13 +99,13 @@
 				</span>
 				<span class="amount">
 					<WordTag tag="Estimate" before />
-					<span>{predictionLabel(p)}</span>
+					<span>{predictionLabel(p, currency)}</span>
 				</span>
 			</div>
 			{#if editable(p)}
 				{#if adjusting === key}
 					<form onsubmit={(e) => saveAdjust(e, p)} novalidate>
-						<Field label="Amount" unit="$" error={fieldError}>
+						<Field label="Amount" unit={moneyUnit(currency)} error={fieldError}>
 							{#snippet input({ id, describedby, invalid })}
 								<input
 									{id}

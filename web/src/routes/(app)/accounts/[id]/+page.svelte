@@ -867,7 +867,7 @@
 					{/if}
 					{#if savings?.pick && !account.manual}
 						<div class="owner">
-							<p class="muted">{pickText(savings.pick)}</p>
+							<p class="muted">{pickText(savings.pick, account.currency)}</p>
 							<div class="buttons">
 								<Button
 									variant="secondary"
@@ -952,6 +952,7 @@
 				<DetailsForm
 					accountId={account.id}
 					about={account.shownName}
+					currency={account.currency}
 					kind={account.kind}
 					details={loaded.details}
 					{editable}
@@ -967,6 +968,7 @@
 				<EscrowEditor
 					accountId={account.id}
 					about={account.shownName}
+					currency={account.currency}
 					entries={loan.escrow}
 					{editable}
 					{today}
@@ -982,6 +984,7 @@
 			<div class="menu-body">
 				<PredictionsPanel
 					predictions={loaded.predictions}
+					currency={account.currency}
 					{promotionNames}
 					{editable}
 					onchanged={reload}

@@ -18,6 +18,7 @@
 	let {
 		plan,
 		today,
+		currency,
 		named = false,
 		promotion,
 		accountId = 0,
@@ -26,6 +27,8 @@
 	}: {
 		plan: PromoPlan;
 		today: string;
+		/** The account's currency, such as USD. */
+		currency: string;
 		named?: boolean;
 		promotion?: Promotion;
 		accountId?: number;
@@ -33,7 +36,10 @@
 		onsaved?: () => Promise<void>;
 	} = $props();
 
-	const rows = $derived([...(promotion ? promotionRows(promotion) : []), ...planRows(plan, today)]);
+	const rows = $derived([
+		...(promotion ? promotionRows(promotion, currency) : []),
+		...planRows(plan, today, currency)
+	]);
 	let editing = $state(false);
 
 	async function saved() {
@@ -65,7 +71,13 @@
 		{/each}
 	</dl>
 	{#if promotion && editing}
-		<PromotionEditForm {accountId} {promotion} onsaved={saved} oncancel={() => (editing = false)} />
+		<PromotionEditForm
+			{accountId}
+			{currency}
+			{promotion}
+			onsaved={saved}
+			oncancel={() => (editing = false)}
+		/>
 	{/if}
 </section>
 

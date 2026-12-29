@@ -62,6 +62,12 @@ describe('splitText', () => {
 			'Principal $300.25, interest $1,239.04, escrow $600.71'
 		);
 		expect(splitText({ principalCents: 0, interestCents: 0, escrowCents: 0 })).toBe('No payment');
+		const s = { principalCents: 30025, interestCents: 123904, escrowCents: 0 };
+		expect(splitText(s, 'EUR')).toBe('Principal 300.25 EUR, interest 1,239.04 EUR');
+		expect(splitSegments(s, 'EUR').map((x) => x.label)).toEqual([
+			'Principal 300.25 EUR',
+			'Interest 1,239.04 EUR'
+		]);
 	});
 });
 
@@ -215,6 +221,9 @@ describe('scheduleColumns', () => {
 			'Oct 10, 2026: principal $88.88, interest $11.12, escrow $50.00'
 		);
 		expect(s.columns[2]!.text).toBe('Nov 10, 2026: no payment');
+		expect(scheduleColumns(payments, 100, 'EUR').columns[1]!.text).toBe(
+			'Oct 10, 2026: principal 88.88 EUR, interest 11.12 EUR, escrow 50.00 EUR'
+		);
 	});
 
 	it('puts today after the last column when nothing is in the future', () => {

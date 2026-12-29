@@ -53,6 +53,7 @@ type promoAttentionBody struct {
 	BackInterest  *int64  `json:"backInterestCents"`
 	FromLender    *bool   `json:"backInterestFromLender"`
 	Ended         *bool   `json:"ended"`
+	Currency      string  `json:"currency"`
 }
 
 // storeCard is Jordan's manual card due on the 10th with a $1,000.00 Sofa
@@ -214,6 +215,16 @@ func TestAttentionPromotion(t *testing.T) {
 	if c := o.CriticalDebt.Items; len(c) != 1 || c[0].AccountID != d || c[0].Kind != "promotion" || c[0].EndOn == nil ||
 		*c[0].EndOn != "2026-12-10" || c[0].PromotionID != nil {
 		t.Fatalf("critical debt = %+v", o.CriticalDebt)
+	}
+
+	if a.Currency != "USD" {
+		t.Fatalf("currency = %q, want USD", a.Currency)
+	}
+	if _, err := e.DB.Exec(t.Context(), `update accounts set currency = 'EUR' where id = $1`, d); err != nil {
+		t.Fatal(err)
+	}
+	if w := promotionWarnings(t, e, jordan); len(w) != 1 || w[0].Currency != "EUR" {
+		t.Fatalf("warnings = %+v, want one in EUR", w)
 	}
 }
 

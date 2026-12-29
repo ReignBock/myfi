@@ -10,11 +10,14 @@
 	// page reloads the predictions and the balance.
 	let {
 		predictions,
+		currency,
 		promotionNames,
 		editable,
 		onchanged
 	}: {
 		predictions: Prediction[];
+		/** The account's currency, such as USD. */
+		currency: string;
 		/** Each promotion's name by ID, for predictions of promotions inside a card. */
 		promotionNames: Map<number, string>;
 		editable: boolean;
@@ -41,7 +44,13 @@
 	{#if predictions.length === 0}
 		<p class="muted">No predictions to confirm.</p>
 	{:else}
-		<PredictionList {predictions} name={whose} editable={() => editable} onchanged={changed} />
+		<PredictionList
+			{predictions}
+			{currency}
+			name={whose}
+			editable={() => editable}
+			onchanged={changed}
+		/>
 	{/if}
 </section>
 

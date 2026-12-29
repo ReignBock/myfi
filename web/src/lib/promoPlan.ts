@@ -4,16 +4,10 @@
 
 import type { components } from './api/schema';
 import { defaultPayoffDays, parsePayoffDays } from './account.ts';
-import { exactDollars } from './expectedMatch.ts';
-import {
-	centsToInput,
-	formatBp,
-	formatCents,
-	parseDollars,
-	parseDollarsOrZero,
-	parsePercent
-} from './money.ts';
+import { exactMoney } from './expectedMatch.ts';
+import { centsToInput, formatBp, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
+import { formatMoney } from './overview.ts';
 
 type Attention = components['schemas']['Attention'];
 type PromoPlan = components['schemas']['PromoPlan'];
@@ -31,10 +25,11 @@ type Warning = Pick<
 	| 'ended'
 	| 'savingsChecked'
 	| 'savingsShortCents'
+	| 'currency'
 >;
 
-function backInterestWords(cents: number): string {
-	return `is about ${exactDollars(cents)}`;
+function backInterestWords(cents: number, currency?: string): string {
+	return `is about ${exactMoney(cents, currency ?? 'USD')}`;
 }
 
 /**
@@ -50,7 +45,7 @@ function savingsNote(w: Warning, end: string): string {
 	const what = w.payoffOn != null || w.ended ? 'it' : `the balance predicted for ${end}`;
 	const short = w.savingsShortCents ?? 0;
 	return short > 0
-		? ` Savings are ${exactDollars(short)} short of ${what}.`
+		? ` Savings are ${exactMoney(short, w.currency ?? 'USD')} short of ${what}.`
 		: ` Savings cover ${what}.`;
 }
 
@@ -67,16 +62,18 @@ export function warningText(w: Warning, today?: string): string {
 	if (w.ended) {
 		const left = w.amountUnknown
 			? `Ended ${end} with a balance left.`
-			: `Ended ${end} with ${exactDollars(w.amountCents ?? 0)} left.${note}`;
+			: `Ended ${end} with ${exactMoney(w.amountCents ?? 0, w.currency ?? 'USD')} left.${note}`;
 		if (back == null) return left;
-		return `${left} Back-interest ${backInterestWords(back)}.`;
+		return `${left} Back-interest ${backInterestWords(back, w.currency)}.`;
 	}
 	const passed = w.payoffOn != null && today != null && w.payoffOn < today;
 	const by = formatDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
-	const what = w.amountUnknown ? 'the balance' : exactDollars(w.amountCents ?? 0);
+	const what = w.amountUnknown
+		? 'the balance'
+		: exactMoney(w.amountCents ?? 0, w.currency ?? 'USD');
 	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.${w.amountUnknown ? '' : note}`;
 	if (back == null) return pay;
-	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back)}.`;
+	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back, w.currency)}.`;
 }
 
 /** Calendar days from one ISO day to another. */
@@ -101,9 +98,15 @@ function daysLeft(p: PromoPlan, today: string): string {
 	return n === 1 ? '1 day' : `${n} days`;
 }
 
-function amountRow(label: string, cents: number, unknown: boolean, predicted: boolean): PlanRow {
+function amountRow(
+	label: string,
+	cents: number,
+	currency: string,
+	unknown: boolean,
+	predicted: boolean
+): PlanRow {
 	if (unknown) return { label, value: 'Unknown' };
-	const row: PlanRow = { label, value: exactDollars(cents) };
+	const row: PlanRow = { label, value: exactMoney(cents, currency) };
 	if (predicted) row.tag = 'Estimate';
 	return row;
 }
@@ -112,9 +115,9 @@ function amountRow(label: string, cents: number, unknown: boolean, predicted: bo
  * The plan card's rows: the end date, the days left, the payoff date, the
  * amount to pay off then, what is owed today, and the back-interest. Each
  * estimate carries its tag. Without payoff days there is no payoff amount:
- * the warning names what is owed today.
+ * the warning names what is owed today. currency is the account's.
  */
-export function planRows(p: PromoPlan, today: string): PlanRow[] {
+export function planRows(p: PromoPlan, today: string, currency = 'USD'): PlanRow[] {
 	const by =
 		p.payoffOn != null
 			? `${formatDate(p.payoffOn)}, ${p.payoffDays} days before the end`
@@ -126,13 +129,20 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 		payoff = { label: 'Payoff amount', value: 'None: nothing is owed' };
 	else if (!p.amountUnknown && p.payoffCents === 0)
 		payoff = { label: 'Payoff amount', value: 'None: the payments clear it' };
-	else payoff = amountRow('Payoff amount', p.payoffCents, p.amountUnknown, p.payoffPredicted);
+	else
+		payoff = amountRow(
+			'Payoff amount',
+			p.payoffCents,
+			currency,
+			p.amountUnknown,
+			p.payoffPredicted
+		);
 	const back: PlanRow =
 		p.backInterestCents == null
 			? { label: 'Back-interest', value: 'Add the purchase amount to see it' }
 			: {
 					label: 'Back-interest',
-					value: exactDollars(p.backInterestCents),
+					value: exactMoney(p.backInterestCents, currency),
 					tag: 'Estimate'
 				};
 	return [
@@ -140,7 +150,7 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 		{ label: 'Days left', value: daysLeft(p, today) },
 		{ label: 'Pay off by', value: by },
 		payoff,
-		amountRow('Owed today', p.remainingCents, p.amountUnknown, p.remainingPredicted),
+		amountRow('Owed today', p.remainingCents, currency, p.amountUnknown, p.remainingPredicted),
 		back
 	];
 }
@@ -164,16 +174,17 @@ export function dueWhen(
 /**
  * A promotion inside a card as rows over its payoff plan: when it was
  * bought and for how much, the payment each due date, and the rate after
- * it ends.
+ * it ends. currency is the card's.
  */
-export function promotionRows(p: Promotion): PlanRow[] {
+export function promotionRows(p: Promotion, currency = 'USD'): PlanRow[] {
 	const bought = formatDate(p.purchaseOn);
 	return [
 		{
 			label: 'Bought',
-			value: p.purchaseCents != null ? `${bought} for ${formatCents(p.purchaseCents)}` : bought
+			value:
+				p.purchaseCents != null ? `${bought} for ${formatMoney(p.purchaseCents, currency)}` : bought
 		},
-		{ label: 'Payment', value: `${formatCents(p.paymentCents)} each due date` },
+		{ label: 'Payment', value: `${formatMoney(p.paymentCents, currency)} each due date` },
 		{ label: 'Rate after', value: formatBp(p.postPromoRateBp) }
 	];
 }

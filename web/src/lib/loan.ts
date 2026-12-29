@@ -2,7 +2,7 @@
 // whole-loan chart's columns, the what-if inputs, and the comparison text.
 // Amounts are integer cents; only bar widths and heights are fractions.
 import type { components } from './api/schema.d.ts';
-import { exactDollars } from './expectedMatch.ts';
+import { exactMoney } from './expectedMatch.ts';
 import { parseDollars, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 import { monthShort } from './months.ts';
@@ -45,23 +45,25 @@ function parts(s: Split): [SplitKey, number][] {
  * cents and sum to 100. A part of 0 is left out, so a loan without escrow
  * shows no escrow, and a missed payment has no segments.
  */
-export function splitSegments(s: Split): Segment[] {
+export function splitSegments(s: Split, currency = 'USD'): Segment[] {
 	const shown = parts(s).filter(([, c]) => c > 0);
 	const total = shown.reduce((sum, [, c]) => sum + c, 0);
 	let x = 0;
 	return shown.map(([key, cents]) => {
 		const width = (cents / total) * 100;
-		const seg = { key, cents, x, width, label: `${names[key]} ${exactDollars(cents)}` };
+		const seg = { key, cents, x, width, label: `${names[key]} ${exactMoney(cents, currency)}` };
 		x += width;
 		return seg;
 	});
 }
 
 /** The split in one line: "Principal $300.25, interest $1,239.04, escrow $600.71". */
-export function splitText(s: Split): string {
+export function splitText(s: Split, currency = 'USD'): string {
 	const shown = parts(s).filter(([, c]) => c > 0);
 	if (shown.length === 0) return 'No payment';
-	const text = shown.map(([key, c]) => `${names[key].toLowerCase()} ${exactDollars(c)}`).join(', ');
+	const text = shown
+		.map(([key, c]) => `${names[key].toLowerCase()} ${exactMoney(c, currency)}`)
+		.join(', ');
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -174,7 +176,8 @@ type Column = {
  */
 export function scheduleColumns(
 	payments: LoanPayment[],
-	height = 100
+	height = 100,
+	currency = 'USD'
 ): { columns: Column[]; todayIndex: number } {
 	const total = (p: LoanPayment) => p.principalCents + p.interestCents + p.escrowCents;
 	const max = payments.reduce((m, p) => Math.max(m, total(p)), 0);
@@ -187,7 +190,7 @@ export function scheduleColumns(
 				bottom -= h;
 				return { key, y: bottom, height: h };
 			});
-		const text = splitText(p);
+		const text = splitText(p, currency);
 		const split = text.charAt(0).toLowerCase() + text.slice(1);
 		const mark = p.estimated ? ' (estimate)' : '';
 		return {

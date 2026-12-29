@@ -553,6 +553,7 @@ func promotionWarningsOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, p
 			k.promotion = *p.PromotionID
 		}
 		if w, ok := p.warning(vp.accountName, today); ok && !dismissed[k] {
+			w.Currency = vp.currency
 			out = append(out, w)
 		}
 	}

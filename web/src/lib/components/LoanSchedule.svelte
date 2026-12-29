@@ -1,7 +1,7 @@
 <script lang="ts">
 	import WordTag from './WordTag.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { exactDollars } from '#lib/expectedMatch.ts';
+	import { exactMoney } from '#lib/expectedMatch.ts';
 	import { monthYear, scheduleColumns } from '#lib/loan.ts';
 	import Button from './Button.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
@@ -14,11 +14,20 @@
 	// the chart. The chart is SVG with classes only: the Content Security
 	// Policy blocks inline styles. "Show as table" lists every payment.
 	// With withTable, the table of every payment always shows under the chart.
-	let { payments, withTable = false }: { payments: LoanPayment[]; withTable?: boolean } = $props();
+	let {
+		payments,
+		currency,
+		withTable = false
+	}: {
+		payments: LoanPayment[];
+		/** The account's currency, such as USD. */
+		currency: string;
+		withTable?: boolean;
+	} = $props();
 
 	const uid = $props.id();
 	const height = 100;
-	const chart = $derived(scheduleColumns(payments, height));
+	const chart = $derived(scheduleColumns(payments, height, currency));
 	const n = $derived(chart.columns.length);
 	// Columns of a short loan get a gap; hundreds of columns touch.
 	const gap = $derived(n > 60 ? 0 : 0.2);
@@ -118,11 +127,11 @@
 								{formatDate(p.on)}
 								{#if p.estimated}<WordTag tag="Estimate" />{/if}
 							</th>
-							<td class="amt">{exactDollars(p.paidCents)}</td>
-							<td class="amt">{exactDollars(p.principalCents)}</td>
-							<td class="amt">{exactDollars(p.interestCents)}</td>
-							{#if hasEscrow}<td class="amt">{exactDollars(p.escrowCents)}</td>{/if}
-							{#if hasExtra}<td class="amt">{exactDollars(p.extraCents)}</td>{/if}
+							<td class="amt">{exactMoney(p.paidCents, currency)}</td>
+							<td class="amt">{exactMoney(p.principalCents, currency)}</td>
+							<td class="amt">{exactMoney(p.interestCents, currency)}</td>
+							{#if hasEscrow}<td class="amt">{exactMoney(p.escrowCents, currency)}</td>{/if}
+							{#if hasExtra}<td class="amt">{exactMoney(p.extraCents, currency)}</td>{/if}
 						</tr>
 					{/each}
 				</tbody>

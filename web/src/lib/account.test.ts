@@ -61,6 +61,7 @@ describe('dueNote', () => {
 		expect(dueNote({ financeDay: '2026-12-01', handled: false, plannedCents: 30000 })).toBe(
 			'Finance day Dec 1, 2026, Planned payment $300'
 		);
+		expect(dueNote({ handled: false, plannedCents: 30000 }, 'EUR')).toBe('Planned payment 300 EUR');
 	});
 });
 
@@ -319,6 +320,7 @@ describe('owed amounts', () => {
 		expect(predictionLabel({ balanceCents: -811809 })).toBe('-$8,118.09');
 		expect(predictionLabel({ balanceCents: 0 })).toBe('$0');
 		expect(predictionLabel({ balanceCents: 1200 })).toBe('$12');
+		expect(predictionLabel({ balanceCents: -811809 }, 'EUR')).toBe('-8,118.09 EUR');
 	});
 });
 
@@ -599,6 +601,35 @@ describe('details', () => {
 				rows: [{ label: 'Pay off', value: 'By the end date' }]
 			}
 		]);
+	});
+
+	it("reads the amounts of saved details in the account's currency", () => {
+		const amounts = (kind: 'card' | 'loan' | 'promotion', d: Parameters<typeof detailGroups>[1]) =>
+			detailGroups(kind, d, undefined, 'EUR')
+				.flatMap((g) => g.rows)
+				.filter((r) => r.value.includes('EUR'))
+				.map((r) => `${r.label}: ${r.value}`);
+		expect(
+			amounts('card', {
+				dueDay: 1,
+				rateBp: 0,
+				minPaymentCents: 3500,
+				minPaymentBp: 200,
+				minPaymentFloorCents: 2500,
+				cardPayment: 'amount',
+				paymentCents: 10000
+			})
+		).toEqual([
+			'Minimum: 35 EUR',
+			'Minimum: 2% of the balance, at least 25 EUR',
+			'How you pay it: 100 EUR each month'
+		]);
+		expect(
+			amounts('loan', { dueDay: 1, rateBp: 600, paymentCents: 20000, originalCents: 1000000 })
+		).toEqual(['Payment: 200 EUR', 'Borrowed: 10,000.00 EUR']);
+		expect(
+			amounts('promotion', { dueDay: 1, rateBp: 0, paymentCents: 5000, purchaseCents: 300000 })
+		).toEqual(['Payment: 50 EUR', 'Purchase amount: 3,000 EUR']);
 	});
 
 	it("takes a promotion account's purchase and payoff days", () => {

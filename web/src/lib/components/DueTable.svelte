@@ -4,8 +4,9 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dueNote, paidAnotherWayHelp, sinceQuery, type HelpPart } from '#lib/account.ts';
-	import { centsToInput, formatCents, parseDollars } from '#lib/money.ts';
-	import { dueKey, dueStatus } from '#lib/overview.ts';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { centsToInput, parseDollars } from '#lib/money.ts';
+	import { dueKey, dueStatus, formatMoney } from '#lib/overview.ts';
 	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -24,6 +25,7 @@
 	let {
 		accountId,
 		kind,
+		currency,
 		due,
 		hasDetails,
 		editable,
@@ -32,6 +34,8 @@
 	}: {
 		accountId: number;
 		kind: Kind;
+		/** The account's currency, such as USD. */
+		currency: string;
 		due: Due[];
 		hasDetails: boolean;
 		editable: boolean;
@@ -159,7 +163,7 @@
 		</thead>
 		<tbody>
 			{#each due as d (dueKey(d))}
-				{const note = $derived(dueNote(d))}
+				{const note = $derived(dueNote(d, currency))}
 				{const status = $derived(dueStatus(d))}
 				<tr id="due-{dueKey(d)}">
 					<td class="desc">
@@ -174,8 +178,9 @@
 					<td class="amt">
 						{#if d.predicted}<WordTag tag="Estimate" before />{/if}
 						<span class="sum">
-							{#if d.overdue}<span class="needs" aria-hidden="true">!</span>{/if}{formatCents(
-								d.amountCents
+							{#if d.overdue}<span class="needs" aria-hidden="true">!</span>{/if}{formatMoney(
+								d.amountCents,
+								currency
 							)}
 						</span>
 					</td>
@@ -195,7 +200,7 @@
 						<td colspan="4">
 							{#if planning === dueKey(d)}
 								<form onsubmit={(e) => plan(e, d)} novalidate>
-									<Field label="Planned payment" unit="$" error={planError}>
+									<Field label="Planned payment" unit={moneyUnit(currency)} error={planError}>
 										{#snippet input({ id, describedby, invalid })}
 											<input
 												{id}

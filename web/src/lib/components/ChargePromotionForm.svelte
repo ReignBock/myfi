@@ -3,7 +3,8 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { formatMoney } from '#lib/overview.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import {
 		chargePromotionForm,
@@ -23,12 +24,15 @@
 	// shows, as oncancel does.
 	let {
 		accountId,
+		currency,
 		charge,
 		onsaved,
 		ondone,
 		oncancel
 	}: {
 		accountId: number;
+		/** The account's currency, such as USD. */
+		currency: string;
 		charge: Transaction;
 		onsaved: () => void;
 		ondone: () => void;
@@ -86,7 +90,7 @@
 	key: keyof ChargePromotionForm,
 	type = 'text',
 	mode?: 'decimal' | 'numeric',
-	unit?: '$' | '%' | 'days'
+	unit?: string
 )}
 	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
@@ -116,16 +120,16 @@
 		</div>
 		<div class="row">
 			<dt>Amount</dt>
-			<dd>{formatCents(-charge.amountCents)}</dd>
+			<dd>{formatMoney(-charge.amountCents, currency)}</dd>
 		</div>
 	</dl>
 	<form onsubmit={save} novalidate>
 		<h3>Promotion</h3>
 		{@render text('Name', 'name')}
 		{@render text('End date', 'endOn', 'date')}
-		{@render text('Payment each due date', 'payment', 'text', 'decimal', '$')}
+		{@render text('Payment each due date', 'payment', 'text', 'decimal', moneyUnit(currency))}
 		{@render text('Rate after it ends', 'postRate', 'text', 'decimal', '%')}
-		{@render text('Still owed today', 'owed', 'text', 'decimal', '$')}
+		{@render text('Still owed today', 'owed', 'text', 'decimal', moneyUnit(currency))}
 		<h3>Payoff</h3>
 		{@render text('Pay off before it ends', 'payoffDays', 'text', 'numeric', 'days')}
 		{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}

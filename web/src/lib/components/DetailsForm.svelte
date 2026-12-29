@@ -10,6 +10,7 @@
 		paidFromChoices,
 		type DetailsForm
 	} from '#lib/account.ts';
+	import { moneyUnit } from '#lib/bills.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -29,6 +30,7 @@
 	let {
 		accountId,
 		about,
+		currency,
 		kind,
 		details,
 		editable,
@@ -40,6 +42,8 @@
 		accountId: number;
 		/** The account's name, for what fails after the form is gone. */
 		about: string;
+		/** The account's currency, such as USD. */
+		currency: string;
 		kind: Kind;
 		details: Details | undefined;
 		editable: boolean;
@@ -98,7 +102,7 @@
 	}
 
 	const nameOf = (id: number) => accounts?.find((a) => a.id === id)?.shownName;
-	const groups = $derived(details ? detailGroups(kind, details, nameOf) : []);
+	const groups = $derived(details ? detailGroups(kind, details, nameOf, currency) : []);
 
 	// The choices, plus the saved account when it is not one of them, so an
 	// unchanged form saves it unchanged.
@@ -167,7 +171,7 @@
 	key: keyof DetailsForm,
 	type = 'text',
 	mode = 'decimal',
-	unit?: '$' | '%' | 'days' | 'months'
+	unit?: string
 )}
 	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
@@ -227,17 +231,17 @@
 						['percent', 'A percentage of the balance']
 					])}
 					{#if form.minForm === 'amount'}
-						{@render text('Minimum payment', 'minAmount', 'text', 'decimal', '$')}
+						{@render text('Minimum payment', 'minAmount', 'text', 'decimal', moneyUnit(currency))}
 					{:else}
 						{@render text('Minimum percentage', 'minPercent', 'text', 'decimal', '%')}
-						{@render text('Never less than', 'minFloor', 'text', 'decimal', '$')}
+						{@render text('Never less than', 'minFloor', 'text', 'decimal', moneyUnit(currency))}
 					{/if}
 					{@render choice('How you pay it', 'cardPayment', cardPayments)}
 					{#if form.cardPayment === 'amount'}
-						{@render text('Amount each month', 'payment', 'text', 'decimal', '$')}
+						{@render text('Amount each month', 'payment', 'text', 'decimal', moneyUnit(currency))}
 					{/if}
 				{:else}
-					{@render text('Payment', 'payment', 'text', 'decimal', '$')}
+					{@render text('Payment', 'payment', 'text', 'decimal', moneyUnit(currency))}
 				{/if}
 				{@render paidFrom()}
 			</fieldset>
@@ -259,7 +263,7 @@
 						['personal', 'Personal'],
 						['other', 'Other']
 					])}
-					{@render text('Original amount', 'original', 'text', 'decimal', '$')}
+					{@render text('Original amount', 'original', 'text', 'decimal', moneyUnit(currency))}
 					{@render text('First payment date', 'firstPaymentOn', 'date')}
 					{@render choice('Loan ends by', 'endForm', [
 						['term', 'A term in months'],
@@ -276,7 +280,7 @@
 				<fieldset>
 					<legend>Promotion</legend>
 					{@render text('Purchase date', 'purchaseOn', 'date')}
-					{@render text('Purchase amount', 'purchase', 'text', 'decimal', '$')}
+					{@render text('Purchase amount', 'purchase', 'text', 'decimal', moneyUnit(currency))}
 					{@render text('Promotion end date', 'promoEndOn', 'date')}
 					{@render text('Rate after the promotion', 'postRate', 'text', 'decimal', '%')}
 				</fieldset>
