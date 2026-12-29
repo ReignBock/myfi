@@ -27,7 +27,8 @@
 		return () => mq.removeEventListener('change', update);
 	});
 
-	// The number by All Suggestions, or by Overview while it is closed: the shell reads it on each page change.
+	// The number by All Suggestions, or by Overview while it is closed: the shell reads it on
+	// each page change.
 	const waiting = $derived(waitingCount());
 	const alerts = $derived(alertCount());
 

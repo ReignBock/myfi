@@ -59,7 +59,10 @@
 		oncancel
 	}: {
 		open: OpenEntry;
-		/** Runs after a change with the month it counts in and what the form opened, and after a removal. */
+		/**
+		 * Runs after a change with the month it counts in and what the form opened, and after a
+		 * removal.
+		 */
 		onsaved: (month: string, saved: OpenEntry) => Promise<void> | void;
 		/** Closes the form after that, while it still shows. */
 		ondone: (month: string) => void;

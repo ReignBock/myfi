@@ -734,7 +734,10 @@ export function parsePayoffDays(s: string): { days: number } | { error: string }
 	return { days: n };
 }
 
-/** One label and value of an account's details. `unset` marks a value that stands for nothing set. */
+/**
+ * One label and value of an account's details. `unset` marks a value that stands for nothing
+ * set.
+ */
 type DetailRow = { label: string; value: string; unset?: boolean };
 /** A titled group of details rows. */
 type DetailGroup = { title: string; rows: DetailRow[] };

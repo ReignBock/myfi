@@ -739,7 +739,10 @@ test('a late answer for one bill leaves the next one alone', async ({ page }, in
 	await expect(page).toHaveURL(new RegExp(`/bills/${third.id}$`));
 });
 
-/** Two bills of someone new, Alpha of their own and Beta split, with the page on Alpha after Beta. */
+/**
+ * Two bills of someone new, Alpha of their own and Beta split, with the page on Alpha after
+ * Beta.
+ */
 async function twoBills(page: Page, info: TestInfo, base: string) {
 	const name = await signInNew(page, info, base);
 	const today = await todayOf(page.request);

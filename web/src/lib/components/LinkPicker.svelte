@@ -40,11 +40,11 @@
 	type LinkInput = components['schemas']['LinkInput'];
 	type Suggestion = components['schemas']['Suggestion'];
 
-	// Links one transaction manually: to a due date of a bill, to a payment a group
-	// kept from a split that ended, to a card, loan or promotion the person can edit as a payment, or as a transfer with the matching
-	// transaction on another account the person can edit. An expected other side of a
-	// transaction added manually comes before them. The lists offer only what
-	// the person may link; the server checks again and its refusal shows as it is.
+	// Links one transaction manually: to a due date of a bill, to a payment a group kept from a
+	// split that ended, to a card, loan or promotion the person can edit as a payment, or as a
+	// transfer with the matching transaction on another account the person can edit. An
+	// expected other side of a transaction added manually comes before them. The lists offer
+	// only what the person may link; the server checks again and its refusal shows as it is.
 	// onlinked runs after a link: it closes the picker.
 	let {
 		transaction: t,

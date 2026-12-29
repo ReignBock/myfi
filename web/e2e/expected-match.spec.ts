@@ -175,7 +175,8 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 
 	await page.keyboard.press('Escape');
 
-	// Undo link, on the Linked to line, leaves the due date unpaid again. The row's actions have no second one.
+	// Undo link, on the Linked to line, leaves the due date unpaid again. The row's actions
+	// have no second one.
 	await expect(match.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 	await expect(match.getByRole('group', { name: 'Actions' })).toHaveCount(0);
 	await match.getByRole('button', { name: `Undo link ${charge.description}` }).click();

@@ -155,7 +155,10 @@ export async function closeSeeds(): Promise<void> {
 	await Promise.all(opened.splice(0).map((c) => c.close()));
 }
 
-/** Signs user in on a new browser context, closed by closeSeeds, and returns its API client and person ID. */
+/**
+ * Signs user in on a new browser context, closed by closeSeeds, and returns its API client and
+ * person ID.
+ */
 export async function signInOther(
 	browser: Browser,
 	user: TestUser

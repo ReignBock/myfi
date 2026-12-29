@@ -679,7 +679,10 @@ test('any member removes the split of a transaction', async ({ page, browser }, 
 
 type Box = { x: number; y: number; width: number; height: number };
 
-/** A bill of the owner that Casey no longer opens: its split ended, and the group kept a paid due date. */
+/**
+ * A bill of the owner that Casey no longer opens: its split ended, and the group kept a paid
+ * due date.
+ */
 async function endedEntry(page: Page, f: Family, on: string, name = 'City Electric') {
 	const bill = await ok<{ id: number }>(
 		await page.request.post('/api/v1/bills', {

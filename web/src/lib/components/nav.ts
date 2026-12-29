@@ -32,8 +32,9 @@ export type NavItem = {
 
 export type IconName = 'overview' | 'accounts' | 'add' | 'finance-day' | 'bills';
 
-// The phone tab bar: four places and Add in the middle. Bills covers Splits,
-// which the tabs at the top of both screens switch between. Profile, Income, History and Help open from the top bar's menu.
+// The phone tab bar: four places and Add in the middle. Bills covers Splits, which the tabs at
+// the top of both screens switch between. Profile, Income, History and Help open from the top
+// bar's menu.
 export const tabs: NavItem[] = [
 	{ route: '/(app)/overview', path: '/overview', label: 'Overview', icon: 'overview' },
 	{ route: '/(app)/accounts', path: '/accounts', label: 'Accounts', icon: 'accounts' },

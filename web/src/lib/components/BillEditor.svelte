@@ -57,7 +57,10 @@
 		transaction?: components['schemas']['Transaction'];
 		/** saved is undefined when the change took the person's sight of the bill. */
 		onsaved: (saved: BillSummary | undefined, form: BillFormState) => Promise<void> | void;
-		/** The bill was changed or deleted elsewhere: runs before the form goes on with what it is now. */
+		/**
+		 * The bill was changed or deleted elsewhere: runs before the form goes on with what it
+		 * is now.
+		 */
 		onstale?: () => Promise<unknown>;
 		/**
 		 * Runs when the save failed. True says that the form no longer shows and the

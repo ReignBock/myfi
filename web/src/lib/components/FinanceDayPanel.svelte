@@ -44,19 +44,16 @@
 	type Prediction = components['schemas']['Prediction'];
 	type LatePay = components['schemas']['LatePay'];
 
-	// One budget panel on a finance day: its figures, prompts for balances
-	// to confirm and pay that has not arrived, the review since the last finance day, what to pay before
-	// the next one, and the look-ahead. Panel settings and History open
-	// from the panel's menu (openMenu). On any other finance day than the
-	// current one (current false) everything is read-only and there is no
-	// look-ahead. The upcoming one (panel.upcoming) has figures of its own and
-	// no prompts: they wait on the current one. Changing anything needs edit
-	// rights: the settings on the whole panel (canEdit), a confirmation or a
-	// link on the account it touches. onchanged reloads the finance day.
-	// accountNames names the caller's accounts outside the panel, such as the
-	// other half of a possible transfer. Pay before the next finance day shows
-	// a match in MatchRow.
-	// History loads when it is opened.
+	// One budget panel on a finance day: its figures, prompts for balances to confirm and pay
+	// that has not arrived, the review since the last finance day, what to pay before the next
+	// one, and the look-ahead. Panel settings and History open from the panel's menu
+	// (openMenu). On any other finance day than the current one (current false) everything is
+	// read-only and there is no look-ahead. The upcoming one (panel.upcoming) has figures of
+	// its own and no prompts: they wait on the current one. Changing anything needs edit
+	// rights: the settings on the whole panel (canEdit), a confirmation or a link on the
+	// account it touches. onchanged reloads the finance day. accountNames names the caller's
+	// accounts outside the panel, such as the other half of a possible transfer. Pay before the
+	// next finance day shows a match in MatchRow. History loads when it is opened.
 	let {
 		panel,
 		period,
