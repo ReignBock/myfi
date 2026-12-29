@@ -659,8 +659,8 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 
 // afterPaymentUnlink brings the due date dueID, of an account's locked bill, in
 // line after it lost a payment. The entry of a split that has ended goes when it
-// is no longer paid.
-func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID, dueID int64) error {
+// is no longer paid. actor is nil when no person made the change.
+func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, accountID, dueID int64) error {
 	b, sp, ok, err := accountBill(ctx, tx, accountID)
 	if err != nil || !ok {
 		return err
@@ -684,7 +684,7 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor money
 	if d.settle(b.Name); d.Actual != nil || entry == 0 {
 		return nil
 	}
-	if err := s.splits.RemoveEntry(ctx, tx, &actor, group, entry); err != nil {
+	if err := s.splits.RemoveEntry(ctx, tx, actor, group, entry); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update payment_links set bill_due_id = null where bill_due_id = $1`, dueID); err != nil {

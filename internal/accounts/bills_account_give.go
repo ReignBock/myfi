@@ -51,13 +51,14 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if err != nil || !ok || sp == nil {
 		return err
 	}
-	return s.givePayments(ctx, tx, actor, b, sp, linkID)
+	return s.givePayments(ctx, tx, &actor, b, sp, linkID)
 }
 
 // givePayments gives the payments of a locked account to the due dates of its
 // running split sp, and brings the entries in line. It runs after each link and
 // unlink and starts over each time, so the order in which people link payments does
-// not matter. added is the payment just linked, 0 after an unlink.
+// not matter. added is the payment just linked, 0 after an unlink. actor is nil when no
+// person made the change.
 //
 // Payments go by date. Each goes whole to the oldest due date that is not paid in
 // full and counts payments of its day. With none open, it goes to the oldest one
@@ -66,11 +67,11 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 //
 // It first brings the split in line with the account, so the payments meet the
 // amounts due as they are now.
-func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, added int64) error {
-	if err := s.syncSplit(ctx, tx, &actor, b, sp); err != nil {
+func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, added int64) error {
+	if err := s.syncSplit(ctx, tx, actor, b, sp); err != nil {
 		return err
 	}
-	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
+	return s.placePayments(ctx, tx, actor, b, sp, func(p accountPlan) (map[int64]int, error) {
 		pays, err := accountPayments(ctx, tx, *b.AccountID, sp.GroupID)
 		if err != nil {
 			return nil, err

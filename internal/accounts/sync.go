@@ -288,12 +288,13 @@ func (s *Service) syncOnce(ctx context.Context, connID int64, kind string) error
 
 // runSync runs one sync under the connection's lock. After a response was
 // stored, and once the lock and its pool connection are released, it brings the
-// splits of loan and promotion payments in line with the new balances and the
-// payments of private bills in line with corrected amounts and makes link
-// suggestions. Those never fail the sync.
+// payments of cards, loans and promotions in line with corrected amounts, the splits
+// of loan and promotion payments in line with the new balances, and the payments of
+// private bills in line with corrected amounts, and makes link suggestions. Those never fail the sync.
 func (s *Service) runSync(ctx context.Context, connID int64, kind string) (SyncResult, error) {
 	res, applied, err := s.runSyncLocked(ctx, connID, kind)
 	if err == nil && applied {
+		s.followPaymentsQuietly(ctx, connID)
 		s.followSplitsQuietly(ctx, ofConnection, connID)
 		s.followAmountsQuietly(ctx, connID)
 		s.suggestAfterSyncQuietly(ctx, connID)
@@ -751,8 +752,9 @@ func upsertError(ctx context.Context, tx pgx.Tx, connID int64, accountID *int64,
 
 // knownAccount is one of the connection's account rows.
 type knownAccount struct {
-	id      int64
-	removed bool
+	id       int64
+	removed  bool
+	currency string
 }
 
 // apply writes one response in one transaction. It locks the connection row,
@@ -775,7 +777,7 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		if disconnected || accessRemoved {
 			return errStopped
 		}
-		rows, err := tx.Query(ctx, `select id, simplefin_id, removed_at is not null from accounts
+		rows, err := tx.Query(ctx, `select id, simplefin_id, removed_at is not null, currency from accounts
 			where connection_id = $1 order by id for update`, c.id)
 		if err != nil {
 			return fmt.Errorf("lock accounts: %w", err)
@@ -784,7 +786,7 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		for rows.Next() {
 			var k knownAccount
 			var sfID string
-			if err := rows.Scan(&k.id, &sfID, &k.removed); err != nil {
+			if err := rows.Scan(&k.id, &sfID, &k.removed, &k.currency); err != nil {
 				rows.Close()
 				return fmt.Errorf("scan account: %w", err)
 			}
@@ -828,6 +830,11 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 					where id = $1 and (name, bank_name, currency, bank_site) is distinct from ($2, $3, $4, coalesce($5, bank_site))`,
 					k.id, a.Name, bank, currency, sites[a.ConnID]); err != nil {
 					return fmt.Errorf("update account %d: %w", k.id, err)
+				}
+				if k.currency != currency {
+					if err := forgetArrived(ctx, tx, k.id, k.currency); err != nil {
+						return err
+					}
 				}
 				continue
 			}

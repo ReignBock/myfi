@@ -802,7 +802,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		if err != nil || matched {
 			return err
 		}
-		return s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct, target)
+		return s.unlinkPaymentAndTransfer(ctx, tx, &actor, txID, acct, target)
 	}))
 	if err != nil {
 		return err
@@ -877,8 +877,9 @@ func lockForUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 // a pair made from a payment link also removes that payment link, as
 // unlinking the payment does; lockForUnlink has checked the rights. locked is the
 // account whose bill is locked. The due date the payment paid, if a group shares
-// it, follows; one in a settled month is a ConflictError.
-func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, locked int64) error {
+// it, follows; one in a settled month is a ConflictError. actor is nil when no person
+// made the change.
+func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, acct, locked int64) error {
 	found := false
 	src, err := pairedPaymentSource(ctx, tx, txID, acct)
 	if err != nil {
@@ -914,7 +915,7 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 		}
 		rec := linkRecord{Kind: linkPayment, TransactionID: payTx, TargetAccountID: &target, Automatic: automatic}
 		for _, id := range []int64{payAcct, target} {
-			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
+			if err := record(ctx, tx, id, actor, ActionUnlink, rec, nil); err != nil {
 				return err
 			}
 		}
@@ -933,7 +934,7 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 		found = true
 		rec := linkRecord{Kind: linkTransfer, TransactionID: outID, InTransactionID: &inID, Automatic: automatic}
 		for _, id := range []int64{outAcct, inAcct} {
-			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
+			if err := record(ctx, tx, id, actor, ActionUnlink, rec, nil); err != nil {
 				return err
 			}
 		}
