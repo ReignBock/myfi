@@ -71,7 +71,7 @@ func toBillDue(d accounts.BillDue) gen.BillDue {
 
 func toBillSummary(v accounts.BillView) gen.BillSummary {
 	out := gen.BillSummary{Id: v.ID, Revision: v.Revision, Kind: gen.BillSummaryKind(v.Kind), Name: v.Name, NameHidden: v.Rights.Anonymous,
-		Currency: v.Currency, Past: v.Past, ExpectedCents: centsPtr(v.Expected), AccountId: v.AccountID, PaidFromAccountId: v.PaidFrom, PaidFromName: textPtr(v.PaidFromName),
+		Currency: v.Currency, DueCurrencies: append([]string{}, v.DueCurrencies...), Past: v.Past, ExpectedCents: centsPtr(v.Expected), AccountId: v.AccountID, PaidFromAccountId: v.PaidFrom, PaidFromName: textPtr(v.PaidFromName),
 		OwnerName:    textPtr(v.OwnerName),
 		OverdueCount: v.OverdueCount, OverdueCents: int64(v.Overdue), LeftThisMonthCents: int64(v.LeftThisMonth),
 		Can: gen.BillCan{Change: v.Can.Change, PickPaidFrom: v.Can.PickPaidFrom, Stop: v.Can.Stop, Remove: v.Can.Delete, Split: v.Can.Split,
@@ -104,7 +104,7 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 func toBillDetail(v accounts.BillView, dues []accounts.BillDue) gen.BillDetail {
 	b := toBillSummary(v)
 	out := gen.BillDetail{Id: b.Id, Revision: b.Revision, Kind: gen.BillDetailKind(b.Kind), Name: b.Name, NameHidden: b.NameHidden,
-		Currency: b.Currency, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
+		Currency: b.Currency, DueCurrencies: b.DueCurrencies, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
 		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next, LastPaidCents: b.LastPaidCents, LastCurrency: b.LastCurrency,
 		SharedOverdueCents: b.SharedOverdueCents, SharedLeftThisMonthCents: b.SharedLeftThisMonthCents, OverdueCount: b.OverdueCount,
 		OverdueCents: b.OverdueCents, LeftThisMonthCents: b.LeftThisMonthCents, Can: b.Can,

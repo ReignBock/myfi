@@ -211,7 +211,7 @@ export interface paths {
         put?: never;
         /**
          * Archive a bill type
-         * @description Archives a bill type. Bill types are archived, never deleted. Existing bills keep their type. Archiving an archived type changes nothing. A type that a split bill uses which repeats and is not stopped answers 409: change that bill's split or stop it first.
+         * @description Archives a bill type. Bill types are archived, never deleted. Existing bills keep their type. Archiving an archived type changes nothing. A type that a bill's split still makes entries with answers 409: change or end that split first.
          */
         post: operations["archiveBillType"];
         delete?: never;
@@ -1325,7 +1325,7 @@ export interface paths {
         get?: never;
         /**
          * Split a bill
-         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, and a split with another group ends the one before it. A card's payment cannot be split, nor can a split with another group start on a bill in another currency than US dollars: 409. The answer has no due dates: read the bill for those.
+         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, except the one of a bill that does not repeat: it takes the new payer, bill type and percentages while it is unpaid. Once it is paid or its month is settled, those answer 409. A split with another group ends the one before it. A card's payment cannot be split, nor can a split with another group start on a bill in another currency than US dollars: 409. The answer has no due dates: read the bill for those.
          */
         put: operations["splitBill"];
         post?: never;
@@ -1761,7 +1761,7 @@ export interface paths {
         head?: never;
         /**
          * Answer a payment that differs from its expected amount
-         * @description Records answers to the transaction's match, in this order: Got it, then the amount answer. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest payment of a repeating bill that has not stopped, with no earlier answer: otherwise 409. change sets that bill's expected amount to what was paid; keep leaves it. A money-in match has nothing to answer: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history. To write about the transaction, add a comment with `addComment`.
+         * @description Records answers to the transaction's match, in this order: Got it, then the amount answer. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest payment of a repeating bill that has not stopped, in the bill's currency and with no earlier answer: otherwise 409. change sets that bill's expected amount to what was paid; keep leaves it. A money-in match has nothing to answer: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history. To write about the transaction, add a comment with `addComment`.
          */
         patch: operations["updateMatch"];
         trace?: never;
@@ -2649,6 +2649,13 @@ export interface components {
              * @example USD
              */
             currency: string;
+            /**
+             * @description The currencies of the due dates that a transaction can still pay: those the caller sees, except in a settled month. Most bills have one, and a transaction links only to a due date in its own currency.
+             * @example [
+             *       "USD"
+             *     ]
+             */
+            dueCurrencies: string[];
             /** @description True for a bill that is stopped, or due once, with nothing left to pay. A stopped bill with an overdue due date is not past. */
             past: boolean;
             /**

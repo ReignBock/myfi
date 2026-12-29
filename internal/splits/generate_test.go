@@ -309,7 +309,7 @@ func TestArchiveTypeOfARunningBillIs409(t *testing.T) {
 	id := r.rent(t, "2026-11")
 	water := r.billType(t, "Water", halves(r.jordan, r.casey))
 	archive := func(id int64) error { return r.svc.ArchiveBillType(r.f.ctx, r.jordan, r.group.ID, id) }
-	wantConflict(t, archive(r.electric.ID), "A bill that repeats uses this type. Change its split or stop it first.")
+	wantConflict(t, archive(r.electric.ID), "A split bill uses this type. Change or end its split first.")
 	if n := r.f.scalar(`select count(*) from bill_types where archived_at is not null`); n != 0 {
 		t.Fatal("refused archive changed the type")
 	}
@@ -323,7 +323,7 @@ func TestArchiveTypeOfARunningBillIs409(t *testing.T) {
 		t.Fatalf("archive after the change: %v", err)
 	}
 	// A stopped bill does not block archiving.
-	wantConflict(t, archive(water.ID), "A bill that repeats uses this type.")
+	wantConflict(t, archive(water.ID), "A split bill uses this type.")
 	r.f.exec(`update bills set stopped_on = '2026-11-05', made_through = '2026-11-30' where id = $1`, id)
 	if err := archive(water.ID); err != nil {
 		t.Fatalf("archive after the stop: %v", err)

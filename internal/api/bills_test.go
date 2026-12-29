@@ -70,6 +70,7 @@ type oneBillBody struct {
 		FromOn    string `json:"fromOn"`
 	} `json:"split"`
 	Currency      string          `json:"currency"`
+	DueCurrencies []string        `json:"dueCurrencies"`
 	Past          bool            `json:"past"`
 	Next          *billDueBody    `json:"next"`
 	OverdueCount  int             `json:"overdueCount"`
@@ -869,8 +870,8 @@ func TestSplitNeedsDollars(t *testing.T) {
 			t.Errorf("%s %s = %+v", c.method, c.path, p)
 		}
 	}
-	if b := s.readBill(t, s.jordan, bill.ID); b.Currency != "EUR" || b.Can["split"] {
-		t.Errorf("a bill in %s, can split %v", b.Currency, b.Can["split"])
+	if b := s.readBill(t, s.jordan, bill.ID); b.Currency != "EUR" || !slices.Equal(b.DueCurrencies, []string{"EUR"}) || b.Can["split"] {
+		t.Errorf("a bill in %s with due dates in %v, can split %v", b.Currency, b.DueCurrencies, b.Can["split"])
 	}
 }
 

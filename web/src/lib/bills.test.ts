@@ -81,6 +81,7 @@ function bill(
 		name,
 		nameHidden: false,
 		currency: 'USD',
+		dueCurrencies: ['USD'],
 		past: false,
 		expectedCents: cents,
 		repeat: 'monthly',

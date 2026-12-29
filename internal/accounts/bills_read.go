@@ -134,10 +134,12 @@ type BillView struct {
 	// LeftThisMonth includes Overdue.
 	LeftThisMonth             money.Cents
 	SharedOverdue, SharedLeft money.Cents
-	Rights                    BillRights
-	Can                       BillActions
-	People                    []splits.Member
-	MoveTo                    []Account
+	// DueCurrencies are those of the due dates that a transaction can still pay.
+	DueCurrencies []string
+	Rights        BillRights
+	Can           BillActions
+	People        []splits.Member
+	MoveTo        []Account
 }
 
 // ListBills returns the bills the actor can see, by the date of the oldest due
@@ -692,6 +694,9 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		if out[i].Currency != v.Currency {
 			overdue, left = &v.SharedOverdue, &v.SharedLeft
 		}
+		if !out[i].Settled && !slices.Contains(v.DueCurrencies, out[i].Currency) {
+			v.DueCurrencies = append(v.DueCurrencies, out[i].Currency)
+		}
 		if out[i].Status == BillOverdue {
 			v.OverdueCount++
 			*overdue += out[i].Left
@@ -706,6 +711,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 			v.Last = &out[i]
 		}
 	}
+	slices.Sort(v.DueCurrencies)
 	v.Past = v.Next == nil && (b.Schedule.StoppedOn != nil || b.Schedule.Repeat == bills.Never)
 	return v, out, nil
 }

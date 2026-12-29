@@ -153,9 +153,9 @@ func (s *Service) followPortions(ctx context.Context, tx pgx.Tx, billTypeID int6
 }
 
 // ArchiveBillType archives a bill type. Archiving an archived type changes
-// nothing. A type that a split bill that repeats and is not stopped uses is a
-// ConflictError: its entries would otherwise copy percentages that
-// no longer fit the members. A type in a group the actor is not a member of
+// nothing. A type that a running split still makes entries with is a
+// ConflictError: those would otherwise copy percentages that no longer fit the
+// members. A type in a group the actor is not a member of
 // is ErrNotFound.
 func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, groupID, id int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -172,7 +172,7 @@ func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, gro
 			return fmt.Errorf("check the bills of bill type: %w", err)
 		}
 		if used {
-			return &ConflictError{Reason: "A bill that repeats uses this type. Change its split or stop it first."}
+			return &ConflictError{Reason: "A split bill uses this type. Change or end its split first."}
 		}
 		if _, err := tx.Exec(ctx, `update bill_types set archived_at = now() where id = $1 and archived_at is null`, id); err != nil {
 			return fmt.Errorf("archive bill type: %w", err)

@@ -102,9 +102,9 @@ export function transferMatches<R extends Row>(t: Row, rows: R[]): R[] {
 }
 
 /**
- * The bills a transaction of ownerId's account can pay: entered ones that can have
- * a due date in its currency, and that the person can change or a group with the
- * owner splits. A due date keeps its currency when the bill gets another.
+ * The bills a transaction of ownerId's account can pay: entered ones that have a
+ * due date in its currency to pay, and that the person can change or a group with
+ * the owner splits. A due date keeps its currency when the bill gets another.
  * Those with something left to pay come first, then by name.
  */
 export function linkBills(
@@ -116,7 +116,7 @@ export function linkBills(
 	const shared = new Set(linkGroups(groups, ownerId).map((g) => g.id));
 	return bills
 		.filter((b) => b.kind === 'bill' && !b.nameHidden)
-		.filter((b) => [b.currency, b.next?.currency, b.lastCurrency].includes(currency))
+		.filter((b) => b.dueCurrencies.includes(currency))
 		.filter((b) => (b.split ? shared.has(b.split.groupId) : b.can.change))
 		.sort(
 			(a, b) => Number(!a.next) - Number(!b.next) || a.name.localeCompare(b.name) || b.id - a.id

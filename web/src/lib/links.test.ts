@@ -100,6 +100,7 @@ describe('the bills a transaction can pay', () => {
 			name,
 			kind: 'bill',
 			currency: 'USD',
+			dueCurrencies: ['USD'],
 			can: { change: true },
 			...over
 		}) as unknown as Bill;
@@ -126,7 +127,7 @@ describe('the bills a transaction can pay', () => {
 			bill(5, 'Seen only', { can: { change: false } }),
 			bill(6, 'Split bill', { nameHidden: true }),
 			bill(7, 'Loan', { kind: 'loan' }),
-			bill(8, 'Euro', { currency: 'EUR' })
+			bill(8, 'Euro', { currency: 'EUR', dueCurrencies: ['EUR'] })
 		];
 		expect(linkBills(list, groups, 10, 'USD').map((b) => b.id)).toEqual([2, 3, 1]);
 	});
@@ -162,12 +163,18 @@ describe('the bills a transaction can pay', () => {
 
 	it('lists a bill in another currency that kept a due date in this one', () => {
 		const list = [
-			bill(1, 'Next in dollars', { currency: 'EUR', next: { currency: 'USD' } }),
-			bill(2, 'Last in dollars', { currency: 'EUR', lastCurrency: 'USD' }),
-			bill(3, 'Euros', { currency: 'EUR', next: { currency: 'EUR' }, lastCurrency: 'EUR' })
+			// Neither its next due date nor its last paid one is in dollars.
+			bill(1, 'Once in dollars', {
+				currency: 'EUR',
+				dueCurrencies: ['EUR', 'USD'],
+				next: { currency: 'EUR' },
+				lastCurrency: 'EUR'
+			}),
+			bill(2, 'Euros', { currency: 'EUR', dueCurrencies: ['EUR'] }),
+			bill(3, 'Dollars only', { currency: 'EUR', dueCurrencies: ['USD'] })
 		];
-		expect(linkBills(list, groups, 10, 'USD').map((b) => b.id)).toEqual([1, 2]);
-		expect(linkBills(list, groups, 10, 'EUR').map((b) => b.id)).toEqual([3, 1, 2]);
+		expect(linkBills(list, groups, 10, 'USD').map((b) => b.id)).toEqual([1, 3]);
+		expect(linkBills(list, groups, 10, 'EUR').map((b) => b.id)).toEqual([1, 2]);
 	});
 
 	it('names an entry of an ended split by its group', () => {

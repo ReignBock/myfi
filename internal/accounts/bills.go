@@ -44,6 +44,8 @@ const (
 	reasonUnlinkClear = "A linked transaction pays this bill. Unlink it and clear the actual amount, then delete the bill."
 	reasonClearFirst  = "This bill has an actual amount. Clear it, then delete the bill."
 	reasonOpenFirst   = "This bill is marked Paid another way. Undo that, then delete the bill."
+	reasonAmountOnDue = "This bill's due date is in another currency than the bill. Change it on the due date instead."
+	reasonSplitOnDue  = "This bill's due date is already paid. Change its split on the due date instead."
 	reasonHasEntry    = "This bill has a month shared with a group, so it cannot be deleted. Stop it instead."
 	reasonPaidByLink  = "A linked transaction already pays this due date."
 	reasonStaleBill   = "This bill changed. Check it and save again."
@@ -656,6 +658,16 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	if err != nil {
 		return b, sp, err
 	}
+	if changed {
+		foreign, only, err := foreignDues(ctx, tx, b, sp)
+		if err != nil {
+			return b, sp, err
+		}
+		if only && next.Repeat == bills.Never && !slices.Contains(kept, foreign[0]) {
+			return b, sp, &ConflictError{Reason: reasonAmountOnDue}
+		}
+		kept = append(kept, foreign...)
+	}
 	whole := false
 	if moved && next.Repeat != bills.Never && len(kept) == 0 {
 		started, err := bills.Started(ctx, tx, old, s.today())
@@ -721,6 +733,29 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		return b, sp, err
 	}
 	return b, sp, s.splits.FollowBill(ctx, tx, actor, b, old.Name, aligned, kept)
+}
+
+// foreignDues returns the unpaid due dates of the bill b that are in another
+// currency than the bill, so its amount is not theirs: those with an entry of a
+// split that ended. only says that the first is the one due date of a bill that
+// does not repeat.
+func foreignDues(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split) (ids []int64, only bool, err error) {
+	if currency, err := currencyOf(ctx, tx, b, sp); err != nil || currency == usd {
+		return nil, false, err
+	}
+	err = collect(ctx, tx, `select d.id, b.repeat = 'never' and d.scheduled_on = b.first_on as sole from bill_dues d join bills b on b.id = d.bill_id
+		where b.id = $1 and `+waiting+` and exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)
+		order by sole desc, d.id`, b.ID, func(r pgx.Rows) error {
+		var id int64
+		var is bool
+		err := r.Scan(&id, &is)
+		ids, only = append(ids, id), only || is
+		return err
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("list the due dates of bill %d in another currency: %w", b.ID, err)
+	}
+	return ids, only, nil
 }
 
 // dropOthers prepares the bill old for a change to next, which does not repeat:
@@ -898,13 +933,16 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 		return "", err
 	}
 	// A group's entry is named only to its members. free says that it can go with a
-	// bill that does not repeat, and sole that the bill has only its one due date.
-	var linked, typed, closed, made, shared, free, others, sole bool
-	if err := q.QueryRow(ctx, `select coalesce(bool_or(x.linked and not x.hidden), false), coalesce(bool_or(x.typed and not x.hidden), false),
+	// bill that does not repeat, and sole that the bill has only its one due date. stuck
+	// says that only transactions of removed accounts are linked: no one can unlink them.
+	var linked, stuck, typed, closed, made, shared, free, others, sole bool
+	if err := q.QueryRow(ctx, `select coalesce(bool_or(x.linked and not x.hidden), false),
+			coalesce(bool_or(x.linked and not x.hidden), false) and not coalesce(bool_or(x.present and not x.hidden), false), coalesce(bool_or(x.typed and not x.hidden), false),
 			coalesce(bool_or(x.closed and not x.hidden), false), coalesce(bool_or(x.made), false),
 			coalesce(bool_or(x.made and x.member), false), coalesce(bool_and(x.free) filter (where x.made), false),
 			coalesce(bool_or(x.hidden or x.made and not x.member), false), count(*) = 1 and coalesce(bool_and(x.only), false)
-		from (select exists (select 1 from bill_links l where l.bill_due_id = d.id) as linked, d.actual_cents is not null as typed,
+		from (select exists (select 1 from bill_links l where l.bill_due_id = d.id) as linked,
+				exists (select 1 from bill_links l where l.bill_due_id = d.id and l.transaction_id is not null) as present, d.actual_cents is not null as typed,
 				d.closed_at is not null as closed, d.id = any($4::bigint[]) as hidden, e.id is not null as made,
 				m.person_id is not null as member, b.repeat = 'never' and d.scheduled_on = b.first_on as only,
 				m.person_id is not null and not exists (select 1 from settled_months s where s.group_id = e.group_id and s.month = e.month) as free
@@ -912,11 +950,11 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 			left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 			left join group_members m on m.group_id = e.group_id and m.person_id = $2
 			where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $3) x`, b.ID, int64(actor), seen, append([]int64{}, hidden...)).
-		Scan(&linked, &typed, &closed, &made, &shared, &free, &others, &sole); err != nil {
+		Scan(&linked, &stuck, &typed, &closed, &made, &shared, &free, &others, &sole); err != nil {
 		return "", fmt.Errorf("check what bill %d holds: %w", b.ID, err)
 	}
 	paid := linked || typed || closed
-	if sole && !others && !private && (!made || free) {
+	if sole && !others && !private && !stuck && (!made || free) {
 		switch {
 		case linked && made:
 			return reasonUnlinkClear, nil
@@ -946,9 +984,10 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 // any member of the group may change the split. The actor must be a member of
 // in.GroupID. The rules of splits.SetSplit apply.
 //
-// Entries already made stay as they are. A split with another group ends the
-// one with the first, as EndBillSplit does, and takes the due dates that the
-// first group keeps no entry for.
+// Entries already made stay as they are, except the one of a bill that does not
+// repeat: changeOnly. A split with another group ends the one with the first, as
+// EndBillSplit does, and takes the due dates that the first group keeps no entry
+// for.
 //
 // A running split never starts earlier, so no due date from before it becomes
 // shared, nor so late that one with an entry leaves it: a ValidationError. A
@@ -1038,6 +1077,9 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 			} else if err != nil {
 				return err
 			}
+			if err := s.changeOnly(ctx, tx, actor, b, *sp, now); err != nil {
+				return err
+			}
 		} else if now.Payer == payer && account != nil {
 			if err := keepPaying(ctx, tx, &now, *account); err != nil {
 				return err
@@ -1064,6 +1106,36 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 		return BillView{}, err
 	}
 	return out, nil
+}
+
+// changeOnly gives the entry of the one due date of a bill that does not repeat a
+// new payer, bill type or percentages of the bill's split, which was was and is now.
+// Once that due date is paid or its month settled, it is a ConflictError.
+func (s *Service) changeOnly(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, was, now splits.Split) error {
+	if b.Schedule.Repeat != bills.Never || was.Payer == now.Payer && was.BillTypeID == now.BillTypeID && slices.Equal(was.Portions, now.Portions) {
+		return nil
+	}
+	entries, err := s.splits.EntriesOf(ctx, tx, b.ID)
+	if err != nil {
+		return err
+	}
+	for id, e := range entries {
+		if e.GroupID != now.GroupID || !e.ScheduledOn.Equal(b.Schedule.First) {
+			continue
+		}
+		d, _, err := bills.LoadDue(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		// It says first what the due date refuses too: a settled month or a linked payer.
+		if err := s.splits.SetEntrySplit(ctx, tx, actor, id, splits.EntryChange{BillTypeID: &now.BillTypeID, Payer: &now.Payer, Portions: now.Portions}); err != nil {
+			return err
+		}
+		if d.Actual != nil || d.Closed {
+			return &ConflictError{Reason: reasonSplitOnDue}
+		}
+	}
+	return nil
 }
 
 // checkSplittable checks that a group can split the bill b, whose running split
@@ -1394,10 +1466,8 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 				return err
 			}
 		}
-		if sp.Covers(next) {
-			if _, err := s.splits.MakeEntries(ctx, tx, b, *sp); err != nil {
-				return err
-			}
+		if err := s.makeEntry(ctx, tx, b, sp, next); err != nil {
+			return err
 		}
 		if err := s.recordDue(ctx, tx, actor, b, sp, before, next); err != nil {
 			return err
@@ -1418,17 +1488,52 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 // brings its entry in line. It returns them as they are then.
 func (s *Service) changeDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, d bills.Due) (
 	bills.Bill, *splits.Split, bills.Due, error) {
-	if b.IsOnly(d) {
-		var err error
+	only := b.IsOnly(d)
+	var err error
+	if only {
 		if b, sp, err = s.moveOnly(ctx, tx, actor, b, sp, d); err != nil {
 			return b, sp, d, err
 		}
-		d.ScheduledOn = d.On
 	}
 	if err := bills.SaveDue(ctx, tx, d, actor, s.now()); err != nil {
 		return b, sp, d, err
 	}
+	if d, _, err = bills.LoadDue(ctx, tx, d.ID); err != nil {
+		return b, sp, d, err
+	}
+	if only {
+		if b, err = s.followOnly(ctx, tx, b, sp, d); err != nil {
+			return b, sp, d, err
+		}
+	}
 	return b, sp, d, s.splits.SyncEntry(ctx, tx, &actor, d.ID, nil)
+}
+
+// followOnly saves a bill that does not repeat with the expected amount of its one
+// due date d. An amount in another currency than the bill's is not the bill's.
+func (s *Service) followOnly(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split, d bills.Due) (bills.Bill, error) {
+	_, entry, err := splits.EntryOfDue(ctx, tx, d.ID)
+	if err != nil {
+		return b, err
+	}
+	currency, err := currencyOf(ctx, tx, b, sp)
+	if err != nil {
+		return b, err
+	}
+	if d.Expected != nil && dueCurrency(d, entry != 0 || sp.Covers(d), currency) == currency {
+		b.Expected = d.Expected
+	}
+	return bills.Save(ctx, tx, b)
+}
+
+// makeEntry makes the entry of the due date d, just changed, when the split sp of
+// the bill b covers it and it is due by now.
+func (s *Service) makeEntry(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split, d bills.Due) error {
+	if !sp.Covers(d) {
+		return nil
+	}
+	_, err := s.splits.MakeEntries(ctx, tx, b, *sp)
+	return err
 }
 
 // RemoveDue takes one due date that nobody has paid out of a bill, for good: no
@@ -1531,8 +1636,8 @@ func equalCents(a, b *money.Cents) bool {
 	return *a == *b
 }
 
-// moveOnly gives a bill that does not repeat the date and expected amount of
-// its one due date d, and starts its split no later than that date. A due date
+// moveOnly gives a bill that does not repeat the date of its one due date d, for
+// followOnly to save, and starts its split no later than that date. A due date
 // from before the split does not move into it, and one with an entry does not
 // leave it: a ConflictError.
 func (s *Service) moveOnly(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, d bills.Due) (bills.Bill, *splits.Split, error) {
@@ -1567,9 +1672,5 @@ func (s *Service) moveOnly(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 			}
 		}
 	}
-	if d.Expected != nil {
-		b.Expected = d.Expected
-	}
-	b, err := bills.Save(ctx, tx, b)
-	return b, sp, err
+	return b, sp, nil
 }

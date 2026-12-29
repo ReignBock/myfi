@@ -1206,9 +1206,10 @@ func (s *Service) closePaidMonths(ctx context.Context, tx pgx.Tx, actor money.Pe
 }
 
 // stopFromUnpaid ends the split sp of a locked bill and stops the bill on its
-// first due date not paid yet, in the split if it has one, overdue or not. That
-// due date and the unpaid ones after it go. It returns the date of the first
-// unpaid one after the last paid one, or false when nothing is left to pay.
+// first due date not paid yet, of those the split shares if it has one, overdue or
+// not. That due date and the unpaid ones after it go, except those of keptDues. It
+// returns the date of the first unpaid one after the last that is paid or that the
+// split does not share, or false when nothing is left to pay.
 func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (time.Time, bool, error) {
 	before, err := s.billState(ctx, tx, b, sp)
 	if err != nil {
@@ -1229,11 +1230,35 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	waits := func(d bills.Due) bool { return d.Actual == nil && !d.Closed && len(linked[d.ID]) == 0 }
+	entries, err := s.splits.EntriesOf(ctx, tx, b.ID)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	private := func(d bills.Due) bool {
+		if e, ok := entries[d.ID]; ok && d.ID != 0 {
+			return sp != nil && e.GroupID != sp.GroupID
+		}
+		return sp != nil && !sp.Covers(d)
+	}
+	waits := func(d bills.Due) bool { return d.Actual == nil && !d.Closed && len(linked[d.ID]) == 0 && !private(d) }
 	i := slices.IndexFunc(dues, waits)
 	next := len(dues)
 	for next > 0 && waits(dues[next-1]) {
 		next--
+	}
+	var on time.Time
+	unpaid := next < len(dues)
+	if unpaid {
+		on = dues[next].On
+	} else if next > 0 && private(dues[next-1]) {
+		// The split goes on after it.
+		if on, unpaid, err = bills.FirstFrom(ctx, tx, b, s.today(), dues[next-1].ScheduledOn.AddDate(0, 0, 1)); err != nil {
+			return time.Time{}, false, err
+		}
+	}
+	kept, err := keptDues(ctx, tx, actor, b, sp)
+	if err != nil {
+		return time.Time{}, false, err
 	}
 	if sp != nil {
 		if err := s.splits.EndSplit(ctx, tx, actor, b); err != nil {
@@ -1244,15 +1269,15 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	if i >= 0 && dues[i].ScheduledOn.Before(stop) {
 		stop = dues[i].ScheduledOn
 	}
-	if b, err = bills.Stop(ctx, tx, b, stop, stop, nil); err != nil {
+	if b, err = bills.Stop(ctx, tx, b, stop, stop, kept); err != nil {
 		return time.Time{}, false, err
 	}
 	after, err := s.billState(ctx, tx, b, nil)
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	if err := s.recordBill(ctx, tx, actor, splits.KindSharedStopped, before, after); err != nil || next == len(dues) {
+	if err := s.recordBill(ctx, tx, actor, splits.KindSharedStopped, before, after); err != nil || !unpaid {
 		return time.Time{}, false, err
 	}
-	return dues[next].On, true, nil
+	return on, true, nil
 }
