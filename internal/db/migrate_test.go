@@ -856,8 +856,9 @@ func TestPaymentsKnowTheirDueDates(t *testing.T) {
 }
 
 // TestPaymentsKeepTheirDueDates: a payment that had two due dates still names both, each
-// with its own place in the order, as linked by a person. A due date that a payment raised
-// keeps its amounts, and nobody knows since when or from what.
+// with its own place in the order, as linked by a person. One that is no longer linked
+// was unlinked from its due date. A due date that a payment raised keeps its amounts, and
+// nobody knows since when or from what.
 func TestPaymentsKeepTheirDueDates(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Empty(t)
@@ -872,10 +873,11 @@ func TestPaymentsKeepTheirDueDates(t *testing.T) {
 		`insert into bill_dues (id, bill_id, scheduled_on, due_on, expected_cents, actual_cents, highest_cents, higher_on) values
 			(5, 1, '2026-09-10', '2026-09-10', 5000, null, null, null), (6, 1, '2026-10-10', '2026-10-10', 7000, 7000, 7000, '2026-10-02')`,
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
-			(10, 1, '2026-10-01', -7000, 'Car', 'manual'), (11, 1, '2026-10-02', -100, 'Car', 'manual')`,
+			(10, 1, '2026-10-01', -7000, 'Car', 'manual'), (11, 1, '2026-10-02', -100, 'Car', 'manual'),
+			(12, 1, '2026-09-08', -5000, 'Car', 'manual')`,
 		`insert into payment_links (transaction_id, target_account_id, bill_due_id, linked_by, automatic, snap_posted_on, snap_amount_cents, counted_cents, snap_description, snap_account_name) values
 			(10, 2, 6, 1, false, '2026-10-01', -7000, 7000, 'Car', 'Checking'), (11, 2, 6, 1, false, '2026-10-02', -100, 100, 'Car', 'Checking')`,
-		`insert into payment_dues (transaction_id, bill_due_id) values (10, 5), (10, 6), (11, 6)`,
+		`insert into payment_dues (transaction_id, bill_due_id) values (10, 5), (10, 6), (11, 6), (12, 5)`,
 	} {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -885,8 +887,8 @@ func TestPaymentsKeepTheirDueDates(t *testing.T) {
 		t.Fatalf("migrate to 32: %v", err)
 	}
 	for _, c := range []struct{ name, sql, want string }{
-		{"payments", `select string_agg(concat_ws(' ', transaction_id, bill_due_id, how), ', ' order by transaction_id, bill_due_id) from payment_dues`, "10 5 linked, 10 6 linked, 11 6 linked"},
-		{"places in the order", `select count(distinct seq)::text from payment_dues`, "3"},
+		{"payments", `select string_agg(concat_ws(' ', transaction_id, bill_due_id, how), ', ' order by transaction_id, bill_due_id) from payment_dues`, "10 5 linked, 10 6 linked, 11 6 linked, 12 5 unlinked"},
+		{"places in the order", `select count(distinct seq)::text from payment_dues`, "4"},
 		{"linked to", `select string_agg(concat_ws(' ', transaction_id, bill_due_id), ', ' order by transaction_id) from payment_links`, "10 6, 11 6"},
 		{"due dates", `select string_agg(concat_ws(' ', id, expected_cents, actual_cents, highest_cents, higher_on, coalesce(highest_on::text, '-'), coalesce(unraised_cents::text, '-')), ', ' order by id) from bill_dues`,
 			"5 5000 - -, 6 7000 7000 7000 2026-10-02 - -"},
