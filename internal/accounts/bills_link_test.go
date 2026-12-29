@@ -1229,6 +1229,32 @@ func TestCorrectedTransactionSplitAlone(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a typed amount, no longer money out", func(t *testing.T) {
+		for _, to := range []money.Cents{0, 6000} {
+			f, tx, correct := aloneCorrection(t)
+			f.exec(`update split_entries set actual_cents = 7000 where bill_due_id is null`)
+			correct(to)
+			if n := f.count(`split_entries where deleted_at is null and bill_due_id is null`); n != 0 || f.count(`bill_links where transaction_id = $1`, tx) != 0 {
+				t.Fatalf("%d: %d entries", to, n)
+			}
+			f.wantNet(2026, 11, 0, 0)
+			h, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 50)
+			f.check(err)
+			if last := h.Entries[0]; last.Actor != nil || last.Kind != splits.KindBillDeleted || rec(t, last.Before, "actualCents") != 7000.0 {
+				t.Fatalf("history = %+v", last)
+			}
+		}
+	})
+	t.Run("a typed amount, no longer money out, in a settled month", func(t *testing.T) {
+		f, _, correct := aloneCorrection(t)
+		f.exec(`update split_entries set actual_cents = 7000 where bill_due_id is null`)
+		f.moveTo("2026-12-02")
+		f.settleMonth(2026, time.November)
+		correct(6000)
+		if got := f.scalar(amount); got != 7000 {
+			t.Fatalf("the settled entry has %d", got)
+		}
+	})
 }
 
 // TestCorrectionFinishedByTheNextSync: a correction that failed after the account

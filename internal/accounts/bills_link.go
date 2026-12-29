@@ -433,6 +433,7 @@ func (s *Service) followAlone(ctx context.Context, of followed) error {
 // A group counts in US dollars, so an amount that is in another currency by now changes
 // nothing.
 // A transaction that is no longer money out is not split any more, and it reports true.
+// Its entry goes, also with a typed amount, which the group's history keeps.
 func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group, entry int64) (bool, error) {
 	e, open, err := s.splits.LockOpenEntry(ctx, tx, group, entry)
 	if err != nil || !open {
@@ -464,9 +465,9 @@ func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group,
 		return false, fmt.Errorf("correct a split transaction: %w", err)
 	}
 	switch typed := e.Actual != nil && int64(*e.Actual) != was; {
-	case typed:
 	case unlink && others == 0:
 		err = s.splits.RemoveEntry(ctx, tx, nil, group, entry)
+	case typed:
 	default:
 		err = s.splits.FollowTransactions(ctx, tx, e)
 	}
