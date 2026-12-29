@@ -174,6 +174,28 @@ func TestSharedPaymentAhead(t *testing.T) {
 	}
 }
 
+// TestSharedPaymentAheadUnlinked: an entry made after a member paid its due date is
+// back with the split's payer once that payment is unlinked.
+func TestSharedPaymentAheadUnlinked(t *testing.T) {
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-16")
+	f.days(f.jordan, 15)
+	loan := f.manualOf(f.jordan, accounts.KindLoan, "Mortgage", -25000000, "2026-12-02")
+	terms := mortgageTerms
+	terms.DueDay = 1
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+	bill := f.billOf(loan)
+	f.split(f.jordan, bill, f.halves("2027-01-01"))
+	f.share(loan, f.casey, accounts.RightsEdit)
+	tx := f.tx(f.syncedAccount(f.casey, accounts.KindChecking, "Joint"), "2026-12-16", -mortgagePayment, "HOME LENDER")
+	f.check(f.svc.LinkPayment(f.ctx, f.casey, tx, loan, nil))
+	f.moveTo("2027-01-02")
+	f.generate()
+	f.wantEntries(bill, "2027-01-01 185000/185000 Casey")
+	f.check(f.svc.Unlink(f.ctx, f.casey, tx))
+	f.wantEntries(bill, "2027-01-01 185000/- Jordan")
+}
+
 // TestSplitStartKeepsOldPayments: at the start of a split, a payment stays with
 // an older due date that takes as much of it as the shared one would.
 func TestSplitStartKeepsOldPayments(t *testing.T) {

@@ -163,6 +163,9 @@ func (s *Service) ChangeEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 			}
 		}
 		v.payer = *in.Payer
+		if err := rememberPayer(ctx, tx, id, nil); err != nil {
+			return Entry{}, err
+		}
 	}
 	if in.Portions != nil {
 		if err := checkPortions(ctx, tx, groupID, in.Portions); err != nil {

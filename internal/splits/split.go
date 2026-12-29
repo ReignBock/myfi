@@ -524,6 +524,7 @@ func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp S
 		if err != nil {
 			return made, err
 		}
+		before := v.payer
 		if payer != nil {
 			v.payer = *payer
 		}
@@ -541,6 +542,11 @@ func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp S
 		e, err := s.insertEntry(ctx, tx, nil, sp.GroupID, v, kind)
 		if err != nil {
 			return made, err
+		}
+		if before != v.payer {
+			if err := rememberPayer(ctx, tx, e.ID, &before); err != nil {
+				return made, err
+			}
 		}
 		if err := followOnly(ctx, tx, e); err != nil {
 			return made, err
@@ -665,7 +671,8 @@ func followOnly(ctx context.Context, tx pgx.Tx, e Entry) error {
 // SyncEntry brings the entry of a due date in line with it: its name, date,
 // amounts and comment. A new date moves the entry to the first unsettled month
 // on or after it. payer, when set, becomes the entry's payer and must be a
-// member of the group, else a ConflictError. An entry in a settled month never
+// member of the group, else a ConflictError. The entry remembers who it was before the
+// first one: see GivePayersBack. An entry in a settled month never
 // changes: a ConflictError. A due date with no entry, or a deleted one, has
 // nothing to bring in line, and an entry already in line stays as it is. actor
 // is nil when no person made the change.
@@ -691,8 +698,70 @@ func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	if v.equal(valuesOf(cur)) {
 		return nil
 	}
+	if payer != nil && *payer != cur.Payer {
+		if err := rememberPayer(ctx, tx, id, &cur.Payer); err != nil {
+			return err
+		}
+	}
 	_, err = s.updateEntry(ctx, tx, actor, cur, v, false)
 	return err
+}
+
+// rememberPayer keeps who the payer of an entry was before its first payment. One it
+// has already stays. A nil payer forgets it, as when a member picks another payer.
+func rememberPayer(ctx context.Context, tx pgx.Tx, id int64, payer *money.PersonID) error {
+	if _, err := tx.Exec(ctx, `update split_entries set payer_before_id = case when $2::bigint is not null then coalesce(payer_before_id, $2) end
+		where id = $1`, id, (*int64)(payer)); err != nil {
+		return fmt.Errorf("remember the payer of entry %d: %w", id, err)
+	}
+	return nil
+}
+
+// GivePayersBack makes the payer of each entry of an account's bill who it was before
+// the entry had payments, once it has none any more. One who left the group since is
+// not, and a settled month never changes. The caller has locked the group.
+func (s *Service) GivePayersBack(ctx context.Context, tx pgx.Tx, actor *money.PersonID, billID int64) error {
+	rows, err := tx.Query(ctx, `update split_entries e set payer_before_id = null
+		from bill_dues d, split_entries was
+		where d.id = e.bill_due_id and d.bill_id = $1 and was.id = e.id and e.payer_before_id is not null and e.deleted_at is null
+		  and not exists (select 1 from payment_links l where l.bill_due_id = d.id)
+		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
+		returning d.id, was.payer_before_id,
+			exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = was.payer_before_id)`, billID)
+	if err != nil {
+		return fmt.Errorf("list the entries of bill %d without payments: %w", billID, err)
+	}
+	type was struct {
+		Due    int64
+		Payer  int64
+		Member bool
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[was])
+	if err != nil {
+		return fmt.Errorf("list the entries of bill %d without payments: %w", billID, err)
+	}
+	for _, e := range list {
+		if !e.Member {
+			continue
+		}
+		groupID, id, err := EntryOfDue(ctx, tx, e.Due)
+		if err != nil {
+			return err
+		}
+		cur, settled, err := s.editableEntry(ctx, tx, groupID, id)
+		if err != nil {
+			return err
+		}
+		v, err := syncedValues(ctx, tx, cur, settled)
+		if err != nil {
+			return err
+		}
+		v.payer = money.PersonID(e.Payer)
+		if _, err := s.updateEntry(ctx, tx, actor, cur, v, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // EntryOfDue returns the entry of a due date and its group, or zeros when it has

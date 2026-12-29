@@ -256,13 +256,21 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 		if _, err := tx.Exec(ctx, `update payment_links set bill_due_id = $2 where id = $1`, link, due); err != nil {
 			return fmt.Errorf("give payment %d its due date: %w", link, err)
 		}
+		if _, err := tx.Exec(ctx, `insert into payment_dues (transaction_id, bill_due_id)
+			select transaction_id, bill_due_id from payment_links where id = $1 and transaction_id is not null and bill_due_id is not null
+			on conflict do nothing`, link); err != nil {
+			return fmt.Errorf("remember the due date of payment %d: %w", link, err)
+		}
 	}
 	for id := range paid {
 		if _, _, err := splits.LinkedToDue(ctx, tx, sp.GroupID, id); err != nil {
 			return err
 		}
 	}
-	return s.syncSplit(ctx, tx, actor, b, sp, slices.Collect(maps.Keys(paid))...)
+	if err := s.syncSplit(ctx, tx, actor, b, sp, slices.Collect(maps.Keys(paid))...); err != nil {
+		return err
+	}
+	return s.splits.GivePayersBack(ctx, tx, actor, b.ID)
 }
 
 // followSplits brings the running splits that where selects in line with their

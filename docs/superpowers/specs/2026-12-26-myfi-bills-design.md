@@ -150,6 +150,9 @@ The confidence rules do not change. Only what a transaction links to does.
 | An account bill | The person turned on auto-confirm for that account, it is the only fit, and the amount is exact or the description was linked before | Suggested |
 
 - A link marks one due date. Several transactions can pay one due date. A split bill's payments all come from one person's accounts, as today.
+- A payment to a split loan from a second person links and counts for nobody when the due dates open to it are paid. It is refused when the oldest one open to it has another person's payment **(Claude's call)**.
+- When the last payment leaves a due date of a split loan, the entry gets back the payer it had before **(Claude's call)**.
+- A payment that is taken away and linked again can pay the due date it paid before, also after the finance days changed **(Claude's call)**.
 - A transaction still links whole, to one bill. For a split mortgage that one link pays the due date, lowers the loan and fills the entry.
 - A member can link a transaction of their own account by hand to an unpaid entry of a split that ended, though they cannot open its bill. Link offers the entry by its name and its group. The bill's present name stays hidden **(Claude's call)**.
 - A linked transaction carries the kind of what it pays: a bill, private or split, has the bill's words and tag. A transaction split alone is a split. "Expected transaction" is only for deposits and transfers. The link says whether its bill can be split, and never says so for a card **(Claude's call)**.

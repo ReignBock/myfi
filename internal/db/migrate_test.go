@@ -23,18 +23,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 27 {
-		t.Fatalf("first Migrate version = %d, want 27", v)
+	if v != 28 {
+		t.Fatalf("first Migrate version = %d, want 28", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 27 {
-		t.Fatalf("second Migrate version = %d, want 27", v)
+	if v != 28 {
+		t.Fatalf("second Migrate version = %d, want 28", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -781,6 +781,42 @@ func TestPaymentsCountWhatArrived(t *testing.T) {
 	}
 	if want := "10 5000, 11 5400, 12 0, 13 0, 0 700"; got != want {
 		t.Errorf("counted = %q, want %q", got, want)
+	}
+}
+
+// TestPaymentsKnowTheirDueDates: a payment that has a due date can pay it again. One
+// without a due date, and one whose transaction is gone, have none to know.
+func TestPaymentsKnowTheirDueDates(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 27); err != nil {
+		t.Fatalf("migrate to 27: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+			(1, 1, '', true, 'checking', 'Checking', 'USD'), (2, 1, '', true, 'loan', 'Car loan', 'USD')`,
+		`insert into bills (id, owner_id, account_id, name, repeat, first_on) values (1, 1, 2, 'Car loan', 'monthly', '2026-09-10')`,
+		`insert into bill_dues (id, bill_id, scheduled_on, due_on, expected_cents) values (5, 1, '2026-09-10', '2026-09-10', 5000)`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
+			(10, 1, '2026-09-01', -5000, 'Car', 'manual'), (11, 1, '2026-09-02', -5000, 'Car', 'manual')`,
+		`insert into payment_links (transaction_id, target_account_id, bill_due_id, linked_by, automatic, snap_posted_on, snap_amount_cents, counted_cents, snap_description, snap_account_name) values
+			(10, 2, 5, 1, false, '2026-09-01', -5000, 5000, 'Car', 'Checking'), (11, 2, null, 1, false, '2026-09-02', -5000, 5000, 'Car', 'Checking'),
+			(null, 2, 5, 1, false, '2026-09-03', -5000, 5000, 'Car', 'Checking')`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 28); err != nil {
+		t.Fatalf("migrate to 28: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', transaction_id, bill_due_id), ', ') from payment_dues`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "10 5" {
+		t.Errorf("due dates = %q, want %q", got, "10 5")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -14,10 +15,11 @@ import (
 )
 
 // accountPayment is a payment of an account whose bill a group splits. Its dueID is
-// the stored due date it names, 0 for none.
+// the stored due date it names, 0 for none, and before those it has named so far.
 type accountPayment struct {
 	payer   int64 // the owner of the account it is from, 0 when that is gone
 	inGroup bool  // the payer is in the group, or nobody
+	before  []int64
 	paymentLink
 }
 
@@ -26,7 +28,8 @@ type accountPayment struct {
 func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]accountPayment, error) {
 	rows, err := q.Query(ctx, `select l.id, coalesce(a.owner_id, 0),
 			a.id is null or exists (select 1 from group_members m where m.group_id = $2 and m.person_id = a.owner_id),
-			l.snap_posted_on, l.counted_cents, coalesce(l.bill_due_id, 0)
+			l.snap_posted_on, l.counted_cents, coalesce(l.bill_due_id, 0),
+			array(select p.bill_due_id from payment_dues p where p.transaction_id = l.transaction_id)
 		from payment_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
 		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group)
@@ -35,7 +38,7 @@ func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (accountPayment, error) {
 		var l accountPayment
-		err := r.Scan(&l.id, &l.payer, &l.inGroup, &l.on, &l.amount, &l.dueID)
+		err := r.Scan(&l.id, &l.payer, &l.inGroup, &l.on, &l.amount, &l.dueID, &l.before)
 		return l, err
 	})
 	if err != nil {
@@ -76,8 +79,71 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 		if err != nil {
 			return nil, err
 		}
-		return p.give(p.release(pays, added), added)
+		return p.giveOut(p.release(pays, added), added)
 	})
+}
+
+// giveOut is give in the first of these orders that puts no two people on one due date:
+//
+//  1. all payments by date
+//  2. those that name a due date and the added one, then the rest
+//  3. those that name a due date, then the rest, while the added one counts for nobody.
+//     It is refused when the oldest due date open to it has another person's payment.
+//
+// So a second person's payment that was left over takes no due date from the one who
+// paid it. After an unlink nothing is refused: the last order passes other people's due
+// dates by.
+func (p accountPlan) giveOut(pays []accountPayment, added int64) (map[int64]int, error) {
+	var named, rest, extra []accountPayment
+	for _, l := range pays {
+		switch {
+		case l.id == added:
+			extra = append(extra, l)
+		case l.dueID != 0:
+			named = append(named, l)
+		default:
+			rest = append(rest, l)
+		}
+	}
+	due := slices.Clone(p.dues)
+	try := func(strict bool, turns ...[]accountPayment) (map[int64]int, error) {
+		copy(p.dues, due)
+		for i := range p.dues {
+			p.dues[i].given = slices.Clip(p.dues[i].given)
+		}
+		out := map[int64]int{}
+		for _, t := range turns {
+			got, err := p.give(slices.Clone(t), added, strict)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(out, got)
+		}
+		return out, nil
+	}
+	out, err := try(true, pays)
+	if err == nil {
+		return out, nil
+	}
+	both := slices.DeleteFunc(slices.Clone(pays), func(l accountPayment) bool { return l.dueID == 0 && l.id != added })
+	if out, err := try(true, both, rest); err == nil {
+		return out, nil
+	}
+	if len(extra) == 0 {
+		return try(false, pays)
+	}
+	if out, err = try(true, named); err != nil {
+		return nil, err
+	}
+	if _, refused := p.target(extra[0], true); refused {
+		return nil, &ConflictError{Reason: splits.ReasonOneOwner}
+	}
+	left, err := p.give(rest, added, true)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(out, left)
+	return out, nil
 }
 
 // release takes the payments off the due dates that wait for them and returns those
@@ -119,9 +185,9 @@ func (p accountPlan) release(pays []accountPayment, added int64) []accountPaymen
 // due date takes the one nearest to its own amount.
 //
 // One person pays a due date. A payment that finds another person's is a
-// ConflictError while a payment is being linked. After an unlink, and when it named
-// no due date before, it passes that one by.
-func (p accountPlan) give(pays []accountPayment, added int64) (map[int64]int, error) {
+// ConflictError with strict set, unless it is not the added one and named no due date
+// before: it then passes that one by.
+func (p accountPlan) give(pays []accountPayment, added int64, strict bool) (map[int64]int, error) {
 	type choice struct {
 		pay, due int
 		refused  int         // 1 when another person pays the due date
@@ -134,7 +200,7 @@ func (p accountPlan) give(pays []accountPayment, added int64) (map[int64]int, er
 			if !l.on.Equal(pays[0].on) {
 				break
 			}
-			i, refused := p.target(l, added != 0 && (l.id == added || l.dueID != 0))
+			i, refused := p.target(l, strict && (l.id == added || l.dueID != 0))
 			if i < 0 {
 				continue
 			}
@@ -171,10 +237,12 @@ func (p accountPlan) give(pays []accountPayment, added int64) (map[int64]int, er
 // the oldest one open, else the oldest one it raises. With strict set, refused says
 // that another person pays the oldest one open. Any other due date of another
 // person takes none. The finance days can change after a payment was linked, so it
-// also counts for the due date it names already.
+// also counts for the due dates it has named so far.
 func (p accountPlan) target(l accountPayment, strict bool) (i int, refused bool) {
 	other := func(d splitDue) bool { return d.payer != 0 && l.payer != 0 && d.payer != l.payer }
-	counts := func(d splitDue) bool { return !l.on.Before(d.start) || l.dueID != 0 && l.dueID == d.ID }
+	counts := func(d splitDue) bool {
+		return !l.on.Before(d.start) || d.ID != 0 && (l.dueID == d.ID || slices.Contains(l.before, d.ID))
+	}
 	for i, d := range p.dues {
 		if d.covered && d.open() && counts(d) && (strict || !other(d)) {
 			return i, other(d)
