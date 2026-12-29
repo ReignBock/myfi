@@ -544,6 +544,26 @@ describe('historyRow for an account', () => {
 		[
 			'payment.changed',
 			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: -5500,
+				currency: 'USD',
+				arrivedCents: 0,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Transfer): Amount $50 > $55; Amount that arrived $50 > $0'
+		],
+		[
+			'payment.changed',
+			{
 				kind: 'payment',
 				description: 'VISA',
 				amountCents: -5000,

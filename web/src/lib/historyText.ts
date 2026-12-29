@@ -602,7 +602,10 @@ const linkNames: Record<string, string> = {
 	pay: 'Pay'
 };
 
-/** What arrived of a payment, when that is in another currency than the payment or the payment is hidden. */
+/**
+ * What arrived of a payment, when that is in another currency than the payment or the
+ * payment is hidden.
+ */
 function arrived(v: unknown, r: Rec): string | null {
 	const currency = text(r.arrivedCurrency);
 	const own = isInt(r.amountCents) && currency === r.currency;
@@ -620,15 +623,18 @@ function paymentTold(before: Rec, after: Rec, names: HistoryNames): Told {
 	};
 	const what = text(after.description);
 	const link = after.kind === 'transfer' ? linkNames.transfer! : linkNames.payment!;
-	// In one currency what arrived is the amount, unless one of the two banks took it back.
+	// In one currency what arrived is the amount, unless one of the two banks says otherwise.
 	const onlyArrived =
 		before.amountCents === after.amountCents && before.currency === after.currency;
+	const differs = [before, after].some(
+		(r) => isInt(r.amountCents) && isInt(r.arrivedCents) && r.arrivedCents !== -r.amountCents
+	);
 	const arrivedIn = text(before.arrivedCurrency) ?? text(after.arrivedCurrency);
 	const twoCurrencies = [before, after].some(
 		(r) => (text(r.arrivedCurrency) ?? arrivedIn) !== text(r.currency)
 	);
 	const [was, is] = [before, after].map((r) =>
-		(onlyArrived || twoCurrencies) && isInt(r.arrivedCents) && text(r.arrivedCurrency)
+		(onlyArrived || twoCurrencies || differs) && isInt(r.arrivedCents) && text(r.arrivedCurrency)
 			? formatMoney(r.arrivedCents, r.arrivedCurrency as string)
 			: null
 	);
@@ -1193,7 +1199,10 @@ function entryMonth(e: HistoryEntry): string | null {
 	return isMonth(month) ? month : null;
 }
 
-/** What a line's name opens: a bill, at a due date when the line is about one, a split transaction, or one payment of a group's month. */
+/**
+ * What a line's name opens: a bill, at a due date when the line is about one, a split
+ * transaction, or one payment of a group's month.
+ */
 export type HistoryLink =
 	| { billId: number; due?: string }
 	| { accountId: number; transactionId: number }
