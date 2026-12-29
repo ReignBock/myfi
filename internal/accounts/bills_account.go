@@ -985,16 +985,16 @@ func countedLinks(ctx context.Context, q querier, accountID int64, items []Due) 
 	}
 	of := map[source]splits.BillLink{}
 	if err := collect(ctx, q, `select l.id, false, l.snap_posted_on, l.snap_description, coalesce(a.display_name, a.name, l.snap_account_name),
-			l.automatic, l.transaction_id
+			l.automatic, l.transaction_id, l.owner_sees
 		from payment_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
 		where l.target_account_id = $1
 		union all
-		select h.id, true, h.posted_on, h.description, coalesce(a.display_name, a.name), false, h.id
+		select h.id, true, h.posted_on, h.description, coalesce(a.display_name, a.name), false, h.id, false
 		from transactions h join accounts a on a.id = h.account_id
 		where h.account_id = $1 and exists (select 1 from transactions e where e.other_side_id = h.id)`, accountID, func(r pgx.Rows) error {
 		var k source
 		var l splits.BillLink
-		err := r.Scan(&k.id, &k.onWay, &l.PostedOn, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID)
+		err := r.Scan(&k.id, &k.onWay, &l.PostedOn, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID, &l.OwnerSees)
 		of[k] = l
 		return err
 	}); err != nil {

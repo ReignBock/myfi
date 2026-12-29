@@ -237,7 +237,7 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 const linkRows = `(select id, entry_id, bill_due_id, transaction_id, automatic, snap_posted_on, snap_amount_cents, snap_description,
 		snap_account_name, owner_sees from bill_links
 	union all select id, null, bill_due_id, transaction_id, automatic, snap_posted_on, -counted_cents, snap_description,
-		snap_account_name, false from payment_links where bill_due_id is not null)`
+		snap_account_name, owner_sees from payment_links where bill_due_id is not null)`
 
 // linkOfEntry is the SQL test that link l is one of entry $1: to its due date,
 // or to the entry itself for a split transaction.

@@ -610,6 +610,48 @@ func TestPaymentOfARemovedAccount(t *testing.T) {
 	})
 }
 
+// TestLoanPaymentOfARemovedAccount: so does the owner of a loan, on the loan's bill.
+func TestLoanPaymentOfARemovedAccount(t *testing.T) {
+	for name, c := range map[string]struct {
+		before func(f *linkFixture, acct int64)
+		want   string
+	}{
+		"they saw it":           {func(*linkFixture, int64) {}, "HOME LENDER Casey checking"},
+		"it was theirs no more": {func(f *linkFixture, acct int64) { f.check(f.svc.Share(f.ctx, f.casey, acct, f.jordan, "")) }, ""},
+		"it was hidden":         {func(f *linkFixture, acct int64) { f.exec(`update accounts set hidden = true where id = $1`, acct) }, ""},
+	} {
+		for _, split := range []bool{false, true} {
+			t.Run(fmt.Sprint(name, ", split since ", split), func(t *testing.T) {
+				f := newLinkFixture(t)
+				loan := f.homeLoan()
+				bill := f.billOf(loan)
+				caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
+				f.share(caseys, f.jordan, accounts.RightsEdit)
+				f.share(loan, f.riley, accounts.RightsView)
+				f.pay(loan, "2026-12-10", 100)
+				f.check(f.svc.LinkPayment(f.ctx, f.jordan, f.tx(caseys, "2026-12-10", -mortgagePayment+100, "HOME LENDER"), loan, nil))
+				if split {
+					f.split(f.jordan, bill, f.halves("2027-01-15"))
+				}
+				c.before(f, caseys)
+				f.check(f.svc.RemoveAccount(f.ctx, f.casey, caseys))
+				for who, want := range map[money.PersonID]string{f.jordan: c.want, f.riley: ""} {
+					_, dues := f.readBill(who, bill)
+					var got []splits.BillLink
+					for _, l := range dues[0].Links {
+						if l.Amount != -100 {
+							got = append(got, l)
+						}
+					}
+					if len(got) != 1 || got[0].TransactionID != nil || strings.TrimSpace(got[0].Description+" "+got[0].AccountName) != want {
+						t.Errorf("person %d reads %+v, want %q", who, got, want)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestLinkLockOrder: a link and an unlink take the group, then the bill, then
 // the account.
 func TestLinkLockOrder(t *testing.T) {

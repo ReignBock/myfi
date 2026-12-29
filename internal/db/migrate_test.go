@@ -23,18 +23,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 28 {
-		t.Fatalf("first Migrate version = %d, want 28", v)
+	if v != 29 {
+		t.Fatalf("first Migrate version = %d, want 29", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 28 {
-		t.Fatalf("second Migrate version = %d, want 28", v)
+	if v != 29 {
+		t.Fatalf("second Migrate version = %d, want 29", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -817,6 +817,39 @@ func TestPaymentsKnowTheirDueDates(t *testing.T) {
 	}
 	if got != "10 5" {
 		t.Errorf("due dates = %q, want %q", got, "10 5")
+	}
+}
+
+// TestOwnersKeepRemovedPayments: a payment whose account is gone keeps its text for the
+// owner of the loan who linked it, and for nobody else.
+func TestOwnersKeepRemovedPayments(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 28); err != nil {
+		t.Fatalf("migrate to 28: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan'), (2, 's2', 'Casey')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+			(1, 1, '', true, 'checking', 'Checking', 'USD'), (2, 1, '', true, 'loan', 'Car loan', 'USD')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values (10, 1, '2026-09-01', -5000, 'Car', 'manual')`,
+		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, counted_cents, snap_description, snap_account_name) values
+			(10, 2, 1, false, '2026-09-01', -5000, 5000, 'Car', 'Checking'), (null, 2, 1, false, '2026-09-02', -5000, 5000, 'Car', 'Old'),
+			(null, 2, 2, false, '2026-09-03', -5000, 5000, 'Car', 'Hers')`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 29); err != nil {
+		t.Fatalf("migrate to 29: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(snap_account_name || ' ' || owner_sees, ', ' order by snap_posted_on) from payment_links`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Checking false, Old true, Hers false"; got != want {
+		t.Errorf("owner sees = %q, want %q", got, want)
 	}
 }
 
