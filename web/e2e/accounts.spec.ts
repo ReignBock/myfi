@@ -571,6 +571,11 @@ test.describe(() => {
 		// A new account has no past due dates, so the page is given an overdue
 		// one.
 		const due = addDays(today, -3);
+		let handled = false;
+		await page.route(/\/handled\//, async (route) => {
+			handled = route.request().method() === 'POST';
+			await route.fulfill({ status: 204 });
+		});
 		await page.route(new RegExp(`/api/v1/accounts/${card.id}/due(\\?|$)`), (route) =>
 			route.fulfill({
 				json: [
@@ -582,8 +587,8 @@ test.describe(() => {
 						amountCents: 3500,
 						paidCents: 0,
 						covered: false,
-						overdue: true,
-						handled: false,
+						overdue: !handled,
+						handled,
 						predicted: false,
 						sinceOn: addDays(due, -30),
 						payoff: false
@@ -623,6 +628,15 @@ test.describe(() => {
 			.getByRole('link', { name: 'Transactions' })
 			.click();
 		await expect(review).toBeEnabled();
+
+		// Paid another way, then its undo.
+		await review.click();
+		await menu.getByRole('button', { name: 'Paid another way', exact: true }).click();
+		await expect(row).toContainText('Paid another way');
+		await expect(prompt).toHaveCount(0);
+		await row.getByRole('button', { name: `Actions for Due ${longDay(due)}` }).click();
+		await menu.getByRole('button', { name: 'Undo Paid another way' }).click();
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
 	});
 });
 

@@ -907,7 +907,11 @@ export interface paths {
          * @description Marks a past amount due of a card, loan or promotion paid another way (Paid another way in the app: paid without a payment myFi can link), so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing.
          */
         post: operations["markDueHandled"];
-        delete?: never;
+        /**
+         * Undo paid another way
+         * @description Takes back `markDueHandled`, so the amount is due again: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. It needs edit rights. Taking back a mark that is not there changes nothing. While a group shares the due date and its month is settled, it is refused.
+         */
+        delete: operations["unmarkDueHandled"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2550,7 +2554,7 @@ export interface components {
             portions: boolean;
             /** @description Who paid its `entry`: `payerId` of `changeBillDue`. False while the account of a linked transaction decides it. */
             payer: boolean;
-            /** @description Paid another way. When the bill's `kind` is bill it is `handled` of `changeBillDue`, true or false. Else it is `markDueHandled`, with the bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due date. Nothing takes that back, so it is true only for an overdue due date, and for a past payoff inside a card, paid or not, until it is marked. */
+            /** @description Paid another way. When the bill's `kind` is bill it is `handled` of `changeBillDue`, true or false. Else it is `markDueHandled`, or `unmarkDueHandled` once its `status` is handled, with the bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due date. The mark is offered for an overdue due date, and for a past payoff inside a card, paid or not. */
             handled: boolean;
             /** @description Take it out of the bill: `removeBillDue`. */
             remove: boolean;
@@ -7171,6 +7175,40 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    unmarkDueHandled: {
+        parameters: {
+            query?: {
+                /** @description True takes back the mark of the payoff due on `dueOn`, not of the regular payment. */
+                payoff?: boolean;
+                /** @description With `payoff`, the promotion inside a card whose payoff it is. Left out for a promotion account's payoff. */
+                promotionId?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description One of the account's due dates. */
+                dueOn: components["parameters"]["DueOn"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The due date is no longer marked paid another way. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

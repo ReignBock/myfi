@@ -418,11 +418,11 @@ func registerShareAccount(s *sdk.Server, e env, t Tool) {
 
 type planPaymentIn struct {
 	AccountID   int64  `json:"account_id"`
-	Action      string `json:"action" jsonschema:"plan, remove_plan, mark_handled, or dismiss_warning"`
-	DueOn       string `json:"due_on,omitempty" jsonschema:"plan, remove_plan and mark_handled: the due date, YYYY-MM-DD, from get_account's due list"`
+	Action      string `json:"action" jsonschema:"plan, remove_plan, mark_handled, unmark_handled, or dismiss_warning"`
+	DueOn       string `json:"due_on,omitempty" jsonschema:"plan, remove_plan, mark_handled and unmark_handled: the due date, YYYY-MM-DD, from get_account's due list"`
 	Amount      string `json:"amount,omitempty" jsonschema:"plan: dollars you plan to pay, positive, such as 150.00"`
-	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning, and mark_handled with payoff: the promotion inside a card; leave it out for a promotion account"`
-	Payoff      bool   `json:"payoff,omitempty" jsonschema:"mark_handled: true marks the payoff due on due_on, not the regular payment"`
+	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning, and mark_handled and unmark_handled with payoff: the promotion inside a card; leave it out for a promotion account"`
+	Payoff      bool   `json:"payoff,omitempty" jsonschema:"mark_handled and unmark_handled: true for the payoff due on due_on, not the regular payment"`
 }
 
 type planPaymentOut struct {
@@ -437,13 +437,14 @@ var planPaymentActions = actionsOf[planPaymentIn](
 	action{"plan", "due_on amount"},
 	action{"remove_plan", "due_on"},
 	action{"mark_handled", "due_on payoff promotion_id"},
+	action{"unmark_handled", "due_on payoff promotion_id"},
 	action{"dismiss_warning", "promotion_id"},
 )
 
 var planPaymentSchema = planPaymentActions.schema(nil)
 
 var planPaymentTool = Tool{Name: "plan_payment",
-	Ops:   []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled", "dismissPromotionWarning"},
+	Ops:   []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled", "unmarkDueHandled", "dismissPromotionWarning"},
 	Write: true, Register: registerPlanPayment}
 
 func registerPlanPayment(s *sdk.Server, e env, t Tool) {
@@ -455,7 +456,8 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
 			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
-			"(give promotion_id for a promotion inside a card), apart from the regular payment. action dismiss_warning hides " +
+			"(give promotion_id for a promotion inside a card), apart from the regular payment. action unmark_handled takes that back with the same arguments, so the amount is due again; " +
+			"it is refused while a group shares the due date and its month is settled. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
 	}, planPaymentActions, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
@@ -491,6 +493,10 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 				return planPaymentOut{}, err
 			}
 			out.Handled = true
+		case "unmark_handled":
+			if err := e.d.Accounts.UnmarkHandled(ctx, me, in.AccountID, due, accounts.DueItem{Payoff: in.Payoff, PromotionID: in.PromotionID}); err != nil {
+				return planPaymentOut{}, err
+			}
 		}
 		return out, nil
 	})

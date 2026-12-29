@@ -413,6 +413,18 @@ describe('historyRow for an account', () => {
 			'Paid Payoff due Nov 10, 2026 (Paid another way)'
 		],
 		[
+			'due.unhandled',
+			{ dueOn: '2026-11-10' },
+			undefined,
+			'Changed Payment due Nov 10, 2026: Paid another way Yes > No'
+		],
+		[
+			'due.unhandled',
+			{ dueOn: '2026-11-10', payoff: true, promotionId: 3 },
+			undefined,
+			'Changed Payoff due Nov 10, 2026: Paid another way Yes > No'
+		],
+		[
 			'balance.confirmed',
 			undefined,
 			{ onDay: '2026-12-10', balanceCents: 50000 },

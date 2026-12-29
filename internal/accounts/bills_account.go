@@ -740,6 +740,38 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *mone
 	if d.settle(b.Name); d.Actual != nil || d.entry == 0 {
 		return nil
 	}
+	return s.dropKept(ctx, tx, actor, b, sp, d)
+}
+
+// reopenDue brings the due dates of an account's locked bill in line after the one of
+// the day on is no longer Paid another way. See afterPaymentUnlink.
+func (s *Service) reopenDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, on time.Time) error {
+	dues, err := readSplitDues(ctx, tx, b.ID)
+	if err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(dues, func(d splitDue) bool { return d.Closed && d.On.Equal(on) }); i >= 0 {
+		d := dues[i]
+		if err := splits.CheckOpen(ctx, tx, d.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update bill_dues set closed_at = null, actual_cents = null, name = null where id = $1`, d.ID); err != nil {
+			return fmt.Errorf("open due date %d again: %w", d.ID, err)
+		}
+		d.Closed = false
+		if d.settle(b.Name); d.Actual == nil && d.entry != 0 && (sp == nil || !d.of(sp.GroupID, sp.FromOn)) {
+			return s.dropKept(ctx, tx, &actor, b, sp, d)
+		}
+	}
+	if sp == nil {
+		return nil
+	}
+	return s.givePayments(ctx, tx, &actor, b, sp, change{})
+}
+
+// dropKept removes the due date d of an account's locked bill, whose entry a split that
+// ended has kept, once it is no longer paid. The running split sp shares it then.
+func (s *Service) dropKept(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, d splitDue) error {
 	if err := s.splits.RemoveEntry(ctx, tx, actor, d.group, d.entry); err != nil {
 		return err
 	}

@@ -83,7 +83,7 @@ type billDueOut struct {
 	PromotionID   *int64        `json:"promotion_id,omitempty" jsonschema:"the promotion inside the card whose payoff it is"`
 	PromotionName string        `json:"promotion_name,omitempty"`
 	Predicted     bool          `json:"predicted,omitempty" jsonschema:"true when the amount is myFi's estimate"`
-	Can           []string      `json:"can" jsonschema:"what you may do with it now. With save_bill change_due: change (due_on, expected, actual, clear_actual and comment), portions (bill_type_id and portions) and payer (payer_id). handled: mark it paid another way, with save_bill change_due for kind bill, else with plan_payment mark_handled, which cannot be undone: give it the bill's account_id, this due_on, and for a payoff also payoff true and the promotion_id beside it, if there is one. remove: save_bill remove_due"`
+	Can           []string      `json:"can" jsonschema:"what you may do with it now. With save_bill change_due: change (due_on, expected, actual, clear_actual and comment), portions (bill_type_id and portions) and payer (payer_id). handled: mark it paid another way, or take that back once its status is handled, with save_bill change_due for kind bill, else with plan_payment mark_handled or unmark_handled: give it the bill's account_id, this due_on, and for a payoff also payoff true and the promotion_id beside it, if there is one. remove: save_bill remove_due"`
 }
 
 // dueEntryOut is the payment of a due date in a group's month.

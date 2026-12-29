@@ -1952,6 +1952,52 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+    delete:
+      operationId: unmarkDueHandled
+      summary: Undo paid another way
+      description: >-
+        Takes back `markDueHandled`, so the amount is due again: the regular
+        payment due on `dueOn`, or with `payoff` a promotion's payoff. It
+        needs edit rights. Taking back a mark that is not there changes
+        nothing. While a group shares the due date and its month is settled,
+        it is refused.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      parameters:
+        - name: payoff
+          in: query
+          required: false
+          description: True takes back the mark of the payoff due on `dueOn`, not of the regular payment.
+          schema:
+            type: boolean
+        - name: promotionId
+          in: query
+          required: false
+          description: >-
+            With `payoff`, the promotion inside a card whose payoff it is.
+            Left out for a promotion account's payoff.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "204":
+          description: The due date is no longer marked paid another way.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /accounts/{accountId}/transactions:
     parameters:
       - $ref: "#/components/parameters/AccountId"
@@ -5491,11 +5537,11 @@ components:
           type: boolean
           description: >-
             Paid another way. When the bill's `kind` is bill it is `handled` of
-            `changeBillDue`, true or false. Else it is `markDueHandled`, with the
-            bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due
-            date. Nothing takes that back, so it is true only for an overdue due
-            date, and for a past payoff inside a card, paid or not, until it is
-            marked.
+            `changeBillDue`, true or false. Else it is `markDueHandled`, or
+            `unmarkDueHandled` once its `status` is handled, with the bill's
+            `accountId`, and `dueOn`, `payoff` and `promotionId` of the due
+            date. The mark is offered for an overdue due date, and for a past
+            payoff inside a card, paid or not.
         remove:
           type: boolean
           description: "Take it out of the bill: `removeBillDue`."

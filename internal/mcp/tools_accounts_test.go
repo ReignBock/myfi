@@ -305,7 +305,12 @@ func TestPlanPaymentTool(t *testing.T) {
 	if !out.Handled {
 		t.Errorf("handled = %+v", out)
 	}
-	h.wantAI("account_history", "planned.set", "planned.removed", "due.handled")
+	out = result{}
+	decode(t, call(cs, map[string]any{"action": "unmark_handled", "due_on": "2026-11-10"}), &out)
+	if out.Handled || out.DueOn != "2026-11-10" {
+		t.Errorf("unmarked = %+v", out)
+	}
+	h.wantAI("account_history", "planned.set", "planned.removed", "due.handled", "due.unhandled")
 
 	wantError(t, call(cs, map[string]any{"action": "plan", "due_on": "2026-12-11", "amount": "150"}),
 		"due_on: Choose one of the card's due dates.")
@@ -804,7 +809,7 @@ func TestWriteToolHints(t *testing.T) {
 		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
 		"share_account": {"rights": {"view", "edit", "none"}},
-		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}},
+		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "unmark_handled", "dismiss_warning"}},
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
 		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay"},

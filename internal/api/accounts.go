@@ -529,6 +529,19 @@ func (s *Server) MarkDueHandled(ctx context.Context, req gen.MarkDueHandledReque
 	return gen.MarkDueHandled204Response{}, nil
 }
 
+// UnmarkDueHandled takes back MarkDueHandled.
+func (s *Server) UnmarkDueHandled(ctx context.Context, req gen.UnmarkDueHandledRequestObject) (gen.UnmarkDueHandledResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item := accounts.DueItem{Payoff: req.Params.Payoff != nil && *req.Params.Payoff, PromotionID: req.Params.PromotionId}
+	if err := s.Accounts.UnmarkHandled(ctx, me, req.AccountId, req.DueOn.Time, item); err != nil {
+		return nil, err
+	}
+	return gen.UnmarkDueHandled204Response{}, nil
+}
+
 // ListTransactions lists a page of an account's transactions.
 func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsRequestObject) (gen.ListTransactionsResponseObject, error) {
 	me, err := actor(ctx)

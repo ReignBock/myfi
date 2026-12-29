@@ -1407,7 +1407,7 @@ test('a late answer never pulls the person off another screen', async ({ page, b
 	await staysOnIncome(page, added);
 });
 
-test("a card's Paid another way asks first", async ({ page }, info) => {
+test("mark a card's payoff Paid another way and take it back", async ({ page }, info) => {
 	await signInNew(page, info, 'Bill card');
 	const today = await todayOf(page.request);
 	const card = await ok<{ id: number }>(
@@ -1447,7 +1447,8 @@ test("a card's Paid another way asks first", async ({ page }, info) => {
 		settled: false,
 		can: { change: false, portions: false, handled: false }
 	};
-	let marked = '';
+	let marked = false;
+	const asked: string[] = [];
 	const payoff = () => ({
 		...past,
 		expectedCents: 82000,
@@ -1457,7 +1458,7 @@ test("a card's Paid another way asks first", async ({ page }, info) => {
 		payoff: true,
 		promotionId: 12,
 		promotionName: 'Tent',
-		can: { ...past.can, handled: !marked }
+		can: { ...past.can, handled: true }
 	});
 	await page.context().route(new RegExp(`/api/v1/bills/${id}$`), async (route) => {
 		const response = await route.fetch();
@@ -1469,7 +1470,8 @@ test("a card's Paid another way asks first", async ({ page }, info) => {
 		});
 	});
 	await page.context().route(/\/handled\//, async (route) => {
-		marked = route.request().url();
+		asked.push(`${route.request().method()} ${route.request().url()}`);
+		marked = route.request().method() === 'POST';
 		await route.fulfill({ status: 204 });
 	});
 	await page.goto(`/bills/${id}`);
@@ -1480,15 +1482,16 @@ test("a card's Paid another way asks first", async ({ page }, info) => {
 	const button = payments.getByRole('button', { name: `Details for ${longDay(late)}, payoff` });
 	await expect(button).toBeFocused();
 	await expect(payments.locator('button[aria-expanded="true"]')).toHaveCount(1);
+	const row = button.locator('xpath=ancestor::tr');
 	await payments.getByRole('button', { name: 'Paid another way', exact: true }).click();
-	const ask = page.getByRole('dialog', { name: 'Paid another way?' });
-	await expect(ask).toContainText('$820');
-	await expect(ask).toContainText('counts as paid. This cannot be undone.');
-	await ask.getByRole('button', { name: 'Paid another way' }).click();
-	await expect(ask).toBeHidden();
-	expect(marked).toContain(`/accounts/${card.id}/handled/${late}?payoff=true&promotionId=12`);
-	await expect(button.locator('xpath=ancestor::tr')).toContainText('Paid another way');
-	await expect(button).toBeFocused();
+	await expect(row).toContainText('Paid another way');
+	await payments.getByRole('button', { name: 'Undo Paid another way' }).click();
+	await expect(row).toContainText('Overdue');
+	const path = `/api/v1/accounts/${card.id}/handled/${late}?payoff=true&promotionId=12`;
+	expect(asked.map((a) => a.replace(/ http:\/\/[^/]+/, ' '))).toEqual([
+		`POST ${path}`,
+		`DELETE ${path}`
+	]);
 
 	// The link opens the details that set the amount and the due day.
 	await page.getByRole('link', { name: 'Travel card details' }).click();

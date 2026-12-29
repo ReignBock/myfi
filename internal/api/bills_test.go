@@ -767,7 +767,7 @@ func TestAccountBillPayments(t *testing.T) {
 		}
 	}
 	// markDueHandled takes the paid date too, but it is not offered there: the
-	// payment would then count nowhere, and nothing takes the mark back.
+	// payment would then count nowhere.
 	const from = " HOME LENDER from Everyday"
 	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
 		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 overdue 10000 can", "2026-12-10 notPaid 10000")
@@ -777,10 +777,13 @@ func TestAccountBillPayments(t *testing.T) {
 	want(s.riley, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from, "2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from,
 		"2026-11-10 overdue 10000", "2026-12-10 notPaid 10000")
 
-	// The flag's operation is markDueHandled, which nothing takes back.
+	// The flag's operation is markDueHandled, or unmarkDueHandled once it is marked.
 	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/accounts/%d/handled/2026-11-10", loan), map[string]any{}), 204)
 	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
-		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 handled 0", "2026-12-10 notPaid 10000")
+		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 handled 0 can", "2026-12-10 notPaid 10000")
+	wantStatus(t, s.e.As(s.jordan).Do("DELETE", at("/accounts/%d/handled/2026-11-10", loan), nil), 204)
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
+		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 overdue 10000 can", "2026-12-10 notPaid 10000")
 }
 
 // TestAccountBillPayoff: a promotion's payoff is marked, in a split too.

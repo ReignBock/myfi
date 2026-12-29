@@ -52,8 +52,8 @@
 		<li>To count it as paid without an amount, tap Paid another way.</li>
 	</ul>
 	<p>
-		On a bill you added, Undo Paid another way takes it back. On a card, loan, or 0% promotion it
-		cannot be undone.
+		Undo Paid another way takes it back. When a group shares the due date and its month is settled,
+		reopen the month first.
 	</p>
 
 	<h2>When the amount differs</h2>

@@ -143,44 +143,24 @@
 		if (document.activeElement === document.body) rowButton(id)?.focus();
 	}
 
-	// Paid another way can be taken back on a bill that a person entered. On the
-	// payment of an account nothing takes it back, so it asks first.
-	let marking = $state<BillDue | null>(null);
-	let markDialog = $state<ConfirmDialog>();
-	const unmarked = 'Paid another way could not be saved. Try again.';
-
-	function markHandled(d: BillDue, from: HTMLElement) {
-		if (bill.kind !== 'bill') {
-			marking = d;
-			void markDialog?.show(from);
-			return;
-		}
-		const path = { billId: bill.id, scheduledOn: d.scheduledOn };
+	/** Marks a due date Paid another way, or takes that back. */
+	function markHandled(d: BillDue) {
 		const handled = d.status !== 'handled';
-		void act(dueId(d), unmarked, () =>
-			call(api.PATCH('/bills/{billId}/dues/{scheduledOn}', { params: { path }, body: { handled } }))
-		);
-	}
-
-	async function confirmHandled(): Promise<string | void> {
-		const d = marking;
-		if (!d || bill.accountId == null) return;
-		const query = d.payoff ? { payoff: true, promotionId: d.promotionId } : {};
-		try {
-			await call(
-				api.POST('/accounts/{accountId}/handled/{dueOn}', {
-					params: { path: { accountId: bill.accountId, dueOn: d.dueOn }, query }
-				})
-			);
-		} catch (e) {
-			return told.failed(e, unmarked);
-		}
-		await told.changed();
-	}
-
-	function markClosed(returned: boolean) {
-		if (!returned && marking) rowButton(dueId(marking))?.focus();
-		marking = null;
+		void act(dueId(d), 'Paid another way could not be saved. Try again.', () => {
+			if (bill.accountId == null) {
+				const path = { billId: bill.id, scheduledOn: d.scheduledOn };
+				return call(
+					api.PATCH('/bills/{billId}/dues/{scheduledOn}', { params: { path }, body: { handled } })
+				);
+			}
+			const params = {
+				path: { accountId: bill.accountId, dueOn: d.dueOn },
+				query: d.payoff ? { payoff: true, promotionId: d.promotionId } : {}
+			};
+			return handled
+				? call(api.POST('/accounts/{accountId}/handled/{dueOn}', { params }))
+				: call(api.DELETE('/accounts/{accountId}/handled/{dueOn}', { params }));
+		});
 	}
 
 	// One due date taken out of the bill does not come back, so it asks first.
@@ -448,14 +428,14 @@
 										</span>
 									{/if}
 									{#if marks(d)}
-										{const undo = $derived(d.status === 'handled' && bill.kind === 'bill')}
+										{const undo = $derived(d.status === 'handled')}
 										{#snippet mark(tip?: string)}
 											<Button
 												variant="secondary"
 												needsConnection
 												disabled={busy !== null}
 												describedby={tip}
-												onclick={(e) => markHandled(d, e.currentTarget as HTMLElement)}
+												onclick={() => markHandled(d)}
 											>
 												{undo ? 'Undo Paid another way' : 'Paid another way'}
 											</Button>
@@ -489,27 +469,6 @@
 {#if rows.length < newest.length}
 	<ScrollMore loading={false} failed={false} what="payments" onmore={() => (count += pageSize)} />
 {/if}
-
-<ConfirmDialog
-	bind:this={markDialog}
-	title="Paid another way?"
-	confirmLabel="Paid another way"
-	busyLabel="Saving"
-	about={bill.name}
-	onconfirm={confirmHandled}
-	onclose={markClosed}
->
-	{#snippet body()}
-		{#if marking}
-			<p>
-				{marking.expectedCents != null
-					? `${amount(marking, marking.expectedCents)} due`
-					: 'The payment due'}
-				{formatDate(marking.dueOn)} counts as paid. This cannot be undone.
-			</p>
-		{/if}
-	{/snippet}
-</ConfirmDialog>
 
 <ConfirmDialog
 	bind:this={removeDialog}

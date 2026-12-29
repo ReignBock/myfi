@@ -889,6 +889,15 @@ function accountTold(
 				changes: []
 			};
 		}
+		case 'due.unhandled': {
+			const due = dateText(before?.dueOn);
+			if (!due) return null;
+			return {
+				action: 'Changed',
+				what: `${before?.payoff ? 'Payoff' : 'Payment'} due ${due}`,
+				changes: [{ field: 'Paid another way', from: 'Yes', to: 'No' }]
+			};
+		}
 		case 'balance.confirmed': {
 			const to = read(money, 'balanceCents', after);
 			const on = dateText(after?.onDay);

@@ -24,6 +24,7 @@ const (
 	ActionPlannedSet       = "planned.set"
 	ActionPlannedRemoved   = "planned.removed"
 	ActionHandled          = "due.handled"
+	ActionUnhandled        = "due.unhandled"
 )
 
 // How a card is paid.

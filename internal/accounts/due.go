@@ -706,6 +706,32 @@ func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, account
 	})
 }
 
+// UnmarkHandled takes back MarkHandled: the item is due again. It needs edit rights.
+// Taking back a mark that is not there changes nothing. The due date of a group that
+// splits the payment is unpaid again, and takes the payments that passed it by. While
+// its month is settled it is a splits.ConflictError.
+func (s *Service) UnmarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
+	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		on := months.DateOf(dueOn)
+		tag, err := tx.Exec(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4`,
+			accountID, on, item.Payoff, item.PromotionID)
+		if err != nil {
+			return fmt.Errorf("take back a handled mark: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		if err := record(ctx, tx, accountID, &actor, ActionUnhandled, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID}, nil); err != nil {
+			return err
+		}
+		b, sp, ok, err := accountBill(ctx, tx, accountID)
+		if err != nil || !ok {
+			return err
+		}
+		return s.reopenDue(ctx, tx, actor, b, sp, on)
+	})
+}
+
 // dueTerms are what says which due dates an account has.
 type dueTerms struct {
 	account dueAccount

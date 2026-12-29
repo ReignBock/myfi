@@ -258,6 +258,7 @@ func TestPrivateAccountIs404(t *testing.T) {
 		{"PUT", at("/accounts/%d/planned-payments/2026-12-10", a.ID), map[string]any{"amountCents": 100}},
 		{"DELETE", at("/accounts/%d/planned-payments/2026-12-10", a.ID), nil},
 		{"POST", at("/accounts/%d/handled/2026-11-10", a.ID), nil},
+		{"DELETE", at("/accounts/%d/handled/2026-11-10", a.ID), nil},
 		{"GET", at("/accounts/%d/transactions", a.ID), nil},
 		{"POST", at("/accounts/%d/entries", a.ID), entryBody},
 		{"POST", at("/accounts/%d/expected", a.ID), entryBody},
@@ -462,6 +463,13 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
 	if d := find("2026-11-10"); !d.Handled || d.Overdue {
 		t.Fatalf("handled item = %+v", d)
+	}
+	for range 2 { // twice is fine
+		wantStatus(t, e.As(jordan).Do("DELETE", at("/accounts/%d/handled/2026-11-10", card), nil), 204)
+		e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
+		if d := find("2026-11-10"); d.Handled || !d.Overdue {
+			t.Fatalf("item after the undo = %+v", d)
+		}
 	}
 	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-12-10", card), nil), 422)
 

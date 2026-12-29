@@ -93,7 +93,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - The account's owner starts the split. The payer's finance days then decide its due dates for everyone.
 - An entry gets the payments linked to its due date, up to the amount due. Money on top of it, such as extra principal, is not shared.
-- An entry counts toward settling once its due date is paid in full, or marked Paid another way. Marked so, it shares the amount due.
+- An entry counts toward settling once its due date is paid in full, or marked Paid another way. Marked so, it shares the amount due. The mark can be taken back until its month is settled.
 - A typed payment counts on the account at once. Its entry waits until the payment is linked.
 - The last payment shares what the account still owes. When what it owes falls, the amount shared goes down only after 7 days, because a bank can report a payment and the balance on different days.
 - Two people can pay the same loan. Each payment keeps its due date, and what one person links or unlinks never lowers what the other has paid. A payment that is not needed counts for nobody. When it takes a due date that an unlink left free, it gives that one back once the payment that had it is linked again.
@@ -115,7 +115,6 @@ Success means the family uses it. When a family member wants a change, the owner
 - **The end of a loan compares totals.** With $10 owed in due dates of $4, $4 and $2, unlinking the second $4 moves the $2 to the second due date. The credit is $6 either way.
 - **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. A record that is one of several within 1% counts twice too. So does a payment typed after the bank's record was linked, when its date is more than 3 days after the record's or more than 7 days before it: a record of Dec 6, and the same payment typed for Dec 10. The same holds for a typed payment that was unlinked from one record, and another record 4 to 7 days off. The person unlinks the payment, then links it with An expected transaction, or deletes the typed one.
 - **The last day of a short month.** A bill on the 31st that a group member first sees on February 28, and changes to yearly, stays on the 28th.
-- **Paid another way on an account's bill** has no undo.
 
 ## 5. Accounts
 

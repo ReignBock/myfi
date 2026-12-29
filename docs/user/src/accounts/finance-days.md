@@ -72,7 +72,7 @@ The planned payment becomes the amount due. To go back to the whole balance, tap
 
 ## Paid another way
 
-If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts due. Tap the menu button on its row, then Paid another way. It leaves the list.
+If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts due. Tap the menu button on its row, then Paid another way. It leaves the list. The same menu then has Undo Paid another way.
 
 ## Balance after allocation
 

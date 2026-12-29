@@ -149,7 +149,7 @@ var historyKinds = map[string]map[string]string{
 		accounts.ActionMatchAcknowledged: "",
 		accounts.ActionRenamed:           "", accounts.ActionHidden: "", accounts.ActionLoginLink: "", accounts.ActionShareSet: "",
 		accounts.ActionShareRemoved: "", accounts.ActionAutoConfirmSet: "", accounts.ActionCommentAdded: "",
-		accounts.ActionSuggestionRejected: "", accounts.ActionHandled: "", accounts.ActionRateSet: "", accounts.ActionRateRemoved: "",
+		accounts.ActionSuggestionRejected: "", accounts.ActionHandled: "", accounts.ActionUnhandled: "", accounts.ActionRateSet: "", accounts.ActionRateRemoved: "",
 	},
 	"budget_history": {
 		accounts.ActionBudgetAmount: "dollars", accounts.ActionPayAdded: "dollars", accounts.ActionPayUpdated: "dollars",

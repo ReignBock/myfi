@@ -69,8 +69,8 @@ func (d BillDue) PaidAmount() *money.Cents {
 
 // DueActions is what a person can change on a due date: Change covers its date,
 // amounts and comment, and Percentages those of its entry. Handle is Paid another
-// way: with UpdateDue, and with MarkHandled for the payment of an account, which
-// nothing takes back. See canHandle.
+// way, or its undo: with UpdateDue, and with MarkHandled and UnmarkHandled for the
+// payment of an account. See canHandle.
 //
 // Percentages covers the bill type of its entry too, and Payer who paid it, which
 // a linked transaction decides. Remove takes the due date out of the bill:
@@ -596,11 +596,14 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 }
 
 // canHandle reports whether to offer Paid another way on the due date d of an
-// account with the terms t. It is stricter than MarkHandled, which takes a paid
-// date too: the payment would then count nowhere, and nothing takes the mark back.
+// account with the terms t, or its undo on one marked so. It is stricter than
+// MarkHandled, which takes a paid date too: the payment would then count nowhere.
 // Only a payoff inside a card is offered while it is paid, once it is past: a card
 // payment goes to the oldest due date first, so it may have been meant for the card.
 func (s *Service) canHandle(t dueTerms, d BillDue) bool {
+	if d.Status == BillClosed {
+		return true
+	}
 	item := DueItem{Payoff: d.Payoff}
 	if a := d.AmountDue; a != nil {
 		ofCard := a.Payoff && a.PromotionID != nil && !a.Handled

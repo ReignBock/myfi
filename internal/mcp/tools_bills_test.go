@@ -508,7 +508,7 @@ func TestMoveMarksOldDueDates(t *testing.T) {
 	h.exec(`update accounts set created_at = '2026-11-01' where id = $1`, loan)
 	moved := c.saveBill(map[string]any{"action": "move_to_account", "bill_id": b.ID, "account_id": loan}).Bill
 	dues := c.bill(moved.ID).Dues
-	if dues[0].ScheduledOn != "2026-11-10" || dues[0].Status != "handled" || slices.Contains(dues[0].Can, "handled") || dues[1].Status != "not_paid" {
+	if dues[0].ScheduledOn != "2026-11-10" || dues[0].Status != "handled" || !slices.Contains(dues[0].Can, "handled") || dues[1].Status != "not_paid" {
 		t.Errorf("due dates = %+v", dues)
 	}
 	if old := c.bill(b.ID); old.StoppedOn == "" || len(old.Dues) != 1 || old.Dues[0].Actual != "334.30" {
@@ -548,6 +548,13 @@ func TestHandleAnAccountsDueDate(t *testing.T) {
 			for _, now := range c.bill(b.ID).Dues {
 				if now.DueOn == d.DueOn && now.Payoff == d.Payoff && now.Status != "handled" {
 					t.Errorf("%s on %s = %+v", b.Name, d.DueOn, now)
+				}
+			}
+			args["action"] = "unmark_handled"
+			decode(t, callTool(t, c.cs, "plan_payment", args), &struct{}{})
+			for _, now := range c.bill(b.ID).Dues {
+				if now.DueOn == d.DueOn && now.Payoff == d.Payoff && now.Status != d.Status {
+					t.Errorf("%s on %s after the undo = %+v", b.Name, d.DueOn, now)
 				}
 			}
 		}

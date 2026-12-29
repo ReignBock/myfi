@@ -19,7 +19,7 @@
 
 	// An account's amounts due as a table: when (a link to the transactions
 	// since the one before), its note, the amount, and its status. A card's
-	// coming payment can be planned; a past one marked paid another way. Both sit in
+	// coming payment can be planned; a past one marked paid another way, and that taken back. Both sit in
 	// the row's menu, and the plan form opens in a row under it. onchanged
 	// runs after a change, so the page loads again.
 	let {
@@ -80,15 +80,17 @@
 		);
 	}
 
-	// A payoff is marked apart from the regular payment on the same day.
-	function handled(d: Due) {
-		const query = d.payoff ? { payoff: true, promotionId: d.promotionId } : {};
+	// Marks an amount due Paid another way, or takes that back. A payoff is marked apart
+	// from the regular payment on the same day.
+	function markHandled(d: Due) {
+		const params = {
+			path: { accountId, dueOn: d.dueOn },
+			query: d.payoff ? { payoff: true, promotionId: d.promotionId } : {}
+		};
 		return act(dueKey(d), () =>
-			call(
-				api.POST('/accounts/{accountId}/handled/{dueOn}', {
-					params: { path: { accountId, dueOn: d.dueOn }, query }
-				})
-			)
+			d.handled
+				? call(api.DELETE('/accounts/{accountId}/handled/{dueOn}', { params }))
+				: call(api.POST('/accounts/{accountId}/handled/{dueOn}', { params }))
 		);
 	}
 
@@ -137,13 +139,13 @@
 					planError = '';
 				}
 			});
-		if (canMarkHandled(d, today))
+		if (d.handled || canMarkHandled(d, today))
 			items.push({
-				label: 'Paid another way',
+				label: d.handled ? 'Undo Paid another way' : 'Paid another way',
 				needsConnection: true,
 				disabled: busy !== null,
-				help: paidAnotherWayHelp(d.payoff ? 'payoff' : 'due'),
-				onclick: () => void handled(d)
+				help: d.handled ? undefined : paidAnotherWayHelp(d.payoff ? 'payoff' : 'due'),
+				onclick: () => void markHandled(d)
 			});
 		return items;
 	}

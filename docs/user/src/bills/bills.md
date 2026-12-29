@@ -29,7 +29,7 @@ If no payment will arrive in myFi, open the bill and tap the due date under Paym
 - To enter what you paid, tap Edit, fill in Actual amount, and tap Save.
 - To count it as paid without an amount, tap Paid another way.
 
-On a bill you added, Undo Paid another way takes it back. On a card, loan, or 0% promotion it cannot be undone.
+Undo Paid another way takes it back. When a group shares the due date and its month is settled, reopen the month first.
 
 ## When the amount differs
 
