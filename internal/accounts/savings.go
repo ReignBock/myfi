@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Savings rate history actions.
@@ -115,7 +116,7 @@ func (s *Service) SetSavingsRate(ctx context.Context, actor money.PersonID, acco
 		if err := checkSavings(ctx, tx, accountID); err != nil {
 			return err
 		}
-		on := dateOf(fromOn)
+		on := months.DateOf(fromOn)
 		var before *rateRecord
 		var cur int32
 		err := tx.QueryRow(ctx, `select rate_bp from savings_rates where account_id = $1 and from_on = $2`, accountID, on).Scan(&cur)
@@ -144,7 +145,7 @@ func (s *Service) RemoveSavingsRate(ctx context.Context, actor money.PersonID, a
 		if err := checkSavings(ctx, tx, accountID); err != nil {
 			return err
 		}
-		on := dateOf(fromOn)
+		on := months.DateOf(fromOn)
 		var bp int32
 		err := tx.QueryRow(ctx, `delete from savings_rates where account_id = $1 and from_on = $2 returning rate_bp`, accountID, on).Scan(&bp)
 		if errors.Is(err, pgx.ErrNoRows) {

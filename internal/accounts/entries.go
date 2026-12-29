@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -191,7 +192,7 @@ func (s *Service) ChangeEntry(ctx context.Context, actor money.PersonID, groupID
 	var out EntryView
 	err := s.changeEntry(ctx, actor, groupID, id, func(tx pgx.Tx, st entryState) error {
 		e := st.entry
-		dated := in.On != nil && !dateOf(*in.On).Equal(e.Date) || in.Actual != nil && !equalCents(in.Actual, e.Actual) ||
+		dated := in.On != nil && !months.DateOf(*in.On).Equal(e.Date) || in.Actual != nil && !equalCents(in.Actual, e.Actual) ||
 			in.ClearActual && e.Actual != nil
 		if dated {
 			links, err := splits.EntryLinks(ctx, tx, id)

@@ -747,7 +747,7 @@ func (s *Service) splitAccount(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	switch {
 	case !in.FromOn.IsZero():
-		in.FromOn = dateOf(in.FromOn)
+		in.FromOn = months.DateOf(in.FromOn)
 	case sp == nil:
 		return &ValidationError{Field: "fromOn", Message: needSplitStart}
 	default:
@@ -1052,7 +1052,7 @@ func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills
 	if err != nil {
 		return b, err
 	}
-	created, day := dateOf(a.createdAt), b.Schedule.First.Day()
+	created, day := months.DateOf(a.createdAt), b.Schedule.First.Day()
 	m := months.Of(created)
 	if months.DueDate(m, day).Before(created) {
 		m = m.Next()

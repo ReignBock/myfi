@@ -143,7 +143,7 @@ type dueAccount struct {
 // which due dates are listed.
 func dueDates(dueDay int, created, today, through time.Time, days financeday.Days, extra []time.Time) []time.Time {
 	floor := today.AddDate(0, -12, 0)
-	if c := dateOf(created); c.After(floor) {
+	if c := months.DateOf(created); c.After(floor) {
 		floor = c
 	}
 	listed := func(d time.Time) bool {
@@ -631,7 +631,7 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 		if kind != KindCard {
 			return &ConflictError{Reason: "Planned payments are for cards."}
 		}
-		on := dateOf(dueOn)
+		on := months.DateOf(dueOn)
 		ok, err := isDueDate(ctx, tx, accountID, on)
 		if err != nil {
 			return err
@@ -687,7 +687,7 @@ type handledRecord struct {
 // payment is then Paid another way.
 func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
 	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		on := dateOf(dueOn)
+		on := months.DateOf(dueOn)
 		terms, err := s.readDueTerms(ctx, tx, accountID)
 		if err != nil {
 			return err

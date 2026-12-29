@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // LoanPayment is one payment on a loan's page: a past one on a due date, or a
@@ -218,7 +219,7 @@ func statedEnd(det *Details, end time.Time) *time.Time {
 	var stated time.Time
 	switch {
 	case det.PayoffOn != nil:
-		stated = dateOf(*det.PayoffOn)
+		stated = months.DateOf(*det.PayoffOn)
 	case det.TermMonths != nil && det.FirstPaymentOn != nil:
 		f := *det.FirstPaymentOn
 		m := time.Date(f.Year(), f.Month()+time.Month(*det.TermMonths-1), 1, 0, 0, 0, 0, time.UTC)
@@ -250,7 +251,7 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 	}
 	var dates []time.Time
 	if det.FirstPaymentOn != nil {
-		first := dateOf(*det.FirstPaymentOn)
+		first := months.DateOf(*det.FirstPaymentOn)
 		if !first.After(today) {
 			dates = append([]time.Time{first}, dueDatesIn(det.DueDay, first, today)...)
 		}
@@ -261,7 +262,7 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 	var sched []money.PaymentSplit
 	startKnown := det.OriginalCents != nil && det.FirstPaymentOn != nil
 	if startKnown {
-		first := dateOf(*det.FirstPaymentOn)
+		first := months.DateOf(*det.FirstPaymentOn)
 		sched, err = money.Schedule(*det.OriginalCents, det.RateBP, toLoan(*det.PaymentCents, escrowOn(escrow, first)), money.MaxLoanMonths)
 		switch {
 		case errors.Is(err, money.ErrNeverPaid):
@@ -275,7 +276,7 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 	// today; it is listed only when there are any.
 	next := nextDueDate(det.DueDay, today)
 	if det.FirstPaymentOn != nil && det.FirstPaymentOn.After(today) {
-		next = dateOf(*det.FirstPaymentOn)
+		next = months.DateOf(*det.FirstPaymentOn)
 	}
 	dates = append(dates, next)
 	pending := len(dates) - 1
@@ -400,7 +401,7 @@ func plausibleInterest(interest, expected money.Cents) bool {
 // account was created and its first balance (synced, or confirmed for a
 // manual loan).
 func loanSince(ctx context.Context, q querier, a dueAccount) (time.Time, error) {
-	since := dateOf(a.createdAt)
+	since := months.DateOf(a.createdAt)
 	sql := `select min(day) from account_balances where account_id = $1`
 	if a.manual {
 		sql = `select min(on_day) from confirmed_balances where account_id = $1 and promotion_id is null`
@@ -410,7 +411,7 @@ func loanSince(ctx context.Context, q querier, a dueAccount) (time.Time, error) 
 		return time.Time{}, fmt.Errorf("read first balance of account %d: %w", a.id, err)
 	}
 	if first != nil && first.Before(since) {
-		since = dateOf(*first)
+		since = months.DateOf(*first)
 	}
 	return since, nil
 }

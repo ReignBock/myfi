@@ -14,6 +14,7 @@ import (
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -199,7 +200,7 @@ func (s *Service) LinkToDue(ctx context.Context, actor money.PersonID, txID, bil
 		if b.AccountID != nil {
 			return &ConflictError{Reason: reasonPayAccount}
 		}
-		d, err := s.storeDue(ctx, tx, b, dateOf(scheduledOn))
+		d, err := s.storeDue(ctx, tx, b, months.DateOf(scheduledOn))
 		if err != nil {
 			return err
 		}

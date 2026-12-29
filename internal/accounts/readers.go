@@ -13,6 +13,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -211,15 +212,15 @@ func listTransactions(ctx context.Context, q querier, accountID int64, since, un
 	var from, to, afterOn *time.Time
 	var afterID *int64
 	if since != nil {
-		d := dateOf(*since)
+		d := months.DateOf(*since)
 		from = &d
 	}
 	if until != nil {
-		d := dateOf(*until)
+		d := months.DateOf(*until)
 		to = &d
 	}
 	if after != nil {
-		d := dateOf(after.PostedOn)
+		d := months.DateOf(after.PostedOn)
 		afterOn, afterID = &d, &after.ID
 	}
 	var lim *int
@@ -283,7 +284,7 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 			return err
 		}
 		due = slices.DeleteFunc(due, func(t Transaction) bool {
-			return since != nil && t.PostedOn.Before(dateOf(*since)) || until != nil && t.PostedOn.After(dateOf(*until)) ||
+			return since != nil && t.PostedOn.Before(months.DateOf(*since)) || until != nil && t.PostedOn.After(months.DateOf(*until)) ||
 				after != nil && (t.PostedOn.After(after.PostedOn) || after.ID == 0 && t.PostedOn.Equal(after.PostedOn))
 		})
 		page, next = mergeRows(got, due), nil

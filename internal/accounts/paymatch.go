@@ -13,6 +13,7 @@ import (
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Pay matches: a deposit linked to the pay date it fits.
@@ -517,7 +518,7 @@ type PayAnswer struct {
 // is matched, or already not coming, is a ConflictError, and a date the
 // schedule does not have a ValidationError on "on".
 func (s *Service) AnswerPay(ctx context.Context, actor money.PersonID, id int64, in PayAnswer) error {
-	on := dateOf(in.On)
+	on := months.DateOf(in.On)
 	return s.writePay(ctx, actor, id, func(tx pgx.Tx, p PaySource) error {
 		if len(p.PayDates().Dates(on, on)) == 0 {
 			return &ValidationError{Field: "on", Message: "This pay has no such date."}

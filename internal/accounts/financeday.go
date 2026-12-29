@@ -13,6 +13,7 @@ import (
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -248,7 +249,7 @@ func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time
 	today := s.today()
 	at := today
 	if on != nil {
-		at = dateOf(*on)
+		at = months.DateOf(*on)
 	}
 	start, _ := financeday.Current(at, days)
 	current, _ := financeday.Current(today, days)

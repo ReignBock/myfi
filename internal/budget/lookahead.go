@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Item is one change the look-ahead applies to an account on a date: pay, an
@@ -73,7 +74,7 @@ type Result struct {
 // cause is the largest subtraction that day; of two the same size, the first
 // in items.
 func LookAhead(start map[int64]money.Cents, items []Item, from time.Time, days int) Result {
-	from = day(from)
+	from = months.DateOf(from)
 	res := Result{ByAccount: map[int64][]Point{}, LowestByAccount: map[int64]Point{}}
 	if days <= 0 {
 		return res
@@ -86,7 +87,7 @@ func LookAhead(start map[int64]money.Cents, items []Item, from time.Time, days i
 		balance[id] = c
 	}
 	for i, it := range items {
-		n := max(daysBetween(from, day(it.On)), 0)
+		n := max(daysBetween(from, months.DateOf(it.On)), 0)
 		if n >= days {
 			continue
 		}

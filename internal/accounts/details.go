@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // More history actions.
@@ -134,16 +135,11 @@ func dateString(t *time.Time) *string {
 	return &s
 }
 
-// dateOf returns t's calendar date at 00:00 UTC.
-func dateOf(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-}
-
 func dateOfPtr(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
 	}
-	d := dateOf(*t)
+	d := months.DateOf(*t)
 	return &d
 }
 
@@ -281,10 +277,10 @@ func (d Details) validate(kind string) (Details, error) {
 		if d.PostPromoRateBP == nil {
 			return bad("postPromoRateBp", "Enter the rate after the promotion ends.")
 		}
-		if d.PurchaseOn != nil && !dateOf(*d.PromoEndOn).After(dateOf(*d.PurchaseOn)) {
+		if d.PurchaseOn != nil && !months.DateOf(*d.PromoEndOn).After(months.DateOf(*d.PurchaseOn)) {
 			return bad("promoEndOn", "The end date comes after the purchase date.")
 		}
-		if d.PurchaseOn != nil && payoffBeforePurchase(dateOf(*d.PromoEndOn), d.PayoffDays, dateOf(*d.PurchaseOn)) {
+		if d.PurchaseOn != nil && payoffBeforePurchase(months.DateOf(*d.PromoEndOn), d.PayoffDays, months.DateOf(*d.PurchaseOn)) {
 			return bad("payoffDays", payoffBeforeMessage)
 		}
 	}
@@ -635,7 +631,7 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	if in.PurchaseOn.IsZero() {
 		return Promotion{}, &ValidationError{Field: "purchaseOn", Message: "Enter the purchase date."}
 	}
-	purchase, end := dateOf(in.PurchaseOn), dateOf(in.EndOn)
+	purchase, end := months.DateOf(in.PurchaseOn), months.DateOf(in.EndOn)
 	if !end.After(purchase) {
 		return Promotion{}, &ValidationError{Field: "endOn", Message: "The end date comes after the purchase date."}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Transaction sources.
@@ -88,7 +89,7 @@ func (in EntryInput) validate() (EntryInput, error) {
 	if n := utf8.RuneCountInString(in.Description); n < 1 || n > maxDescription {
 		return in, &ValidationError{Field: "description", Message: "A description is 1 to 200 characters."}
 	}
-	in.PostedOn = dateOf(in.PostedOn)
+	in.PostedOn = months.DateOf(in.PostedOn)
 	return in, nil
 }
 
@@ -498,7 +499,7 @@ func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accoun
 			return err
 		}
 		if since != nil {
-			due = slices.DeleteFunc(due, func(t Transaction) bool { return t.PostedOn.Before(dateOf(*since)) })
+			due = slices.DeleteFunc(due, func(t Transaction) bool { return t.PostedOn.Before(months.DateOf(*since)) })
 		}
 		out = mergeRows(out, due)
 		return nil

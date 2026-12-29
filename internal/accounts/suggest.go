@@ -14,6 +14,7 @@ import (
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -110,8 +111,9 @@ const (
 // Amount keeps the bank's sign. TargetID is a bill's due date for a bill, an
 // account for a payment, the money in for a transfer, the expected transaction
 // for an expected one, and the pay source for pay. BillID and ScheduledOn
-// name a due date, nil when the actor cannot open its bill. GroupID is the group that shares it, nil for a private one, and EntryID
-// its split entry, nil until it has one. All are nil for other kinds.
+// name a due date, nil when the actor cannot open its bill. GroupID is the group
+// that shares it, nil for a private one, and EntryID its split entry, nil until it
+// has one. All are nil for other kinds.
 // TargetName is the bill's name, the account's shown name, or the expected
 // transaction's description.
 //
@@ -728,7 +730,7 @@ func collectStrings(ctx context.Context, q querier, sql string, args ...any) ([]
 }
 
 func daysBetween(a, b time.Time) int {
-	d := int(dateOf(a).Sub(dateOf(b)).Hours() / 24)
+	d := int(months.DateOf(a).Sub(months.DateOf(b)).Hours() / 24)
 	if d < 0 {
 		return -d
 	}
@@ -810,9 +812,10 @@ func (s *Service) storeSuggestions(ctx context.Context, p money.PersonID, txID i
 }
 
 // Suggestions lists the actor's open suggestions, newest transaction first,
-// then best first, the other side of a manually added transaction before the rest. It leaves out any the actor could no longer accept: the
-// transaction is linked or its account no longer editable by the actor, or
-// the target is gone, linked, or out of the actor's reach.
+// then best first, the other side of a manually added transaction before the
+// rest. It leaves out any the actor could no longer accept: the transaction is
+// linked or its account no longer editable by the actor, or the target is gone,
+// linked, or out of the actor's reach.
 func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Suggestion, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err

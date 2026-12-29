@@ -10,11 +10,3 @@
 // package months. Functions drop any time of day from the dates they are
 // given.
 package budget
-
-import "time"
-
-// day returns the calendar date of t at 00:00 UTC.
-func day(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-}

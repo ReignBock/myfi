@@ -13,6 +13,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // PaySource is pay that arrives in a checking or savings account on a schedule.
@@ -98,7 +99,7 @@ func (in PaySourceInput) validate() (PaySourceInput, error) {
 	if in.StartOn.IsZero() {
 		return bad("startOn", "Enter the first pay date.")
 	}
-	in.StartOn = dateOf(in.StartOn)
+	in.StartOn = months.DateOf(in.StartOn)
 	if in.StartOn.Before(minPayStart) {
 		return bad("startOn", "Enter a first pay date in 2000 or later.")
 	}

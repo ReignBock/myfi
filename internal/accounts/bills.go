@@ -207,7 +207,7 @@ func (in BillInput) check(cur *bills.Bill, today time.Time) (BillInput, error) {
 	if in.FirstOn.IsZero() {
 		return in, &ValidationError{Field: "firstOn", Message: "Enter the due date."}
 	}
-	in.FirstOn = dateOf(in.FirstOn)
+	in.FirstOn = months.DateOf(in.FirstOn)
 	if cur == nil || !in.FirstOn.Equal(cur.Schedule.First) {
 		if err := checkBillDate(in.FirstOn, today, "firstOn"); err != nil {
 			return in, err
@@ -476,7 +476,7 @@ func (s *Service) createBill(ctx context.Context, actor money.PersonID, in BillI
 			if share.FromOn.IsZero() {
 				share.FromOn = in.FirstOn
 			}
-			share.FromOn = dateOf(share.FromOn)
+			share.FromOn = months.DateOf(share.FromOn)
 			set, err := s.splits.SetSplit(ctx, tx, actor, b, share)
 			if err != nil {
 				return err
@@ -1016,7 +1016,7 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 		}
 		switch {
 		case !in.FromOn.IsZero():
-			in.FromOn = dateOf(in.FromOn)
+			in.FromOn = months.DateOf(in.FromOn)
 		case sp == nil:
 			return &ValidationError{Field: "fromOn", Message: needSplitStart}
 		default:
@@ -1315,7 +1315,7 @@ type DueInput struct {
 // check checks and cleans in for the due date d.
 func (in DueInput) check(d bills.Due, today time.Time) (DueInput, error) {
 	if in.On != nil {
-		on := dateOf(*in.On)
+		on := months.DateOf(*in.On)
 		in.On = &on
 		if !on.Equal(d.On) {
 			if err := checkBillDate(on, today, "dueOn"); err != nil {
@@ -1438,7 +1438,7 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 		if !in.Split.Empty() && !r.EditSplit {
 			return ErrBillForbidden
 		}
-		d, err := s.dueToChange(ctx, tx, actor, b, sp, dateOf(scheduledOn))
+		d, err := s.dueToChange(ctx, tx, actor, b, sp, months.DateOf(scheduledOn))
 		if err != nil {
 			return err
 		}
@@ -1576,7 +1576,7 @@ func (s *Service) makeEntry(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *sp
 func (s *Service) RemoveDue(ctx context.Context, actor money.PersonID, id int64, scheduledOn time.Time) error {
 	var suggested map[int64]bool // the transactions it was suggested for
 	err := s.changeBill(ctx, actor, id, func(r BillRights) bool { return r.Edit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
-		d, err := s.dueToChange(ctx, tx, actor, b, sp, dateOf(scheduledOn))
+		d, err := s.dueToChange(ctx, tx, actor, b, sp, months.DateOf(scheduledOn))
 		if err != nil {
 			return err
 		}

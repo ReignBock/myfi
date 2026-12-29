@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Escrow history actions.
@@ -115,7 +116,7 @@ func (s *Service) SetEscrow(ctx context.Context, actor money.PersonID, accountID
 		if err := checkLoan(ctx, tx, accountID); err != nil {
 			return false, err
 		}
-		on := dateOf(fromOn)
+		on := months.DateOf(fromOn)
 		var before *escrowRecord
 		var cur int64
 		err := tx.QueryRow(ctx, `select amount_cents from loan_escrow where account_id = $1 and from_on = $2`, accountID, on).Scan(&cur)
@@ -144,7 +145,7 @@ func (s *Service) RemoveEscrow(ctx context.Context, actor money.PersonID, accoun
 		if err := checkLoan(ctx, tx, accountID); err != nil {
 			return false, err
 		}
-		on := dateOf(fromOn)
+		on := months.DateOf(fromOn)
 		var amount int64
 		err := tx.QueryRow(ctx, `delete from loan_escrow where account_id = $1 and from_on = $2 returning amount_cents`, accountID, on).Scan(&amount)
 		if errors.Is(err, pgx.ErrNoRows) {

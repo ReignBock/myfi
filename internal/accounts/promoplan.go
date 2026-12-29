@@ -12,6 +12,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // promoWarnDays is how many days before the payoff date, or the end date
@@ -525,7 +526,7 @@ func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.Perso
 		}
 		for _, p := range plans {
 			out = append(out, visiblePlan{plan: p, accountName: a.name, currency: pa.currency,
-				payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && handled[dateOf(*p.PayoffOn)]})
+				payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && handled[months.DateOf(*p.PayoffOn)]})
 		}
 	}
 	return out, nil
@@ -584,7 +585,7 @@ func (s *Service) accountPlans(ctx context.Context, tx pgx.Tx, id int64, days fi
 			id, func(r pgx.Rows) error {
 				var on time.Time
 				err := r.Scan(&on)
-				handled[dateOf(on)] = true
+				handled[months.DateOf(on)] = true
 				return err
 			}); err != nil {
 			return dueAccount{}, nil, nil, fmt.Errorf("read handled payoffs of account %d: %w", id, err)

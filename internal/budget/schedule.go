@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/financeday"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Schedule kinds (pay sources) and repeat kinds (expected transactions). The
@@ -54,7 +55,7 @@ type Pay struct{ On, Planned time.Time }
 
 // Pays returns the pay that arrives from from to to, both included, in order.
 func (s Schedule) Pays(from, to time.Time) []Pay {
-	lo, hi := day(from), day(to)
+	lo, hi := months.DateOf(from), months.DateOf(to)
 	var out []Pay
 	for _, d := range s.planned(lo.AddDate(0, 0, -maxMove), hi.AddDate(0, 0, maxMove)) {
 		if on := s.move(d); !on.Before(lo) && !on.After(hi) {
@@ -93,13 +94,13 @@ func (s Schedule) Dates(from, to time.Time) []time.Time {
 
 // planned returns the pay dates before any moves off a closed day.
 func (s Schedule) planned(from, to time.Time) []time.Time {
-	lo, hi := day(from), day(to)
-	start := day(s.Start)
+	lo, hi := months.DateOf(from), months.DateOf(to)
+	start := months.DateOf(s.Start)
 	if lo.Before(start) {
 		lo = start
 	}
 	if s.Stop != nil {
-		if last := day(*s.Stop).AddDate(0, 0, -1); last.Before(hi) {
+		if last := months.DateOf(*s.Stop).AddDate(0, 0, -1); last.Before(hi) {
 			hi = last
 		}
 	}
@@ -126,8 +127,8 @@ func (s Schedule) planned(from, to time.Time) []time.Time {
 // on February 29 falls on February 28 in other years. NoRepeat gives on itself
 // when it is in range. An unknown kind has no dates.
 func Repeat(on time.Time, kind string, from, to time.Time) []time.Time {
-	on = day(on)
-	lo, hi := day(from), day(to)
+	on = months.DateOf(on)
+	lo, hi := months.DateOf(from), months.DateOf(to)
 	if lo.Before(on) {
 		lo = on
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // ActionConfirmed records a confirmed or adjusted balance.
@@ -432,7 +433,7 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 		if onDay.IsZero() {
 			return false, &ValidationError{Field: "onDay", Message: "Enter the date of the balance."}
 		}
-		on := dateOf(onDay)
+		on := months.DateOf(onDay)
 		if on.After(s.today()) {
 			return false, &ValidationError{Field: "onDay", Message: "The date cannot be in the future."}
 		}
