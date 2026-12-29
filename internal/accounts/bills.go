@@ -533,9 +533,9 @@ func (s *Service) createBill(ctx context.Context, actor money.PersonID, in BillI
 // One from before the split never moves into it: see bills.ToMove. One with an
 // entry that would leave the split is a ConflictError.
 //
-// The amount is in the currency of the account it is saved with, or in US dollars
-// without one. When that is another currency than before, every unpaid due date takes
-// it, overdue or not: bills.Save.
+// The amount is in the currency of the account it is saved with, or without one in the
+// currency that the bill has. When an account brings another currency, every unpaid
+// due date takes the amount, overdue or not: bills.Save.
 //
 // PaidFrom replaces the account the view shows, and nil clears it. A person who
 // cannot see that account gives nil and changes nothing. While a group splits
@@ -582,9 +582,6 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, id int64
 		picked, err := changePaying(ctx, tx, actor, &b, sp, in.PaidFrom)
 		if err != nil {
 			return err
-		}
-		if b.PaidFrom == nil {
-			b.Currency = "" // the amount of a bill saved without an account is in US dollars
 		}
 		b.Name = in.Name
 		var shared []int64
@@ -807,7 +804,7 @@ func (s *Service) removeUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 
 // changePaying gives a bill the account a person entered, when it is not the
 // one they see. It changes b for the caller to save, or the split sp itself,
-// which it reports.
+// which it reports. A bill without an account stays in the currency it was in.
 func changePaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, b *bills.Bill, sp *splits.Split, account *int64) (bool, error) {
 	shown, _, err := seenPaying(ctx, tx, actor, *b, sp)
 	if err != nil || equalID(shown, account) {
@@ -823,6 +820,8 @@ func changePaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, b *bills
 		if err := checkBillAccount(ctx, tx, actor, b.Owner, *account); err != nil {
 			return false, err
 		}
+	} else if b.Currency, err = currencyOf(ctx, tx, *b, nil); err != nil {
+		return false, err
 	}
 	b.PaidFrom = account
 	return false, nil
@@ -1414,7 +1413,8 @@ func (s *Service) storeDue(ctx context.Context, tx pgx.Tx, b bills.Bill, schedul
 // one, so its date and expected amount change with it. The split entry of the
 // due date follows; one in a settled month is a ConflictError, and so is one of
 // a split that ended, for someone who is not in its group. An actual amount
-// other than the linked transactions' total is one too. A date the bill is not
+// other than the linked transactions' total is one too. An expected amount in a
+// change that puts the due date in another currency is a ValidationError. A date the bill is not
 // due on, or one the actor does not see, is ErrNotFound, and one too far
 // away a ValidationError. Of the payment of an account only how an entry is split
 // can change. A change of nothing stores nothing.
@@ -1468,8 +1468,14 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 			return &ConflictError{Reason: reasonCannotChange}
 		}
 		if changed {
+			typed := in.Expected != nil && !equalCents(in.Expected, d.Expected)
 			if b, sp, next, err = s.changeDue(ctx, tx, actor, b, sp, next); err != nil {
 				return err
+			}
+			if typed {
+				if err := s.checkCurrencyStays(ctx, tx, b, sp, before, next); err != nil {
+					return err
+				}
 			}
 		}
 		if !in.Split.Empty() {
@@ -1493,6 +1499,21 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 	}
 	s.matchBill(ctx, id)
 	return out, nil
+}
+
+// checkCurrencyStays refuses an expected amount that a person typed for the due date
+// d of b, before in another currency than it is in now that it is not paid any more.
+func (s *Service) checkCurrencyStays(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split, before dueRecord, d bills.Due) error {
+	now, err := s.dueState(ctx, tx, b, sp, d)
+	if err != nil || now.Currency == before.Currency {
+		return err
+	}
+	currency := now.Currency
+	if currency == usd {
+		currency = "US dollars"
+	}
+	return &ValidationError{Field: "expectedCents", Message: fmt.Sprintf(
+		"Once it is not paid, this due date is in %s, as its bill is. Save that first, then enter the expected amount.", currency)}
 }
 
 // changeDue stores the due date d of the bill b, whose running split is sp, and

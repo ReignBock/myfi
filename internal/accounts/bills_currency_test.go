@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -191,7 +192,7 @@ func TestNoSplitOfAnotherCurrency(t *testing.T) {
 }
 
 // TestLostAccountLeavesTheCurrency: nobody enters an amount when a bill loses its
-// account, so it stays in the currency it was in until someone saves the bill.
+// account, so it stays in the currency it was in until it gets another account.
 func TestLostAccountLeavesTheCurrency(t *testing.T) {
 	const on = "2026-10-10"
 	for name, lose := range map[string]func(f *linkFixture, account int64){
@@ -199,12 +200,16 @@ func TestLostAccountLeavesTheCurrency(t *testing.T) {
 		"not shared": func(f *linkFixture, account int64) { f.check(f.svc.Share(f.ctx, f.jordan, account, f.casey, "")) },
 	} {
 		for _, repeat := range []bills.Repeat{bills.Monthly, bills.Never} {
-			account := repeat == bills.Monthly
 			t.Run(name+" "+string(repeat), func(t *testing.T) {
 				f := newLinkFixture(t)
 				euros := f.inEuros()
 				f.share(euros, f.casey, accounts.RightsEdit)
 				bill := f.addBill(f.casey, f.paidFrom(currencyBill(repeat, 6500), euros)).ID
+				f.must(f.changeDue(f.casey, bill, on, accounts.DueInput{Expected: cents(7000)}))
+				of := money.Cents(6500)
+				if repeat == bills.Never {
+					of = 7000
+				}
 				want := func(when, want string) {
 					t.Helper()
 					v, _ := f.readBill(f.casey, bill)
@@ -214,7 +219,7 @@ func TestLostAccountLeavesTheCurrency(t *testing.T) {
 					}
 				}
 				lose(f, euros)
-				want("without its account", "bill 6500 EUR, due 6500 EUR")
+				want("without its account", fmt.Sprintf("bill %d EUR, due 7000 EUR", of))
 				if v, _ := f.readBill(f.casey, bill); v.PaidFrom != nil || v.Can.Split {
 					t.Errorf("paid from %v, can split %v", v.PaidFrom, v.Can.Split)
 				}
@@ -229,13 +234,72 @@ func TestLostAccountLeavesTheCurrency(t *testing.T) {
 				if text := fmt.Sprintf("%+v", f.financeDay(f.casey, "")); strings.Contains(text, "Name:Phone") {
 					t.Errorf("the finance day has it: %s", text)
 				}
-				// The amount saved next is in dollars, with an account or without one.
-				next := currencyBill(repeat, 6000)
-				if account {
-					next = f.paidFrom(next, dollars)
-				}
+				next := currencyBill(repeat, of)
+				next.Name = "Flat phone"
 				f.must(f.update(f.casey, bill, next))
-				want("saved", "bill 6000 USD, due 6000 USD")
+				want("with a new name", fmt.Sprintf("bill %d EUR, due 7000 EUR", of))
+				next.Expected = 6000
+				f.must(f.update(f.casey, bill, next))
+				own := 7000 // of an overdue due date
+				if repeat == bills.Never {
+					own = 6000 // the bill's one due date
+				}
+				want("with a new amount", fmt.Sprintf("bill 6000 EUR, due %d EUR", own))
+				next.Expected = 8000
+				f.must(f.update(f.casey, bill, f.paidFrom(next, dollars)))
+				want("with another account", "bill 8000 USD, due 8000 USD")
+			})
+		}
+	}
+}
+
+// TestAccountTakenOffLeavesTheCurrency: so does a bill whose account a person takes off.
+func TestAccountTakenOffLeavesTheCurrency(t *testing.T) {
+	f := newLinkFixture(t)
+	bill := f.addBill(f.jordan, f.paidFrom(currencyBill(bills.Monthly, 6500), f.inEuros())).ID
+	f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{Expected: cents(7000)}))
+	f.must(f.update(f.jordan, bill, currencyBill(bills.Monthly, 6500)))
+	f.wantAmounts("no account", bill, "bill 6500 EUR, due 7000 EUR")
+	f.must(f.update(f.jordan, bill, f.paidFrom(currencyBill(bills.Monthly, 6000), f.everyday)))
+	f.wantAmounts("a dollar account", bill, "bill 6000 USD, due 6000 USD")
+	f.must(f.update(f.jordan, bill, currencyBill(bills.Monthly, 6000)))
+	f.wantAmounts("no account again", bill, "bill 6000 USD, due 6000 USD")
+}
+
+// TestNoAmountForAnotherCurrency: an expected amount saved with a change that puts the
+// due date in another currency is refused, and nothing changes.
+func TestNoAmountForAnotherCurrency(t *testing.T) {
+	const on = "2026-10-10"
+	for name, c := range map[string]struct{ pay, open accounts.DueInput }{
+		"actual amount":    {accounts.DueInput{Actual: cents(7300)}, accounts.DueInput{ClearActual: ptr(true)}},
+		"Paid another way": {accounts.DueInput{Closed: ptr(true)}, accounts.DueInput{Closed: ptr(false)}},
+	} {
+		for _, repeat := range []bills.Repeat{bills.Monthly, bills.Never} {
+			t.Run(name+" "+string(repeat), func(t *testing.T) {
+				f := newLinkFixture(t)
+				bill := f.addBill(f.jordan, f.paidFrom(currencyBill(repeat, 6500), f.inEuros())).ID
+				f.must(f.changeDue(f.jordan, bill, on, c.pay))
+				f.must(f.update(f.jordan, bill, f.paidFrom(currencyBill(repeat, 6000), f.everyday)))
+				before := f.amounts(bill)
+
+				both := c.open
+				both.Expected = cents(8100)
+				_, err := f.changeDue(f.jordan, bill, on, both)
+				var invalid *accounts.ValidationError
+				if !errors.As(err, &invalid) || invalid.Field != "expectedCents" ||
+					invalid.Message != "Once it is not paid, this due date is in US dollars, as its bill is. Save that first, then enter the expected amount." {
+					t.Errorf("both at once = %v", err)
+				}
+				f.wantAmounts("refused", bill, before)
+
+				f.must(f.changeDue(f.jordan, bill, on, c.open))
+				f.wantAmounts("not paid any more", bill, "bill 6000 USD, due 6000 USD")
+				// In one currency both go together.
+				f.must(f.changeDue(f.jordan, bill, on, c.pay))
+				f.must(f.changeDue(f.jordan, bill, on, both))
+				if d, _ := f.dueSeen(f.jordan, bill, on); *d.Expected != 8100 || d.Currency != "USD" {
+					t.Errorf("in one currency: %d %s", *d.Expected, d.Currency)
+				}
 			})
 		}
 	}

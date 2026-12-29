@@ -10,12 +10,14 @@ import (
 // An amount and its currency are one value. The currency of a bill is that of its
 // account, or US dollars while a group splits it, and an unpaid due date is in its
 // bill's, so a change of either would leave the amounts as they are under another
-// sign. Save, SaveDue and Revalue are the only ways to make such a change, and all
-// three go through revalue.
+// sign. Save, SaveDue and Revalue make such a change, and all three go through revalue.
+// Two changes do without it. A new split is refused unless the bill is in US dollars
+// already. A bank that corrects the currency of an account corrects that of all its
+// amounts, and the numbers stay.
 
 // CurrencySQL is the currency of the amounts of bill b: that of the account it is the
 // payment of, US dollars while a group splits it, that of the account it is paid from,
-// or the one it had when it lost that account.
+// or without an account the one it had last.
 const CurrencySQL = `(case
 	when b.account_id is not null then (select a.currency from accounts a where a.id = b.account_id)
 	when exists (select 1 from bill_splits r where r.bill_id = b.id and r.ended_on is null) then 'USD'

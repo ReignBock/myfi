@@ -84,39 +84,25 @@ func (f *linkFixture) linkedTo(bill int64) []int64 {
 	return ids
 }
 
-// TestPaidDueKeepsItsCurrency: a bill saved with an account in another currency, or
-// with none, leaves what is paid as it was. What is not paid follows.
+// TestPaidDueKeepsItsCurrency: a bill saved with an account in another currency leaves
+// what is paid as it was. What is not paid follows.
 func TestPaidDueKeepsItsCurrency(t *testing.T) {
-	for name, change := range map[string]func(f *linkFixture, bill int64){
-		"another account": func(f *linkFixture, bill int64) {
-			f.must(f.update(f.jordan, bill, f.paidFrom(phone("2026-10-10"), f.everyday)))
-		},
-		"no account": func(f *linkFixture, bill int64) { f.must(f.update(f.jordan, bill, phone("2026-10-10"))) },
-		"no account after a removed one": func(f *linkFixture, bill int64) {
-			v, _ := f.readBill(f.jordan, bill)
-			f.check(f.svc.RemoveAccount(f.ctx, f.jordan, *v.PaidFrom))
-			f.must(f.update(f.jordan, bill, phone("2026-10-10")))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newLinkFixture(t)
-			bill := f.addBill(f.jordan, f.paidFrom(phone("2026-10-10"), f.inEuros())).ID
-			f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{Actual: cents(6400)}))
-			change(f, bill)
-			paid, _ := f.dueSeen(f.jordan, bill, "2026-10-10")
-			next, _ := f.dueSeen(f.jordan, bill, "2026-11-10")
-			if paid.Currency != "EUR" || next.Currency != "USD" {
-				t.Fatalf("paid in %s, next in %s, want EUR and USD", paid.Currency, next.Currency)
-			}
-			// A split has US dollars only, so it passes over what was paid in euros.
-			v := f.split(f.jordan, bill, f.halves("2026-10-10"))
-			if on := v.Split.FromOn.Format(time.DateOnly); on != "2026-11-10" {
-				t.Errorf("the split starts on %s", on)
-			}
-			if f.entryAt(bill, "2026-10-10") != nil {
-				t.Error("the group shares euros")
-			}
-		})
+	f := newLinkFixture(t)
+	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-10-10"), f.inEuros())).ID
+	f.must(f.changeDue(f.jordan, bill, "2026-10-10", accounts.DueInput{Actual: cents(6400)}))
+	f.must(f.update(f.jordan, bill, f.paidFrom(phone("2026-10-10"), f.everyday)))
+	paid, _ := f.dueSeen(f.jordan, bill, "2026-10-10")
+	next, _ := f.dueSeen(f.jordan, bill, "2026-11-10")
+	if paid.Currency != "EUR" || next.Currency != "USD" {
+		t.Fatalf("paid in %s, next in %s, want EUR and USD", paid.Currency, next.Currency)
+	}
+	// A split has US dollars only, so it passes over what was paid in euros.
+	v := f.split(f.jordan, bill, f.halves("2026-10-10"))
+	if on := v.Split.FromOn.Format(time.DateOnly); on != "2026-11-10" {
+		t.Errorf("the split starts on %s", on)
+	}
+	if f.entryAt(bill, "2026-10-10") != nil {
+		t.Error("the group shares euros")
 	}
 }
 

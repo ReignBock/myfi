@@ -123,13 +123,15 @@ Due dates that hold something are stored, as is every one up to today. Later one
 
 **Only US dollars can be split** **(Claude's call)**. Groups count in US dollars, so a new split of a bill, a transaction or a loan in another currency is refused. A split that a group already has can still change.
 
-**A transaction links to a bill only in the same currency** **(Claude's call)**. This holds by hand, for a suggestion and for auto-confirm. A bill with a running split is in US dollars, with all its due dates. So is a bill with no Paid from account, unless it lost one in another currency. A due date keeps the currency its amounts were entered in. One that a group shared stays in US dollars after its entry goes, when it has a payment, a link or a typed amount. One that is not paid any more goes back to the bill's currency. Any other bill is in the currency of its Paid from account. Links that exist stay and can be removed.
+**A transaction links to a bill only in the same currency** **(Claude's call)**. This holds by hand, for a suggestion and for auto-confirm. A bill with a running split is in US dollars, with all its due dates. So is a bill that never had a Paid from account. One that has none any more keeps the currency of its last one. A due date keeps the currency its amounts were entered in. One that a group shared stays in US dollars after its entry goes, when it has a payment, a link or a typed amount. One that is not paid any more goes back to the bill's currency. Any other bill is in the currency of its Paid from account. Links that exist stay and can be removed.
 
-**An amount and its currency are one value** **(Claude's call)**. A number never moves from one currency to another.
+**An amount and its currency are one value** **(Claude's call)**. A number never moves from one currency to another. The one exception is a bank that corrects the currency of an account: the numbers of the account and of its bills stay, under the right currency.
 
 - A due date goes to another currency when its entry is removed, when its amount or payment is taken away, or when the bill gets another account. Its expected amount is then the bill's expected amount, which is in the new currency. Its old number goes nowhere: not to the bill, and not to a group's entry.
 - When a person gives a bill an account in another currency, the amount saved with it is in that currency. Every unpaid due date takes it, overdue ones and those with an amount of their own too. Paid due dates keep their currency and amounts.
-- A bill can lose its account with no new amount, when the account is removed or not shared any more. It stays in its currency until a person saves the bill. An amount saved without an account is in US dollars.
+- A bill without an account keeps its currency, whatever else a person saves. It is the same when the account is removed, is not shared any more, or is taken off the bill. Only an account in another currency changes it.
+- A new split changes no currency: only a bill in US dollars can have one.
+- An expected amount typed in the same save that makes a due date unpaid is refused when that puts the due date in another currency. The reason says to save that first.
 - A bill stays in US dollars when its split ends. If its own Paid from account is in another currency by then, the bill lets go of that account.
 - A payment in another currency than the bill does not offer to become the bill's amount. A new amount for the bill leaves a due date in another currency alone.
 

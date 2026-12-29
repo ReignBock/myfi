@@ -55,7 +55,7 @@ type Bill struct {
 	Schedule    Schedule
 	MadeThrough *time.Time
 	PaidFrom    *int64
-	// Currency is what its amount is in once it lost its account, empty for US
+	// Currency is what its amount is in without an account, empty for US
 	// dollars. With an account, or a split, CurrencySQL says it.
 	Currency string
 	Revision int64
@@ -147,7 +147,7 @@ func Save(ctx context.Context, tx pgx.Tx, b Bill) (Bill, error) {
 		saved, err = scanBill(tx.QueryRow(ctx, `
 		update bills b set name = $2, expected_cents = $3, repeat = $4, first_on = $5, from_on = $6, stopped_on = $7,
 			paid_from_account_id = case when account_id is null then $8::bigint end,
-			currency = case when $8::bigint is null then nullif($9, '') end, revision = revision + 1
+			currency = case when $8::bigint is null then nullif(nullif($9, ''), 'USD') end, revision = revision + 1
 		where id = $1 returning `+billColumns,
 			b.ID, b.Name, b.Expected, b.Schedule.Repeat, b.Schedule.First, b.Schedule.From, b.Schedule.StoppedOn, b.PaidFrom, b.Currency))
 		return err
