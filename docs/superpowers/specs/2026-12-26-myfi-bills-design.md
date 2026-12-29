@@ -101,6 +101,7 @@ Due dates that hold something are stored, as is every one up to today. Later one
 - It makes one **split entry** for each due date it covers. Splits and settling count entries.
 - An entry copies the payer and percentages when it is made. Later changes to the split, the bill type or the members never change an entry already made. One entry's bill type, percentages and payer can be changed alone, while its month is not settled. A linked transaction decides the payer, so then the payer cannot be typed. Another bill type brings its own percentages **(Claude's call)**.
 - Entries are made through the current month, as recurring bills are today.
+- When the bank corrects the amount of a linked transaction, the entry and everyone's part follow until the month is settled. An amount that a person typed stays.
 - Ending the split keeps every entry with an actual amount and removes the unpaid ones in months that are not settled. The bill goes on as a private bill of its owner.
 - A due date whose entry a member removed is the owner's alone. No split that is running takes it, of this group or another. A split that the owner starts later takes it when its start covers the date. What refuses or skips such a date never names the other group **(Claude's call)**.
 - A bill that does not repeat has one due date, and its split follows it. When the date moves, the split's start moves with it **(Claude's call)**.

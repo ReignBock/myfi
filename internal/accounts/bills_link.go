@@ -27,9 +27,8 @@ import (
 // auto-confirm decide for a split one. Matching runs after each sync, and when a
 // bill is added or changed.
 //
-// A bank can correct the amount of a transaction that is linked. The payment of a
-// private due date follows after the sync (followAmounts). A split one keeps the
-// amount it was linked with.
+// A bank can correct the amount of a transaction that is linked. The due date it pays,
+// private or split, follows after the sync (followAmounts), until its month is settled.
 //
 // Someone who sees a private bill reads how the payments of a due date compare
 // with its expected amount, as an ExpectedMatch. A difference asks for an
@@ -345,10 +344,10 @@ func (s *Service) openAgain(ctx context.Context, tx pgx.Tx, p payable, total *mo
 	return s.makeEntry(ctx, tx, p.bill, p.split, d)
 }
 
-// followAmounts brings the payments of private due dates from a connection's
-// accounts in line with the amounts the bank gives now. It looks for every payment
-// that differs, not only those of the last sync, so it also finishes what an
-// earlier run did not. A failure for one does not stop the others.
+// followAmounts brings the payments of due dates from a connection's accounts in line
+// with the amounts the bank gives now, but for those of settled months. It looks for
+// every payment that differs, not only those of the last sync, so it also finishes
+// what an earlier run did not. A failure for one does not stop the others.
 func (s *Service) followAmounts(ctx context.Context, connID int64) error {
 	if s.splits == nil {
 		return nil
@@ -358,7 +357,8 @@ func (s *Service) followAmounts(ctx context.Context, connID int64) error {
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join bill_dues d on d.id = l.bill_due_id
 		where a.connection_id = $1 and a.removed_at is null and t.amount_cents <> l.snap_amount_cents
-		  and d.deleted_at is null and not `+sharedDue+`
+		  and d.deleted_at is null and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
+			where e.bill_due_id = d.id and e.deleted_at is null)
 		order by t.id`, connID)
 	if err != nil {
 		return fmt.Errorf("list corrected payments: %w", err)
@@ -378,6 +378,9 @@ func (s *Service) followAmounts(ctx context.Context, connID int64) error {
 			unlinked, err = s.followAmount(ctx, tx, p.tx, p.acct, p.due)
 			return err
 		})
+		if errors.Is(err, splits.ErrSplitChanged) {
+			continue // the next sync tries again
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("transaction %d: %w", p.tx, err))
 		} else if unlinked {
@@ -397,20 +400,29 @@ func (s *Service) followAmountsQuietly(ctx context.Context, connID int64) {
 	}
 }
 
-// followAmount gives the link of txID, a transaction of acct, to a private due
-// date the transaction's amount, and the due date its new total. Answers to a
-// difference were for the old total, so they go from every payment of the due
-// date. A transaction that is no longer money out pays nothing: myFi unlinks it,
-// and it reports true. A link or a due date that is another now stays as it is.
+// followAmount gives the link of txID, a transaction of acct, to a due date the
+// transaction's amount, and the due date and its split entry their new total. An
+// amount of a shared one that a person typed stays, and so does one in a settled
+// month. Answers to a difference were for the old total, so they go from every payment
+// of the due date. A transaction that is no longer money out pays nothing: myFi
+// unlinks it, and it reports true. A link or a due date that is another now stays as
+// it is.
 func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID int64) (bool, error) {
 	p, err := s.lockDue(ctx, tx, nil, dueID)
 	if err != nil {
 		return false, err
 	}
-	if p.group != 0 {
+	var conflict *splits.ConflictError
+	if err := splits.CheckOpen(ctx, tx, dueID); errors.As(err, &conflict) {
 		return false, nil
+	} else if err != nil {
+		return false, err
 	}
 	if err := lockAccount(ctx, tx, acct); err != nil {
+		return false, err
+	}
+	was, err := splits.DueTotal(ctx, tx, dueID)
+	if err != nil {
 		return false, err
 	}
 	var amount money.Cents
@@ -440,12 +452,23 @@ func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID
 	if err != nil {
 		return false, err
 	}
-	if !unlink {
-		_, err := s.setPaid(ctx, tx, p, total)
-		return false, err
+	typed := p.group != 0 && !equalCents(p.due.Actual, was)
+	switch {
+	case typed:
+	case p.entry != 0:
+		if _, err := s.setPaid(ctx, tx, p, total); err != nil {
+			return false, err
+		}
+		if err := s.splits.SyncEntry(ctx, tx, nil, dueID, nil); err != nil {
+			return false, err
+		}
+	default:
+		if err := s.openAgain(ctx, tx, p, total); err != nil {
+			return false, err
+		}
 	}
-	if err := s.openAgain(ctx, tx, p, total); err != nil {
-		return false, err
+	if !unlink {
+		return false, nil
 	}
 	return true, record(ctx, tx, acct, nil, ActionUnlink, p.link(txID, automatic), nil)
 }

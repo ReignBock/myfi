@@ -13,6 +13,7 @@ import (
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/simplefin"
 	"github.com/ReignBock/myfi/internal/splits"
 )
@@ -947,34 +948,105 @@ func TestCorrectionToMoneyInUnlinks(t *testing.T) {
 	}
 }
 
-// TestSplitPaymentKeepsItsAmount: a correction does not reach a split due date,
-// nor the entry the group keeps after the split ends.
-func TestSplitPaymentKeepsItsAmount(t *testing.T) {
+// splitCorrection is a correctionFixture whose bill a group splits from the paid due
+// date on.
+func splitCorrection(t *testing.T) *correctionFixture {
+	t.Helper()
 	f := newCorrectionFixture(t)
 	f.split(f.jordan, f.bill, f.halves("2026-11-14"))
-	before := f.scalar(`select revision from split_entries`)
-	f.correct(-4800)
-	if n := f.count(`bill_links where snap_amount_cents = -4000`); n != 1 {
-		t.Fatalf("%d links with the first amount", n)
-	}
-	if n := f.count(`bill_dues where actual_cents = 4000`); n != 1 || f.scalar(`select actual_cents from split_entries`) != 4000 || f.scalar(`select revision from split_entries`) != before {
-		t.Fatalf("the split entry changed")
-	}
+	f.wantEntries(f.bill, "2026-11-14 4000/4000 Jordan")
+	f.wantNet(2026, 11, 2000, -2000)
+	return f
+}
 
+// TestCorrectedSplitPayment: the bank's new amount of a payment is the actual amount of
+// a split due date and its entry too, and of the entry a group keeps after its split.
+func TestCorrectedSplitPayment(t *testing.T) {
+	f := splitCorrection(t)
+	f.correct(-4800)
+	f.wantEntries(f.bill, "2026-11-14 4000/4800 Jordan")
+	f.wantNet(2026, 11, 2400, -2400)
+	if n := f.count(`bill_links where snap_amount_cents = -4800`); n != 1 {
+		t.Fatalf("%d links with the new amount", n)
+	}
+	h, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 50)
+	f.check(err)
+	if last := h.Entries[0]; last.Actor != nil || last.Kind != splits.KindBillUpdated || rec(t, last.Before, "actualCents") != 4000.0 || rec(t, last.After, "actualCents") != 4800.0 {
+		t.Fatalf("history = %+v", last)
+	}
+	was := f.scalar(`select revision from split_entries where deleted_at is null`)
+	f.syncAgain()
+	if now := f.scalar(`select revision from split_entries where deleted_at is null`); now != was {
+		t.Fatal("a sync with the same amount changed the entry")
+	}
 	f.endSplit(f.bill)
 	f.correct(-5200)
-	if got := f.scalar(`select amount_cents from transactions where id = $1`, f.charge); got != -5200 {
-		t.Fatalf("the sync stored %d", got)
+	f.wantEntries(f.bill, "2026-11-14 4000/5200 Jordan")
+	f.wantNet(2026, 11, 2600, -2600)
+}
+
+// TestCorrectedSplitPart: one of two payments of a split due date changes the total.
+func TestCorrectedSplitPart(t *testing.T) {
+	f := splitCorrection(t)
+	f.linkDue(f.jordan, f.tx(f.acct, "2026-11-14", -1000, "PHONE CO"), f.bill, "2026-11-14")
+	f.correct(-4800)
+	f.wantEntries(f.bill, "2026-11-14 4000/5800 Jordan")
+	f.correct(0)
+	f.wantEntries(f.bill, "2026-11-14 4000/1000 Jordan")
+	f.wantNet(2026, 11, 500, -500)
+}
+
+// TestCorrectedSplitPaymentToMoneyIn: a payment that is no longer money out leaves the
+// entry unpaid.
+func TestCorrectedSplitPaymentToMoneyIn(t *testing.T) {
+	f := splitCorrection(t)
+	f.correct(100)
+	f.wantEntries(f.bill, "2026-11-14 4000/- Jordan")
+	if n := f.count(`bill_links`); n != 0 {
+		t.Fatalf("%d links", n)
 	}
-	for what, where := range map[string]string{
-		"entry":    `split_entries where deleted_at is null and actual_cents = 4000`,
-		"due date": `bill_dues where actual_cents = 4000`,
-		"link":     `bill_links where snap_amount_cents = -4000`,
-	} {
-		if n := f.count(where); n != 1 {
-			t.Errorf("after the split ended: %d with the first amount, want the %s", n, what)
+	h := f.history(f.acct)
+	if last := h[len(h)-1]; last.Action != accounts.ActionUnlink || last.ActorID != nil || rec(t, last.Before, "transactionId") != float64(f.charge) {
+		t.Fatalf("history = %+v", last)
+	}
+}
+
+// TestCorrectedSplitPaymentKeeps: a settled entry never changes, and an amount that a
+// person typed stays.
+func TestCorrectedSplitPaymentKeeps(t *testing.T) {
+	t.Run("a settled month", func(t *testing.T) {
+		f := splitCorrection(t)
+		f.moveTo("2026-12-02")
+		f.settleMonth(2026, time.November)
+		was := f.scalar(`select revision from split_entries where bill_date = '2026-11-14'`)
+		for _, to := range []money.Cents{-4800, 100} {
+			f.correct(to)
+			if f.entryAmounts(f.bill)[0] != "2026-11-14 4000/4000 Jordan" || f.scalar(`select revision from split_entries where bill_date = '2026-11-14'`) != was ||
+				f.count(`bill_links where snap_amount_cents = -4000`) != 1 {
+				t.Fatalf("after %d: %q", to, f.entryAmounts(f.bill))
+			}
 		}
-	}
+		f.correct(-4800)
+		_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
+		f.check(err)
+		f.syncAgain()
+		if got := f.entryAmounts(f.bill)[0]; got != "2026-11-14 4000/4800 Jordan" {
+			t.Fatalf("the month is open again: %q", got)
+		}
+	})
+	t.Run("a typed amount", func(t *testing.T) {
+		f := splitCorrection(t)
+		f.exec(`update bill_dues set actual_cents = 4100 where actual_cents = 4000`)
+		f.exec(`update split_entries set actual_cents = 4100 where actual_cents = 4000`)
+		f.correct(-4800)
+		f.correct(-5000)
+		f.wantEntries(f.bill, "2026-11-14 4000/4100 Jordan")
+		f.correct(100)
+		f.wantEntries(f.bill, "2026-11-14 4000/4100 Jordan")
+		if n := f.count(`bill_links`); n != 0 {
+			t.Fatalf("%d links", n)
+		}
+	})
 }
 
 // TestCorrectionFinishedByTheNextSync: a correction that failed after the account
@@ -992,8 +1064,27 @@ func TestCorrectionFinishedByTheNextSync(t *testing.T) {
 	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4800 paid", "2026-12-14 4000 notPaid")
 }
 
-// TestCorrectionLockOrder: a correction takes the bill, then the account.
+// TestCorrectionLockOrder: a correction takes the group that splits the bill, the bill,
+// then the account.
 func TestCorrectionLockOrder(t *testing.T) {
+	t.Run("a split bill", func(t *testing.T) {
+		f := splitCorrection(t)
+		f.exec(`update transactions set amount_cents = -4800 where id = $1`, f.charge)
+		tx, err := f.db.Begin(f.ctx)
+		f.check(err)
+		defer func() { _ = tx.Rollback(f.ctx) }()
+		_, err = tx.Exec(f.ctx, `select 1 from split_groups where id = $1 for update`, f.group)
+		f.check(err)
+		done := make(chan error, 1)
+		go func() { done <- f.svc.FollowAmounts(f.ctx, f.conn) }()
+		f.waitForLock()
+		if _, err := tx.Exec(f.ctx, `select 1 from bills where id = $1 for update nowait`, f.bill); err != nil {
+			t.Errorf("the bill is taken: %v", err)
+		}
+		f.check(tx.Rollback(f.ctx))
+		f.check(<-done)
+		f.wantEntries(f.bill, "2026-11-14 4000/4800 Jordan")
+	})
 	f := newCorrectionFixture(t)
 	f.exec(`update transactions set amount_cents = -4800 where id = $1`, f.charge)
 	tx, err := f.db.Begin(f.ctx)
