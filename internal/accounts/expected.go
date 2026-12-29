@@ -89,7 +89,7 @@ func closeExpected(ctx context.Context, tx pgx.Tx, e Transaction) (*time.Time, e
 		}
 		return nil, nil
 	}
-	if _, err := tx.Exec(ctx, `update transactions set posted_on = $2 where id = $1`, e.ID, next); err != nil {
+	if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, other_side_id = null where id = $1`, e.ID, next); err != nil {
 		return nil, fmt.Errorf("move expected transaction: %w", err)
 	}
 	return &next, nil

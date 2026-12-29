@@ -472,3 +472,19 @@ func TestOtherSideGoesWithoutRights(t *testing.T) {
 		t.Fatalf("%d expected transactions, want 0", n)
 	}
 }
+
+// TestRepeatingOtherSideLetsGo: an expected deposit that repeats waits for the typed side
+// once. After the transfer its next date is an expected transaction of its own.
+func TestRepeatingOtherSideLetsGo(t *testing.T) {
+	f := newLinkFixture(t)
+	fund := f.manualOf(f.jordan, accounts.KindSavings, "Fund", 90000, "2026-10-01")
+	half, err := f.between(fund, f.everyday, -20000)
+	f.check(err)
+	side := f.scalar(`select id from transactions where other_side_id = $1`, half.ID)
+	f.must(f.svc.UpdateEntry(f.ctx, f.jordan, side, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: 20000, Description: "Move", Repeat: accounts.RepeatMonthly}))
+	in := f.tx(f.everyday, "2026-11-11", 20000, "FROM FUND")
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, half.ID, in))
+	if n := f.count(`transactions where id = $1 and source = 'expected' and posted_on = '2026-12-10' and other_side_id is null`, side); n != 1 {
+		t.Fatal("the next date still waits for the typed side")
+	}
+}

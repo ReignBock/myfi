@@ -23,18 +23,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 34 {
-		t.Fatalf("first Migrate version = %d, want 34", v)
+	if v != 35 {
+		t.Fatalf("first Migrate version = %d, want 35", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 34 {
-		t.Fatalf("second Migrate version = %d, want 34", v)
+	if v != 35 {
+		t.Fatalf("second Migrate version = %d, want 35", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -903,6 +903,56 @@ func TestPaymentsKeepTheirDueDates(t *testing.T) {
 	if err := pool.QueryRow(ctx, `insert into payment_dues (transaction_id, bill_due_id) values (11, 5)
 		returning seq > (select max(seq) from payment_dues)`).Scan(&last); err != nil || !last {
 		t.Errorf("a new one comes last = %v, %v", last, err)
+	}
+}
+
+// TestExpectedSidesOfTransfers: the expected other side goes once the transaction it
+// belongs to is in a transfer. A repeating one stays, on its own. One that still waits, and
+// a plain expected transaction, stay as they are.
+func TestExpectedSidesOfTransfers(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 34); err != nil {
+		t.Fatalf("migrate to 34: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+			(1, 1, 'Bank', true, 'checking', 'Everyday', 'USD'), (2, 1, '', true, 'card', 'Visa', 'USD'), (3, 1, '', true, 'savings', 'Jar', 'USD')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
+			(10, 1, '2026-09-02', -5000, 'VISA', 'manual'), (11, 1, '2026-09-03', 700, 'JAR', 'manual'), (12, 1, '2026-09-04', -900, 'SHOP', 'manual'), (13, 1, '2026-09-05', 800, 'JAR', 'manual'),
+			(20, 2, '2026-09-01', 5000, 'Payment', 'manual'), (21, 3, '2026-09-01', -700, 'To checking', 'manual'), (22, 2, '2026-09-01', 6000, 'Payment', 'manual'),
+			(23, 3, '2026-09-01', -800, 'To checking', 'manual')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor, other_side_id) values
+			(30, 1, '2026-09-01', -5000, 'Payment', 'expected', 'none', null, 20), (31, 1, '2026-09-01', 700, 'To checking', 'expected', 'none', null, 21),
+			(32, 1, '2026-09-01', -6000, 'Payment', 'expected', 'none', null, 22), (33, 1, '2026-10-01', 800, 'To checking', 'expected', 'monthly', '2026-10-01', 23),
+			(34, 1, '2026-09-01', 5000, 'Refund', 'expected', 'none', null, null)`,
+		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (10, 20, 1, false), (21, 11, 1, false), (23, 13, 1, false)`,
+		`insert into suggestions (transaction_id, person_id, target_kind, target_id, score, state) values
+			(12, 1, 'expected', 30, 80, 'open'), (12, 1, 'expected', 32, 80, 'open'), (12, 1, 'expected', 34, 80, 'rejected'), (12, 1, 'payment', 30, 80, 'open')`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 35); err != nil {
+		t.Fatalf("migrate to 35: %v", err)
+	}
+	for _, c := range []struct{ name, sql, want string }{
+		{"expected transactions", `select string_agg(concat_ws(' ', id, posted_on, repeat, 'of', other_side_id), ', ' order by id) from transactions where source = 'expected'`,
+			"32 2026-09-01 none of 22, 33 2026-10-01 monthly of, 34 2026-09-01 none of"},
+		{"other transactions", `select count(*)::text from transactions where source <> 'expected'`, "8"},
+		{"transfers", `select count(*)::text from transfer_pairs`, "3"},
+		{"suggestions", `select string_agg(concat_ws(' ', target_kind, target_id, state), ', ' order by target_kind, target_id) from suggestions`,
+			"expected 32 open, expected 34 rejected, payment 30 open"},
+	} {
+		var got string
+		if err := pool.QueryRow(ctx, c.sql).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
