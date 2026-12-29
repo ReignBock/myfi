@@ -282,7 +282,6 @@ func TestReopenedPaymentInAnotherCurrency(t *testing.T) {
 	f.wantEntries(bill, "2026-12-15 185000/185000 Jordan")
 	_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.December})
 	f.check(err)
-	f.syncAgain()
 	f.wantPayments("reopened", loan)
 	f.wantEntries(bill, "2026-12-15 185000/- Jordan")
 }

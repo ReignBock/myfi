@@ -110,7 +110,8 @@ func nextOpen(m months.Month, settled map[months.Month]bool) months.Month {
 
 // ReopenMonth removes the settlement of month m of the group and returns
 // its new view. Only the latest settled month can be reopened; any other
-// month is a ConflictError. Bills keep the months they are in.
+// month is a ConflictError. Bills keep the months they are in, and follow what the banks
+// corrected while the month was settled.
 func (s *Service) ReopenMonth(ctx context.Context, actor money.PersonID, groupID int64, m months.Month) (MonthView, error) {
 	var v MonthView
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -152,7 +153,12 @@ func (s *Service) ReopenMonth(ctx context.Context, actor money.PersonID, groupID
 		v, err = s.monthViewIn(ctx, tx, groupID, m)
 		return err
 	})
-	return v, err
+	if err != nil || s.accounts == nil {
+		return v, err
+	}
+	// The month is open already, so these run also when the person leaves.
+	s.accounts.MonthReopened(context.WithoutCancel(ctx), groupID)
+	return s.GetMonth(ctx, actor, groupID, m)
 }
 
 // checkMonth returns a ValidationError on "month" for a month that is not

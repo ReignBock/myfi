@@ -54,6 +54,9 @@ type AccountBills interface {
 	// MakeSplitDues stores the due dates of this month of every such bill, and
 	// makes their entries. It returns how many entries it made.
 	MakeSplitDues(ctx context.Context) (int, error)
+	// MonthReopened makes the entries of the group follow what the banks corrected
+	// while a month was settled. It logs a failure.
+	MonthReopened(ctx context.Context, groupID int64)
 }
 
 // SetAccountBills sets where the payments of accounts come from. Call it before

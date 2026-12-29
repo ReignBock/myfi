@@ -24,21 +24,21 @@ type linkedPayment struct {
 // linkedPayments selects payments l that differ from their transactions t, unless a
 // settled month holds them. What a payment counts for is its own amount in one
 // currency. Between two it is the money in of its transfer when a bank reported that, and
-// nobody knows it once that bank says that nothing arrived. What a person said, typed as that money in or when they linked the payment, holds
-// for the amount they said it of.
+// nobody knows it once that bank says that nothing arrived. What a person said, typed as
+// that money in or when they linked the payment, holds for the amount they said it of.
 const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0), l.automatic,
 		l.snap_amount_cents, coalesce(l.snap_currency, ''), l.counted_cents, l.counted_currency,
-		t.amount_cents, a.currency, n.counted, p.currency
+		t.amount_cents, a.currency, n.counted, b.currency
 	from payment_links l join transactions t on t.id = l.transaction_id
 	join accounts a on a.id = t.account_id and a.removed_at is null
-	join accounts p on p.id = l.target_account_id and p.removed_at is null
-	cross join lateral (select case when a.currency = p.currency then greatest(-t.amount_cents, 0)
+	join accounts b on b.id = l.target_account_id and b.removed_at is null
+	cross join lateral (select case when a.currency = b.currency then greatest(-t.amount_cents, 0)
 		else coalesce((select greatest(i.amount_cents, 0) from transfer_pairs x join transactions i on i.id = x.in_transaction_id
-				where x.out_transaction_id = t.id and i.account_id = p.id
+				where x.out_transaction_id = t.id and i.account_id = b.id
 				  and (i.source = 'synced' or i.amount_cents > 0 and t.amount_cents = l.snap_amount_cents)),
 			(select l.counted_cents where t.amount_cents = l.snap_amount_cents and l.snap_currency <> l.counted_currency
-				and (l.snap_currency, l.counted_currency) = (a.currency, p.currency)), 0) end as counted) n
-	where ((t.amount_cents, n.counted, p.currency) <> (l.snap_amount_cents, l.counted_cents, l.counted_currency)
+				and (l.snap_currency, l.counted_currency) = (a.currency, b.currency)), 0) end as counted) n
+	where ((t.amount_cents, n.counted, b.currency) <> (l.snap_amount_cents, l.counted_cents, l.counted_currency)
 		or a.currency is distinct from l.snap_currency or n.counted = 0)
 	  and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
 		where e.bill_due_id = l.bill_due_id and e.deleted_at is null)`
@@ -50,12 +50,42 @@ func scanLinkedPayment(r pgx.CollectableRow) (linkedPayment, error) {
 	return p, err
 }
 
-// followPayments brings the payments from and to a connection's accounts in line with
-// what the bank says now, and the shared due dates they pay with them. It looks for
-// every payment that differs, so it also finishes what an earlier run did not. A failure
-// for one does not stop the others.
-func (s *Service) followPayments(ctx context.Context, connID int64) error {
-	rows, err := s.db.Query(ctx, linkedPayments+` and $1 in (a.connection_id, p.connection_id) order by l.id`, connID)
+// followed is whose payments follow what a bank corrected: those from and to the accounts
+// of a connection, or, with a group instead, those that pay its entries.
+type followed struct{ connection, group int64 }
+
+// ofFollowed is the SQL test, with a followed as $1 and $2, for the payment l from
+// account a to account b.
+const ofFollowed = `(a.connection_id = $1 or b.connection_id = $1 or ` + paysGroup + `)`
+
+// paysGroup is the SQL test that the payment l pays an entry of the group $2.
+const paysGroup = `exists (select 1 from split_entries e where e.bill_due_id = l.bill_due_id and e.group_id = $2 and e.deleted_at is null)`
+
+// followQuietly runs one of the functions that follow a bank's corrections and logs a
+// failure: the next sync tries again. what names it in the log.
+func (s *Service) followQuietly(ctx context.Context, what string, of followed, follow func(context.Context, followed) error) {
+	if err := follow(ctx, of); err != nil && ctx.Err() == nil {
+		s.log.LogAttrs(ctx, slog.LevelError, what+" failed",
+			slog.Int64("connection_id", of.connection), slog.Int64("group_id", of.group), slog.Any("error", err))
+	}
+}
+
+// MonthReopened brings the payments of a group's entries in line with what the banks
+// corrected while a month was settled, for splits.AccountBills. A disconnected bank has
+// no next sync that would.
+func (s *Service) MonthReopened(ctx context.Context, groupID int64) {
+	of := followed{group: groupID}
+	s.followQuietly(ctx, "correcting transfers", of, s.followPairs)
+	s.followQuietly(ctx, "correcting payments of accounts", of, s.followPayments)
+	s.followQuietly(ctx, "correcting payments", of, s.followAmounts)
+}
+
+// followPayments brings the payments from and to a connection's accounts, or those of a
+// group's entries, in line with what the bank says now, and the shared due dates they pay
+// with them. It looks for every payment that differs, so it also finishes what an earlier
+// run did not. A failure for one does not stop the others.
+func (s *Service) followPayments(ctx context.Context, of followed) error {
+	rows, err := s.db.Query(ctx, linkedPayments+` and `+ofFollowed+` order by l.id`, of.connection, of.group)
 	if err != nil {
 		return fmt.Errorf("list corrected payments: %w", err)
 	}
@@ -72,15 +102,6 @@ func (s *Service) followPayments(ctx context.Context, connID int64) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// followPaymentsQuietly runs followPayments and logs a failure: the next sync tries
-// again.
-func (s *Service) followPaymentsQuietly(ctx context.Context, connID int64) {
-	if err := s.followPayments(ctx, connID); err != nil && ctx.Err() == nil {
-		s.log.LogAttrs(ctx, slog.LevelError, "correcting payments of accounts failed",
-			slog.Int64("connection_id", connID), slog.Any("error", err))
-	}
 }
 
 // followPayment corrects one payment, and records it on both accounts. One that is no

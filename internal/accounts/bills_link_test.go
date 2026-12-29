@@ -1114,7 +1114,6 @@ func TestCorrectedSplitPaymentKeeps(t *testing.T) {
 		f.correct(-4800)
 		_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
 		f.check(err)
-		f.syncAgain()
 		if got := f.entryAmounts(f.bill)[0]; got != "2026-11-14 4000/4800 Jordan" {
 			t.Fatalf("the month is open again: %q", got)
 		}
@@ -1204,7 +1203,6 @@ func TestCorrectedTransactionSplitAlone(t *testing.T) {
 		}
 		_, err := f.sp.ReopenMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
 		f.check(err)
-		f.syncAgain()
 		if got := f.scalar(amount); got != 6500 {
 			t.Fatalf("the month is open again: %d", got)
 		}

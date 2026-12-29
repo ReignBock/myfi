@@ -38,10 +38,10 @@ var ExpectedDates = expectedDates
 
 // FollowAmounts is the correction of payments that follows a sync of a connection.
 func (s *Service) FollowAmounts(ctx context.Context, connID int64) error {
-	return s.followAmounts(ctx, connID)
+	return s.followAmounts(ctx, followed{connection: connID})
 }
 
 // FollowPayments is FollowAmounts for the payments of cards, loans and promotions.
 func (s *Service) FollowPayments(ctx context.Context, connID int64) error {
-	return s.followPayments(ctx, connID)
+	return s.followPayments(ctx, followed{connection: connID})
 }

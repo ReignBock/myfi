@@ -362,7 +362,7 @@ export interface paths {
         put?: never;
         /**
          * Reopen a month
-         * @description Removes the month's settlement, so its bills can change again. Only the latest settled month can be reopened; any other month answers 409. Bills stay in the months they are in. The change is recorded in the history.
+         * @description Removes the month's settlement, so its bills can change again. Only the latest settled month can be reopened; any other month answers 409. Bills stay in the months they are in. Payments that a bank corrected while the month was settled get their new amounts. The change is recorded in the history.
          */
         post: operations["reopenMonth"];
         delete?: never;

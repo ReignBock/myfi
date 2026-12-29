@@ -346,11 +346,11 @@ func (s *Service) openAgain(ctx context.Context, tx pgx.Tx, p payable, total *mo
 }
 
 // followAmounts brings the payments of due dates from a connection's accounts, and the
-// transactions split alone there, in line with the amounts the bank gives now, but for
-// those of settled months. It looks for every one that differs, not only those of the
+// transactions split alone there, or those of a group's entries, in line with the amounts
+// the bank gives now, but for those of settled months. It looks for every one that differs, not only those of the
 // last sync, so it also finishes what an earlier run did not. A failure for one does not
 // stop the others.
-func (s *Service) followAmounts(ctx context.Context, connID int64) error {
+func (s *Service) followAmounts(ctx context.Context, of followed) error {
 	if s.splits == nil {
 		return nil
 	}
@@ -358,10 +358,10 @@ func (s *Service) followAmounts(ctx context.Context, connID int64) error {
 	rows, err := s.db.Query(ctx, `select t.id, t.account_id, d.id, d.bill_id
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join bill_dues d on d.id = l.bill_due_id
-		where a.connection_id = $1 and a.removed_at is null and t.amount_cents <> l.snap_amount_cents
+		where (a.connection_id = $1 or `+paysGroup+`) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents
 		  and d.deleted_at is null and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
 			where e.bill_due_id = d.id and e.deleted_at is null)
-		order by t.id`, connID)
+		order by t.id`, of.connection, of.group)
 	if err != nil {
 		return fmt.Errorf("list corrected payments: %w", err)
 	}
@@ -390,19 +390,19 @@ func (s *Service) followAmounts(ctx context.Context, connID int64) error {
 			s.matchBill(ctx, p.bill)
 		}
 	}
-	return errors.Join(append(errs, s.followAlone(ctx, connID))...)
+	return errors.Join(append(errs, s.followAlone(ctx, of))...)
 }
 
 // followAlone is followAmounts for the transactions split alone.
-func (s *Service) followAlone(ctx context.Context, connID int64) error {
+func (s *Service) followAlone(ctx context.Context, of followed) error {
 	type part struct{ Tx, Acct, Group, Entry int64 }
 	rows, err := s.db.Query(ctx, `select t.id, t.account_id, e.group_id, e.id
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join split_entries e on e.id = l.entry_id
-		where a.connection_id = $1 and a.removed_at is null and t.amount_cents <> l.snap_amount_cents and e.deleted_at is null
+		where (a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and t.amount_cents <> l.snap_amount_cents and e.deleted_at is null
 		  and (a.currency = 'USD' or t.amount_cents >= 0)
 		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
-		order by t.id`, connID)
+		order by t.id`, of.connection, of.group)
 	if err != nil {
 		return fmt.Errorf("list corrected split transactions: %w", err)
 	}
@@ -474,15 +474,6 @@ func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group,
 		return false, err
 	}
 	return true, record(ctx, tx, acct, nil, ActionUnlink, linkRecord{Kind: linkBill, TransactionID: txID, Automatic: automatic, GroupID: &group, BillID: &entry}, nil)
-}
-
-// followAmountsQuietly runs followAmounts and logs a failure: the next sync tries
-// again.
-func (s *Service) followAmountsQuietly(ctx context.Context, connID int64) {
-	if err := s.followAmounts(ctx, connID); err != nil && ctx.Err() == nil {
-		s.log.LogAttrs(ctx, slog.LevelError, "correcting payments failed",
-			slog.Int64("connection_id", connID), slog.Any("error", err))
-	}
 }
 
 // followAmount gives the link of txID, a transaction of acct, to a due date the

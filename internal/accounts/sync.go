@@ -294,10 +294,11 @@ func (s *Service) syncOnce(ctx context.Context, connID int64, kind string) error
 func (s *Service) runSync(ctx context.Context, connID int64, kind string) (SyncResult, error) {
 	res, applied, err := s.runSyncLocked(ctx, connID, kind)
 	if err == nil && applied {
-		s.followPairsQuietly(ctx, connID)
-		s.followPaymentsQuietly(ctx, connID)
+		of := followed{connection: connID}
+		s.followQuietly(ctx, "correcting transfers", of, s.followPairs)
+		s.followQuietly(ctx, "correcting payments of accounts", of, s.followPayments)
 		s.followSplitsQuietly(ctx, ofConnection, connID)
-		s.followAmountsQuietly(ctx, connID)
+		s.followQuietly(ctx, "correcting payments", of, s.followAmounts)
 		s.suggestAfterSyncQuietly(ctx, connID)
 	}
 	return res, err

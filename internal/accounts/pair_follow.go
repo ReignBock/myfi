@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -45,16 +44,16 @@ func scanTypedPair(r pgx.CollectableRow) (typedPair, error) {
 	return p, err
 }
 
-// followPairs gives the manually added sides of transfers with a connection's accounts
-// the amounts that the bank says now, so the money counts once, and takes apart the
-// transfers that no longer hold. Like followPayments, which corrects the payments among
+// followPairs gives the manually added sides of transfers with a connection's accounts, or
+// of the payments of a group's entries, the amounts that the bank says now, so the money
+// counts once, and takes apart the transfers that no longer hold. Like followPayments, which corrects the payments among
 // them, it also finishes what an earlier run did not.
-func (s *Service) followPairs(ctx context.Context, connID int64) error {
-	return errors.Join(s.followTyped(ctx, connID), s.endTransfers(ctx, connID))
+func (s *Service) followPairs(ctx context.Context, of followed) error {
+	return errors.Join(s.followTyped(ctx, of), s.endTransfers(ctx, of.connection))
 }
 
-func (s *Service) followTyped(ctx context.Context, connID int64) error {
-	rows, err := s.db.Query(ctx, typedPairs+` and $1 in (a.connection_id, b.connection_id) order by o.id`, connID)
+func (s *Service) followTyped(ctx context.Context, of followed) error {
+	rows, err := s.db.Query(ctx, typedPairs+` and `+ofFollowed+` order by o.id`, of.connection, of.group)
 	if err != nil {
 		return fmt.Errorf("list corrected transfers: %w", err)
 	}
@@ -80,14 +79,6 @@ func (s *Service) followTyped(ctx context.Context, connID int64) error {
 		s.followSplitsQuietly(ctx, ofAccounts, slices.Compact(typed))
 	}
 	return errors.Join(errs...)
-}
-
-// followPairsQuietly runs followPairs and logs a failure: the next sync tries again.
-func (s *Service) followPairsQuietly(ctx context.Context, connID int64) {
-	if err := s.followPairs(ctx, connID); err != nil && ctx.Err() == nil {
-		s.log.LogAttrs(ctx, slog.LevelError, "correcting transfers failed",
-			slog.Int64("connection_id", connID), slog.Any("error", err))
-	}
 }
 
 // followPair corrects one pair. When the bank's side is no longer money in its

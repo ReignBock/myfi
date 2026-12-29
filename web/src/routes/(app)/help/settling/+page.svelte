@@ -34,5 +34,8 @@
 		<li>Find the month under Settled months.</li>
 		<li>Tap Reopen and confirm.</li>
 	</ol>
-	<p>The month unlocks. History records who settled it and who reopened it.</p>
+	<p>
+		The month unlocks. Payments that a bank corrected while it was settled get their new amounts.
+		History records who settled it and who reopened it.
+	</p>
 </HelpTopic>
