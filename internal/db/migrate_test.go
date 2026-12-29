@@ -950,10 +950,8 @@ func TestExpectedSidesOfTransfers(t *testing.T) {
 	if err := db.MigrateTo(ctx, pool, 35); err != nil {
 		t.Fatalf("migrate to 35: %v", err)
 	}
-	var today time.Time
-	if err := pool.QueryRow(ctx, `select current_date`).Scan(&today); err != nil {
-		t.Fatal(err)
-	}
+	// The first day that is not over everywhere.
+	today := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
 	// next is the date of a repeat that was due by today.
 	next := func(anchor, kind string) string {
 		on, err := time.Parse(time.DateOnly, anchor)
@@ -979,6 +977,49 @@ func TestExpectedSidesOfTransfers(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestExpectedSidesOnAnyDatabase: an expected other side that repeats today, or did
+// yesterday, keeps that date, whatever the time zone of the database is.
+func TestExpectedSidesOnAnyDatabase(t *testing.T) {
+	ctx := context.Background()
+	for _, zone := range []string{"Etc/GMT+12", "UTC", "Pacific/Kiritimati"} {
+		t.Run(zone, func(t *testing.T) {
+			pool := testdb.Empty(t)
+			if err := db.MigrateTo(ctx, pool, 34); err != nil {
+				t.Fatalf("migrate to 34: %v", err)
+			}
+			for _, sql := range []string{
+				`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+				`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+					(1, 1, '', true, 'checking', 'Everyday', 'USD'), (2, 1, '', true, 'savings', 'Jar', 'USD')`,
+				`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
+					select n, 2, '2024-01-01'::date, -700, 'To checking', 'manual' from generate_series(20, 21) n union all
+					select n, 1, '2024-01-01'::date, 700, 'JAR', 'manual' from generate_series(10, 11) n`,
+				`insert into transactions (id, account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor, other_side_id)
+					select 30 + n, 1, x.day - interval '1 year', 700, 'To checking', 'expected', 'yearly', x.day - interval '1 year', 20 + n
+					from (select n, (now() at time zone 'UTC')::date - n as day from generate_series(0, 1) n) x`,
+				`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (20, 10, 1, false), (21, 11, 1, false)`,
+				`do $$ begin execute format('alter database %I set timezone to %L', current_database(), '` + zone + `'); end $$`,
+			} {
+				if _, err := pool.Exec(ctx, sql); err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+			}
+			pool.Reset() // new connections have the time zone
+			if err := db.MigrateTo(ctx, pool, 35); err != nil {
+				t.Fatalf("migrate to 35: %v", err)
+			}
+			var got string
+			if err := pool.QueryRow(ctx, `select string_agg((now() at time zone 'UTC')::date - posted_on || ' days ago', ', ' order by id) from transactions
+				where source = 'expected'`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if want := "0 days ago, 1 days ago"; got != want {
+				t.Errorf("expected transactions = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
