@@ -856,7 +856,7 @@ func TestPaymentsKnowTheirDueDates(t *testing.T) {
 }
 
 // TestPaymentsKeepTheirDueDates: a payment that had two due dates still names both, each
-// with its own place in the order and none as left over. A due date that a payment raised
+// with its own place in the order, as linked by a person. A due date that a payment raised
 // keeps its amounts, and nobody knows since when or from what.
 func TestPaymentsKeepTheirDueDates(t *testing.T) {
 	ctx := context.Background()
@@ -885,7 +885,7 @@ func TestPaymentsKeepTheirDueDates(t *testing.T) {
 		t.Fatalf("migrate to 32: %v", err)
 	}
 	for _, c := range []struct{ name, sql, want string }{
-		{"payments", `select string_agg(concat_ws(' ', transaction_id, bill_due_id, left_over), ', ' order by transaction_id, bill_due_id) from payment_dues`, "10 5 f, 10 6 f, 11 6 f"},
+		{"payments", `select string_agg(concat_ws(' ', transaction_id, bill_due_id, how), ', ' order by transaction_id, bill_due_id) from payment_dues`, "10 5 linked, 10 6 linked, 11 6 linked"},
 		{"places in the order", `select count(distinct seq)::text from payment_dues`, "3"},
 		{"linked to", `select string_agg(concat_ws(' ', transaction_id, bill_due_id), ', ' order by transaction_id) from payment_links`, "10 6, 11 6"},
 		{"due dates", `select string_agg(concat_ws(' ', id, expected_cents, actual_cents, highest_cents, higher_on, coalesce(highest_on::text, '-'), coalesce(unraised_cents::text, '-')), ', ' order by id) from bill_dues`,

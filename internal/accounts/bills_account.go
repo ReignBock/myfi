@@ -724,9 +724,6 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *mone
 		return err
 	}
 	if sp != nil && !d.ScheduledOn.Before(sp.FromOn) && (entry == 0 || group == sp.GroupID) {
-		if _, err := tx.Exec(ctx, `update payment_dues set seq = default where transaction_id = $1 and bill_due_id = $2`, p.tx, d.ID); err != nil {
-			return fmt.Errorf("remember when payment %d was unlinked: %w", p.tx, err)
-		}
 		return s.giveWithout(ctx, tx, actor, b, sp, p)
 	}
 	if d.settle(b.Name); d.Actual != nil || entry == 0 {

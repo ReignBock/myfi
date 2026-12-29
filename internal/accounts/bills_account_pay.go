@@ -279,7 +279,7 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 		}
 		if _, err := tx.Exec(ctx, `insert into payment_dues (transaction_id, bill_due_id)
 			select transaction_id, bill_due_id from payment_links where id = $1 and transaction_id is not null and bill_due_id is not null
-			on conflict (transaction_id, bill_due_id) do update set seq = default, left_over = false`, link); err != nil {
+			on conflict (transaction_id, bill_due_id) do update set seq = default, how = 'linked'`, link); err != nil {
 			return fmt.Errorf("remember the due date of payment %d: %w", link, err)
 		}
 	}

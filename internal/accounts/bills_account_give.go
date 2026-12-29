@@ -26,11 +26,19 @@ type accountPayment struct {
 	paymentLink
 }
 
+// How a payment got a due date.
+const (
+	gotLinked = "linked"   // a person linked it
+	gotFree   = "free"     // it counted for nobody, and the due date came free
+	gotMoved  = "moved"    // it had another due date, and other payments changed
+	unlinked  = "unlinked" // a person unlinked it from this one
+)
+
 // hadDue is a due date that a payment names or has named.
 type hadDue struct {
-	due      int64
-	seq      int64 // when it got it or was unlinked from it, higher for later
-	leftOver bool  // it got it when it came free, not when a person linked it
+	due int64
+	seq int64  // when it got it or was unlinked from it, higher for later
+	how string // gotLinked, gotFree, gotMoved or unlinked
 }
 
 // named returns when the payment got the due date it names, and how.
@@ -40,7 +48,7 @@ func (l accountPayment) named() hadDue {
 			return h
 		}
 	}
-	return hadDue{due: l.dueID}
+	return hadDue{due: l.dueID, how: gotLinked}
 }
 
 // accountPayments returns the payments of an account by date, and those of one date
@@ -52,7 +60,7 @@ func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]
 			l.snap_posted_on, l.counted_cents, coalesce(l.bill_due_id, 0),
 			(select coalesce(array_agg(p.bill_due_id order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id),
 			(select coalesce(array_agg(p.seq order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id),
-			(select coalesce(array_agg(p.left_over order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id)
+			(select coalesce(array_agg(p.how order by p.seq desc), '{}') from payment_dues p where p.transaction_id = l.transaction_id)
 		from payment_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
 		where l.target_account_id = $1 and l.counted_cents > 0 and (t.id is null or t.source <> 'expected')
 		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group)
@@ -62,10 +70,10 @@ func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (accountPayment, error) {
 		var l accountPayment
 		var dues, seqs []int64
-		var leftOver []bool
-		err := r.Scan(&l.id, &l.payer, &l.inGroup, &l.on, &l.amount, &l.dueID, &dues, &seqs, &leftOver)
+		var how []string
+		err := r.Scan(&l.id, &l.payer, &l.inGroup, &l.on, &l.amount, &l.dueID, &dues, &seqs, &how)
 		for i, due := range dues {
-			l.had = append(l.had, hadDue{due: due, seq: seqs[i], leftOver: leftOver[i]})
+			l.had = append(l.had, hadDue{due: due, seq: seqs[i], how: how[i]})
 		}
 		return l, err
 	})
@@ -82,18 +90,37 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if err != nil || !ok || sp == nil {
 		return err
 	}
-	back, spare, err := s.linkBack(ctx, tx, actor, b, sp, linkID)
-	if err != nil || back {
+	var payTx int64
+	var again bool
+	if err := tx.QueryRow(ctx, `select coalesce(l.transaction_id, 0), exists (select 1 from account_history h
+			where h.account_id = l.target_account_id and h.action = $2 and h.before->>'kind' = $3 and h.before->>'transactionId' = l.transaction_id::text)
+		from payment_links l where l.id = $1`, linkID, ActionUnlink, linkPayment).Scan(&payTx, &again); err != nil {
+		return fmt.Errorf("read payment %d: %w", linkID, err)
+	}
+	if err := stillAsLeft(ctx, tx, b, takenOff{tx: payTx}, false); err != nil {
 		return err
 	}
-	return s.givePayments(ctx, tx, &actor, b, sp, change{added: linkID, spare: spare})
+	back, err := s.giveAsBefore(ctx, tx, actor, b, sp)
+	if err != nil {
+		return err
+	}
+	if !back {
+		if err := s.givePayments(ctx, tx, &actor, b, sp, change{added: linkID, again: again}); err != nil {
+			return err
+		}
+	}
+	// Only the next link takes back the due date that a payment was unlinked from.
+	if _, err := tx.Exec(ctx, `update payment_dues set how = $2 where transaction_id = $1 and how = $3`, payTx, gotLinked, unlinked); err != nil {
+		return fmt.Errorf("end the wait of payment %d for its due date: %w", payTx, err)
+	}
+	return leaveAs(ctx, tx, b)
 }
 
 // change is why the payments of an account are given out again: a payment was linked,
 // or one was unlinked or corrected.
 type change struct {
 	added int64 // the payment just linked, 0 for none
-	spare bool  // it was linked before and counted for nobody
+	again bool  // it was linked to this account before
 }
 
 // takenOff is a payment that was just unlinked from an account.
@@ -103,94 +130,129 @@ type takenOff struct {
 	amount  money.Cents
 }
 
-// state is the due dates and payments of an account's bill b, and that the payment p is
-// not among them, as one text to compare.
-func (p takenOff) state(ctx context.Context, q querier, b bills.Bill) (string, error) {
+// The payments linked to account $1 as rows of (tx, id, day, cents, due). The payment
+// $2 is left out, or it is added with $3 to $5 when $6 is set.
+const linkedRows = `(select l.transaction_id as tx, l.id, l.snap_posted_on as day, l.counted_cents as cents, l.bill_due_id as due
+		from payment_links l where l.target_account_id = $1 and l.transaction_id is distinct from $2
+	union all select $2::bigint, 0, $3::date, $4::bigint, nullif($5::bigint, 0) where $6::boolean)`
+
+// linkedArgs are the arguments of linkedRows.
+func linkedArgs(b bills.Bill, p takenOff, was bool) []any {
+	return []any{*b.AccountID, p.tx, p.on, int64(p.amount), p.due, was}
+}
+
+// stateOf returns the due dates and payments of an account's bill b as one text to
+// compare. The payment p is left out, or with was set it counts as still linked.
+func stateOf(ctx context.Context, q querier, b bills.Bill, p takenOff, was bool) (string, error) {
 	var out string
-	if err := q.QueryRow(ctx, `select concat(
+	if err := q.QueryRow(ctx, `select concat((select `+bills.NameSQL+` from bills b where b.id = $7), '; ',
 			(select string_agg(concat_ws(' ', d.id, d.scheduled_on, d.due_on, d.expected_cents, d.owed_cents, d.closed_at is not null, d.deleted_at is not null, d.unshared,
 					e.group_id, exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)), ', ' order by d.id)
-				from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.bill_id = $1),
-			'; ', (select string_agg(concat_ws(' ', l.id, l.snap_posted_on, l.counted_cents, l.bill_due_id), ', ' order by l.id)
-				from payment_links l where l.target_account_id = $2 and l.transaction_id is distinct from $3),
-			'; without ', $4::date, ' ', $5::bigint)`, b.ID, *b.AccountID, p.tx, p.on, int64(p.amount)).Scan(&out); err != nil {
+				from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.bill_id = $7),
+			'; ', (select string_agg(concat_ws(' ', l.tx, l.day, l.cents, coalesce(l.due, 0)), ', ' order by l.tx, l.id) from `+linkedRows+` l))`,
+		append(linkedArgs(b, p, was), b.ID)...).Scan(&out); err != nil {
 		return "", fmt.Errorf("read the due dates and payments of bill %d: %w", b.ID, err)
 	}
 	return out, nil
 }
 
-// giveWithout gives the payments of a locked account out again after p was unlinked, and
-// remembers how everything was, for linkBack.
-func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, p takenOff) error {
-	if _, err := tx.Exec(ctx, `insert into payment_unlinks (transaction_id, account_id, paid_none, links, dues, state)
-		select $1, $2, $3 = 0, (select jsonb_agg(jsonb_build_object('transaction_id', l.tx, 'bill_due_id', l.due, 'left_over', coalesce(p.left_over, false)))
-				from (select transaction_id as tx, bill_due_id as due from payment_links where target_account_id = $2 and transaction_id is not null
-					union all select $1, nullif($3, 0)) l
-				left join payment_dues p on p.transaction_id = l.tx and p.bill_due_id = l.due),
-			(select coalesce(jsonb_agg(to_jsonb(d)), '[]') from bill_dues d where d.bill_id = $4), ''
-		on conflict (transaction_id) do update set account_id = excluded.account_id, paid_none = excluded.paid_none, links = excluded.links,
-			dues = excluded.dues`, p.tx, *b.AccountID, p.due, b.ID); err != nil {
-		return fmt.Errorf("remember the payments of bill %d: %w", b.ID, err)
-	}
-	if err := s.givePayments(ctx, tx, actor, b, sp, change{}); err != nil {
-		return err
-	}
-	state, err := p.state(ctx, tx, b)
+// stillAsLeft forgets what the payments of an account's bill paid before, unless the
+// due dates and payments are as the last link or unlink left them. The payment p was
+// linked or, with was set, unlinked since.
+func stillAsLeft(ctx context.Context, tx pgx.Tx, b bills.Bill, p takenOff, was bool) error {
+	now, err := stateOf(ctx, tx, b, p, was)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update payment_unlinks set state = $2 where transaction_id = $1`, p.tx, state); err != nil {
-		return fmt.Errorf("remember the unlink of payment %d: %w", p.tx, err)
+	if _, err := tx.Exec(ctx, `delete from payment_states where account_id = $1 and state <> $2`, *b.AccountID, now); err != nil {
+		return fmt.Errorf("forget the payments of bill %d: %w", b.ID, err)
 	}
 	return nil
 }
 
-// linkBack brings a locked account back to how it was before the payment link was
-// unlinked, when nothing changed since then. done reports whether it did. spare says
-// that the payment counted for nobody.
-func (s *Service) linkBack(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, link int64) (done, spare bool, err error) {
-	var p takenOff
-	var after string
-	err = tx.QueryRow(ctx, `select l.transaction_id, l.snap_posted_on, l.counted_cents, u.paid_none, u.state from payment_unlinks u
-		join payment_links l on l.transaction_id = u.transaction_id and l.target_account_id = u.account_id where l.id = $1`, link).
-		Scan(&p.tx, &p.on, &p.amount, &spare, &after)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, false, nil
+// leaveAs notes how a link or an unlink leaves the due dates and payments of an
+// account's bill.
+func leaveAs(ctx context.Context, tx pgx.Tx, b bills.Bill) error {
+	now, err := stateOf(ctx, tx, b, takenOff{}, false)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update payment_states set state = $2 where account_id = $1`, *b.AccountID, now); err != nil {
+		return fmt.Errorf("note the payments of bill %d: %w", b.ID, err)
+	}
+	return nil
+}
+
+// The hash that names the payments in linkedRows.
+const linkedHash = `(select md5(coalesce(string_agg(concat_ws(' ', l.tx, l.day, l.cents), ', ' order by l.tx), '')) from ` + linkedRows + ` l where l.tx is not null)`
+
+// giveWithout gives the payments of a locked account out again after p was unlinked. It
+// remembers how everything was before, for giveAsBefore.
+func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, p takenOff) error {
+	if err := stillAsLeft(ctx, tx, b, p, true); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into payment_states (account_id, payments, links, dues, state)
+		select $1, `+linkedHash+`,
+			(select coalesce(jsonb_agg(jsonb_build_object('transaction_id', l.tx, 'bill_due_id', l.due, 'how', coalesce(p.how, 'linked'))), '[]')
+				from `+linkedRows+` l left join payment_dues p on p.transaction_id = l.tx and p.bill_due_id = l.due where l.tx is not null),
+			(select coalesce(jsonb_agg(to_jsonb(d)), '[]') from bill_dues d where d.bill_id = $7), ''
+		on conflict (account_id, payments) do update set links = excluded.links, dues = excluded.dues`,
+		append(linkedArgs(b, p, true), b.ID)...); err != nil {
+		return fmt.Errorf("remember the payments of bill %d: %w", b.ID, err)
+	}
+	if _, err := tx.Exec(ctx, `update payment_dues set seq = default, how = $3 where transaction_id = $1 and bill_due_id = $2`, p.tx, p.due, unlinked); err != nil {
+		return fmt.Errorf("remember what payment %d was unlinked from: %w", p.tx, err)
+	}
+	if err := s.givePayments(ctx, tx, actor, b, sp, change{}); err != nil {
+		return err
+	}
+	return leaveAs(ctx, tx, b)
+}
+
+// giveAsBefore brings a locked account back to how it was when the same payments were
+// linked before, if only links and unlinks changed it since. So payments that are
+// unlinked and linked again, in any order, pay what they paid, and the due dates have
+// the amounts they had. done reports whether it did.
+func (s *Service) giveAsBefore(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (done bool, err error) {
+	var key string
+	var gone bool
+	// A due date that an unlink removed for good cannot come back.
+	err = tx.QueryRow(ctx, `select s.payments, exists (select 1 from jsonb_to_recordset(s.links) was(bill_due_id bigint)
+			where was.bill_due_id is not null and not exists (select 1 from bill_dues d where d.id = was.bill_due_id))
+		from payment_states s where s.account_id = $1 and s.payments = `+linkedHash,
+		linkedArgs(b, takenOff{}, false)...).Scan(&key, &gone)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && gone {
+		return false, nil
 	}
 	if err != nil {
-		return false, false, fmt.Errorf("read the last unlink of payment %d: %w", link, err)
-	}
-	if now, err := p.state(ctx, tx, b); err != nil || now != after {
-		return false, spare, err
-	}
-	// A due date that the unlink removed for good cannot come back.
-	var gone bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from payment_unlinks u cross join jsonb_to_recordset(u.links) was(bill_due_id bigint)
-		where u.transaction_id = $1 and was.bill_due_id is not null and not exists (select 1 from bill_dues d where d.id = was.bill_due_id))`, p.tx).Scan(&gone); err != nil || gone {
-		return false, spare, err
+		return false, fmt.Errorf("read what the payments of bill %d paid before: %w", b.ID, err)
 	}
 	if _, err := tx.Exec(ctx, `update bill_dues d set expected_cents = was.expected_cents, actual_cents = was.actual_cents, name = was.name, deleted_at = was.deleted_at,
 			highest_cents = was.highest_cents, highest_on = was.highest_on, unraised_cents = was.unraised_cents, lower_on = was.lower_on, higher_on = was.higher_on,
 			owed_cents = was.owed_cents
-		from payment_unlinks u cross join jsonb_populate_recordset(null::bill_dues, u.dues) was where u.transaction_id = $1 and d.id = was.id`, p.tx); err != nil {
-		return false, spare, fmt.Errorf("bring the due dates of bill %d back: %w", b.ID, err)
+		from payment_states s cross join jsonb_populate_recordset(null::bill_dues, s.dues) was
+		where s.account_id = $1 and s.payments = $2 and d.id = was.id`, *b.AccountID, key); err != nil {
+		return false, fmt.Errorf("bring the due dates of bill %d back: %w", b.ID, err)
 	}
 	moved, err := collectIDs(ctx, tx, `update payment_links l set bill_due_id = was.bill_due_id
-		from payment_unlinks u cross join jsonb_to_recordset(u.links) was(transaction_id bigint, bill_due_id bigint)
-		where u.transaction_id = $1 and l.target_account_id = u.account_id and l.transaction_id = was.transaction_id and l.bill_due_id is distinct from was.bill_due_id
-		returning l.transaction_id`, p.tx)
+		from payment_states s cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint)
+		where s.account_id = $1 and s.payments = $2 and l.target_account_id = s.account_id and l.transaction_id = was.transaction_id
+			and l.bill_due_id is distinct from was.bill_due_id
+		returning l.transaction_id`, *b.AccountID, key)
 	if err != nil {
-		return false, spare, fmt.Errorf("bring the payments of bill %d back: %w", b.ID, err)
+		return false, fmt.Errorf("bring the payments of bill %d back: %w", b.ID, err)
 	}
-	paid, err := collectIDs(ctx, tx, `insert into payment_dues (transaction_id, bill_due_id, left_over)
-		select was.transaction_id, was.bill_due_id, was.left_over from payment_unlinks u
-		cross join jsonb_to_recordset(u.links) was(transaction_id bigint, bill_due_id bigint, left_over boolean)
-		where u.transaction_id = $1 and was.transaction_id = any($2) and was.bill_due_id is not null
-		on conflict (transaction_id, bill_due_id) do update set seq = default, left_over = excluded.left_over returning bill_due_id`, p.tx, slices.Collect(maps.Keys(moved)))
+	paid, err := collectIDs(ctx, tx, `insert into payment_dues (transaction_id, bill_due_id, how)
+		select was.transaction_id, was.bill_due_id, was.how from payment_states s
+		cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint, how text)
+		where s.account_id = $1 and s.payments = $2 and was.transaction_id = any($3) and was.bill_due_id is not null
+		on conflict (transaction_id, bill_due_id) do update set seq = default, how = excluded.how returning bill_due_id`,
+		*b.AccountID, key, slices.Collect(maps.Keys(moved)))
 	if err != nil {
-		return false, spare, fmt.Errorf("remember the due dates of the payments of bill %d: %w", b.ID, err)
+		return false, fmt.Errorf("remember the due dates of the payments of bill %d: %w", b.ID, err)
 	}
-	return true, spare, s.syncSplit(ctx, tx, &actor, b, sp, slices.Collect(maps.Keys(paid))...)
+	return true, s.syncSplit(ctx, tx, &actor, b, sp, slices.Collect(maps.Keys(paid))...)
 }
 
 // givePayments gives the payments of a locked account to the due dates of its
@@ -209,7 +271,7 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 	if _, err := s.syncDues(ctx, tx, actor, b, sp); err != nil {
 		return err
 	}
-	leftOver := []int64{}
+	free, moved := []int64{}, []int64{}
 	if err := s.placePayments(ctx, tx, actor, b, sp, func(p accountPlan) (map[int64]int, error) {
 		pays, err := accountPayments(ctx, tx, *b.AccountID, sp.GroupID)
 		if err != nil {
@@ -217,21 +279,21 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 		}
 		out, err := p.giveOut(p.release(pays, why.added), why)
 		for _, l := range pays {
-			i, ok := out[l.id]
-			if !ok || i < 0 {
-				continue
-			}
-			if l.id != why.added && (l.dueID == 0 || l.named().leftOver) {
-				leftOver = append(leftOver, l.id)
+			switch i, ok := out[l.id]; {
+			case !ok || i < 0 || l.id == why.added:
+			case l.dueID == 0 || l.named().how == gotFree:
+				free = append(free, l.id)
+			default:
+				moved = append(moved, l.id)
 			}
 		}
 		return out, err
 	}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update payment_dues p set left_over = true from payment_links l
-		where l.id = any($1) and p.transaction_id = l.transaction_id and p.bill_due_id = l.bill_due_id`, leftOver); err != nil {
-		return fmt.Errorf("mark the left-over payments of bill %d: %w", b.ID, err)
+	if _, err := tx.Exec(ctx, `update payment_dues p set how = case when l.id = any($1::bigint[]) then $3 else $4 end from payment_links l
+		where l.id = any($1::bigint[] || $2::bigint[]) and p.transaction_id = l.transaction_id and p.bill_due_id = l.bill_due_id`, free, moved, gotFree, gotMoved); err != nil {
+		return fmt.Errorf("note how the payments of bill %d got their due dates: %w", b.ID, err)
 	}
 	return nil
 }
@@ -248,8 +310,8 @@ type placed map[int64]int
 //   - One linked again gets back the due date it had: see giveBack.
 //   - Else the added one goes by date with those that have a due date: see byDate.
 //   - Else each keeps the one it has, and the added one goes to the oldest open to it.
-//     It is refused when that one has another person's payment. One that counted for
-//     nobody before does so again.
+//     It is refused when that one has another person's payment. One that was linked
+//     before is never refused: it passes that due date by, or counts for nobody.
 //
 // The left-over payments, which have no due date, follow and pass other people's due
 // dates by, and all go by date once more where they can: see arrange. So a payment
@@ -278,7 +340,7 @@ func (p accountPlan) giveOut(pays []accountPayment, why change) (placed, error) 
 		out = was
 		if i := slices.IndexFunc(pays, func(l accountPayment) bool { return l.id == why.added }); i >= 0 {
 			var err error
-			if out, err = p.add(start, pays, was, pays[i], why.spare); err != nil {
+			if out, err = p.add(start, pays, was, pays[i], why.again); err != nil {
 				return nil, err
 			}
 		}
@@ -318,12 +380,16 @@ func (p accountPlan) arrange(start []splitDue, pays []accountPayment, at placed)
 	return at
 }
 
-// add gives the payment l a due date beside those that have one in at. spare says that
-// it was linked before and counted for nobody.
-func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l accountPayment, spare bool) (placed, error) {
-	for _, h := range l.had {
-		if got := p.giveBack(start, pays, at, l, h); got != nil {
-			return got, nil
+// add gives the payment l a due date beside those that have one in at. again says that
+// it was linked to the account before.
+func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l accountPayment, again bool) (placed, error) {
+	if i := slices.IndexFunc(l.had, func(h hadDue) bool { return h.how == unlinked }); i >= 0 {
+		// Only a payment that counted for nobody before does so again, or all stay.
+		if got := p.giveBack(start, pays, at, l, l.had[i].due, l.had[i].seq); got != nil {
+			after := p.arrange(start, pays, got)
+			if !slices.ContainsFunc(pays, func(o accountPayment) bool { return at[o.id] >= 0 && after[o.id] < 0 && o.named().how != gotFree }) {
+				return got, nil
+			}
 		}
 	}
 	if got := p.better(start, pays, at, l); got != nil {
@@ -335,7 +401,7 @@ func (p accountPlan) add(start []splitDue, pays []accountPayment, at placed, l a
 	switch {
 	case !refused:
 		out[l.id] = i
-	case spare:
+	case again:
 		out[l.id] = -1
 	default:
 		return nil, &ConflictError{Reason: splits.ReasonOneOwner}
@@ -396,22 +462,32 @@ func (p accountPlan) byDate(start []splitDue, pays []accountPayment, at placed, 
 	return out
 }
 
-// giveBack puts l, which is linked again, on the due date h that it had. The
-// left-over payments that got it since lose it. It is nil when the due date has
-// another person's payment, or payments linked since pay it in full.
-func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed, l accountPayment, h hadDue) placed {
-	i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.ID == h.due && d.takes() })
+// giveBack puts l on the due date that it had until left, a place in the order of
+// hadDue.seq. The payments that got it after that lose it: those that got it when it came
+// free or when they moved, and another person's that were linked since. One that moved
+// goes back to the due date it came from in the same way. The caller finds the others a
+// due date. It is nil when the due date has an older payment of another person, or the
+// person's own payments linked since pay it in full.
+func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed, l accountPayment, due, left int64) placed {
+	i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.ID == due && d.takes() })
 	if i < 0 {
 		return nil
 	}
 	out, since := maps.Clone(at), false
+	var moved []accountPayment
 	for _, o := range pays {
-		if n := o.named(); at[o.id] == i && n.seq > h.seq {
-			if n.leftOver {
-				out[o.id] = -1
-			} else {
-				since = true
-			}
+		n := o.named()
+		if o.id == l.id || o.dueID != due || at[o.id] != i || n.seq <= left {
+			continue
+		}
+		switch other := o.payer != 0 && l.payer != 0 && o.payer != l.payer; {
+		case n.how == gotMoved:
+			out[o.id] = -1
+			moved = append(moved, o)
+		case n.how == gotFree || other:
+			out[o.id] = -1
+		default:
+			since = true
 		}
 	}
 	p.put(start, pays, out)
@@ -419,6 +495,15 @@ func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed
 		return nil
 	}
 	out[l.id] = i
+	for _, o := range moved {
+		// had[0] is the one it moved to, had[1] the one it had before.
+		if len(o.had) < 2 {
+			continue
+		}
+		if got := p.giveBack(start, pays, out, o, o.had[1].due, o.had[0].seq); got != nil {
+			out = got
+		}
+	}
 	return out
 }
 
