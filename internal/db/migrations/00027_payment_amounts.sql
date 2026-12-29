@@ -10,7 +10,7 @@ update payment_links l set counted_cents = coalesce(
     (select abs(l.snap_amount_cents) where not exists (select 1 from transactions t join accounts a on a.id = t.account_id
         join accounts p on p.id = l.target_account_id where t.id = l.transaction_id and a.currency <> p.currency)),
     (select i.amount_cents from transfer_pairs x join transactions i on i.id = x.in_transaction_id
-        where x.out_transaction_id = l.transaction_id and i.account_id = l.target_account_id),
+        where x.out_transaction_id = l.transaction_id and i.account_id = l.target_account_id and i.amount_cents > 0),
     0);
 alter table payment_links alter column counted_cents set not null;
 

@@ -748,7 +748,8 @@ func TestMigrationAccountBills(t *testing.T) {
 
 // TestPaymentsCountWhatArrived: a payment within one currency counts for its own
 // amount, also once its account is gone. Between two, the money in of its transfer pair
-// on the account paid says what arrived, and without one nobody knows.
+// on the account paid says what arrived. Without one, or when the bank made it money out,
+// nobody knows.
 func TestPaymentsCountWhatArrived(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Empty(t)
@@ -762,11 +763,12 @@ func TestPaymentsCountWhatArrived(t *testing.T) {
 			(3, 1, '', true, 'card', 'Visa', 'USD'), (4, 1, '', true, 'savings', 'Savings', 'USD')`,
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
 			(10, 1, '2026-09-01', -5000, 'Visa', 'manual'), (11, 2, '2026-09-02', -5000, 'Visa', 'manual'), (12, 2, '2026-09-03', -5000, 'Visa', 'manual'),
-			(13, 2, '2026-09-04', -5000, 'Visa', 'manual'), (21, 3, '2026-09-02', 5400, 'Payment', 'manual'), (23, 4, '2026-09-04', 5300, 'Transfer', 'manual')`,
-		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (11, 21, 1, false), (13, 23, 1, false)`,
+			(13, 2, '2026-09-04', -5000, 'Visa', 'manual'), (21, 3, '2026-09-02', 5400, 'Payment', 'manual'), (23, 4, '2026-09-04', 5300, 'Transfer', 'manual'),
+			(14, 2, '2026-09-06', -5000, 'Visa', 'manual'), (24, 3, '2026-09-06', -5400, 'Payment', 'manual')`,
+		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (11, 21, 1, false), (13, 23, 1, false), (14, 24, 1, false)`,
 		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
 			select x.id, 3, 1, false, x.on_day::date, x.cents, 'Visa', 'From'
-			from (values (10, '2026-09-01', -5000), (11, '2026-09-02', -5000), (12, '2026-09-03', -5000), (13, '2026-09-04', -5000), (null, '2026-09-05', -700)) x(id, on_day, cents)`,
+			from (values (10, '2026-09-01', -5000), (11, '2026-09-02', -5000), (12, '2026-09-03', -5000), (13, '2026-09-04', -5000), (null, '2026-09-05', -700), (14, '2026-09-06', -5000)) x(id, on_day, cents)`,
 	} {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -779,7 +781,7 @@ func TestPaymentsCountWhatArrived(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', coalesce(transaction_id, 0), counted_cents), ', ' order by snap_posted_on) from payment_links`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if want := "10 5000, 11 5400, 12 0, 13 0, 0 700"; got != want {
+	if want := "10 5000, 11 5400, 12 0, 13 0, 0 700, 14 0"; got != want {
 		t.Errorf("counted = %q, want %q", got, want)
 	}
 }
