@@ -696,37 +696,38 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	return nil
 }
 
-// afterPaymentUnlink brings the due date dueID, of an account's locked bill, in
-// line after it lost a payment. The entry of a split that has ended goes when it
-// is no longer paid. payTx is the transaction of the payment. actor is nil when no
-// person made the change.
-func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, accountID, dueID, payTx int64) error {
+// afterPaymentUnlink brings the due dates of an account's locked bill in line after the
+// payment p was unlinked. The entry of a split that has ended goes when it is no longer
+// paid. actor is nil when no person made the change.
+func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, accountID int64, p takenOff) error {
 	b, sp, ok, err := accountBill(ctx, tx, accountID)
 	if err != nil || !ok {
 		return err
+	}
+	if p.due == 0 {
+		if sp == nil {
+			return nil
+		}
+		return s.giveWithout(ctx, tx, actor, b, sp, p)
 	}
 	dues, err := readSplitDues(ctx, tx, b.ID)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(dues, func(d splitDue) bool { return d.ID == dueID && !d.gone })
+	i := slices.IndexFunc(dues, func(d splitDue) bool { return d.ID == p.due && !d.gone })
 	if i < 0 {
 		return nil
 	}
 	d := dues[i]
-	group, entry, err := splits.EntryOfDue(ctx, tx, dueID)
+	group, entry, err := splits.EntryOfDue(ctx, tx, d.ID)
 	if err != nil {
 		return err
 	}
 	if sp != nil && !d.ScheduledOn.Before(sp.FromOn) && (entry == 0 || group == sp.GroupID) {
-		if _, err := tx.Exec(ctx, `update payment_dues set seq = default where transaction_id = $1 and bill_due_id = $2`, payTx, dueID); err != nil {
-			return fmt.Errorf("remember when payment %d was unlinked: %w", payTx, err)
+		if _, err := tx.Exec(ctx, `update payment_dues set seq = default where transaction_id = $1 and bill_due_id = $2`, p.tx, d.ID); err != nil {
+			return fmt.Errorf("remember when payment %d was unlinked: %w", p.tx, err)
 		}
-		var payer int64
-		if err := tx.QueryRow(ctx, `select a.owner_id from transactions t join accounts a on a.id = t.account_id where t.id = $1`, payTx).Scan(&payer); err != nil {
-			return fmt.Errorf("read who made payment %d: %w", payTx, err)
-		}
-		return s.givePayments(ctx, tx, actor, b, sp, change{gone: payer})
+		return s.giveWithout(ctx, tx, actor, b, sp, p)
 	}
 	if d.settle(b.Name); d.Actual != nil || entry == 0 {
 		return nil
@@ -734,11 +735,11 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor *mone
 	if err := s.splits.RemoveEntry(ctx, tx, actor, group, entry); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update payment_links set bill_due_id = null where bill_due_id = $1`, dueID); err != nil {
-		return fmt.Errorf("release the payments of due date %d: %w", dueID, err)
+	if _, err := tx.Exec(ctx, `update payment_links set bill_due_id = null where bill_due_id = $1`, d.ID); err != nil {
+		return fmt.Errorf("release the payments of due date %d: %w", d.ID, err)
 	}
-	if _, err := tx.Exec(ctx, `delete from bill_dues where id = $1`, dueID); err != nil {
-		return fmt.Errorf("remove due date %d: %w", dueID, err)
+	if _, err := tx.Exec(ctx, `delete from bill_dues where id = $1`, d.ID); err != nil {
+		return fmt.Errorf("remove due date %d: %w", d.ID, err)
 	}
 	return dropStopped(ctx, tx, b)
 }

@@ -947,12 +947,13 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 		}
 		payAcct = src
 	}
-	var target, due int64
+	var target int64
+	off := takenOff{tx: payTx}
 	var automatic bool
 	var was paidAmounts
 	err = tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1
-		returning target_account_id, automatic, coalesce(bill_due_id, 0), snap_amount_cents, coalesce(snap_currency, ''), counted_cents, counted_currency`, payTx).
-		Scan(&target, &automatic, &due, &was.amount, &was.currency, &was.arrived, &was.arrivedIn)
+		returning target_account_id, automatic, coalesce(bill_due_id, 0), snap_posted_on, snap_amount_cents, coalesce(snap_currency, ''), counted_cents, counted_currency`, payTx).
+		Scan(&target, &automatic, &off.due, &off.on, &was.amount, &was.currency, &was.arrived, &was.arrivedIn)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -962,13 +963,14 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 		if target != locked {
 			return &ConflictError{Reason: reasonLinkChanged}
 		}
-		if due != 0 {
-			if err := splits.CheckOpen(ctx, tx, due); err != nil {
+		if off.due != 0 {
+			if err := splits.CheckOpen(ctx, tx, off.due); err != nil {
 				return err
 			}
-			if err := s.afterPaymentUnlink(ctx, tx, actor, target, due, payTx); err != nil {
-				return err
-			}
+		}
+		off.amount = was.arrived
+		if err := s.afterPaymentUnlink(ctx, tx, actor, target, off); err != nil {
+			return err
 		}
 		rec := was.link(payTx, target, automatic)
 		for _, id := range []int64{payAcct, target} {
