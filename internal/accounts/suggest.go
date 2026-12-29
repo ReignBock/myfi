@@ -1001,8 +1001,8 @@ func (s *Service) describeDue(ctx context.Context, q querier, actor money.Person
 // with edit rights on the account: anyone else gets ErrNotFound. The
 // transaction's suggestions all go, for everyone. For a bill with an auto-confirm
 // switch or a card, loan or promotion the person's streak goes up by one. A
-// transaction or a due date linked meanwhile gives a ConflictError, and the
-// suggestion goes.
+// transaction or a due date linked meanwhile, or a payment or transfer that is between
+// two currencies now, gives a ConflictError, and the suggestion goes.
 func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID int64) error {
 	if actor <= 0 {
 		return ErrNotFound
@@ -1059,6 +1059,9 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 			if err := s.linkPaymentTx(ctx, tx, actor, txID, acct, target, false); err != nil {
 				return err
 			}
+			if err := oneCurrency(ctx, tx, acct, target); err != nil {
+				return err
+			}
 			key = &autoKey{AutoAccount, target}
 		case TargetTransfer:
 			in, err := accountOfTransaction(ctx, tx, target)
@@ -1069,6 +1072,9 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 				return err
 			}
 			if err := linkTransferTx(ctx, tx, actor, txID, acct, target, in); err != nil {
+				return err
+			}
+			if err := oneCurrency(ctx, tx, acct, in); err != nil {
 				return err
 			}
 		case TargetExpected:
@@ -1117,6 +1123,19 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 		}
 	}
 	return err
+}
+
+// oneCurrency refuses a suggested payment or transfer between accounts that no longer
+// have the same currency. The caller holds the locks of both, and rolls its link back.
+func oneCurrency(ctx context.Context, tx pgx.Tx, a, b int64) error {
+	var n int
+	if err := tx.QueryRow(ctx, `select count(distinct currency) from accounts where id in ($1, $2)`, a, b).Scan(&n); err != nil {
+		return fmt.Errorf("compare the currencies of accounts %d and %d: %w", a, b, err)
+	}
+	if n > 1 {
+		return &ConflictError{Reason: reasonGone}
+	}
+	return nil
 }
 
 // matchedRecord is what an expected transaction's match records.

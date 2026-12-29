@@ -139,6 +139,13 @@
 		sums = { ...sums, [currency]: { ...sum, ...typed } };
 	}
 
+	// Already paid starts from the amount again, in every currency that has one.
+	function followAmounts() {
+		sums = Object.fromEntries(
+			Object.entries(sums).map(([c, { amount }]) => [c, { amount, actual: amount }])
+		);
+	}
+
 	async function showErrors() {
 		const text = await focusProblem(formEl, errors);
 		if (text === undefined || errors.top) return;
@@ -297,11 +304,7 @@
 
 	{#if !base && !transaction}
 		<label class="switch">
-			<input
-				type="checkbox"
-				bind:checked={form.paid}
-				onchange={() => type({ actual: form.paid ? sum.amount : '' })}
-			/>
+			<input type="checkbox" bind:checked={form.paid} onchange={followAmounts} />
 			Already paid
 		</label>
 		{#if form.paid}

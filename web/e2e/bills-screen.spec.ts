@@ -1213,6 +1213,14 @@ test('an amount never goes to an account in another currency', async ({ page }, 
 	await expect(main.getByLabel('Amount', { exact: true })).toHaveValue('12.00');
 	await expect(main.getByLabel('Actual amount')).toHaveValue(/^13(\.00)?$/);
 
+	// Already paid starts from the amount again, whichever account showed at the time.
+	await main.getByLabel('Already paid').uncheck();
+	await main.getByLabel('Paid from', { exact: true }).selectOption({ label: 'Lisbon cash' });
+	await main.getByLabel('Already paid').check();
+	await expect(main.getByLabel('Actual amount')).toHaveValue('');
+	await main.getByLabel('Paid from', { exact: true }).selectOption({ label: 'Home cash' });
+	await expect(main.getByLabel('Actual amount')).toHaveValue(/^12(\.00)?$/);
+
 	// What is typed on an account is in its currency.
 	await page.goto(`/accounts/${lisbon.id}`);
 	await page.getByRole('button', { name: 'Add a transaction' }).click();

@@ -567,14 +567,14 @@ func TestSuggestInOneCurrency(t *testing.T) {
 		for _, kind := range []string{accounts.TargetPayment, accounts.TargetTransfer} {
 			t.Run(kind+" from "+from, func(t *testing.T) {
 				f := newLinkFixture(t)
-				var other, out int64
+				var other, out, arrived int64
 				if kind == accounts.TargetPayment {
 					other = f.mortgageLoan()
 					out = f.tx(f.everyday, "2026-11-01", -180000, "MORTGAGE PMT")
 				} else {
 					other = f.syncedAccount(f.jordan, accounts.KindSavings, "Rainy Day")
 					out = f.tx(f.everyday, "2026-11-03", -20000, "TRANSFER TO RAINY DAY")
-					f.tx(other, "2026-11-04", 20000, "TRANSFER FROM EVERYDAY")
+					arrived = f.tx(other, "2026-11-04", 20000, "TRANSFER FROM EVERYDAY")
 				}
 				in := func(account int64, currency string) {
 					f.exec(`update accounts set currency = $2 where id = $1`, account, currency)
@@ -590,16 +590,27 @@ func TestSuggestInOneCurrency(t *testing.T) {
 				in(other, from)
 				f.exec(`delete from auto_confirm`)
 				f.suggestRun(f.jordan)
-				if s := f.only(f.jordan, out); s.TargetKind != kind || s.Currency != from {
-					t.Fatalf("in one currency: %+v", s)
+				stored := f.only(f.jordan, out)
+				if stored.TargetKind != kind || stored.Currency != from {
+					t.Fatalf("in one currency: %+v", stored)
 				}
-				// One that was stored does not show once a bank says another currency.
+				// One that was stored does not show once a bank says another currency, and
+				// someone who read it before cannot accept it.
 				in(other, to)
 				if got := f.suggestions(f.jordan); len(got) != 0 {
 					t.Errorf("after the bank's change: %+v", got)
 				}
+				var conflict *accounts.ConflictError
+				if err := f.svc.Accept(f.ctx, f.jordan, stored.ID); !errors.As(err, &conflict) {
+					t.Errorf("accepted between two currencies: %v", err)
+				}
+				if n := f.count(`payment_links`) + f.count(`transfer_pairs`) + f.count(`auto_confirm`); n != 0 {
+					t.Errorf("%d links and streaks after the refusal", n)
+				}
 				if kind == accounts.TargetPayment {
 					f.check(f.svc.LinkPayment(f.ctx, f.jordan, out, other))
+				} else {
+					f.check(f.svc.LinkTransfer(f.ctx, f.jordan, out, arrived))
 				}
 			})
 		}

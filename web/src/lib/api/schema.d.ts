@@ -1442,7 +1442,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a suggestion
-         * @description Makes the link the suggestion proposes, by the rules of linking. For an expected transaction it removes the expected one instead. A transaction linked meanwhile answers 409.
+         * @description Makes the link the suggestion proposes, by the rules of linking. For an expected transaction it removes the expected one instead. A transaction linked meanwhile answers 409, and so does a payment or transfer between accounts that no longer have the same currency.
          */
         post: operations["acceptSuggestion"];
         delete?: never;

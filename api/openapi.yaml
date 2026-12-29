@@ -3212,7 +3212,8 @@ paths:
       description: >-
         Makes the link the suggestion proposes, by the rules of linking. For
         an expected transaction it removes the expected one instead. A
-        transaction linked meanwhile answers 409.
+        transaction linked meanwhile answers 409, and so does a payment or
+        transfer between accounts that no longer have the same currency.
       tags:
         - accounts
       security:
