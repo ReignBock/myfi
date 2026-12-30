@@ -848,7 +848,13 @@ func TestSharedTwoPayers(t *testing.T) {
 			})
 		}
 	}
+	marking := []int64{119, 2942, 3049, 3520, 3594, 3668, 3999}
 	for seed := range runs {
+		if !slices.Contains(marking, seed) {
+			marking = append(marking, seed)
+		}
+	}
+	for _, seed := range marking {
 		if seed%parts == part {
 			t.Run(fmt.Sprint(seed, " with marks"), func(t *testing.T) {
 				t.Parallel()
@@ -1051,8 +1057,15 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		firm := func(tx int64) bool {
 			q := ps[slices.IndexFunc(ps, func(q *twoPayerPayment) bool { return q.tx == tx })]
 			due := was.due[tx]
+			takes := map[money.PersonID]bool{} // who pays it now, with any of their payments
+			for _, o := range ps {
+				takes[o.who] = takes[o.who] || now.due[o.tx] == due
+			}
 			return q.got != "free" || now.due[tx] == due ||
-				!slices.ContainsFunc(ps, func(o *twoPayerPayment) bool { return now.due[o.tx] == due && slices.Contains(o.had, due) })
+				!slices.ContainsFunc(ps, func(o *twoPayerPayment) bool {
+					_, linked := now.due[o.tx]
+					return linked && takes[o.who] && slices.Contains(o.had, due)
+				})
 		}
 		for _, q := range ps {
 			q.had = append(q.had, was.due[q.tx])
@@ -1140,6 +1153,8 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 	// opened again, or the loan's payment changes. It ends the earlier moments, and nobody
 	// has less after it. Only the corrections that waited for a settled month count when
 	// it is opened again, and a due date takes no more than its new amount.
+	// With back set, the change may also bring the payments back to that state.
+	var back []string
 	quiet := func(name string, act func()) {
 		t.Helper()
 		was, shut := links(), closed()
@@ -1163,7 +1178,9 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		log = append(log, fmt.Sprintf("%s => %q", name, state()))
 		shutNow := closed()
 		for _, who := range []money.PersonID{f.jordan, f.casey} {
-			noLess(name, who, was.without(shut).without(shutNow), now.without(shutNow), nil)
+			if back == nil || !slices.Equal(state(), back) {
+				noLess(name, who, was.without(shut).without(shutNow), now.without(shutNow), nil)
+			}
 		}
 		for _, q := range ps {
 			q.had = append(q.had, was.due[q.tx])
@@ -1211,6 +1228,13 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 				join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1 and e.deleted_at is null order by e.id`, bill))
 	}
 	marked := map[string]bool{}
+	// undone holds, by due date, its last undo: deep before it and after it, with the
+	// settled months, and state before it and after it.
+	type undoing struct{ deep, deepAfter, state, stateAfter []string }
+	undone := map[string]undoing{}
+	shutMonths := func() []string {
+		return text(`select month::text from settled_months where group_id = $1 order by month`, f.group)
+	}
 	try := func(act func() error) bool {
 		t.Helper()
 		before := deep()
@@ -1230,6 +1254,29 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		for _, d := range f.dueFor(f.jordan, loan) {
 			offered = offered || d.DueOn.Equal(day(on)) && (d.Overdue || d.Movable)
 		}
+		if u, ok := undone[on]; ok && slices.Equal(slices.Concat(deep(), shutMonths()), u.deepAfter) {
+			// Nothing changed since the undo: the mark brings all of it back.
+			f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day(on), accounts.DueItem{}))
+			if after := deep(); !slices.Equal(after, u.deep) {
+				fail("%s is marked again\nbefore %q\nafter %q", on, u.deep, after)
+			}
+			marked[on] = true
+			steps++
+			clear(moments)
+			log = append(log, fmt.Sprintf("mark %s as before => %q", on, state()))
+			now := links()
+			for _, q := range ps {
+				q.had = append(q.had, now.due[q.tx])
+				q.got = strings.Join(text(`select p.how from payment_dues p join payment_links l on l.transaction_id = p.transaction_id and l.bill_due_id = p.bill_due_id
+					where p.transaction_id = $1 and p.how <> 'linked'`, q.tx), "")
+			}
+			return
+		}
+		// A month that is settled in between moves an unpaid entry, and no payment.
+		if u, ok := undone[on]; ok && slices.Equal(state(), u.stateAfter) {
+			back = u.state
+			defer func() { back = nil }()
+		}
 		quiet("mark "+on, func() {
 			ok := try(func() error { return f.svc.MarkHandled(f.ctx, f.jordan, loan, day(on), accounts.DueItem{}) })
 			if marked[on] = ok; !ok {
@@ -1242,7 +1289,7 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 	// unmark takes a mark back, and with again set marks the due date again.
 	unmark := func(on string, again bool) {
 		t.Helper()
-		before, was, shut := deep(), links(), closed()
+		before, stateWas, was, shut := deep(), state(), links(), closed()
 		var preview []accounts.PaymentMove
 		ok := try(func() (err error) {
 			preview, err = f.svc.PreviewUnmark(f.ctx, f.jordan, loan, day(on), accounts.DueItem{})
@@ -1274,6 +1321,7 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 				}
 				if marked[on] = !ok; ok {
 					check()
+					undone[on] = undoing{deep: before, deepAfter: slices.Concat(deep(), shutMonths()), state: stateWas, stateAfter: state()}
 				}
 			})
 			return

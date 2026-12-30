@@ -152,6 +152,21 @@ func linkedByPerson(ctx context.Context, tx pgx.Tx, b bills.Bill, payTx int64) e
 type change struct {
 	added int64 // the payment just linked, 0 for none
 	again bool  // it was linked to this account before
+
+	marked int64   // the due date just marked Paid another way, 0 for none
+	off    []int64 // the payments that the mark took off it
+}
+
+// how returns how the payment l gets another due date after the change: free when it
+// counted for nobody or had its due date free, else moved.
+func (c change) how(l accountPayment) string {
+	if slices.Contains(c.off, l.id) {
+		l.dueID = c.marked
+	}
+	if l.dueID == 0 || l.named().how == gotFree {
+		return gotFree
+	}
+	return gotMoved
 }
 
 // takenOff is a payment that was just unlinked from an account.
@@ -347,7 +362,7 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 		for _, l := range pays {
 			switch i, ok := out[l.id]; {
 			case !ok || i < 0 || l.id == why.added:
-			case l.dueID == 0 || l.named().how == gotFree:
+			case why.how(l) == gotFree:
 				free = append(free, l.id)
 			default:
 				moved = append(moved, l.id)

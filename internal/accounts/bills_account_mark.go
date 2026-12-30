@@ -52,6 +52,7 @@ func (s *Service) markSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	if back, err := s.markAsBefore(ctx, tx, actor, b, sp, on, item); err != nil || back {
 		return err
 	}
+	var why change
 	if i >= 0 && !stored[i].Closed {
 		off, err := s.offDue(ctx, tx, b, sp, stored[i])
 		if err != nil {
@@ -68,11 +69,12 @@ func (s *Service) markSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID
 		if _, err := tx.Exec(ctx, `update payment_links set bill_due_id = null where id = any($1)`, off); err != nil {
 			return fmt.Errorf("release the payments of due date %d: %w", stored[i].ID, err)
 		}
+		why = change{marked: stored[i].ID, off: off}
 	}
 	if err := handleDue(ctx, tx, actor, *b.AccountID, on, item); err != nil {
 		return err
 	}
-	return s.givePayments(ctx, tx, &actor, b, sp, change{})
+	return s.givePayments(ctx, tx, &actor, b, sp, why)
 }
 
 // storedDate returns the date of the stored due date that stands for an account's amount
