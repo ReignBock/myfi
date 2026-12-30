@@ -264,9 +264,7 @@ func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.Perso
 func (s *Service) giveAsBefore(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (done bool, err error) {
 	var was paidBefore
 	var gone bool
-	// A due date that an unlink removed for good cannot come back.
-	err = tx.QueryRow(ctx, `select s.links, s.dues, exists (select 1 from jsonb_to_recordset(s.links) was(bill_due_id bigint)
-			where was.bill_due_id is not null and not exists (select 1 from bill_dues d where d.id = was.bill_due_id))
+	err = tx.QueryRow(ctx, `select s.links, s.dues, `+dueGone+`
 		from payment_states s where s.account_id = $1 and s.payments = `+linkedHash,
 		linkedArgs(b, takenOff{}, false)...).Scan(&was.links, &was.dues, &gone)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && gone {
@@ -302,6 +300,11 @@ const (
 			from ` + linkedRows + ` l left join payment_dues p on p.transaction_id = l.tx and p.bill_due_id = l.due)`
 	duesNow = `(select coalesce(jsonb_agg(to_jsonb(d)), '[]') from bill_dues d where d.bill_id = $7)`
 )
+
+// dueGone is the SQL test that a payment in the links of the remembered row s paid a due
+// date that was removed for good. It cannot come back, so neither can the row's state.
+const dueGone = `exists (select 1 from jsonb_to_recordset(s.links) was(bill_due_id bigint)
+	where was.bill_due_id is not null and not exists (select 1 from bill_dues d where d.id = was.bill_due_id))`
 
 // bringBack gives the due dates of an account's locked bill the amounts they had, and its
 // payments the due dates they had. It returns the payments that this moves, by linkKey.

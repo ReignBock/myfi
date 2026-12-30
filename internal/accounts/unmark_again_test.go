@@ -260,6 +260,50 @@ func TestUnmarkAndMarkAgain(t *testing.T) {
 			t.Fatalf("mark: %v", err)
 		}
 	})
+	t.Run("kept by a split that ended, before one that runs", func(t *testing.T) {
+		f, loan, bill := markable(t)
+		f.split(f.jordan, bill, f.halves("2026-11-15"))
+		f.pay(loan, "2026-11-14", 90000)
+		f.mark(loan)
+		f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
+		f.split(f.jordan, bill, f.halves("2026-12-15"))
+		for range 2 {
+			f.check(f.unmark(loan))
+			f.wantDue(f.jordan, loan, "2026-11-15 90000/185000 overdue", "2026-12-15 0/185000")
+			if onBill, _ := f.offered(loan, bill); !onBill {
+				t.Fatal("the bill does not offer the mark")
+			}
+			f.mark(loan)
+			f.wantDue(f.jordan, loan, "2026-11-15 0/185000 handled", "2026-12-15 0/185000")
+		}
+	})
+	t.Run("paid before the split that runs", func(t *testing.T) {
+		f, loan, bill := markable(t)
+		f.pay(loan, "2026-11-14", mortgagePayment)
+		f.split(f.jordan, bill, f.halves("2026-12-15"))
+		if err := f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-11-15"), accounts.DueItem{}); conflictReason(err) != markPaid {
+			t.Fatalf("mark: %v", err)
+		}
+		if n := f.count(`due_handled where account_id = $1`, loan); n != 0 {
+			t.Fatalf("%d marks stored, want 0", n)
+		}
+		f.wantDue(f.jordan, loan, "2026-11-15 185000/185000 covered", "2026-12-15 0/185000")
+	})
+	t.Run("paid in full while it was marked, kept by a split that ended", func(t *testing.T) {
+		f, loan, bill := markable(t)
+		f.split(f.jordan, bill, f.halves("2026-11-15"))
+		tx := f.pay(loan, "2026-11-14", 100000)
+		f.mark(loan)
+		f.exec(`update transactions set amount_cents = $2 where id = $1`, tx, -mortgagePayment)
+		f.check(f.svc.FollowPayments(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, f.everyday)))
+		f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
+		f.check(f.unmark(loan))
+		f.wantDue(f.jordan, loan, "2026-11-15 185000/185000 covered", "2026-12-15 0/185000")
+		f.wantEntries(bill, "2026-11-15 185000/185000 Jordan")
+		if n := f.count(`bill_dues where bill_id = $1 and due_on = '2026-11-15' and actual_cents = 185000 and name is not null`, bill); n != 1 {
+			t.Fatal("the due date does not have the amount of its entry")
+		}
+	})
 }
 
 // TestRemoveAccountForgetsItsPayments: what an undo and an unlink remember of a split

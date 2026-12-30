@@ -74,7 +74,7 @@ type Due struct {
 	OnFinanceDay  bool
 	Settled       bool // the month of its split entry is settled, so its mark stays
 	Movable       bool // past and paid, and a mark takes its payment off it: see markMovable
-	Moved         bool // Handled came with a bill that moved to this account, so its mark stays
+	Moved         bool // a bill that moved to this account has the month of Handled, so its mark stays
 
 	// shared marks a due date the running split of the payment covers, or one
 	// whose entry a split that ended has kept. The split bill stands for it on the
@@ -301,7 +301,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	}
 
 	planned := map[time.Time]money.Cents{}
-	handled := map[handledKey]bool{} // with whether the mark came with a bill that moved here
+	handled := map[handledKey]bool{} // with keptMonth
 	var links []paymentLink
 	if err := collect(ctx, q, `select due_on, amount_cents from planned_payments where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var on time.Time
@@ -312,7 +312,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	}); err != nil {
 		return nil, nil, fmt.Errorf("read planned payments: %w", err)
 	}
-	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), moved from due_handled where account_id = $1`, a.id, func(r pgx.Rows) error {
+	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), `+keptMonth+` from due_handled h where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var k handledKey
 		var moved bool
 		err := r.Scan(&k.on, &k.payoff, &k.promotion, &moved)
@@ -681,8 +681,14 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 	})
 }
 
-// reasonMovedMonth refuses to take back a mark that came with a bill that moved.
+// reasonMovedMonth refuses to take back the mark of a month that a moved bill has.
 const reasonMovedMonth = "This month stays on the bill that moved to this account."
+
+// keptMonth is the SQL test that the mark h of due_handled came with a bill that moved to
+// the account, and that this bill still has a due date in the month. Once it has none, the
+// month is owed nowhere until a person takes the mark back.
+const keptMonth = `exists (select 1 from bill_dues d where d.bill_id = h.kept_by and d.deleted_at is null
+	and date_trunc('month', d.scheduled_on) = date_trunc('month', h.due_on))`
 
 type handledRecord struct {
 	DueOn       string `json:"dueOn"`
@@ -701,49 +707,53 @@ type handledRecord struct {
 // After UnmarkHandled the same mark brings back what each payment paid.
 func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
 	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		on := months.DateOf(dueOn)
-		terms, err := s.readDueTerms(ctx, tx, accountID)
-		if err != nil {
-			return err
-		}
-		b, sp, ok, err := accountBill(ctx, tx, accountID)
-		if err != nil {
-			return err
-		}
-		var stored int64
-		if ok {
-			if on, stored, err = s.storedDate(ctx, tx, b, on, item); err != nil {
-				return err
-			}
-		}
-		if err := terms.checkHandled(on, s.today(), item); err != nil && (stored == 0 || !on.Before(s.today())) {
-			return err
-		}
-		var marked bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4)`,
-			accountID, on, item.Payoff, item.PromotionID).Scan(&marked); err != nil {
-			return fmt.Errorf("read a handled mark: %w", err)
-		}
-		if marked {
-			return nil
-		}
-		if sp == nil && !item.Payoff {
-			if err := s.checkFrees(ctx, tx, terms.account, actor, on); err != nil {
-				return err
-			}
-		}
-		if !ok || terms.account.kind == KindCard {
-			return handleDue(ctx, tx, actor, accountID, on, item)
-		}
-		return s.markSplit(ctx, tx, actor, b, sp, on, item)
+		return s.mark(ctx, tx, actor, accountID, months.DateOf(dueOn), item)
 	})
+}
+
+// mark is MarkHandled on a locked account.
+func (s *Service) mark(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, on time.Time, item DueItem) error {
+	terms, err := s.readDueTerms(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	b, sp, ok, err := accountBill(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	var stored int64
+	if ok {
+		if on, stored, err = s.storedDate(ctx, tx, b, on, item); err != nil {
+			return err
+		}
+	}
+	if err := terms.checkHandled(on, s.today(), item); err != nil && (stored == 0 || !on.Before(s.today())) {
+		return err
+	}
+	var marked bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4)`,
+		accountID, on, item.Payoff, item.PromotionID).Scan(&marked); err != nil {
+		return fmt.Errorf("read a handled mark: %w", err)
+	}
+	if marked {
+		return nil
+	}
+	if !item.Payoff && (sp == nil || stored == 0) { // markSplit checks one that the split shares
+		if err := s.checkFrees(ctx, tx, terms.account, actor, on); err != nil {
+			return err
+		}
+	}
+	if !ok || terms.account.kind == KindCard {
+		return handleDue(ctx, tx, actor, accountID, on, item)
+	}
+	return s.markSplit(ctx, tx, actor, b, sp, on, item)
 }
 
 // UnmarkHandled takes back MarkHandled: the item is due again. It needs edit rights.
 // Taking back a mark that is not there changes nothing. The due date of a group that
 // splits the payment is unpaid again, and takes the payments that passed it by. While
 // its month is settled it is a splits.ConflictError. So is a mark that came with a bill
-// that moved to the account: that bill has the month, which is owed once.
+// that moved to the account, while that bill has the month: it is owed once.
 func (s *Service) UnmarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
 	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		return s.unmark(ctx, tx, actor, accountID, months.DateOf(dueOn), item)
@@ -765,7 +775,7 @@ func (s *Service) unmark(ctx context.Context, tx pgx.Tx, actor money.PersonID, a
 	}
 	note := ok && item.PromotionID == nil // a payoff inside a card can always be marked again
 	var moved bool
-	err = tx.QueryRow(ctx, `delete from due_handled where account_id = $1 and due_on = any($2) and payoff = $3 and promotion_id is not distinct from $4 returning moved`,
+	err = tx.QueryRow(ctx, `delete from due_handled h where account_id = $1 and due_on = any($2) and payoff = $3 and promotion_id is not distinct from $4 returning `+keptMonth,
 		accountID, []time.Time{listed, on}, item.Payoff, item.PromotionID).Scan(&moved)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

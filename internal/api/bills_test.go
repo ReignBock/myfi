@@ -402,7 +402,7 @@ func TestMoveBillToAccount(t *testing.T) {
 }
 
 // TestDueOfAMovedBill: an amount due of a month that stays on a bill that moved here says
-// so, and taking its mark back answers 409.
+// so, and taking its mark back answers 409 until that bill is deleted.
 func TestDueOfAMovedBill(t *testing.T) {
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
@@ -415,7 +415,16 @@ func TestDueOfAMovedBill(t *testing.T) {
 	if len(all) < 2 || all[0].DueOn[:7] != "2026-11" || !all[0].Handled || all[0].Moved == nil || !*all[0].Moved || all[1].Moved != nil {
 		t.Fatalf("due = %+v", all)
 	}
-	wantProblem(t, s.e.As(s.jordan).Do("DELETE", at("/accounts/%d/handled/%s", loan, all[0].DueOn), nil), 409)
+	mark := at("/accounts/%d/handled/%s", loan, all[0].DueOn)
+	wantProblem(t, s.e.As(s.jordan).Do("DELETE", mark, nil), 409)
+	wantStatus(t, s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"handled": false}), 200)
+	wantStatus(t, s.e.As(s.jordan).Do("DELETE", at("/bills/%d", b.ID), nil), 204)
+	all = nil
+	s.e.As(s.jordan).Do("GET", at("/accounts/%d/due", loan), nil).Decode(&all)
+	if !all[0].Handled || all[0].Moved != nil {
+		t.Fatalf("due after the bill is deleted = %+v", all[0])
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("DELETE", mark, nil), 204)
 }
 
 // TestPreviewUndo: the preview of an undo lists the payments it moves and changes nothing.

@@ -313,7 +313,7 @@ export function needsMark(
 
 /**
  * Whether Paid another way can be taken back: not once a group settled its month, nor
- * when a bill that moved to the account has the month.
+ * while a bill that moved to the account has the month.
  */
 export function canUndoHandled(d: {
 	handled: boolean;

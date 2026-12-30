@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -138,9 +139,10 @@ func (s *Service) offDue(ctx context.Context, q querier, b bills.Bill, sp *split
 }
 
 // off returns the payments of the shared due date i that count for another one once it is
-// marked Paid another way. All its payments can when they pay it in full. Of a part
-// payment only those can that got the due date with no person's link, as after an undo: the
-// rest was paid another way, and what a person linked is its part.
+// marked Paid another way. All its payments can when they pay it in full and another one
+// gets more by it. Of a part payment only those can that got the due date with no person's
+// link, as after an undo: the rest was paid another way, and what a person linked is its
+// part.
 func (p accountPlan) off(i int, pays []accountPayment) []int64 {
 	p.dues = slices.Clone(p.dues)
 	d := &p.dues[i]
@@ -157,22 +159,14 @@ func (p accountPlan) off(i int, pays []accountPayment) []int64 {
 		return nil
 	}
 	d.Closed = true
-	left := p.privateLeft()
-	var out []int64
-	for _, l := range pays {
-		if l.dueID != 0 {
-			continue
-		}
-		takes, total := p.privateTakes(left, l.paymentLink)
-		for k := range left {
-			left[k] -= takes[k]
-		}
-		if total > 0 && slices.Contains(free, l.id) {
-			out = append(out, l.id)
-		}
-	}
-	at, err := p.giveOut(p.release(slices.Clone(pays), 0), change{})
-	if err != nil {
+	isFree := func(l accountPayment) bool { return slices.Contains(free, l.id) }
+	_, before := p.privatePays(slices.DeleteFunc(slices.Clone(pays), isFree))
+	takers, after := p.privatePays(pays)
+	out := slices.DeleteFunc(slices.Clone(free), func(id int64) bool { return !slices.Contains(takers, id) })
+	pays = p.release(pays, 0)
+	start := slices.Clone(p.dues)
+	at, err := p.giveOut(slices.Clone(pays), change{})
+	if err != nil || full && after <= before && !p.gains(start, pays, at) {
 		return nil
 	}
 	for _, id := range free {
@@ -181,6 +175,44 @@ func (p accountPlan) off(i int, pays []accountPayment) []int64 {
 		}
 	}
 	return out
+}
+
+// privatePays returns the payments without a due date that count for the amounts due nobody
+// shares, and what they pay of them.
+func (p accountPlan) privatePays(pays []accountPayment) (ids []int64, sum money.Cents) {
+	left := p.privateLeft()
+	for _, l := range pays {
+		if l.dueID != 0 {
+			continue
+		}
+		takes, total := p.privateTakes(left, l.paymentLink)
+		for k := range left {
+			left[k] -= takes[k]
+		}
+		if sum += total; total > 0 {
+			ids = append(ids, l.id)
+		}
+	}
+	return ids, sum
+}
+
+// gains reports whether the payments pay more of the amounts due once those in at move
+// there. start are the due dates without them.
+func (p accountPlan) gains(start []splitDue, pays []accountPayment, at placed) bool {
+	was := placed{}
+	for _, l := range pays {
+		was[l.id] = slices.IndexFunc(start, func(d splitDue) bool { return l.dueID != 0 && d.ID == l.dueID })
+	}
+	now := maps.Clone(was)
+	maps.Copy(now, at)
+	sum := func(to placed) (n money.Cents) {
+		for _, c := range p.credits(start, pays, to) {
+			n += c
+		}
+		return n
+	}
+	before := sum(was)
+	return sum(now) > before
 }
 
 // noteMark remembers what the payments of an account's locked bill pay while the due date
@@ -226,7 +258,8 @@ func noteUndone(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, dueI
 
 // markAsBefore marks the due date on on of an account's locked bill again after an undo,
 // and brings the payments and due dates back to how they were before it, if nothing
-// changed them since. done reports whether it did.
+// changed them since and the undo removed none of them for good. done reports whether it
+// did.
 func (s *Service) markAsBefore(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, on time.Time, item DueItem) (done bool, err error) {
 	now, err := stateOf(ctx, tx, b, takenOff{}, false)
 	if err != nil {
@@ -235,9 +268,10 @@ func (s *Service) markAsBefore(ctx context.Context, tx pgx.Tx, actor money.Perso
 	var was paidBefore
 	var had []byte
 	var state string
-	err = tx.QueryRow(ctx, `delete from undone_marks where account_id = $1 and due_on = $2 and payoff = $3 returning links, dues, had, state`,
-		*b.AccountID, on, item.Payoff).Scan(&was.links, &was.dues, &had, &state)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && state != now {
+	var gone bool
+	err = tx.QueryRow(ctx, `delete from undone_marks s where account_id = $1 and due_on = $2 and payoff = $3 returning links, dues, had, state, `+dueGone,
+		*b.AccountID, on, item.Payoff).Scan(&was.links, &was.dues, &had, &state, &gone)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && (state != now || gone) {
 		return false, nil
 	}
 	if err != nil {
@@ -268,11 +302,11 @@ func (s *Service) markAsBefore(ctx context.Context, tx pgx.Tx, actor money.Perso
 }
 
 // undoneNow returns the due dates of an account's bill whose mark a person took back. Its
-// value is true while nothing changed the payments and due dates since.
+// value is true while markAsBefore brings back what the payments paid.
 func undoneNow(ctx context.Context, q querier, b bills.Bill) (map[handledKey]bool, error) {
 	var out map[handledKey]bool
-	rows := map[handledKey]string{}
-	if err := collect(ctx, q, `select due_on, payoff, state from undone_marks where account_id = $1`, *b.AccountID, func(r pgx.Rows) error {
+	rows := map[handledKey]string{} // the state to compare, "" once it cannot come back
+	if err := collect(ctx, q, `select due_on, payoff, case when `+dueGone+` then '' else state end from undone_marks s where account_id = $1`, *b.AccountID, func(r pgx.Rows) error {
 		var k handledKey
 		var state string
 		err := r.Scan(&k.on, &k.payoff, &state)

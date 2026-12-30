@@ -599,8 +599,8 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 }
 
 // canHandle reports whether to offer Paid another way on the due date d of an
-// account with the terms t, or its undo on one marked so, but not on a mark that came
-// with a bill that moved here. It is stricter than
+// account with the terms t, or its undo on one marked so, but not in a month that a bill
+// that moved here still has. It is stricter than
 // MarkHandled, which takes a paid date too: the payment would then count nowhere.
 // A paid one is offered in two cases, once it is past: when its payment then counts for
 // another due date, and for a payoff inside a card. A card payment goes to the oldest due

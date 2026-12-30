@@ -758,11 +758,12 @@ func (s *Service) reopenDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 		if err := splits.CheckOpen(ctx, tx, d.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `update bill_dues set closed_at = null, actual_cents = null, name = null where id = $1`, d.ID); err != nil {
+		d.Closed = false
+		d.settle(b.Name) // its payments can cover it
+		if _, err := tx.Exec(ctx, `update bill_dues set closed_at = null, actual_cents = $2, name = $3 where id = $1`, d.ID, d.Actual, d.name); err != nil {
 			return fmt.Errorf("open due date %d again: %w", d.ID, err)
 		}
-		d.Closed = false
-		if d.settle(b.Name); d.Actual == nil && d.entry != 0 && (sp == nil || !d.of(sp.GroupID, sp.FromOn)) {
+		if d.Actual == nil && d.entry != 0 && (sp == nil || !d.of(sp.GroupID, sp.FromOn)) {
 			return s.dropKept(ctx, tx, &actor, b, sp, d)
 		}
 	}
@@ -1229,7 +1230,7 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 		if err != nil {
 			return err
 		}
-		if err := s.closeOldMonths(ctx, tx, actor, a, stay); err != nil {
+		if err := s.closeOldMonths(ctx, tx, actor, a, billID, stay); err != nil {
 			return err
 		}
 		if err := leaveOut(ctx, tx, to, slices.Concat(stay, others)); err != nil {
@@ -1351,8 +1352,9 @@ func leaveOut(ctx context.Context, tx pgx.Tx, b bills.Bill, ms []months.Month) e
 
 // closeOldMonths marks the due dates of a loan or promotion account Paid another way in
 // the months old, which stay on the bill it takes over from, so a month is owed once.
-// Nobody can take these marks back. One that is there already becomes such a mark.
-func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, old []months.Month) error {
+// Nobody can take these marks back while that bill has the month. One that is there
+// already becomes such a mark.
+func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, bill int64, old []months.Month) error {
 	days, err := financeDaysOf(ctx, tx, actor)
 	if err != nil {
 		return err
@@ -1369,7 +1371,7 @@ func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 		if !slices.Contains(old, months.Of(d.DueOn)) || d.shared || d.Payoff || d.Covered {
 			continue
 		}
-		if err := closeMoved(ctx, tx, actor, a.id, d.DueOn); err != nil {
+		if err := closeMoved(ctx, tx, actor, a.id, bill, d.DueOn); err != nil {
 			return err
 		}
 	}
@@ -1383,20 +1385,20 @@ func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 		if !on.After(last) {
 			continue
 		}
-		if err := closeMoved(ctx, tx, actor, a.id, on); err != nil {
+		if err := closeMoved(ctx, tx, actor, a.id, bill, on); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// closeMoved marks the due date on on of an account handled for good: a bill that moved
-// to the account has its month.
-func closeMoved(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, on time.Time) error {
+// closeMoved marks the due date on on of an account handled, since the bill bill, which
+// moved to the account, has its month. See keptMonth.
+func closeMoved(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID, bill int64, on time.Time) error {
 	if err := handleDue(ctx, tx, actor, accountID, on, DueItem{}); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update due_handled set moved = true where account_id = $1 and due_on = $2 and not payoff`, accountID, on); err != nil {
+	if _, err := tx.Exec(ctx, `update due_handled set kept_by = $3 where account_id = $1 and due_on = $2 and not payoff`, accountID, on, bill); err != nil {
 		return fmt.Errorf("keep a handled mark: %w", err)
 	}
 	return nil
@@ -1406,7 +1408,7 @@ func closeMoved(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID 
 // stays owed once.
 func moveMarks(ctx context.Context, tx pgx.Tx, accountID int64, dueDay int) error {
 	var old []time.Time
-	if err := collect(ctx, tx, `select due_on from due_handled where account_id = $1 and moved`, accountID, func(r pgx.Rows) error {
+	if err := collect(ctx, tx, `select due_on from due_handled where account_id = $1 and kept_by is not null`, accountID, func(r pgx.Rows) error {
 		var on time.Time
 		err := r.Scan(&on)
 		old = append(old, on)
@@ -1422,7 +1424,7 @@ func moveMarks(ctx context.Context, tx pgx.Tx, accountID int64, dueDay int) erro
 		if _, err := tx.Exec(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and not payoff`, accountID, on); err != nil {
 			return fmt.Errorf("make room for a handled mark: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `update due_handled set due_on = $3 where account_id = $1 and due_on = $2 and moved`, accountID, was, on); err != nil {
+		if _, err := tx.Exec(ctx, `update due_handled set due_on = $3 where account_id = $1 and due_on = $2 and kept_by is not null`, accountID, was, on); err != nil {
 			return fmt.Errorf("move a handled mark: %w", err)
 		}
 	}

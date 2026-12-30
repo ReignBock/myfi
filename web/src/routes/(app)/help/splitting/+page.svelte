@@ -75,7 +75,9 @@
 	</ol>
 	<p>
 		The bill you added stops. Its split goes on with the account, from the oldest unpaid due date. A
-		month you paid on the bill you added shows Paid another way on the account, with no Undo.
+		month you paid on the bill you added shows Paid another way on the account. It has no Undo while
+		the bill you added has that month. Once you delete that bill or that due date, Undo makes the
+		month due on the account.
 	</p>
 
 	<h2>What the group sees</h2>

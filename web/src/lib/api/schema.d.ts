@@ -913,7 +913,7 @@ export interface paths {
         post: operations["markDueHandled"];
         /**
          * Undo paid another way
-         * @description Takes back `markDueHandled`, so the amount is due again: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. It needs edit rights. Taking back a mark that is not there changes nothing. While a group shares the due date and its month is settled, it is refused. So is a mark that came with a bill that moved to the account: that bill has the month.
+         * @description Takes back `markDueHandled`, so the amount is due again: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. It needs edit rights. Taking back a mark that is not there changes nothing. While a group shares the due date and its month is settled, it is refused. So is a mark that came with a bill that moved to the account, while that bill still has a due date in the month.
          */
         delete: operations["unmarkDueHandled"];
         options?: never;
@@ -4164,7 +4164,7 @@ export interface components {
             handled: boolean;
             /** @description True when a group shares it and has settled its month: `handled` cannot be taken back until the month is reopened. Left out otherwise. */
             settled?: boolean;
-            /** @description True when `handled` came with a bill that moved to this account and has this month: it cannot be taken back. Left out otherwise. */
+            /** @description True when `handled` came with a bill that moved to this account and still has a due date in this month: it cannot be taken back. Left out otherwise, also once that bill or its due date is deleted. */
             moved?: boolean;
             /** @description True when the due date is past and covered, and `markDueHandled` takes its payment off it: the payment can count for another due date, while one is overdue or after an undo. Only `listAccountDue` fills it in. Left out otherwise. */
             movable?: boolean;

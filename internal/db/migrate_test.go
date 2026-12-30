@@ -24,18 +24,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 40 {
-		t.Fatalf("first Migrate version = %d, want 40", v)
+	if v != 41 {
+		t.Fatalf("first Migrate version = %d, want 41", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 40 {
-		t.Fatalf("second Migrate version = %d, want 40", v)
+	if v != 41 {
+		t.Fatalf("second Migrate version = %d, want 41", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -1177,6 +1177,47 @@ func TestMovedMonthsKeepTheirMarks(t *testing.T) {
 	}
 	if want := "1 2026-10-20 f"; got != want {
 		t.Errorf("kept = %q, want %q", got, want)
+	}
+}
+
+// TestMovedMarksNameTheirBill: a mark that came with a moved bill gets that bill when it
+// has the month. One of a month that no bill has, or that two have, gets none.
+func TestMovedMarksNameTheirBill(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 40); err != nil {
+		t.Fatalf("migrate to 40: %v", err)
+	}
+	const move, later = "'2026-12-10T09:00:00Z'", "'2026-12-11T09:00:00Z'"
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values (1, 1, '', true, 'loan', 'Car loan', 'USD')`,
+		`insert into bills (id, owner_id, name, repeat, first_on, due_day, account_id) values
+			(1, 1, 'Car loan', 'monthly', '2026-01-15', 15, 1), (2, 1, 'Car', 'monthly', '2026-07-18', 18, null),
+			(3, 1, 'Van', 'monthly', '2026-07-18', 18, null), (4, 1, 'Rent', 'monthly', '2026-07-18', 18, null)`,
+		// 2 has July, September and November, 3 has September, and 4 never moved.
+		`insert into bill_dues (bill_id, scheduled_on, due_on, deleted_at) values
+			(2, '2026-07-18', '2026-07-18', null), (2, '2026-09-18', '2026-09-18', null), (2, '2026-10-18', '2026-10-18', now()),
+			(2, '2026-11-18', '2026-11-18', null), (3, '2026-09-18', '2026-09-18', null), (4, '2026-10-18', '2026-10-18', null)`,
+		`insert into bill_history (bill_id, actor_id, action, at) values (2, 1, 'bill.stopped', ` + move + `), (3, 1, 'bill.stopped', ` + later + `), (4, 1, 'bill.stopped', '2026-12-12T09:00:00Z')`,
+		// A person marked July before the move, and August without one.
+		`insert into due_handled (account_id, due_on, by_person, moved, at) values
+			(1, '2026-07-15', 1, true, '2026-08-01T09:00:00Z'), (1, '2026-08-15', 1, false, '2026-09-01T09:00:00Z'),
+			(1, '2026-09-15', 1, true, ` + later + `), (1, '2026-10-15', 1, true, ` + move + `), (1, '2026-11-15', 1, true, ` + move + `)`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 41); err != nil {
+		t.Fatalf("migrate to 41: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat(to_char(due_on, 'MM'), ' ', coalesce(kept_by, 0)), ', ' order by due_on) from due_handled`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "07 2, 08 0, 09 0, 10 0, 11 2"; got != want {
+		t.Errorf("bills = %q, want %q", got, want)
 	}
 }
 

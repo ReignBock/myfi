@@ -1,6 +1,14 @@
 package accounts
 
-import "context"
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+)
 
 // Tick runs one scheduler tick, so tests drive the scheduler without sleeping.
 func (s *Service) Tick(ctx context.Context) { s.tick(ctx) }
@@ -53,4 +61,20 @@ func RemoveSQL() []string {
 		out = append(out, st.sql)
 	}
 	return out
+}
+
+// TryMark returns what MarkHandled answers for an account's regular payment due on on, and
+// changes nothing.
+func (s *Service) TryMark(ctx context.Context, actor money.PersonID, accountID int64, on time.Time) error {
+	undo := errors.New("only a try")
+	err := s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		if err := s.mark(ctx, tx, actor, accountID, on, DueItem{}); err != nil {
+			return err
+		}
+		return undo
+	})
+	if errors.Is(err, undo) {
+		return nil
+	}
+	return err
 }

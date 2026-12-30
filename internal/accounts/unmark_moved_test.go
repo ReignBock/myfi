@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 )
 
 const movedMonth = "This month stays on the bill that moved to this account."
@@ -87,6 +88,62 @@ func TestUnmarkMovedMonth(t *testing.T) {
 		f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan))
 		if err := f.unmark(loan); conflictReason(err) != movedMonth {
 			t.Fatalf("undo: %v", err)
+		}
+	})
+}
+
+// TestUnmarkMonthThatLeftTheMovedBill: once the moved bill no longer has a month, the
+// mark on the loan can be taken back, so the month is not owed nowhere.
+func TestUnmarkMonthThatLeftTheMovedBill(t *testing.T) {
+	t.Parallel()
+	// offers checks whether the loan's bill and amounts due offer Undo on a due date.
+	offers := func(f *linkFixture, loan, bill int64, on string, want bool) {
+		f.t.Helper()
+		if d := f.dueOn(f.dueFor(f.jordan, loan), on); !d.Handled || d.Moved == want {
+			f.t.Fatalf("Undo on %s is not as wanted (%v): %+v", on, want, d)
+		}
+		_, dues := f.readBill(f.jordan, bill)
+		for _, d := range dues {
+			if d.On.Equal(day(on)) && d.Can.Handle != want {
+				f.t.Fatalf("the bill offers Undo on %s: %v, want %v", on, d.Can.Handle, want)
+			}
+		}
+	}
+	t.Run("the bill is deleted", func(t *testing.T) {
+		f, loan, _ := markable(t)
+		old := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Home payment", Expected: 180000, FirstOn: day("2026-11-18"), Repeat: bills.Monthly}, f.everyday))
+		tx := f.tx(f.everyday, "2026-11-14", -180000, "HOME LENDER")
+		f.linkDue(f.jordan, tx, old.ID, "2026-11-18")
+		v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, old.ID, loan)
+		f.check(err)
+		offers(f, loan, v.ID, "2026-11-15", false)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+		offers(f, loan, v.ID, "2026-11-15", false) // the bill still has November
+		if err := f.unmark(loan); conflictReason(err) != movedMonth {
+			t.Fatalf("undo: %v", err)
+		}
+		f.check(f.svc.DeleteBill(f.ctx, f.jordan, old.ID))
+		offers(f, loan, v.ID, "2026-11-15", true)
+		f.check(f.unmark(loan))
+		f.wantDue(f.jordan, loan, "2026-11-15 0/185000 overdue", "2026-12-15 0/185000")
+	})
+	t.Run("the due date is removed", func(t *testing.T) {
+		f := newLinkFixture(t)
+		old, loan := f.typedMortgage("2026-09", "2026-10", "2026-11")
+		f.moveTo("2026-12-10")
+		tx := f.tx(f.everyday, "2026-12-09", -180000, "HOME LENDER")
+		f.linkDue(f.jordan, tx, old, "2027-01-18")
+		v, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, old, loan)
+		f.check(err)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+		f.check(f.svc.RemoveDue(f.ctx, f.jordan, old, day("2027-01-18")))
+		f.moveTo("2027-01-05")
+		f.generate()
+		offers(f, loan, v.ID, "2027-01-15", true)
+		offers(f, loan, v.ID, "2026-11-15", false)
+		f.check(f.svc.UnmarkHandled(f.ctx, f.jordan, loan, day("2027-01-15"), accounts.DueItem{}))
+		if d := f.dueOn(f.dueFor(f.jordan, loan), "2027-01-15"); d.Handled || d.Amount != mortgagePayment {
+			t.Fatalf("January = %+v", d)
 		}
 	})
 }
