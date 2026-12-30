@@ -113,7 +113,7 @@ Success means the family uses it. When a family member wants a change, the owner
 - **One person's payments go whole, by date.** Payments of $850, $1,850 and $1,000 for two months of $1,850 give the first month $2,700 and the second $1,000.
 - **A payment linked again** can count for nobody until a due date opens, when another person's payment has its month or the other person would have paid less. A part payment that moved to another month stays there.
 - **The end of a loan compares totals.** With $10 owed in due dates of $4, $4 and $2, unlinking the second $4 moves the $2 to the second due date. The credit is $6 either way.
-- **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. A record that is one of several within 1% counts twice too. So does a payment typed after the bank's record was linked, when its date is more than 3 days after the record's or more than 7 days before it: a record of Dec 6, and the same payment typed for Dec 10. The same holds for a typed payment that was unlinked from one record, and another record 4 to 7 days off. The person unlinks the payment, then links it with An expected transaction, or deletes the typed one.
+- **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. So do a payment and its record more than 7 days apart, and one that waits for an answer in Suggestions. The person accepts the suggestion, or unlinks the payment and links it with An expected transaction, or deletes the typed one.
 
 ## 5. Accounts
 
@@ -170,6 +170,7 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 | Pay | It is a synced deposit, the only fit, within 7 days and 20% | Suggested, or asked for on the finance day |
 
 - When a person links or types a payment, its other side within 1% is matched too, if nothing else fits. The typed one gets the bank's amount.
+- A record that is already linked as a payment is suggested as the other side of a typed one when several records within 1% fit it, or when the two are up to 7 days apart but too far to link on their own. Nothing is paired without that answer. A payment typed without the other account is asked about only when the amounts are the same.
 - A charge within 1% of the bill it pays is paid. Nothing to tap. A larger difference waits for one answer: what to expect next time, or Got it for a one-off. A split bill offers its new amount after any difference.
 - A repeating amount changes only when a person says so.
 - Pending transactions are never linked. Banks change them when they post (open).

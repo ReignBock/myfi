@@ -150,6 +150,7 @@ func (s *Service) AddEntry(ctx context.Context, actor money.PersonID, accountID 
 		return Transaction{}, err
 	}
 	s.suggestQuietly(ctx, t.ID)
+	s.askAbout(ctx, accountID)
 	return t, nil
 }
 
@@ -294,6 +295,7 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 	if expected.ID != 0 {
 		// The bank may have reported it already.
 		s.matchAfterExpected(ctx, expected)
+		s.askAbout(ctx, accountID)
 	}
 	return out, nil
 }
@@ -318,7 +320,8 @@ const (
 // from any account, at most transferDays apart.
 //
 // The pair takes the payment link's automatic flag. It needs edit rights on the payment's
-// account; without them the entry stays unpaired. It returns the entry as it is now, and
+// account; without them the entry stays unpaired. What stays unpaired is a question for a
+// person (askAbout). It returns the entry as it is now, and
 // whether it paired.
 func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction, from int64) (Transaction, bool, error) {
 	type match struct {
@@ -430,6 +433,9 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 	}
 	if other != nil {
 		s.matchAfterExpected(ctx, *other)
+	}
+	if out.Source == SourceManual {
+		s.askAbout(ctx, out.AccountID)
 	}
 	return out, nil
 }

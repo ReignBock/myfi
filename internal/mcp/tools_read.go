@@ -1167,7 +1167,7 @@ func registerListSuggestions(s *sdk.Server, e env, t Tool) {
 		Description: "Lists your open suggestions, newest transaction first. A suggestion is myFi's guess that a bank " +
 			"transaction is a bill, split or not (target_kind bill), a payment on one of your cards, loans or " +
 			"promotions (payment), the money out of a transfer between your accounts (transfer), or an expected " +
-			"transaction you entered (expected). Each gives the transaction and what it would link to: the target's " +
+			"transaction you entered (expected). One already linked as a payment is listed when it can be the other side of a payment you added manually. Each gives the transaction and what it would link to: the target's " +
 			"date and amount, and for a split bill its group and your share. Amounts are text such as \"138.40\", in the " +
 			"currency beside them. amount has the bank's sign: negative is money out. target_amount, share and paid are positive; for a payment, paid is how much of the amount due is paid already. Accept or reject one with " +
 			"answer_suggestion.",

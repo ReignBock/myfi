@@ -46,7 +46,8 @@ import (
 //   - pay: a pay source of the same account with an open pay date at most 7
 //     days away, the amount within 20% of it. Money in only (paymatch.go).
 //
-// A transaction in a link or a match (match.go) gets no suggestions. A posted
+// A transaction in a link or a match (match.go) gets no suggestions, except a bank record
+// linked as a payment that can be the other side of a typed one (typed_ask.go). A posted
 // synced charge whose only candidate is one private due date links to it by
 // itself, with no switch (bills_link.go), and so does a deposit whose only
 // candidate is one pay date (paymatch.go).
@@ -150,6 +151,7 @@ type Suggestion struct {
 	GroupName     *string
 	Share         *money.Cents
 	Paid          *money.Cents
+	linked        bool // the transaction is linked as a payment
 }
 
 // AutoConfirm is one person's auto-confirm switch for a target. Streak is how
@@ -214,7 +216,8 @@ type payTarget struct {
 }
 
 // suggestAfterSync suggests links for the posted transactions of a
-// connection's accounts from the last suggestDays days that are in no link.
+// connection's accounts from the last suggestDays days that are in no link, or
+// linked as a payment that a typed one can be.
 // Open suggestions are scored again and rejected ones stay rejected, so a
 // run may repeat.
 func (s *Service) suggestAfterSync(ctx context.Context, connID int64) error {
@@ -234,7 +237,11 @@ func (s *Service) suggestAfterSync(ctx context.Context, connID int64) error {
 	if err != nil {
 		return fmt.Errorf("list transactions to suggest for: %w", err)
 	}
-	return s.suggestFor(ctx, ids)
+	linked, err := s.recordsToAsk(ctx, `$3 in (a.connection_id, b.connection_id)`, connID)
+	if err != nil {
+		return err
+	}
+	return s.suggestFor(ctx, append(ids, linked...))
 }
 
 // suggestAfterSyncQuietly runs suggestAfterSync and logs a failure: a sync
@@ -284,7 +291,7 @@ type plan struct {
 func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCache) error {
 	var t Transaction
 	var plans []plan
-	var undone bool
+	var undone, linked bool
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		plans = nil
 		var err error
@@ -299,9 +306,10 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return nil
 		}
 		l, err := linksOf(ctx, tx, txID)
-		if err != nil || l.any() {
+		if err != nil || l.any() && l != (links{payment: true}) {
 			return err
 		}
+		linked = l.payment
 		var owner int64
 		if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, t.AccountID).Scan(&owner); err != nil {
 			return fmt.Errorf("read account: %w", err)
@@ -314,7 +322,12 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return err
 		}
 		for _, p := range editors {
-			cands, err := s.candidates(ctx, tx, p, money.PersonID(owner), t, cache)
+			var cands []candidate
+			if linked {
+				cands, err = typedCandidates(ctx, tx, p, t)
+			} else {
+				cands, err = s.candidates(ctx, tx, p, money.PersonID(owner), t, cache)
+			}
 			if err != nil {
 				return err
 			}
@@ -329,6 +342,14 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	})
 	if err != nil {
 		return err
+	}
+	if linked {
+		for _, p := range plans {
+			if err := s.storeSuggestions(ctx, p.person, txID, p.cands); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	if len(plans) > 0 && !undone {
 		linked, err := s.autoArrived(ctx, t)
@@ -359,6 +380,10 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 				return err
 			}
 			if linked {
+				// Several typed payments can be this one.
+				if p.cands[0].Kind == TargetPayment {
+					s.suggestQuietly(ctx, txID)
+				}
 				// The link removed every suggestion for the transaction. The
 				// amounts due it covers and the past descriptions have
 				// changed for everyone who sees the target.
@@ -804,11 +829,10 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 		dues := &dueCache{items: map[int64][]Due{}}
 		rows, err := tx.Query(ctx, `select s.id, s.transaction_id, t.account_id, coalesce(a.display_name, a.name),
 				t.posted_on, t.amount_cents, a.currency, t.description, s.target_kind, s.target_id, s.score,
-				`+otherSideSQL+` other_side
+				`+otherSideSQL+` other_side, exists (select 1 from payment_links l where l.transaction_id = t.id)
 			from suggestions s join transactions t on t.id = s.transaction_id join accounts a on a.id = t.account_id
 			where s.person_id = $1 and s.state = 'open' and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
 			order by t.posted_on desc, t.id desc, other_side desc, s.score desc, s.id`, int64(actor))
@@ -819,7 +843,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			var g Suggestion
 			var amount int64
 			err := r.Scan(&g.ID, &g.TransactionID, &g.AccountID, &g.AccountName, &g.PostedOn, &amount, &g.Currency, &g.Description,
-				&g.TargetKind, &g.TargetID, &g.Score, &g.OtherSide)
+				&g.TargetKind, &g.TargetID, &g.Score, &g.OtherSide, &g.linked)
 			g.Amount = money.Cents(amount)
 			return g, err
 		})
@@ -833,6 +857,15 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			}
 			if !ok {
 				continue
+			}
+			if g.linked {
+				typed, err := typedPaymentOf(ctx, tx, actor, Transaction{ID: g.TransactionID, Amount: g.Amount}, g.TargetKind, g.TargetID)
+				if err != nil {
+					return err
+				}
+				if typed == nil {
+					continue
+				}
 			}
 			ok, err = s.describeTarget(ctx, tx, actor, &g, dues)
 			if err != nil {
@@ -997,7 +1030,8 @@ func (s *Service) describeDue(ctx context.Context, q querier, actor money.Person
 
 // Accept makes the link a suggestion proposes, through the same rules as
 // LinkToDue, LinkPayment and LinkTransfer; for an expected transaction it
-// makes a match, not automatic. Only the person it was made for can accept it,
+// makes a match, not automatic. A bank record linked as a payment is paired with the typed
+// one it can be (acceptTyped). Only the person it was made for can accept it,
 // with edit rights on the account: anyone else gets ErrNotFound. The
 // transaction's suggestions all go, for everyone. For a bill with an auto-confirm
 // switch or a card, loan or promotion the person's streak goes up by one. A
@@ -1027,9 +1061,14 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 		}
 		return ErrNotFound
 	}
+	var typedOn int64
 	err = fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		l, err := linksOf(ctx, tx, txID)
 		if err != nil {
+			return err
+		}
+		if l == (links{payment: true}) && (kind == TargetExpected || kind == TargetTransfer) {
+			typedOn, err = acceptTyped(ctx, tx, actor, txID, acct, kind, target)
 			return err
 		}
 		if l.any() {
@@ -1124,7 +1163,18 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 			return errors.Join(err, fmt.Errorf("remove suggestion: %w", derr))
 		}
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if typedOn != 0 {
+		// The account now counts the payment once.
+		s.followSplitsQuietly(ctx, ofAccounts, []int64{acct, typedOn})
+	}
+	if kind == TargetPayment {
+		// Several typed payments can be this one.
+		s.suggestQuietly(ctx, txID)
+	}
+	return nil
 }
 
 // oneCurrency refuses a suggested transfer between accounts that no longer

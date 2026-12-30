@@ -1421,7 +1421,7 @@ export interface paths {
         };
         /**
          * List link suggestions
-         * @description Returns the caller's open link suggestions, newest transaction first, then best first. Only transactions of accounts the caller can edit get suggestions, and only for bills in the account's currency.
+         * @description Returns the caller's open link suggestions, newest transaction first, then best first. Only transactions of accounts the caller can edit get suggestions, and only for bills in the account's currency. A transaction already linked as a payment gets one when it can be the other side of a payment added manually.
          */
         get: operations["listSuggestions"];
         put?: never;
@@ -1446,7 +1446,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a suggestion
-         * @description Makes the link the suggestion proposes, by the rules of linking. For an expected transaction it removes the expected one instead. A transaction linked meanwhile answers 409, and so does a payment or transfer between accounts that no longer have the same currency.
+         * @description Makes the link the suggestion proposes, by the rules of linking. For an expected transaction it removes the expected one instead. For a transaction already linked as a payment it adds the transfer, and the payment added manually gets the bank's amount. A transaction linked meanwhile answers 409, and so does a payment or transfer between accounts that no longer have the same currency.
          */
         post: operations["acceptSuggestion"];
         delete?: never;

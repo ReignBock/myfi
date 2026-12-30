@@ -254,6 +254,16 @@ func insertBillLink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, due, 
 	return nil
 }
 
+// clearOpenSuggestions removes the open suggestions, for everyone, for a transaction just
+// linked as a payment. It can still be the other side of a typed payment, and the answers
+// about that stay.
+func clearOpenSuggestions(ctx context.Context, tx pgx.Tx, txID int64) error {
+	if _, err := tx.Exec(ctx, `delete from suggestions where transaction_id = $1 and (state = 'open' or target_kind not in ('expected', 'transfer'))`, txID); err != nil {
+		return fmt.Errorf("clear suggestions: %w", err)
+	}
+	return nil
+}
+
 // clearSuggestions removes every suggestion, for everyone, for transactions
 // that were just linked.
 func clearSuggestions(ctx context.Context, tx pgx.Tx, txIDs ...int64) error {
@@ -500,9 +510,14 @@ func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, t
 	if err != nil {
 		return err
 	}
-	return fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	if err := fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return s.linkPaymentTx(ctx, tx, actor, txID, acct, targetAccountID, arrived, false)
-	}))
+	})); err != nil {
+		return err
+	}
+	// Several typed payments can be this one.
+	s.suggestQuietly(ctx, txID)
+	return nil
 }
 
 // linkPaymentTx is LinkPayment in tx, for a transaction of acct. automatic
@@ -563,7 +578,7 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 		t.Description, src.name, int64(counted), src.currency, target.currency, acct).Scan(&linkID); err != nil {
 		return fmt.Errorf("link payment: %w", err)
 	}
-	if err := clearSuggestions(ctx, tx, txID); err != nil {
+	if err := clearOpenSuggestions(ctx, tx, txID); err != nil {
 		return err
 	}
 	rec := paidAmounts{t.Amount, src.currency, counted, target.currency}.link(txID, targetAccountID, automatic)
@@ -882,6 +897,10 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	// The transaction goes back to the suggestions. The unlink history row
 	// keeps it from being linked automatically again.
 	s.suggestQuietly(ctx, txID)
+	if target != 0 {
+		// Another record can be the typed payment that it was with.
+		s.askAbout(ctx, target)
+	}
 	return nil
 }
 
