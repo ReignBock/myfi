@@ -123,6 +123,21 @@ func typedCandidates(ctx context.Context, q querier, p money.PersonID, t Transac
 	return out, nil
 }
 
+// keepRejections moves the rejected suggestions that name the expected transaction
+// expectedID, the other side of a typed payment, to the typed payment, which is asked about
+// itself once that side is gone: see candidate.
+func keepRejections(ctx context.Context, tx pgx.Tx, expectedID int64) error {
+	if _, err := tx.Exec(ctx, `insert into suggestions (transaction_id, person_id, target_kind, target_id, score, state, at)
+		select s.transaction_id, s.person_id, $3, e.other_side_id, s.score, s.state, s.at
+		from suggestions s join transactions e on e.id = s.target_id and e.other_side_id is not null
+		where s.target_kind = $2 and s.target_id = $1 and s.state = 'rejected'
+		on conflict (transaction_id, person_id, target_kind, target_id) do update set state = excluded.state`,
+		expectedID, TargetExpected, TargetTransfer); err != nil {
+		return fmt.Errorf("keep rejected suggestions: %w", err)
+	}
+	return nil
+}
+
 // acceptTyped pairs the bank record txID, linked as a payment, with the typed payment that
 // a suggestion names, which gets the bank's amount. The pair takes the payment link's
 // automatic flag, as in pairLinkedPayment. It returns the account of the typed one.

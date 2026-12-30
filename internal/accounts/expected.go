@@ -77,8 +77,12 @@ func (s *Service) MarkExpectedHandled(ctx context.Context, actor money.PersonID,
 
 // closeExpected removes the expected transaction e, or moves it to its next
 // date when it repeats, and returns that date. Suggestions that name it as
-// their target go: they were made for the date it leaves.
+// their target go: they were made for the date it leaves. A rejection of the other side of
+// a manually added payment stays, for that payment.
 func closeExpected(ctx context.Context, tx pgx.Tx, e Transaction) (*time.Time, error) {
+	if err := keepRejections(ctx, tx, e.ID); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `delete from suggestions where target_kind = $1 and target_id = $2`, TargetExpected, e.ID); err != nil {
 		return nil, fmt.Errorf("remove suggestions to the expected transaction: %w", err)
 	}

@@ -152,6 +152,21 @@ func TestAskAboutTypedPayment(t *testing.T) {
 		f.check(f.svc.SuggestLinks(f.ctx, []int64{tx}))
 		asked(f, accounts.TargetExpected)
 	})
+	t.Run("rejected, then the expected side goes", func(t *testing.T) {
+		f, loan := setup(t)
+		tx := f.pay(loan, "2026-12-06", 92500)
+		e := typed(f, loan, "2026-12-11", 92500)
+		f.check(f.svc.Reject(f.ctx, f.jordan, asked(f, accounts.TargetExpected, tx)[0].ID))
+		side := f.scalar(`select id from transactions where other_side_id = $1`, e.ID)
+		f.check(f.svc.MarkExpectedHandled(f.ctx, f.jordan, int64(side)))
+		f.suggestRun(f.jordan)
+		f.check(f.svc.SuggestLinks(f.ctx, []int64{tx}))
+		asked(f, accounts.TargetTransfer)
+		// Another record can still be the typed payment.
+		other := f.pay(loan, "2026-12-07", 92500)
+		f.check(f.svc.SuggestLinks(f.ctx, []int64{tx, other}))
+		asked(f, accounts.TargetTransfer, other)
+	})
 	t.Run("rejected, then linked as a payment", func(t *testing.T) {
 		f, loan := setup(t)
 		typed(f, loan, "2026-12-08", 92500)
