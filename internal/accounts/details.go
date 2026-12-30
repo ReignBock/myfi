@@ -436,6 +436,9 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType, d.CardPayment); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
+	if err := moveMarks(ctx, tx, accountID, d.DueDay); err != nil {
+		return err
+	}
 	// A new end date makes earlier dismissals of the warning stale: the warning
 	// stays until the new end.
 	if cur == nil || !equalDate(cur.PromoEndOn, d.PromoEndOn) {

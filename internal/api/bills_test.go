@@ -401,6 +401,23 @@ func TestMoveBillToAccount(t *testing.T) {
 	}
 }
 
+// TestDueOfAMovedBill: an amount due of a month that stays on a bill that moved here says
+// so, and taking its mark back answers 409.
+func TestDueOfAMovedBill(t *testing.T) {
+	s := newLinkSetup(t)
+	loan := carLoan(t, s.e, s.jordan)
+	scalar(t, s.e, `update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1 returning 0`, loan)
+	b := s.addBill(t, s.jordan, map[string]any{"name": "Car payment", "firstOn": "2026-11-10", "repeat": "monthly"})
+	wantStatus(t, s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"handled": true}), 200)
+	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/bills/%d/account", b.ID), map[string]any{"accountId": loan}), 200)
+	var all []dueBody
+	s.e.As(s.jordan).Do("GET", at("/accounts/%d/due", loan), nil).Decode(&all)
+	if len(all) < 2 || all[0].DueOn[:7] != "2026-11" || !all[0].Handled || all[0].Moved == nil || !*all[0].Moved || all[1].Moved != nil {
+		t.Fatalf("due = %+v", all)
+	}
+	wantProblem(t, s.e.As(s.jordan).Do("DELETE", at("/accounts/%d/handled/%s", loan, all[0].DueOn), nil), 409)
+}
+
 func TestBillHistoryEndpoint(t *testing.T) {
 	s := newLinkSetup(t)
 	b := s.splitBill(t, nil)

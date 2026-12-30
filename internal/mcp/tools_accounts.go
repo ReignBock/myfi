@@ -457,7 +457,7 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
 			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
 			"(give promotion_id for a promotion inside a card), apart from the regular payment. action unmark_handled takes that back with the same arguments, so the amount is due again; " +
-			"it is refused while a group shares the due date and its month is settled. action dismiss_warning hides " +
+			"it is refused while a group shares the due date and its month is settled, and for a due date with moved true. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
 	}, planPaymentActions, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {

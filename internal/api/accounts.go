@@ -124,6 +124,10 @@ func toDue(d accounts.Due) gen.Due {
 		v := true
 		out.Settled = &v
 	}
+	if d.Moved {
+		v := true
+		out.Moved = &v
+	}
 	if d.OnFinanceDay {
 		v := true
 		out.OnFinanceDay = &v

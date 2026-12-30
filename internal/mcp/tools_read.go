@@ -70,6 +70,7 @@ type dueOut struct {
 	Overdue       bool   `json:"overdue"`
 	Handled       bool   `json:"handled" jsonschema:"true when someone marked a past due date paid another way"`
 	Settled       bool   `json:"settled,omitempty" jsonschema:"true when a group shares it and has settled its month: unmark_handled is refused until the month is reopened"`
+	Moved         bool   `json:"moved,omitempty" jsonschema:"true when handled came with a bill that moved to this account and has this month: unmark_handled is refused"`
 	SinceOn       string `json:"since_on" jsonschema:"where the item's transactions start: the newest linked payment on or before due_on, else the due date before it, YYYY-MM-DD"`
 	Predicted     bool   `json:"predicted" jsonschema:"true when the amount is a prediction"`
 	Payoff        bool   `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff: due_on is its payoff date and amount what is left to pay off then"`
@@ -359,7 +360,7 @@ func toAccountOut(a accounts.Account) accountOut {
 func toDueOut(d accounts.Due) dueOut {
 	out := dueOut{AccountID: d.AccountID, AccountName: d.AccountName, Kind: d.Kind, DueOn: d.DueOn.Format(dateOnly),
 		Amount: money.FormatDollars(d.Amount), Paid: money.FormatDollars(d.Paid), Covered: d.Covered,
-		Overdue: d.Overdue, Handled: d.Handled, Settled: d.Settled, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly),
+		Overdue: d.Overdue, Handled: d.Handled, Settled: d.Settled, Moved: d.Moved, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly),
 		Payoff: d.Payoff, PromotionID: d.PromotionID, PromotionName: d.PromotionName, OnFinanceDay: d.OnFinanceDay}
 	if d.HasFinanceDay {
 		out.FinanceDay = d.FinanceDay.Format(dateOnly)

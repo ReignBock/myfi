@@ -311,7 +311,14 @@ export function canMarkHandled(
 	return d.overdue || (d.payoff && d.promotionId != null && !d.handled && d.dueOn < today);
 }
 
-/** Whether Paid another way can be taken back: not once a group settled its month. */
-export function canUndoHandled(d: { handled: boolean; settled?: boolean }): boolean {
-	return d.handled && !d.settled;
+/**
+ * Whether Paid another way can be taken back: not once a group settled its month, nor
+ * when a bill that moved to the account has the month.
+ */
+export function canUndoHandled(d: {
+	handled: boolean;
+	settled?: boolean;
+	moved?: boolean;
+}): boolean {
+	return d.handled && !d.settled && !d.moved;
 }

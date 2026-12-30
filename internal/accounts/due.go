@@ -73,6 +73,7 @@ type Due struct {
 	Payoff        bool
 	OnFinanceDay  bool
 	Settled       bool // the month of its split entry is settled, so its mark stays
+	Moved         bool // Handled came with a bill that moved to this account, so its mark stays
 
 	// shared marks a due date the running split of the payment covers, or one
 	// whose entry a split that ended has kept. The split bill stands for it on the
@@ -299,7 +300,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	}
 
 	planned := map[time.Time]money.Cents{}
-	handled := map[handledKey]bool{}
+	handled := map[handledKey]bool{} // with whether the mark came with a bill that moved here
 	var links []paymentLink
 	if err := collect(ctx, q, `select due_on, amount_cents from planned_payments where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var on time.Time
@@ -310,10 +311,11 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	}); err != nil {
 		return nil, nil, fmt.Errorf("read planned payments: %w", err)
 	}
-	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0) from due_handled where account_id = $1`, a.id, func(r pgx.Rows) error {
+	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), moved from due_handled where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var k handledKey
-		err := r.Scan(&k.on, &k.payoff, &k.promotion)
-		handled[k] = true
+		var moved bool
+		err := r.Scan(&k.on, &k.payoff, &k.promotion, &moved)
+		handled[k] = moved
 		return err
 	}); err != nil {
 		return nil, nil, fmt.Errorf("read handled dues: %w", err)
@@ -392,7 +394,9 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 		if d.Amount <= 0 && (a.kind == KindCard || !shared.covers(d.DueOn)) {
 			return
 		}
-		d.Handled = !d.OnFinanceDay && handled[keyOf(d.DueOn, DueItem{Payoff: d.Payoff, PromotionID: d.PromotionID})]
+		if !d.OnFinanceDay {
+			d.Moved, d.Handled = handled[keyOf(d.DueOn, DueItem{Payoff: d.Payoff, PromotionID: d.PromotionID})]
+		}
 		// Payments go to the oldest item they fit, each cent once. A handled
 		// item takes none.
 		for i := range links {
@@ -674,6 +678,9 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 	})
 }
 
+// reasonMovedMonth refuses to take back a mark that came with a bill that moved.
+const reasonMovedMonth = "This month stays on the bill that moved to this account."
+
 type handledRecord struct {
 	DueOn       string `json:"dueOn"`
 	Payoff      bool   `json:"payoff,omitempty"`
@@ -710,17 +717,22 @@ func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, account
 // UnmarkHandled takes back MarkHandled: the item is due again. It needs edit rights.
 // Taking back a mark that is not there changes nothing. The due date of a group that
 // splits the payment is unpaid again, and takes the payments that passed it by. While
-// its month is settled it is a splits.ConflictError.
+// its month is settled it is a splits.ConflictError. So is a mark that came with a bill
+// that moved to the account: that bill has the month, which is owed once.
 func (s *Service) UnmarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
 	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		on := months.DateOf(dueOn)
-		tag, err := tx.Exec(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4`,
-			accountID, on, item.Payoff, item.PromotionID)
+		var moved bool
+		err := tx.QueryRow(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4 returning moved`,
+			accountID, on, item.Payoff, item.PromotionID).Scan(&moved)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("take back a handled mark: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
-			return nil
+		if moved {
+			return &ConflictError{Reason: reasonMovedMonth}
 		}
 		if err := record(ctx, tx, accountID, &actor, ActionUnhandled, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID}, nil); err != nil {
 			return err

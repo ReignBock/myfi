@@ -494,7 +494,7 @@ func TestDeleteAPaidBill(t *testing.T) {
 }
 
 // TestMoveMarksOldDueDates: a loan's own due date in a month that stays on the entered
-// bill is marked paid another way. A bill with no account to move to has none in move_to.
+// bill is marked paid another way, and unmark_handled is refused for it. A bill with no account to move to has none in move_to.
 func TestMoveMarksOldDueDates(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -508,9 +508,10 @@ func TestMoveMarksOldDueDates(t *testing.T) {
 	h.exec(`update accounts set created_at = '2026-11-01' where id = $1`, loan)
 	moved := c.saveBill(map[string]any{"action": "move_to_account", "bill_id": b.ID, "account_id": loan}).Bill
 	dues := c.bill(moved.ID).Dues
-	if dues[0].ScheduledOn != "2026-11-10" || dues[0].Status != "handled" || !slices.Contains(dues[0].Can, "handled") || dues[1].Status != "not_paid" {
+	if dues[0].ScheduledOn != "2026-11-10" || dues[0].Status != "handled" || len(dues[0].Can) != 0 || dues[1].Status != "not_paid" {
 		t.Errorf("due dates = %+v", dues)
 	}
+	c.refused("plan_payment", map[string]any{"action": "unmark_handled", "account_id": loan, "due_on": "2026-11-10"}, "This month stays on the bill that moved to this account.")
 	if old := c.bill(b.ID); old.StoppedOn == "" || len(old.Dues) != 1 || old.Dues[0].Actual != "334.30" {
 		t.Errorf("entered bill = %+v", old)
 	}

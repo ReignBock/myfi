@@ -52,7 +52,7 @@ Use this when you added a bill for a loan, and the loan is also an account in my
 2. Choose the Account and tap Continue.
 3. Tap Use the account.
 
-The bill you added stops. Its split goes on with the account, from the oldest unpaid due date.
+The bill you added stops. Its split goes on with the account, from the oldest unpaid due date. A month you paid on the bill you added shows Paid another way on the account, with no Undo.
 
 ## What the group sees
 

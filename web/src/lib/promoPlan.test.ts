@@ -309,10 +309,11 @@ describe('canMarkHandled', () => {
 });
 
 describe('canUndoHandled', () => {
-	it('takes a mark back until its month is settled', () => {
+	it('takes a mark back until its month is settled, but none that a moved bill made', () => {
 		expect(canUndoHandled({ handled: true })).toBe(true);
 		expect(canUndoHandled({ handled: false })).toBe(false);
 		expect(canUndoHandled({ handled: true, settled: true })).toBe(false);
+		expect(canUndoHandled({ handled: true, moved: true })).toBe(false);
 	});
 });
 

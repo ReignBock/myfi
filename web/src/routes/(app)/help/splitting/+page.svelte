@@ -74,7 +74,8 @@
 		<li>Tap Use the account.</li>
 	</ol>
 	<p>
-		The bill you added stops. Its split goes on with the account, from the oldest unpaid due date.
+		The bill you added stops. Its split goes on with the account, from the oldest unpaid due date. A
+		month you paid on the bill you added shows Paid another way on the account, with no Undo.
 	</p>
 
 	<h2>What the group sees</h2>

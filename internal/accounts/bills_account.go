@@ -279,6 +279,7 @@ type splitDue struct {
 	raised   bool // a payment gives it a higher amount again
 	listed   bool // the account has it among its amounts due
 	payoff   bool
+	moved    bool             // see Due.Moved
 	onWay    []countedPayment // typed on the account, and yet to be linked
 	paying   bool             // paid in full with those
 	given    []accountPayment // its payments, as accountPlan gives them out
@@ -389,6 +390,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		d := &stored[k]
 		it, has := of[k]
 		d.onWay, d.paying = it.counted, it.Covered
+		d.moved = it.Moved
 		d.listed, d.payoff = has, it.Payoff || payoff != nil && d.ScheduledOn.Equal(*payoff)
 		if !d.covered || d.settled {
 			continue
@@ -434,7 +436,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 			p.privateStarts = append(p.privateStarts, startOf(it.DueOn, days, p.det))
 			continue
 		}
-		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.Amount, Closed: it.Handled}, covered: true, listed: true, payoff: it.Payoff,
+		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.Amount, Closed: it.Handled}, covered: true, listed: true, payoff: it.Payoff, moved: it.Moved,
 			onWay: it.counted, paying: it.Covered}
 		if it.share != nil {
 			d.share = *it.share
@@ -1034,7 +1036,7 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	out := []BillDue{}
 	for i, d := range p.private {
 		x := BillDue{Links: paid[i], Payoff: d.Payoff, Due: bills.Due{BillID: b.ID, ScheduledOn: d.DueOn, On: d.DueOn, Expected: &d.Amount, Closed: d.Handled,
-			Unshared: sp != nil && !d.DueOn.Before(p.from)}, Status: BillNotPaid, AmountDue: &d}
+			Unshared: sp != nil && !d.DueOn.Before(p.from)}, Status: BillNotPaid, AmountDue: &d, moved: d.Moved}
 		switch {
 		case d.Handled:
 			x.Status = BillClosed
@@ -1053,7 +1055,7 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 			// Paid for the person, as DueFor has it. The entry waits for the bank.
 			d.Actual = d.Expected
 		}
-		out = append(out, BillDue{Due: d.Due, Status: statusOf(d.Due, false, today), Links: paid[len(p.private)+i], Payoff: d.payoff, listed: d.listed})
+		out = append(out, BillDue{Due: d.Due, Status: statusOf(d.Due, false, today), Links: paid[len(p.private)+i], Payoff: d.payoff, listed: d.listed, moved: d.moved})
 	}
 	slices.SortStableFunc(out, func(a, b BillDue) int { return cmp.Or(a.On.Compare(b.On), a.ScheduledOn.Compare(b.ScheduledOn)) })
 	if sp == nil {
@@ -1327,6 +1329,7 @@ func leaveOut(ctx context.Context, tx pgx.Tx, b bills.Bill, ms []months.Month) e
 
 // closeOldMonths marks the due dates of a loan or promotion account Paid another way in
 // the months old, which stay on the bill it takes over from, so a month is owed once.
+// Nobody can take these marks back. One that is there already becomes such a mark.
 func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, old []months.Month) error {
 	days, err := financeDaysOf(ctx, tx, actor)
 	if err != nil {
@@ -1341,10 +1344,10 @@ func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 		if d.DueOn.After(last) {
 			last = d.DueOn
 		}
-		if !slices.Contains(old, months.Of(d.DueOn)) || d.shared || d.Payoff || d.Covered || d.Handled {
+		if !slices.Contains(old, months.Of(d.DueOn)) || d.shared || d.Payoff || d.Covered {
 			continue
 		}
-		if err := handleDue(ctx, tx, actor, a.id, d.DueOn, DueItem{}); err != nil {
+		if err := closeMoved(ctx, tx, actor, a.id, d.DueOn); err != nil {
 			return err
 		}
 	}
@@ -1358,8 +1361,47 @@ func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 		if !on.After(last) {
 			continue
 		}
-		if err := handleDue(ctx, tx, actor, a.id, on, DueItem{}); err != nil {
+		if err := closeMoved(ctx, tx, actor, a.id, on); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// closeMoved marks the due date on on of an account handled for good: a bill that moved
+// to the account has its month.
+func closeMoved(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, on time.Time) error {
+	if err := handleDue(ctx, tx, actor, accountID, on, DueItem{}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update due_handled set moved = true where account_id = $1 and due_on = $2 and not payoff`, accountID, on); err != nil {
+		return fmt.Errorf("keep a handled mark: %w", err)
+	}
+	return nil
+}
+
+// moveMarks brings the marks of closeMoved to an account's new due day, so each month
+// stays owed once.
+func moveMarks(ctx context.Context, tx pgx.Tx, accountID int64, dueDay int) error {
+	var old []time.Time
+	if err := collect(ctx, tx, `select due_on from due_handled where account_id = $1 and moved`, accountID, func(r pgx.Rows) error {
+		var on time.Time
+		err := r.Scan(&on)
+		old = append(old, on)
+		return err
+	}); err != nil {
+		return fmt.Errorf("read the kept marks of account %d: %w", accountID, err)
+	}
+	for _, was := range old {
+		on := months.DueDate(months.Of(was), dueDay)
+		if on.Equal(was) {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and not payoff`, accountID, on); err != nil {
+			return fmt.Errorf("make room for a handled mark: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `update due_handled set due_on = $3 where account_id = $1 and due_on = $2 and moved`, accountID, was, on); err != nil {
+			return fmt.Errorf("move a handled mark: %w", err)
 		}
 	}
 	return nil

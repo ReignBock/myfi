@@ -56,6 +56,7 @@ type BillDue struct {
 	People []splits.Member
 
 	listed bool // among the amounts due of its account
+	moved  bool // Due.Moved, for the payment of an account
 }
 
 // PaidAmount returns what a paid due date cost: what was paid, else what it
@@ -596,13 +597,14 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 }
 
 // canHandle reports whether to offer Paid another way on the due date d of an
-// account with the terms t, or its undo on one marked so. It is stricter than
+// account with the terms t, or its undo on one marked so, but not on a mark that came
+// with a bill that moved here. It is stricter than
 // MarkHandled, which takes a paid date too: the payment would then count nowhere.
 // Only a payoff inside a card is offered while it is paid, once it is past: a card
 // payment goes to the oldest due date first, so it may have been meant for the card.
 func (s *Service) canHandle(t dueTerms, d BillDue) bool {
 	if d.Status == BillClosed {
-		return true
+		return !d.moved
 	}
 	item := DueItem{Payoff: d.Payoff}
 	if a := d.AmountDue; a != nil {

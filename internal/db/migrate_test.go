@@ -24,18 +24,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 38 {
-		t.Fatalf("first Migrate version = %d, want 38", v)
+	if v != 39 {
+		t.Fatalf("first Migrate version = %d, want 39", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 38 {
-		t.Fatalf("second Migrate version = %d, want 38", v)
+	if v != 39 {
+		t.Fatalf("second Migrate version = %d, want 39", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -1145,6 +1145,38 @@ func TestBillsKnowTheirDay(t *testing.T) {
 	}
 	if want := "Rent 31, Water 28, Repair 5, Phone 31, Gas 28, Trash 27"; got != want {
 		t.Errorf("days = %q, want %q", got, want)
+	}
+}
+
+// TestMovedMonthsKeepTheirMarks: the marks of an account's months that stay on a bill that
+// moved to it are kept, and no others.
+func TestMovedMonthsKeepTheirMarks(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 38); err != nil {
+		t.Fatalf("migrate to 38: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values (1, 1, '', true, 'loan', 'Car loan', 'USD'), (2, 1, '', true, 'loan', 'Mortgage', 'USD')`,
+		`insert into bills (id, owner_id, name, repeat, first_on, due_day, account_id) values (1, 1, 'Car loan', 'monthly', '2026-01-15', 15, 1)`,
+		`insert into bill_dues (bill_id, scheduled_on, due_on, unshared) values (1, '2026-10-15', '2026-10-15', true), (1, '2026-11-15', '2026-11-15', false)`,
+		`insert into due_handled (account_id, due_on, by_person, payoff) values
+			(1, '2026-10-20', 1, false), (1, '2026-10-20', 1, true), (1, '2026-11-15', 1, false), (2, '2026-10-15', 1, false)`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 39); err != nil {
+		t.Fatalf("migrate to 39: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', account_id, due_on, payoff), ', ') from due_handled where moved`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 2026-10-20 f"; got != want {
+		t.Errorf("kept = %q, want %q", got, want)
 	}
 }
 
