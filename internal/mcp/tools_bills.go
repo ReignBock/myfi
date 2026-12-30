@@ -357,8 +357,8 @@ func registerSaveBill(s *sdk.Server, e env, t Tool) {
 			"which then sets its amount and due dates: the bill stops, its unpaid due dates go, and a split goes on with the " +
 			"account's bill. It needs an account in move_to of get_bill: with none there, the bill cannot move. For the months that " +
 			"stay on the stopped bill, such as paid ones, the account's own due dates are marked paid another way, " +
-			"also ones still to come: they have moved true in get_account, and unmark_handled is refused for them. Once the stopped " +
-			"bill or its due date is deleted, moved is gone and unmark_handled makes the account's due date due.",
+			"also ones still to come: they have moved true in get_account, and unmark_handled is refused for them. Once no bill " +
+			"that moved there has the month, moved is gone and unmark_handled makes the account's due date due.",
 	}, saveBillActions, e.saveBill)
 }
 

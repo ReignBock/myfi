@@ -127,6 +127,25 @@ func TestUnmarkMonthThatLeftTheMovedBill(t *testing.T) {
 		f.check(f.unmark(loan))
 		f.wantDue(f.jordan, loan, "2026-11-15 0/185000 overdue", "2026-12-15 0/185000")
 	})
+	t.Run("another bill that moved has it", func(t *testing.T) {
+		f, loan, bill := markable(t)
+		var halves, txs [2]int64
+		for i := range halves {
+			halves[i] = f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Half payment", Expected: 92500, FirstOn: day("2026-11-18"), Repeat: bills.Monthly}, f.everyday)).ID
+			txs[i] = f.tx(f.everyday, "2026-11-14", -92500, "HOME LENDER")
+			f.linkDue(f.jordan, txs[i], halves[i], "2026-11-18")
+		}
+		for _, id := range halves {
+			f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, id, loan))
+		}
+		for i, last := range []bool{false, true} {
+			f.check(f.svc.Unlink(f.ctx, f.jordan, txs[1-i]))
+			f.check(f.svc.DeleteBill(f.ctx, f.jordan, halves[1-i]))
+			offers(f, loan, bill, "2026-11-15", last)
+		}
+		f.check(f.unmark(loan))
+		f.wantDue(f.jordan, loan, "2026-11-15 0/185000 overdue", "2026-12-15 0/185000")
+	})
 	t.Run("the due date is removed", func(t *testing.T) {
 		f := newLinkFixture(t)
 		old, loan := f.typedMortgage("2026-09", "2026-10", "2026-11")

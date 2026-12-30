@@ -685,10 +685,10 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 const reasonMovedMonth = "This month stays on the bill that moved to this account."
 
 // keptMonth is the SQL test that the mark h of due_handled came with a bill that moved to
-// the account, and that this bill still has a due date in the month. Once it has none, the
+// the account, and that such a bill still has a due date in the month. Once none has, the
 // month is owed nowhere until a person takes the mark back.
-const keptMonth = `exists (select 1 from bill_dues d where d.bill_id = h.kept_by and d.deleted_at is null
-	and date_trunc('month', d.scheduled_on) = date_trunc('month', h.due_on))`
+const keptMonth = `(h.moved and exists (select 1 from bill_dues d join bills b on b.id = d.bill_id
+	where b.moved_to_account_id = h.account_id and d.deleted_at is null and date_trunc('month', d.scheduled_on) = date_trunc('month', h.due_on)))`
 
 type handledRecord struct {
 	DueOn       string `json:"dueOn"`
@@ -753,7 +753,7 @@ func (s *Service) mark(ctx context.Context, tx pgx.Tx, actor money.PersonID, acc
 // Taking back a mark that is not there changes nothing. The due date of a group that
 // splits the payment is unpaid again, and takes the payments that passed it by. While
 // its month is settled it is a splits.ConflictError. So is a mark that came with a bill
-// that moved to the account, while that bill has the month: it is owed once.
+// that moved to the account, while such a bill has the month: it is owed once.
 func (s *Service) UnmarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
 	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		return s.unmark(ctx, tx, actor, accountID, months.DateOf(dueOn), item)

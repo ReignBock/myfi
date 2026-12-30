@@ -555,6 +555,7 @@ var removeSteps = []struct{ what, sql string }{
 	{"delete connection errors", `delete from connection_errors where account_id = $1`},
 	{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
 	{"delete pay sources", `delete from pay_sources where account_id = $1`},
+	{"clear moved bills", `update bills set moved_to_account_id = null where moved_to_account_id = $1`},
 	{"clear split paying accounts", `update bill_splits set paid_from_account_id = null where paid_from_account_id = $1`},
 	{"clear default paying accounts", `update budgets set default_account_id = null where default_account_id = $1`},
 	{"clear paid-from accounts", `update account_details set paid_from_account_id = null where paid_from_account_id = $1`},

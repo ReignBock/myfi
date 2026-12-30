@@ -70,7 +70,7 @@ type dueOut struct {
 	Overdue       bool   `json:"overdue"`
 	Handled       bool   `json:"handled" jsonschema:"true when someone marked a past due date paid another way"`
 	Settled       bool   `json:"settled,omitempty" jsonschema:"true when a group shares it and has settled its month: unmark_handled is refused until the month is reopened"`
-	Moved         bool   `json:"moved,omitempty" jsonschema:"true when handled came with a bill that moved to this account and still has this month: unmark_handled is refused"`
+	Moved         bool   `json:"moved,omitempty" jsonschema:"true when handled came with a bill that moved to this account and such a bill still has this month: unmark_handled is refused"`
 	Movable       bool   `json:"movable,omitempty" jsonschema:"get_account: true when it is past and paid, and mark_handled takes its payment off it, so that the payment can count for another due date"`
 	SinceOn       string `json:"since_on" jsonschema:"where the item's transactions start: the newest linked payment on or before due_on, else the due date before it, YYYY-MM-DD"`
 	Predicted     bool   `json:"predicted" jsonschema:"true when the amount is a prediction"`

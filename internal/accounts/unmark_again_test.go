@@ -277,6 +277,22 @@ func TestUnmarkAndMarkAgain(t *testing.T) {
 			f.wantDue(f.jordan, loan, "2026-11-15 0/185000 handled", "2026-12-15 0/185000")
 		}
 	})
+	t.Run("its payment would only add to one that is paid", func(t *testing.T) {
+		f, loan, bill := markable(t)
+		f.split(f.jordan, bill, f.halves("2026-11-15"))
+		f.pay(loan, "2026-11-10", 100000)
+		f.pay(loan, "2026-12-08", 90000)
+		f.pay(loan, "2026-12-09", mortgagePayment)
+		want := func() {
+			t.Helper()
+			f.wantPays(loan, "2026-11-10 for 2026-11-15", "2026-12-08 for 2026-11-15", "2026-12-09 for 2026-12-15")
+		}
+		want()
+		if err := f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-11-15"), accounts.DueItem{}); conflictReason(err) != markPaid {
+			t.Fatalf("mark: %v", err)
+		}
+		want()
+	})
 	t.Run("paid before the split that runs", func(t *testing.T) {
 		f, loan, bill := markable(t)
 		f.pay(loan, "2026-11-14", mortgagePayment)

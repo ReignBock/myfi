@@ -18,12 +18,12 @@ import (
 )
 
 // TestMarksInAnyOrder: a loan is paid, marked and split from month to month with one group
-// or another, and a bill moves to it, in a random order for each seed. After every step:
+// or another, and two bills move to it, in a random order for each seed. After every step:
 //
 //   - Each mark and undo that the loan offers works, and the bill offers the same undo. A
 //     mark on a paid due date gives its payment to another one.
-//   - A month that the moved bill has is marked on the loan, for good while the bill has it.
-//     Any other mark can be taken back, so no month is owed nowhere.
+//   - A month that a moved bill has is marked on the loan, for good while one has it. Any
+//     other mark can be taken back, and the month is due then, so none is owed nowhere.
 //   - The amount of a due date is that of its entry.
 //
 // MYFI_TEST_TWO_PAYER_RUNS sets how many orders run.
@@ -45,18 +45,22 @@ func marksInOrder(t *testing.T, seed int64) {
 	r := rand.New(rand.NewSource(seed)) //nolint:gosec // the same orders on every run
 	f := newLinkFixture(t)
 	f.moveTo("2026-09-10")
-	old := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Home payment", Expected: 180000, FirstOn: day("2026-09-18"), Repeat: bills.Monthly}, f.everyday)).ID
-	if seed%2 == 1 {
-		f.split(f.jordan, old, f.halves("2026-09-18"))
+	// Two bills that a person entered for the loan, and whether each moved to it.
+	var old [2]int64
+	var moved [2]bool
+	for i := range old {
+		old[i] = f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Home payment", Expected: 90000, FirstOn: day("2026-09-18"), Repeat: bills.Monthly}, f.everyday)).ID
 	}
-	loan := f.oldLoan(nil) // today is December 10
+	if seed%2 == 1 {
+		f.split(f.jordan, old[0], f.halves("2026-09-18"))
+	}
+	loan, today := f.oldLoan(nil), "2026-12-10"
 	bill := f.billOf(loan)
 	cabin := f.cabin("2026-10-15", f.jordan, f.casey)
 	dues := []string{"2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15", "2027-01-15"}
 	var log []string
 	var txs []int64
-	moved := false
-	own := map[string]bool{} // the due dates of the loan that were paid or shared when the bill moved
+	own := map[string]bool{} // the due dates of the loan that were paid or shared when a bill moved
 	fail := func(format string, args ...any) {
 		t.Helper()
 		t.Fatalf("%s\nlog %s", fmt.Sprintf(format, args...), strings.Join(log, "\n    "))
@@ -72,8 +76,14 @@ func marksInOrder(t *testing.T, seed int64) {
 		}
 		return err == nil
 	}
-	oldHas := func(on string) bool {
-		return f.count(`bill_dues where bill_id = $1 and deleted_at is null and to_char(scheduled_on, 'YYYY-MM') = $2`, old, on[:7]) > 0
+	// movedHas reports whether a bill that moved has the month of on.
+	movedHas := func(on string) bool {
+		for i, id := range old {
+			if moved[i] && f.count(`bill_dues where bill_id = $1 and deleted_at is null and to_char(scheduled_on, 'YYYY-MM') = $2`, id, on[:7]) > 0 {
+				return true
+			}
+		}
+		return false
 	}
 	// paidElsewhere returns the due date on, and what is paid of the others.
 	paidElsewhere := func(on string) (due accounts.Due, paid money.Cents) {
@@ -106,8 +116,8 @@ func marksInOrder(t *testing.T, seed int64) {
 					fail("the undo of %s, moved %v: %v", on, d.Moved, err)
 				}
 			}
-			if has := moved && oldHas(on); has && !d.Handled && !own[on] || !has && d.Moved {
-				fail("%s: the moved bill has it %v, the loan %+v", on, has, d)
+			if has := movedHas(on); has && !d.Handled && !own[on] || !has && d.Moved {
+				fail("%s: a moved bill has it %v, the loan %+v", on, has, d)
 			}
 		}
 		if n := f.count(`split_entries e join bill_dues d on d.id = e.bill_due_id cross join lateral
@@ -132,11 +142,11 @@ func marksInOrder(t *testing.T, seed int64) {
 	}
 	var settled []months.Month
 	for range 40 {
-		on := dues[r.Intn(len(dues))]
+		on, which := dues[r.Intn(len(dues))], r.Intn(len(old))
 		switch n := r.Intn(20); {
-		case n < 3 && !moved:
-			tx := f.tx(f.everyday, on[:8]+"14", -180000, "HOME LENDER")
-			if try(fmt.Sprintf("%d pays the bill's %s", tx, on), func() error { return f.svc.LinkToDue(f.ctx, f.jordan, tx, old, day(on[:8]+"18")) }) {
+		case n < 3 && !moved[which]:
+			tx := f.tx(f.everyday, on[:8]+"14", -90000, "HOME LENDER")
+			if try(fmt.Sprintf("%d pays the %s of bill %d", tx, on, which), func() error { return f.svc.LinkToDue(f.ctx, f.jordan, tx, old[which], day(on[:8]+"18")) }) {
 				txs = append(txs, tx)
 			}
 		case n < 5:
@@ -156,16 +166,16 @@ func marksInOrder(t *testing.T, seed int64) {
 			try(fmt.Sprintf("%d is %d now", tx, amount), func() error {
 				return f.svc.FollowPayments(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, f.everyday))
 			})
-		case n == 8 && !moved:
+		case n == 8 && !moved[which]:
 			for _, d := range f.dueFor(f.jordan, loan) {
 				on := d.DueOn.Format(time.DateOnly)
-				own[on] = d.Covered || f.entryAt(bill, on) != nil
+				own[on] = own[on] || d.Covered || f.entryAt(bill, on) != nil
 			}
-			moved = try("the bill moves", func() error { _, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, old, loan); return err })
-		case n == 9 && moved:
-			try("delete the moved bill", func() error { return f.svc.DeleteBill(f.ctx, f.jordan, old) })
-		case n == 10 && moved:
-			try("remove its "+on, func() error { return f.svc.RemoveDue(f.ctx, f.jordan, old, day(on[:8]+"18")) })
+			moved[which] = try(fmt.Sprintf("bill %d moves", which), func() error { _, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, old[which], loan); return err })
+		case n == 9 && moved[which]:
+			try(fmt.Sprintf("delete bill %d", which), func() error { return f.svc.DeleteBill(f.ctx, f.jordan, old[which]) })
+		case n == 10 && moved[which]:
+			try(fmt.Sprintf("remove the %s of bill %d", on, which), func() error { return f.svc.RemoveDue(f.ctx, f.jordan, old[which], day(on[:8]+"18")) })
 		case n < 13:
 			in := f.halves(on)
 			if r.Intn(3) == 0 {
@@ -185,7 +195,11 @@ func marksInOrder(t *testing.T, seed int64) {
 			}
 		case n < 18:
 			on = likely(on, func(d accounts.Due) bool { return d.Handled })
-			try("undo "+on, func() error { return f.svc.UnmarkHandled(f.ctx, f.jordan, loan, day(on), accounts.DueItem{}) })
+			if try("undo "+on, func() error { return f.svc.UnmarkHandled(f.ctx, f.jordan, loan, day(on), accounts.DueItem{}) }) {
+				if d, _ := paidElsewhere(on); d.Handled || d.DueOn.Before(day(today)) && d.Amount > 0 && !d.Covered && !d.Overdue {
+					fail("%s is not due after its undo: %+v", on, d)
+				}
+			}
 		case n == 18 && len(settled) > 0 && r.Intn(2) == 0:
 			m := settled[len(settled)-1]
 			settled = settled[:len(settled)-1]
@@ -197,8 +211,9 @@ func marksInOrder(t *testing.T, seed int64) {
 				settled = append(settled, m)
 			}
 		case n == 19 && r.Intn(3) == 0:
-			log = append(log, "January 20")
-			f.moveTo("2027-01-20")
+			today = "2027-01-20"
+			log = append(log, "today is "+today)
+			f.moveTo(today)
 		}
 		check()
 	}

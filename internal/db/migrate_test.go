@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/budget"
@@ -1180,44 +1181,70 @@ func TestMovedMonthsKeepTheirMarks(t *testing.T) {
 	}
 }
 
-// TestMovedMarksNameTheirBill: a mark that came with a moved bill gets that bill when it
-// has the month. One of a month that no bill has, or that two have, gets none.
-func TestMovedMarksNameTheirBill(t *testing.T) {
+// TestMovedBillsNameTheirAccount: a bill that moved to an account gets it from the history
+// of the move, or without one from the marks that were there before.
+func TestMovedBillsNameTheirAccount(t *testing.T) {
 	ctx := context.Background()
-	pool := testdb.Empty(t)
-	if err := db.MigrateTo(ctx, pool, 40); err != nil {
-		t.Fatalf("migrate to 40: %v", err)
+	const before, move, later = "2026-12-01T09:00:00Z", "2026-12-10T09:00:00Z", "2026-12-11T09:00:00Z"
+	stop := func(bill int, at string) string {
+		return fmt.Sprintf(`insert into bill_history (bill_id, actor_id, action, at) values (%d, 1, 'bill.stopped', '%s')`, bill, at)
 	}
-	const move, later = "'2026-12-10T09:00:00Z'", "'2026-12-11T09:00:00Z'"
-	for _, sql := range []string{
-		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
-		`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values (1, 1, '', true, 'loan', 'Car loan', 'USD')`,
-		`insert into bills (id, owner_id, name, repeat, first_on, due_day, account_id) values
-			(1, 1, 'Car loan', 'monthly', '2026-01-15', 15, 1), (2, 1, 'Car', 'monthly', '2026-07-18', 18, null),
-			(3, 1, 'Van', 'monthly', '2026-07-18', 18, null), (4, 1, 'Rent', 'monthly', '2026-07-18', 18, null)`,
-		// 2 has July, September and November, 3 has September, and 4 never moved.
-		`insert into bill_dues (bill_id, scheduled_on, due_on, deleted_at) values
-			(2, '2026-07-18', '2026-07-18', null), (2, '2026-09-18', '2026-09-18', null), (2, '2026-10-18', '2026-10-18', now()),
-			(2, '2026-11-18', '2026-11-18', null), (3, '2026-09-18', '2026-09-18', null), (4, '2026-10-18', '2026-10-18', null)`,
-		`insert into bill_history (bill_id, actor_id, action, at) values (2, 1, 'bill.stopped', ` + move + `), (3, 1, 'bill.stopped', ` + later + `), (4, 1, 'bill.stopped', '2026-12-12T09:00:00Z')`,
-		// A person marked July before the move, and August without one.
-		`insert into due_handled (account_id, due_on, by_person, moved, at) values
-			(1, '2026-07-15', 1, true, '2026-08-01T09:00:00Z'), (1, '2026-08-15', 1, false, '2026-09-01T09:00:00Z'),
-			(1, '2026-09-15', 1, true, ` + later + `), (1, '2026-10-15', 1, true, ` + move + `), (1, '2026-11-15', 1, true, ` + move + `)`,
-	} {
-		if _, err := pool.Exec(ctx, sql); err != nil {
-			t.Fatalf("%s: %v", sql, err)
+	// mark is a mark on the first loan. byMove adds the history of a move at that time.
+	mark := func(on, at string, moved, byMove bool) string {
+		sql := fmt.Sprintf(`insert into due_handled (account_id, due_on, by_person, moved, at) values (1, '%s', 1, %v, '%s')`, on, moved, at)
+		if byMove {
+			sql += fmt.Sprintf(`; insert into account_history (account_id, actor_id, action, at) values (1, 1, 'due.handled', '%s')`, at)
 		}
+		return sql
 	}
-	if err := db.MigrateTo(ctx, pool, 41); err != nil {
-		t.Fatalf("migrate to 41: %v", err)
+	due := func(bill int, on string) string {
+		return fmt.Sprintf(`insert into bill_dues (bill_id, scheduled_on, due_on) values (%d, '%s', '%[2]s')`, bill, on)
 	}
-	var got string
-	if err := pool.QueryRow(ctx, `select string_agg(concat(to_char(due_on, 'MM'), ' ', coalesce(kept_by, 0)), ', ' order by due_on) from due_handled`).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if want := "07 2, 08 0, 09 0, 10 0, 11 2"; got != want {
-		t.Errorf("bills = %q, want %q", got, want)
+	for name, tc := range map[string]struct {
+		rows []string
+		want string // the account of bills 2 and 3
+	}{
+		"one bill": {[]string{due(2, "2026-11-18"), stop(2, move), mark("2026-11-15", move, true, true)}, "1 0"},
+		"one bill, one month marked before": {[]string{due(2, "2026-10-18"), due(2, "2026-11-18"), stop(2, move),
+			mark("2026-10-15", before, true, false), mark("2026-11-15", move, true, true)}, "1 0"},
+		"every month marked before": {[]string{due(2, "2026-10-18"), due(2, "2026-11-18"), stop(2, move),
+			mark("2026-10-15", before, true, false), mark("2026-11-15", before, true, false)}, "1 0"},
+		"every month marked before, split": {[]string{due(2, "2026-11-18"), stop(2, move), mark("2026-11-15", later, true, false),
+			`insert into bill_history (bill_id, actor_id, action, at) values (1, 1, 'bill.changed', '` + move + `')`}, "1 0"},
+		"two bills in one month": {[]string{due(2, "2026-11-18"), due(3, "2026-11-20"), stop(2, move), stop(3, later),
+			mark("2026-11-15", move, true, true)}, "1 1"},
+		"a bill that was only stopped": {[]string{due(2, "2026-10-18"), due(2, "2026-11-18"), stop(2, move),
+			mark("2026-10-15", before, true, false), mark("2026-11-15", before, false, false)}, "0 0"},
+		"a bill of a person with no rights on the account": {[]string{due(2, "2026-11-18"), mark("2026-11-15", before, true, false),
+			`insert into bill_history (bill_id, actor_id, action, at) values (2, 2, 'bill.stopped', '` + move + `')`}, "0 0"},
+		"a bill with nothing left": {[]string{stop(2, move)}, "0 0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := testdb.Empty(t)
+			if err := db.MigrateTo(ctx, pool, 40); err != nil {
+				t.Fatalf("migrate to 40: %v", err)
+			}
+			for _, sql := range append([]string{
+				`insert into people (id, sub, display_name) values (1, 's1', 'Jordan'), (2, 's2', 'Casey')`,
+				`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values (1, 1, '', true, 'loan', 'Car loan', 'USD'), (2, 1, '', true, 'loan', 'Mortgage', 'USD')`,
+				`insert into bills (id, owner_id, name, repeat, first_on, due_day, account_id, stopped_on) values (1, 1, 'Car loan', 'monthly', '2026-01-15', 15, 1, null),
+					(2, 1, 'Car', 'monthly', '2026-07-18', 18, null, '2026-12-10'), (3, 1, 'Van', 'monthly', '2026-07-20', 20, null, '2026-12-11')`,
+			}, tc.rows...) {
+				if _, err := pool.Exec(ctx, sql, pgx.QueryExecModeSimpleProtocol); err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+			}
+			if err := db.MigrateTo(ctx, pool, 41); err != nil {
+				t.Fatalf("migrate to 41: %v", err)
+			}
+			var got string
+			if err := pool.QueryRow(ctx, `select string_agg(coalesce(moved_to_account_id, 0)::text, ' ' order by id) from bills where id > 1`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("accounts = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
