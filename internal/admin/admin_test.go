@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/admin"
@@ -622,34 +624,42 @@ func TestRelinkOntoPersonWithAccountDataIs409(t *testing.T) {
 	}
 }
 
-// TestHasDataSQLNamesEveryRestrictingTable reads every foreign key on people
-// that restricts a delete and checks the query names the referencing table,
-// so a new table cannot slip past Relink.
-func TestHasDataSQLNamesEveryRestrictingTable(t *testing.T) {
+// TestHasDataSQLNamesEveryRestrictingReference reads from the database's catalogue every
+// column whose reference to people stops a delete, and checks that the query looks at
+// exactly those, so a new one cannot slip past Relink.
+func TestHasDataSQLNamesEveryRestrictingReference(t *testing.T) {
 	e := apitest.New(t)
 	rows, err := e.DB.Query(context.Background(), `
-		select distinct c.conrelid::regclass::text
-		from pg_constraint c
-		where c.contype = 'f' and c.confrelid = 'people'::regclass and c.confdeltype = 'r'`)
+		select c.conrelid::regclass::text || '.' || a.attname
+		from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+		where c.contype = 'f' and c.confrelid = 'people'::regclass and c.confdeltype in ('r', 'a')
+		order by 1`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
-	n := 0
-	for rows.Next() {
-		var table string
-		if err := rows.Scan(&table); err != nil {
-			t.Fatal(err)
-		}
-		n++
-		if !slices.Contains(strings.Fields(admin.HasDataSQL), table) {
-			t.Errorf("hasDataSQL does not name %s", table)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	want, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n == 0 {
+	if len(want) == 0 {
 		t.Fatal("found no restricting foreign keys on people")
+	}
+	var got []string
+	for _, from := range regexp.MustCompile(`from (\w+) where ([^)]+)\)`).FindAllStringSubmatch(admin.HasDataSQL, -1) {
+		for _, column := range regexp.MustCompile(`(\w+) = \$1`).FindAllStringSubmatch(from[2], -1) {
+			got = append(got, from[1]+"."+column[1])
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	for _, ref := range want {
+		if !slices.Contains(got, ref) {
+			t.Errorf("hasDataSQL does not look at %s", ref)
+		}
+	}
+	for _, ref := range got {
+		if !slices.Contains(want, ref) {
+			t.Errorf("hasDataSQL looks at %s, which does not stop a delete", ref)
+		}
 	}
 }

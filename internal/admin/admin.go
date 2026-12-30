@@ -132,8 +132,8 @@ func (s *Service) ListPeople(ctx context.Context) ([]PersonRow, error) {
 }
 
 // hasDataSQL is true when the person $1 is a split group member or is named
-// by any split or account data. Such a person cannot be deleted. It names
-// every table whose reference to people restricts a delete, and reads only
+// by any split or account data. Such a person cannot be deleted. It looks
+// at every column whose reference to people restricts a delete, and reads only
 // whether a row exists, never what it holds.
 const hasDataSQL = `
 	select exists (select 1 from group_members where person_id = $1)
