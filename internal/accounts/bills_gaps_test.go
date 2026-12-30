@@ -427,5 +427,7 @@ func TestCardPayoffHandle(t *testing.T) {
 	f.pay(card, "2027-04-05", 100000)
 	want("payoff false paid false", "payoff true paid true")
 	f.check(f.svc.MarkHandled(f.ctx, f.jordan, card, day("2027-04-10"), accounts.DueItem{Payoff: true, PromotionID: &promo.ID}))
-	want("payoff false paid false", "payoff true closed false")
+	want("payoff false paid false", "payoff true closed true")
+	f.check(f.svc.UnmarkHandled(f.ctx, f.jordan, card, day("2027-04-10"), accounts.DueItem{Payoff: true, PromotionID: &promo.ID}))
+	want("payoff false paid false", "payoff true paid true")
 }
