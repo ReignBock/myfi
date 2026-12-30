@@ -290,7 +290,9 @@ describe('owed amounts', () => {
 		expect(parseOwed('4,500')).toEqual({ cents: -450000 });
 		expect(parseOwed('0')).toEqual({ cents: 0 });
 		expect(parseOwed('$0.00')).toEqual({ cents: 0 });
-		expect(parseOwed('abc')).toEqual({ error: 'Enter an amount like 12.50.' });
+		for (const s of ['abc', '.', '$.', '$', '']) {
+			expect(parseOwed(s)).toEqual({ error: 'Enter an amount like 12.50.' });
+		}
 	});
 
 	it('reads a credit as a positive balance', () => {

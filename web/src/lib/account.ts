@@ -501,7 +501,7 @@ const zero = /^\$?0*(\.0{0,2})?$/;
 /** Dollars typed as an amount that may be 0. */
 function parseAmountOrZero(s: string): { cents: number } | { error: string } {
 	const t = s.trim();
-	if (t !== '' && t !== '$' && zero.test(t)) return { cents: 0 };
+	if (/\d/.test(t) && zero.test(t)) return { cents: 0 };
 	return parseDollars(t);
 }
 
