@@ -154,3 +154,25 @@ func TestKeptEntryOfAnotherGroup(t *testing.T) {
 		}
 	})
 }
+
+// TestKeptAmountStaysWithItsDueDate: a due date that Cabin kept for the $1,000 it was paid
+// keeps that amount when Cabin splits the loan again, from an earlier due date that House
+// had in between.
+func TestKeptAmountStaysWithItsDueDate(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan := f.oldLoan(nil)
+	bill := f.billOf(loan)
+	cabin := f.cabin("2026-12-15", f.jordan, f.casey)
+	f.split(f.jordan, bill, cabin)
+	tx := f.pay(loan, "2026-12-09", mortgagePayment)
+	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
+	f.followBank(tx, 100000)
+	f.moveTo("2027-01-20")
+	f.split(f.jordan, bill, f.halves("2026-09-15"))
+	f.pay(loan, "2026-09-09", mortgagePayment)
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2027-01-15"), accounts.DueItem{}))
+	cabin.FromOn = day("2026-11-15")
+	f.split(f.jordan, bill, cabin)
+	f.wantEntries(bill, "2026-09-15 185000/185000 Jordan", "2026-11-15 185000/- Jordan", "2026-12-15 100000/100000 Jordan", "2027-01-15 185000/185000 Jordan")
+}

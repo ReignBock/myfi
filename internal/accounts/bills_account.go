@@ -398,7 +398,8 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		if it.share != nil {
 			d.share = *it.share
 			d.gone = d.share.amount == 0
-			d.Expected = &d.share.amount
+			amount := d.share.amount // not a pointer into stored, which is sorted below
+			d.Expected = &amount
 		}
 		if d.gone {
 			if d.hidden() && !has && p.det != nil {
