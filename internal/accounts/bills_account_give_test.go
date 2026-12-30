@@ -782,9 +782,10 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 //
 // The exceptions to 3 and 4, each with its reason:
 //
-//   - A payment that is linked again takes back the due date it was unlinked from. A
-//     payment that counted for nobody and got that due date free gives way. So after
-//     that step the other person has at least what their other payments paid before.
+//   - A payment that is linked again takes back the due date it was unlinked from, and
+//     other payments go back too. A payment that counted for nobody, and since the unlink
+//     got a due date that another payment had right before it, gives way. So after that
+//     step the other person has at least what their other payments paid before.
 //   - The link that brings back the last of the payments of an earlier moment, with only
 //     unlinks and links of those payments since, gives the state of that moment (rule 6).
 //     Nobody has less than at that moment, but a person can have less than one step ago:
@@ -869,11 +870,11 @@ type twoPayerPayment struct {
 	tx, from int64
 	who      money.PersonID
 	linked   bool
-	ever     bool    // it was linked before
-	got      string  // how it got its due date, if not by a person's link: free or moved
-	wasOn    int64   // the due date it was unlinked from, 0 for none
-	had      []int64 // the due dates it has had
-	linkedAt int     // the step of its last link
+	ever     bool            // it was linked before
+	got      string          // how it got its due date, if not by a person's link: free or moved
+	wasOn    int64           // the due date it was unlinked from, 0 for none
+	then     map[int64]int64 // the due date of each payment right before that
+	linkedAt int             // the step of its last link
 }
 
 // twoPayerLinks is what the payments of the loan pay at one moment.
@@ -1057,18 +1058,11 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		firm := func(tx int64) bool {
 			q := ps[slices.IndexFunc(ps, func(q *twoPayerPayment) bool { return q.tx == tx })]
 			due := was.due[tx]
-			takes := map[money.PersonID]bool{} // who pays it now, with any of their payments
-			for _, o := range ps {
-				takes[o.who] = takes[o.who] || now.due[o.tx] == due
+			others := false // another payment had it before the unlink
+			for o, had := range p.then {
+				others = others || o != tx && had == due
 			}
-			return q.got != "free" || now.due[tx] == due ||
-				!slices.ContainsFunc(ps, func(o *twoPayerPayment) bool {
-					_, linked := now.due[o.tx]
-					return linked && takes[o.who] && slices.Contains(o.had, due)
-				})
-		}
-		for _, q := range ps {
-			q.had = append(q.had, was.due[q.tx])
+			return q.got != "free" || now.due[tx] == due || !others || p.then[tx] == due
 		}
 		note := func() {
 			for _, q := range ps {
@@ -1092,7 +1086,7 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 					moments[linkedNow(was)].got[q.tx] = q.got
 				}
 			}
-			p.wasOn = was.due[p.tx]
+			p.wasOn, p.then = was.due[p.tx], was.due
 			mine = twoPayerLinks{who: was.who, amount: was.amount, owed: was.owed, due: maps.Clone(was.due)}
 			delete(mine.due, p.tx)
 		case "correct":
@@ -1183,7 +1177,6 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 			}
 		}
 		for _, q := range ps {
-			q.had = append(q.had, was.due[q.tx])
 			switch a, b := was.due[q.tx], now.due[q.tx]; {
 			case b == 0:
 				q.got = ""
@@ -1264,9 +1257,7 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 			steps++
 			clear(moments)
 			log = append(log, fmt.Sprintf("mark %s as before => %q", on, state()))
-			now := links()
 			for _, q := range ps {
-				q.had = append(q.had, now.due[q.tx])
 				q.got = strings.Join(text(`select p.how from payment_dues p join payment_links l on l.transaction_id = p.transaction_id and l.bill_due_id = p.bill_due_id
 					where p.transaction_id = $1 and p.how <> 'linked'`, q.tx), "")
 			}
