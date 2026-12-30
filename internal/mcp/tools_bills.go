@@ -356,8 +356,8 @@ func registerSaveBill(s *sdk.Server, e env, t Tool) {
 			"only be stopped. action move_to_account makes a bill the payment of a loan or promotion (account_id), " +
 			"which then sets its amount and due dates: the bill stops, its unpaid due dates go, and a split goes on with the " +
 			"account's bill. It needs an account in move_to of get_bill: with none there, the bill cannot move. For the months that " +
-			"stay on the stopped bill, such as paid ones, the account's own due dates are marked paid another way, and nothing takes " +
-			"that back.",
+			"stay on the stopped bill, such as paid ones, the account's own due dates are marked paid another way for good, " +
+			"also ones still to come: they have moved true in get_account, and unmark_handled is refused for them.",
 	}, saveBillActions, e.saveBill)
 }
 

@@ -468,7 +468,7 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 			"(give promotion_id for a promotion inside a card), apart from the regular payment. action unmark_handled takes that back with the same arguments, so the amount is due again; " +
 			"it is refused while a group shares the due date and its month is settled, and for a due date with moved true. It can move a payment to that due date from a later one, " +
 			"which is then unpaid: action preview_unmark lists those payments and changes nothing. Use it first, and when it lists any, " +
-			"ask the person before unmark_handled. mark_handled then puts them back. It is refused for a paid due date of a group when it would change nothing. action dismiss_warning hides " +
+			"ask the person before unmark_handled. mark_handled then puts them back. It is refused when it would change nothing: the due date is paid, and its payment can count for no other one. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
 	}, planPaymentActions, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {

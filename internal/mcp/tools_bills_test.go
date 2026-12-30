@@ -512,6 +512,10 @@ func TestMoveMarksOldDueDates(t *testing.T) {
 		t.Errorf("due dates = %+v", dues)
 	}
 	c.refused("plan_payment", map[string]any{"action": "unmark_handled", "account_id": loan, "due_on": "2026-11-10"}, "This month stays on the bill that moved to this account.")
+	// save_bill says so before the move.
+	if text := toolTexts(t, c.cs)["save_bill"]; !strings.Contains(text, "moved true in get_account, and unmark_handled is refused for them") {
+		t.Error("save_bill does not say that the marks of move_to_account stay")
+	}
 	if old := c.bill(b.ID); old.StoppedOn == "" || len(old.Dues) != 1 || old.Dues[0].Actual != "334.30" {
 		t.Errorf("entered bill = %+v", old)
 	}

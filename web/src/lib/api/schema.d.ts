@@ -908,7 +908,7 @@ export interface paths {
         put?: never;
         /**
          * Mark a past amount due paid another way
-         * @description Marks a past amount due of a card, loan or promotion paid another way (Paid another way in the app: paid without a payment myFi can link), so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing. A payment of a due date marked so can count for another one: after `unmarkDueHandled` the same mark puts the payments back. While a group shares the due date, a mark that would change nothing answers 409: the due date is paid and its payment can count for no other one, or its month is settled.
+         * @description Marks a past amount due of a card, loan or promotion paid another way (Paid another way in the app: paid without a payment myFi can link), so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing. A payment of a due date marked so can count for another one: after `unmarkDueHandled` the same mark puts the payments back. A mark that would change nothing answers 409: the due date is paid and its payment can count for no other one. So does one on a due date that a group shares once its month is settled.
          */
         post: operations["markDueHandled"];
         /**
@@ -2558,7 +2558,7 @@ export interface components {
             portions: boolean;
             /** @description Who paid its `entry`: `payerId` of `changeBillDue`. False while the account of a linked transaction decides it. */
             payer: boolean;
-            /** @description Paid another way. When the bill's `kind` is bill it is `handled` of `changeBillDue`, true or false. Else it is `markDueHandled`, or `unmarkDueHandled` once its `status` is handled, with the bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due date. The mark is offered for an overdue due date, and for a past payoff inside a card, paid or not. */
+            /** @description Paid another way. When the bill's `kind` is bill it is `handled` of `changeBillDue`, true or false. Else it is `markDueHandled`, or `unmarkDueHandled` once its `status` is handled, with the bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due date. The mark is offered for an overdue due date, for a past payoff inside a card, paid or not, and for a paid due date whose payment can count for another one. */
             handled: boolean;
             /** @description Take it out of the bill: `removeBillDue`. */
             remove: boolean;
@@ -4166,7 +4166,7 @@ export interface components {
             settled?: boolean;
             /** @description True when `handled` came with a bill that moved to this account and has this month: it cannot be taken back. Left out otherwise. */
             moved?: boolean;
-            /** @description True when the due date is past and covered, and `markDueHandled` takes its payment off it: the payment can count for another due date, or an undo just gave it the payment. Only `listAccountDue` fills it in. Left out otherwise. */
+            /** @description True when the due date is past and covered, and `markDueHandled` takes its payment off it: the payment can count for another due date, while one is overdue or after an undo. Only `listAccountDue` fills it in. Left out otherwise. */
             movable?: boolean;
             /** @description True when a predicted balance set `amountCents`. */
             predicted: boolean;

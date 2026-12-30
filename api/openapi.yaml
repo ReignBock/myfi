@@ -1968,9 +1968,9 @@ paths:
         the regular payment's on the same day. It needs edit rights. Marking
         it again changes nothing. A payment of a due date marked so can count
         for another one: after `unmarkDueHandled` the same mark puts the
-        payments back. While a group shares the due date, a mark that would
-        change nothing answers 409: the due date is paid and its payment can
-        count for no other one, or its month is settled.
+        payments back. A mark that would change nothing answers 409: the due
+        date is paid and its payment can count for no other one. So does one
+        on a due date that a group shares once its month is settled.
       tags:
         - accounts
       security:
@@ -5603,8 +5603,9 @@ components:
             `changeBillDue`, true or false. Else it is `markDueHandled`, or
             `unmarkDueHandled` once its `status` is handled, with the bill's
             `accountId`, and `dueOn`, `payoff` and `promotionId` of the due
-            date. The mark is offered for an overdue due date, and for a past
-            payoff inside a card, paid or not.
+            date. The mark is offered for an overdue due date, for a past
+            payoff inside a card, paid or not, and for a paid due date whose
+            payment can count for another one.
         remove:
           type: boolean
           description: "Take it out of the bill: `removeBillDue`."
@@ -8022,7 +8023,7 @@ components:
           description: >-
             True when the due date is past and covered, and `markDueHandled`
             takes its payment off it: the payment can count for another due
-            date, or an undo just gave it the payment. Only `listAccountDue`
+            date, while one is overdue or after an undo. Only `listAccountDue`
             fills it in. Left out otherwise.
         predicted:
           type: boolean
