@@ -72,6 +72,7 @@ type Due struct {
 	PromotionName string
 	Payoff        bool
 	OnFinanceDay  bool
+	Settled       bool // the month of its split entry is settled, so its mark stays
 
 	// shared marks a due date the running split of the payment covers, or one
 	// whose entry a split that ended has kept. The split bill stands for it on the

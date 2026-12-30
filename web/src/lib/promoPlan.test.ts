@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	canMarkHandled,
+	canUndoHandled,
 	duePromptText,
 	daysBetween,
 	dueWhen,
@@ -304,6 +305,14 @@ describe('canMarkHandled', () => {
 			false
 		);
 		expect(canMarkHandled({ ...item, overdue: true, payoff: false }, '2027-04-06')).toBe(true);
+	});
+});
+
+describe('canUndoHandled', () => {
+	it('takes a mark back until its month is settled', () => {
+		expect(canUndoHandled({ handled: true })).toBe(true);
+		expect(canUndoHandled({ handled: false })).toBe(false);
+		expect(canUndoHandled({ handled: true, settled: true })).toBe(false);
 	});
 });
 

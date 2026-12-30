@@ -4158,6 +4158,8 @@ export interface components {
             overdue: boolean;
             /** @description Someone marked this past item paid another way. A payoff's mark is apart from the regular payment's on the same day. */
             handled: boolean;
+            /** @description True when a group shares it and has settled its month: `handled` cannot be taken back until the month is reopened. Left out otherwise. */
+            settled?: boolean;
             /** @description True when a predicted balance set `amountCents`. */
             predicted: boolean;
             /**

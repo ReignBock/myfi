@@ -123,7 +123,7 @@ func TestUnmarkHandled(t *testing.T) {
 }
 
 // TestUnmarkIsOffered: the bill offers Undo where it offers the mark, and not while the
-// month is settled.
+// month is settled. The account's amounts due say that it is.
 func TestUnmarkIsOffered(t *testing.T) {
 	t.Parallel()
 	f, loan, bill := markable(t)
@@ -140,8 +140,20 @@ func TestUnmarkIsOffered(t *testing.T) {
 	if !can(f.jordan) || can(f.casey) {
 		t.Fatalf("Jordan %v, Casey %v", can(f.jordan), can(f.casey))
 	}
+	november := func() accounts.Due { return f.dueOn(f.dueFor(f.jordan, loan), "2026-11-15") }
+	if d := november(); !d.Handled || d.Settled {
+		t.Fatalf("due = %+v", d)
+	}
 	f.settleMonth(2026, time.November)
 	if can(f.jordan) {
 		t.Fatal("a settled month offers Undo")
+	}
+	if d := november(); !d.Handled || !d.Settled {
+		t.Fatalf("settled, due = %+v", d)
+	}
+	_, err := f.svc.EndBillSplit(f.ctx, f.jordan, bill)
+	f.check(err)
+	if d := november(); !d.Settled {
+		t.Fatalf("settled, and the split ended, due = %+v", d)
 	}
 }

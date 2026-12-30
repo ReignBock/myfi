@@ -81,6 +81,7 @@ type dueBody struct {
 	Covered    bool   `json:"covered"`
 	Overdue    bool   `json:"overdue"`
 	Handled    bool   `json:"handled"`
+	Settled    *bool  `json:"settled"`
 	Predicted  *bool  `json:"predicted"`
 	SinceOn    string `json:"sinceOn"`
 	Planned    *int64 `json:"plannedCents"`

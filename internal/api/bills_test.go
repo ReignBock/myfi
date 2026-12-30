@@ -786,6 +786,38 @@ func TestAccountBillPayments(t *testing.T) {
 		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 overdue 10000 can", "2026-12-10 notPaid 10000")
 }
 
+// TestDueInASettledMonth: an amount due marked Paid another way says once its group has
+// settled its month, and taking the mark back answers 409 then.
+func TestDueInASettledMonth(t *testing.T) {
+	s := newLinkSetup(t)
+	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", loan), map[string]any{"dueDay": 10, "rateBp": 600, "paymentCents": 10000, "termMonths": 360}), 204)
+	scalar(t, s.e, `update accounts set created_at = '2026-08-20T00:00:00Z' where id = $1 returning 0`, loan)
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d/split", s.billOf(t, loan)), s.splitBody("2026-11-10")), 200)
+	handled := at("/accounts/%d/handled/2026-11-10", loan)
+	wantStatus(t, s.e.As(s.jordan).Do("POST", handled, map[string]any{}), 204)
+	due := func() dueBody {
+		t.Helper()
+		var all []dueBody
+		s.e.As(s.jordan).Do("GET", at("/accounts/%d/due", loan), nil).Decode(&all)
+		for _, d := range all {
+			if d.DueOn == "2026-11-10" {
+				return d
+			}
+		}
+		t.Fatalf("no 2026-11-10 in %+v", all)
+		return dueBody{}
+	}
+	if d := due(); !d.Handled || d.Settled != nil {
+		t.Fatalf("before = %+v", d)
+	}
+	s.settleMonth(t, "2026-11")
+	if d := due(); !d.Handled || d.Settled == nil || !*d.Settled {
+		t.Fatalf("settled = %+v", d)
+	}
+	wantProblem(t, s.e.As(s.jordan).Do("DELETE", handled, nil), 409)
+}
+
 // TestAccountBillPayoff: a promotion's payoff is marked, in a split too.
 func TestAccountBillPayoff(t *testing.T) {
 	s := newLinkSetup(t)

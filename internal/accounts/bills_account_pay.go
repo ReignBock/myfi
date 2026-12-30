@@ -112,7 +112,7 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			continue
 		}
 		r := shared.rows[k]
-		d.dueID = r.ID
+		d.dueID, d.Settled = r.ID, r.settled
 		switch {
 		case r.Closed:
 			d.Handled = true

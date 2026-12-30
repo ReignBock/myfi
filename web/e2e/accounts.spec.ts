@@ -572,6 +572,7 @@ test.describe(() => {
 		// one.
 		const due = addDays(today, -3);
 		let handled = false;
+		let settled = false;
 		await page.route(/\/handled\//, async (route) => {
 			handled = route.request().method() === 'POST';
 			await route.fulfill({ status: 204 });
@@ -589,6 +590,7 @@ test.describe(() => {
 						covered: false,
 						overdue: !handled,
 						handled,
+						...(settled ? { settled } : {}),
 						predicted: false,
 						sinceOn: addDays(due, -30),
 						payoff: false
@@ -637,6 +639,13 @@ test.describe(() => {
 		await row.getByRole('button', { name: `Actions for Due ${longDay(due)}` }).click();
 		await menu.getByRole('button', { name: 'Undo Paid another way' }).click();
 		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
+
+		// Once a group has settled its month, there is no undo.
+		handled = true;
+		settled = true;
+		await page.reload();
+		await expect(row).toContainText('Paid another way');
+		await expect(row.getByRole('button')).toHaveCount(0);
 	});
 });
 

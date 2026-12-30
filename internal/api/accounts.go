@@ -120,6 +120,10 @@ func toDue(d accounts.Due) gen.Due {
 		n := d.PromotionName
 		out.PromotionName = &n
 	}
+	if d.Settled {
+		v := true
+		out.Settled = &v
+	}
 	if d.OnFinanceDay {
 		v := true
 		out.OnFinanceDay = &v
