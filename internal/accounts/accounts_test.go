@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/accounts"
@@ -709,6 +711,37 @@ func TestRemoveAccount(t *testing.T) {
 	}
 	if _, err := f.svc.UpdateAccount(f.ctx, jordan, acct, accounts.AccountUpdate{Hidden: ptr(true)}); !isNotFound(err) {
 		t.Fatalf("update removed = %v", err)
+	}
+}
+
+// TestRemoveAccountNamesEveryReference: removing an account takes away the rows of every
+// table that names it. The account's own row stays, so no foreign key does that.
+func TestRemoveAccountNamesEveryReference(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	rows, err := f.db.Query(f.ctx, `select c.conrelid::regclass::text || '.' || a.attname
+		from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+		where c.contype = 'f' and c.confrelid = 'accounts'::regclass order by 1`)
+	f.check(err)
+	refs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	f.check(err)
+	named := map[string]bool{
+		"bills.account_id": true, "bills.paid_from_account_id": true, // changed with the bill they are of
+		"expected_matches.account_id": true, // each goes with its transaction
+	}
+	statement := regexp.MustCompile(`^(?:delete from|update) (\w+) .*?where (\w+) = \$1`)
+	for _, sql := range accounts.RemoveSQL() {
+		if m := statement.FindStringSubmatch(sql); m != nil {
+			named[m[1]+"."+m[2]] = true
+		}
+	}
+	if len(refs) < 20 {
+		t.Fatalf("found %d references to accounts", len(refs))
+	}
+	for _, ref := range refs {
+		if !named[ref] {
+			t.Errorf("RemoveAccount leaves the rows of %s", ref)
+		}
 	}
 }
 

@@ -45,3 +45,12 @@ func (s *Service) FollowAmounts(ctx context.Context, connID int64) error {
 func (s *Service) FollowPayments(ctx context.Context, connID int64) error {
 	return s.followPayments(ctx, followed{connection: connID})
 }
+
+// RemoveSQL returns the statements that take away the data of an account.
+func RemoveSQL() []string {
+	var out []string
+	for _, st := range removeSteps {
+		out = append(out, st.sql)
+	}
+	return out
+}

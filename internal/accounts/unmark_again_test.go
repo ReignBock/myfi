@@ -261,3 +261,25 @@ func TestUnmarkAndMarkAgain(t *testing.T) {
 		}
 	})
 }
+
+// TestRemoveAccountForgetsItsPayments: what an undo and an unlink remember of a split
+// loan goes with the loan.
+func TestRemoveAccountForgetsItsPayments(t *testing.T) {
+	t.Parallel()
+	f, loan, bill := markable(t)
+	f.split(f.jordan, bill, f.halves("2026-11-15"))
+	f.pay(loan, "2026-12-08", mortgagePayment)
+	f.check(f.svc.Unlink(f.ctx, f.jordan, f.pay(loan, "2026-12-09", mortgagePayment)))
+	f.mark(loan)
+	f.check(f.unmark(loan))
+	remembered := func() int64 {
+		return f.count(`undone_marks where account_id = $1`, loan) + f.count(`payment_states where account_id = $1`, loan)
+	}
+	if n := remembered(); n != 2 {
+		t.Fatalf("%d rows remembered, want 2", n)
+	}
+	f.check(f.svc.RemoveAccount(f.ctx, f.jordan, loan))
+	if n := remembered(); n != 0 {
+		t.Fatalf("%d rows stay after the loan is removed", n)
+	}
+}
