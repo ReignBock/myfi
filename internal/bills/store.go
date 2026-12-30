@@ -85,14 +85,14 @@ type Due struct {
 // as it is now, else its own.
 const NameSQL = `coalesce((select left(coalesce(a.display_name, a.name), 80) from accounts a where a.id = b.account_id), b.name)`
 
-const billColumns = `b.id, b.owner_id, b.account_id, ` + NameSQL + `, b.expected_cents, b.repeat, b.first_on, b.from_on, b.stopped_on, b.made_through,
+const billColumns = `b.id, b.owner_id, b.account_id, ` + NameSQL + `, b.expected_cents, b.repeat, b.first_on, b.due_day, b.from_on, b.stopped_on, b.made_through,
 	case when b.account_id is null then b.paid_from_account_id
 		else (select x.paid_from_account_id from account_details x where x.account_id = b.account_id) end, coalesce(b.currency, ''), b.revision`
 
 func scanBill(row pgx.Row) (Bill, error) {
 	var b Bill
 	var owner int64
-	err := row.Scan(&b.ID, &owner, &b.AccountID, &b.Name, &b.Expected, &b.Schedule.Repeat, &b.Schedule.First, &b.Schedule.From,
+	err := row.Scan(&b.ID, &owner, &b.AccountID, &b.Name, &b.Expected, &b.Schedule.Repeat, &b.Schedule.First, &b.Schedule.Day, &b.Schedule.From,
 		&b.Schedule.StoppedOn, &b.MadeThrough, &b.PaidFrom, &b.Currency, &b.Revision)
 	b.Owner = money.PersonID(owner)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -128,9 +128,9 @@ func Insert(ctx context.Context, tx pgx.Tx, b Bill) (Bill, error) {
 		b.MadeThrough = &before
 	}
 	b, err := scanBill(tx.QueryRow(ctx, `
-		insert into bills as b (owner_id, account_id, name, expected_cents, repeat, first_on, from_on, stopped_on, made_through, paid_from_account_id)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning `+billColumns,
-		int64(b.Owner), b.AccountID, b.Name, b.Expected, b.Schedule.Repeat, b.Schedule.First, b.Schedule.From, b.Schedule.StoppedOn,
+		insert into bills as b (owner_id, account_id, name, expected_cents, repeat, first_on, due_day, from_on, stopped_on, made_through, paid_from_account_id)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning `+billColumns,
+		int64(b.Owner), b.AccountID, b.Name, b.Expected, b.Schedule.Repeat, b.Schedule.First, b.Schedule.DueDay(), b.Schedule.From, b.Schedule.StoppedOn,
 		b.MadeThrough, b.PaidFrom))
 	if err != nil {
 		return Bill{}, fmt.Errorf("insert bill: %w", err)
@@ -149,9 +149,9 @@ func Save(ctx context.Context, tx pgx.Tx, b Bill) (Bill, error) {
 		saved, err = scanBill(tx.QueryRow(ctx, `
 		update bills b set name = $2, expected_cents = $3, repeat = $4, first_on = $5, from_on = $6, stopped_on = $7,
 			paid_from_account_id = case when account_id is null then $8::bigint end,
-			currency = case when $8::bigint is null then nullif(nullif($9, ''), 'USD') end, revision = revision + 1
+			currency = case when $8::bigint is null then nullif(nullif($9, ''), 'USD') end, due_day = $10, revision = revision + 1
 		where id = $1 returning `+billColumns,
-			b.ID, b.Name, b.Expected, b.Schedule.Repeat, b.Schedule.First, b.Schedule.From, b.Schedule.StoppedOn, b.PaidFrom, b.Currency))
+			b.ID, b.Name, b.Expected, b.Schedule.Repeat, b.Schedule.First, b.Schedule.From, b.Schedule.StoppedOn, b.PaidFrom, b.Currency, b.Schedule.DueDay()))
 		return err
 	})
 	if err != nil {
@@ -1000,7 +1000,7 @@ func becomeOnly(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today, sh
 		return Bill{}, err
 	}
 	made := b.MadeThrough
-	b.Schedule.Repeat = Never
+	b.Schedule.Repeat, b.Schedule.Day = Never, next.DueDay()
 	if b, err = Save(ctx, tx, b); err != nil {
 		return Bill{}, err
 	}
@@ -1071,7 +1071,7 @@ func rescheduleOnly(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today
 	if b, err = MoveDue(ctx, tx, b, id, next.First, today); err != nil {
 		return Bill{}, false, err
 	}
-	b.Schedule.StoppedOn = next.StoppedOn
+	b.Schedule.StoppedOn, b.Schedule.Day = next.StoppedOn, next.DueDay()
 	return b, true, nil
 }
 
@@ -1088,6 +1088,9 @@ func MoveDue(ctx context.Context, tx pgx.Tx, b Bill, dueID int64, on, today time
 	made := b.madeThrough(today)
 	if on.After(made) {
 		made = on
+	}
+	if !on.Equal(b.Schedule.First) {
+		b.Schedule.Day = 0
 	}
 	b.Schedule.First, b.Schedule.From, b.MadeThrough = on, nil, &made
 	return b, setMadeThrough(ctx, tx, b.ID, made)

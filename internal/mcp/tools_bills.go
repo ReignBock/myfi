@@ -29,7 +29,8 @@ type billOut struct {
 	Currency          string          `json:"currency" jsonschema:"the currency of the bill's amounts; a due date has its own"`
 	Expected          string          `json:"expected,omitempty" jsonschema:"what each due date is expected to cost, in currency"`
 	Repeat            string          `json:"repeat,omitempty" jsonschema:"never, monthly, or yearly"`
-	FirstOn           string          `json:"first_on,omitempty" jsonschema:"the first due date you see, YYYY-MM-DD; the bill repeats on its day"`
+	FirstOn           string          `json:"first_on,omitempty" jsonschema:"the first due date you see, YYYY-MM-DD"`
+	DueDay            int             `json:"due_day,omitempty" jsonschema:"the day of the month a bill that repeats is due on; a shorter month has it on its last day"`
 	StoppedOn         string          `json:"stopped_on,omitempty" jsonschema:"the day it stopped, YYYY-MM-DD; nothing is due from then on"`
 	Past              bool            `json:"past,omitempty" jsonschema:"true for a bill that is stopped, or due once, with nothing left to pay"`
 	AccountID         *int64          `json:"account_id,omitempty" jsonschema:"the loan, card or promotion whose payment it is, when you can see it"`
@@ -155,6 +156,9 @@ func toBillOut(v accounts.BillView) *billOut {
 			v.Can.Change, v.Can.PickPaidFrom, v.Can.Stop, v.Can.Delete, v.Can.Split, v.Can.EndSplit, v.Can.MoveToAccount, v.Can.AutoConfirm, v.Can.History)}
 	if !v.Rights.Anonymous {
 		out.Repeat, out.FirstOn, out.StoppedOn = string(v.Schedule.Repeat), v.Schedule.First.Format(dateOnly), dateOf(v.Schedule.StoppedOn)
+		if v.Schedule.Repeat != bills.Never {
+			out.DueDay = v.Schedule.DueDay()
+		}
 	}
 	if sp := v.Split; sp != nil {
 		out.Split = &billSplitOut{GroupID: sp.GroupID, GroupName: v.GroupName, BillTypeID: sp.BillTypeID, PayerID: int64(sp.Payer),
@@ -282,7 +286,7 @@ type saveBillIn struct {
 	TransactionID     int64       `json:"transaction_id,omitempty" jsonschema:"add: a transaction that pays the first due date, from list_transactions; it sets the actual amount, and its account pays the bill unless you give another"`
 	Name              string      `json:"name,omitempty" jsonschema:"add and change: 1 to 80 characters, such as City Utilities"`
 	Expected          string      `json:"expected,omitempty" jsonschema:"add and change: the expected amount, positive, such as 138.40, in the bill's currency; change_due: in the due date's own currency, which get_bill gives beside it"`
-	FirstOn           string      `json:"first_on,omitempty" jsonschema:"add and change: the first due date, YYYY-MM-DD; the bill repeats on its day"`
+	FirstOn           string      `json:"first_on,omitempty" jsonschema:"add and change: the first due date, YYYY-MM-DD; the bill repeats on its day, but keeps its due_day when this is the first_on it has"`
 	Repeat            string      `json:"repeat,omitempty" jsonschema:"add and change: never, monthly, or yearly"`
 	PaidFromAccountID *int64      `json:"paid_from_account_id,omitempty" jsonschema:"add and change: an account you can edit, which pays the bill; 0 for none"`
 	GroupID           int64       `json:"group_id,omitempty" jsonschema:"add: a group of yours, from get_group, that splits the new bill from its first due date on"`

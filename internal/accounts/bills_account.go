@@ -346,7 +346,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 	}
 	if sp != nil {
 		p.from = sp.FromOn
-		old := b.Schedule.First.Day()
+		old := b.Schedule.DueDay()
 		if m := months.Of(p.from); p.det != nil && p.det.DueDay != old && p.from.Equal(months.DueDate(m, old)) {
 			p.from = months.DueDate(m, p.det.DueDay)
 		}
@@ -702,8 +702,9 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 		}
 		*sp = now
 	}
-	if p.det != nil && p.det.DueDay != b.Schedule.First.Day() {
-		if _, err := tx.Exec(ctx, `update bills set first_on = $2 where id = $1`, b.ID, dayInJanuary(b.Schedule.First.Year(), p.det.DueDay)); err != nil {
+	if p.det != nil && p.det.DueDay != b.Schedule.DueDay() {
+		if _, err := tx.Exec(ctx, `update bills set first_on = $2, due_day = $3 where id = $1`, b.ID,
+			dayInJanuary(b.Schedule.First.Year(), p.det.DueDay), p.det.DueDay); err != nil {
 			return fmt.Errorf("move the due day of bill %d: %w", b.ID, err)
 		}
 	}
@@ -1115,7 +1116,7 @@ func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills
 	if err != nil {
 		return b, err
 	}
-	created, day := months.DateOf(a.createdAt), b.Schedule.First.Day()
+	created, day := months.DateOf(a.createdAt), b.Schedule.DueDay()
 	m := months.Of(created)
 	if months.DueDate(m, day).Before(created) {
 		m = m.Next()
@@ -1317,7 +1318,7 @@ func leaveOut(ctx context.Context, tx pgx.Tx, b bills.Bill, ms []months.Month) e
 					and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)
 				where d.bill_id = $1 and d.scheduled_on >= $3 and d.scheduled_on < $4 returning d.id)
 			insert into bill_dues (bill_id, scheduled_on, due_on, unshared) select $1, $2, $2, true where not exists (select 1 from stored)`,
-			b.ID, months.DueDate(m, b.Schedule.First.Day()), m.FirstDay(), m.Next().FirstDay()); err != nil {
+			b.ID, months.DueDate(m, b.Schedule.DueDay()), m.FirstDay(), m.Next().FirstDay()); err != nil {
 			return fmt.Errorf("leave %s out of the split of bill %d: %w", m, b.ID, err)
 		}
 	}

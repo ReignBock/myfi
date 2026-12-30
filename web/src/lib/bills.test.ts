@@ -272,6 +272,12 @@ describe('words', () => {
 		expect(repeatLine({ repeat, firstOn })).toBe(said);
 	});
 
+	it('says the day a bill keeps when its first date is in a shorter month', () => {
+		const b = { firstOn: '2027-02-28', dueDay: 31 };
+		expect(repeatLine({ ...b, repeat: 'monthly' })).toBe('Monthly on the 31st');
+		expect(repeatLine({ ...b, repeat: 'yearly' })).toBe('Yearly on February 28');
+	});
+
 	it('says nothing about a repeat it does not know', () => {
 		expect(repeatLine({ firstOn: '2026-12-21' })).toBeNull();
 	});

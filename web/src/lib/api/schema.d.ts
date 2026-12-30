@@ -2670,10 +2670,15 @@ export interface components {
             repeat?: components["schemas"]["BillRepeat"];
             /**
              * Format: date
-             * @description The first due date the caller sees. The bill repeats on its day.
+             * @description The first due date the caller sees.
              * @example 2026-01-21
              */
             firstOn?: string;
+            /**
+             * @description The day of the month a bill that repeats is due on. A shorter month has it on its last day. Left out for one that does not repeat.
+             * @example 21
+             */
+            dueDay?: number;
             /**
              * Format: date
              * @description The day it stopped. Nothing is due from then on.
@@ -2844,7 +2849,7 @@ export interface components {
             expectedCents: number;
             /**
              * Format: date
-             * @description The first due date. The bill repeats on its day.
+             * @description The first due date. The bill repeats on its day. Sent back as the bill has it, the bill keeps its `dueDay`.
              * @example 2026-12-21
              */
             firstOn: string;

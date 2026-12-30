@@ -79,6 +79,9 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 	if !v.Rights.Anonymous {
 		repeat := gen.BillRepeat(v.Schedule.Repeat)
 		out.Repeat, out.FirstOn, out.StoppedOn = &repeat, datePtr(&v.Schedule.First), datePtr(v.Schedule.StoppedOn)
+		if day := v.Schedule.DueDay(); v.Schedule.Repeat != bills.Never {
+			out.DueDay = &day
+		}
 	}
 	if sp := v.Split; sp != nil {
 		out.Split = &gen.BillSplit{GroupId: sp.GroupID, GroupName: v.GroupName, BillTypeId: sp.BillTypeID, PayerId: int64(sp.Payer),

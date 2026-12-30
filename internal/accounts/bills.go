@@ -565,9 +565,14 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, id int64
 		if in.FirstOn.Equal(shown.Schedule.First) && in.Repeat == b.Schedule.Repeat {
 			next = b.Schedule
 		} else {
-			if first := shown.Schedule.First; in.Repeat == bills.Monthly && in.FirstOn.Equal(first) && first.Day() != b.Schedule.First.Day() {
-				// The bill is due on another day, as in a short month, and keeps it.
-				next.First, next.From = b.Schedule.First, &first
+			if first, day := shown.Schedule.First, b.Schedule.DueDay(); in.FirstOn.Equal(first) {
+				// The bill keeps the day it was given, also when a shorter month has it on
+				// its last day.
+				if months.DueDate(months.Of(first), day).Equal(first) {
+					next.Day = day
+				} else if in.Repeat == bills.Monthly {
+					next.First, next.Day, next.From = b.Schedule.First, day, &first
+				}
 			}
 			if err := s.checkFirst(ctx, tx, actor, b, sp, in.FirstOn, "firstOn"); err != nil {
 				return err

@@ -19,7 +19,7 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
 		`insert into split_groups (id, name) values (1, 'One'), (2, 'Two')`,
 		`insert into bill_types (id, group_id, name) values (1, 1, 'Rent'), (2, 2, 'Food')`,
-		`insert into bills (owner_id, name, expected_cents, repeat, first_on) values (1, 'Landlord', 100, 'monthly', '2026-01-01')`,
+		`insert into bills (owner_id, name, expected_cents, repeat, first_on, due_day) values (1, 'Landlord', 100, 'monthly', '2026-01-01', 1)`,
 		`insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values (1, '2026-01-01', '2026-01-01', 100)`,
 		`insert into bill_splits (bill_id, group_id, bill_type_id, payer_id, from_on) values (1, 1, 1, 1, '2026-01-01')`,
 		`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, bill_due_id)
@@ -37,8 +37,8 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 			values (1, 1, 2, 1, '2026-01-01', '2026-02-01')`, "23503"},
 		{"second running split of a bill", `insert into bill_splits (bill_id, group_id, bill_type_id, payer_id, from_on)
 			values (1, 2, 2, 1, '2026-02-01')`, "23505"},
-		{"bill with an unknown repeat", `insert into bills (owner_id, name, expected_cents, repeat, first_on)
-			values (1, 'x', 100, 'weekly', '2026-01-01')`, "23514"},
+		{"bill with an unknown repeat", `insert into bills (owner_id, name, expected_cents, repeat, first_on, due_day)
+			values (1, 'x', 100, 'weekly', '2026-01-01', 1)`, "23514"},
 		{"second due date on one scheduled day", `insert into bill_dues (bill_id, scheduled_on, due_on) values (1, '2026-01-01', '2026-01-09')`, "23505"},
 		{"split percentage above 100", `insert into bill_split_portions (split_id, person_id, bp) values (1, 1, 10001)`, "23514"},
 		{"link to a due date and an entry", `insert into bill_links (bill_due_id, entry_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
@@ -52,8 +52,8 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100000000000)`, "23514"},
 		{"actual amount above the maximum", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100000000000)`, "23514"},
-		{"bill amount above the maximum", `insert into bills (owner_id, name, expected_cents, repeat, first_on)
-			values (1, 'x', 100000000000, 'monthly', '2026-01-01')`, "23514"},
+		{"bill amount above the maximum", `insert into bills (owner_id, name, expected_cents, repeat, first_on, due_day)
+			values (1, 'x', 100000000000, 'monthly', '2026-01-01', 1)`, "23514"},
 		{"second entry of a due date", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, bill_due_id)
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, 1)`, "23505"},
 	}

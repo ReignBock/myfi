@@ -24,18 +24,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 37 {
-		t.Fatalf("first Migrate version = %d, want 37", v)
+	if v != 38 {
+		t.Fatalf("first Migrate version = %d, want 38", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 37 {
-		t.Fatalf("second Migrate version = %d, want 37", v)
+	if v != 38 {
+		t.Fatalf("second Migrate version = %d, want 38", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -1108,6 +1108,43 @@ func TestOwnersKeepRemovedPayments(t *testing.T) {
 	}
 	if want := "Checking false, Old true, Hers false"; got != want {
 		t.Errorf("owner sees = %q, want %q", got, want)
+	}
+}
+
+// TestBillsKnowTheirDay: a bill gets the day of the month of its first date, or the
+// one it had before a change of its repeat left it on the last day of a shorter month.
+func TestBillsKnowTheirDay(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 37); err != nil {
+		t.Fatalf("migrate to 37: %v", err)
+	}
+	for _, sql := range []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into bills (id, owner_id, name, expected_cents, repeat, first_on, from_on) values
+			(1, 1, 'Rent', 150000, 'monthly', '2026-08-31', '2026-09-01'), (2, 1, 'Water', 6000, 'yearly', '2027-02-28', null), (3, 1, 'Repair', 9000, 'never', '2026-11-05', null),
+			(4, 1, 'Phone', 6500, 'yearly', '2027-02-28', null), (5, 1, 'Gas', 4000, 'monthly', '2027-02-28', null), (6, 1, 'Trash', 3000, 'yearly', '2027-02-27', null)`,
+		// Phone was on the 31st, and has another amount since. A person gave Gas a new
+		// date, and Trash one that is not the last of its month.
+		`insert into bill_history (bill_id, actor_id, action, before, after) values
+			(4, 1, 'bill.changed', '{"firstOn": "2026-10-31", "repeat": "monthly"}', '{"firstOn": "2027-02-28", "repeat": "yearly"}'),
+			(4, 1, 'bill.changed', '{"firstOn": "2027-02-28", "repeat": "yearly"}', '{"firstOn": "2027-02-28", "repeat": "yearly"}'),
+			(5, 1, 'bill.changed', '{"firstOn": "2026-10-31", "repeat": "monthly"}', '{"firstOn": "2027-02-28", "repeat": "monthly"}'),
+			(6, 1, 'bill.changed', '{"firstOn": "2026-10-31", "repeat": "monthly"}', '{"firstOn": "2027-02-27", "repeat": "yearly"}')`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	if err := db.MigrateTo(ctx, pool, 38); err != nil {
+		t.Fatalf("migrate to 38: %v", err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(name || ' ' || due_day, ', ' order by id) from bills`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Rent 31, Water 28, Repair 5, Phone 31, Gas 28, Trash 27"; got != want {
+		t.Errorf("days = %q, want %q", got, want)
 	}
 }
 

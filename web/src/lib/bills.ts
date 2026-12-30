@@ -153,12 +153,12 @@ function ordinal(n: number): string {
 }
 
 /** How a bill repeats: "Monthly on the 21st" or "Yearly on December 21". */
-export function repeatLine(b: Pick<BillSummary, 'repeat' | 'firstOn'>): string | null {
+export function repeatLine(b: Pick<BillSummary, 'repeat' | 'firstOn' | 'dueDay'>): string | null {
 	if (!b.repeat || !b.firstOn) return null;
 	if (b.repeat === 'never') return 'Does not repeat';
 	const day = Number(b.firstOn.slice(8, 10));
 	if (b.repeat === 'yearly') return `Yearly on ${monthName(b.firstOn.slice(0, 7))} ${day}`;
-	return `Monthly on the ${ordinal(day)}`;
+	return `Monthly on the ${ordinal(b.dueDay ?? day)}`;
 }
 
 export const statusWords: Record<BillStatus, string> = {

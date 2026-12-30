@@ -22,12 +22,22 @@ const (
 
 // Schedule is when a bill is due. First is its first due date and the day
 // its repeats count from. No date is before From or on or after StoppedOn.
-// A monthly date on a day its month lacks falls on the last day of the month.
+// Day is the day of the month it repeats on, 0 for that of First. A month that
+// lacks it has the date on its last day, which First can be.
 type Schedule struct {
 	First     time.Time
+	Day       int
 	Repeat    Repeat
 	StoppedOn *time.Time
 	From      *time.Time
+}
+
+// DueDay returns the day of the month the bill repeats on.
+func (s Schedule) DueDay() int {
+	if s.Day != 0 {
+		return s.Day
+	}
+	return s.First.Day()
 }
 
 // days returns s with each of its times as a calendar day.
@@ -77,7 +87,7 @@ func (s Schedule) Moves(on, today time.Time) time.Time {
 	case Never:
 		return s.First
 	}
-	if day := months.DueDate(in, s.First.Day()); !day.Before(today) && !day.Before(s.First) {
+	if day := months.DueDate(in, s.DueDay()); !day.Before(today) && !day.Before(s.First) {
 		return day
 	}
 	return on
@@ -94,11 +104,22 @@ func (s Schedule) Dates(from, to time.Time) []time.Time {
 			to = last
 		}
 	}
-	kind := string(s.Repeat)
 	if s.Repeat == Never {
-		kind = budget.NoRepeat
+		return budget.Repeat(s.First, budget.NoRepeat, from, to)
 	}
-	return budget.Repeat(s.First, kind, from, to)
+	if from.Before(s.First) {
+		from = s.First
+	}
+	var out []time.Time
+	for m := months.Of(from); !m.FirstDay().After(to); m = m.Next() {
+		if s.Repeat == Yearly && m.Month != s.First.Month() {
+			continue
+		}
+		if on := months.DueDate(m, s.DueDay()); !on.Before(from) && !on.After(to) {
+			out = append(out, on)
+		}
+	}
+	return out
 }
 
 // Next returns the first due date after after, if there is one.
@@ -126,6 +147,9 @@ func (s Schedule) Next(after time.Time) (time.Time, bool) {
 // day of lastKept for Never. A nil lastKept starts at first.
 func (s Schedule) Moved(first time.Time, r Repeat, lastKept *time.Time) Schedule {
 	first = months.DateOf(first)
+	if !first.Equal(months.DateOf(s.First)) {
+		s.Day = 0
+	}
 	s.First, s.Repeat, s.From = first, r, nil
 	s = s.days()
 	if lastKept == nil {

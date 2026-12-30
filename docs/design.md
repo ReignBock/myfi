@@ -66,7 +66,7 @@ Success means the family uses it. When a family member wants a change, the owner
 **Due dates**
 
 - Each due date has its own expected amount, actual amount and status. An unpaid one stays overdue while the next ones carry on.
-- The 29th to the 31st fall on the last day of a shorter month.
+- The 29th to the 31st fall on the last day of a shorter month. The bill keeps the day it was given, also when its first date is in a shorter month.
 - A changed amount, day or Repeat applies from today on, to due dates that nothing pays yet. One due date can be changed or removed alone. A removed one does not come back.
 - A person can type an actual amount when no transaction will arrive.
 - Stop ends the due dates from today on and keeps the rest. Only a bill with nothing paid can be deleted.
@@ -114,7 +114,6 @@ Success means the family uses it. When a family member wants a change, the owner
 - **A payment linked again** can count for nobody until a due date opens, when another person's payment has its month or the other person would have paid less. A part payment that moved to another month stays there.
 - **The end of a loan compares totals.** With $10 owed in due dates of $4, $4 and $2, unlinking the second $4 moves the $2 to the second due date. The credit is $6 either way.
 - **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. A record that is one of several within 1% counts twice too. So does a payment typed after the bank's record was linked, when its date is more than 3 days after the record's or more than 7 days before it: a record of Dec 6, and the same payment typed for Dec 10. The same holds for a typed payment that was unlinked from one record, and another record 4 to 7 days off. The person unlinks the payment, then links it with An expected transaction, or deletes the typed one.
-- **The last day of a short month.** A bill on the 31st that a group member first sees on February 28, and changes to yearly, stays on the 28th.
 
 ## 5. Accounts
 

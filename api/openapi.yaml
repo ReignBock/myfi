@@ -5721,8 +5721,16 @@ components:
         firstOn:
           type: string
           format: date
-          description: The first due date the caller sees. The bill repeats on its day.
+          description: The first due date the caller sees.
           example: "2026-01-21"
+        dueDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: >-
+            The day of the month a bill that repeats is due on. A shorter month
+            has it on its last day. Left out for one that does not repeat.
+          example: 21
         stoppedOn:
           type: string
           format: date
@@ -5958,7 +5966,9 @@ components:
         firstOn:
           type: string
           format: date
-          description: The first due date. The bill repeats on its day.
+          description: >-
+            The first due date. The bill repeats on its day. Sent back as the
+            bill has it, the bill keeps its `dueDay`.
           example: "2026-12-21"
         repeat:
           $ref: "#/components/schemas/BillRepeat"

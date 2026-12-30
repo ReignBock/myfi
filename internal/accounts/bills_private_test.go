@@ -1209,7 +1209,7 @@ func TestBillOneDateWhenSettled(t *testing.T) {
 }
 
 // TestBillKeepsItsDay: a member who is shown the last day of a short month, and
-// sends it back, does not change the day the bill repeats on.
+// sends it back, does not change the day the bill repeats on, however often it does.
 func TestBillKeepsItsDay(t *testing.T) {
 	t.Parallel()
 	t.Run("amount", func(t *testing.T) {
@@ -1273,7 +1273,43 @@ func TestBillKeepsItsDay(t *testing.T) {
 		_, err := f.update(f.casey, b.ID, in)
 		f.check(err)
 		f.moveTo("2027-03-01")
-		f.wantDues(f.casey, b.ID, "2027-02-28 6500 overdue entry 2027-02-28 2027-02 6500", "2028-02-28 6500 notPaid")
+		f.wantDues(f.casey, b.ID, "2027-02-28 6500 overdue entry 2027-02-28 2027-02 6500", "2028-02-29 6500 notPaid")
+		// Monthly again, it is due on the 31st.
+		in.Repeat = bills.Monthly
+		_, err = f.update(f.casey, b.ID, in)
+		f.check(err)
+		f.moveTo("2027-04-01")
+		f.wantDues(f.casey, b.ID, "2027-02-28 6500 overdue entry 2027-02-28 2027-02 6500", "2027-03-31 6500 overdue entry 2027-03-31 2027-03 6500",
+			"2027-04-30 6500 notPaid entry 2027-04-30 2027-04 6500")
+	})
+	t.Run("due once, then monthly again", func(t *testing.T) {
+		f := newLinkFixture(t)
+		b := f.addBill(f.jordan, phone("2026-10-31"))
+		f.splitBill(b.ID, "2027-02-28")
+		in := phone("2027-02-28")
+		for _, in.Repeat = range []bills.Repeat{bills.Never, bills.Monthly} {
+			_, err := f.update(f.casey, b.ID, in)
+			f.check(err)
+		}
+		f.moveTo("2027-03-01")
+		f.wantDues(f.casey, b.ID, "2027-02-28 6500 overdue entry 2027-02-28 2027-02 6500", "2027-03-31 6500 notPaid entry 2027-03-31 2027-03 6500")
+	})
+	t.Run("a new date gives a new day", func(t *testing.T) {
+		f := newLinkFixture(t)
+		b := f.addBill(f.jordan, phone("2026-10-31"))
+		f.splitBill(b.ID, "2027-02-28")
+		in := phone("2027-02-28")
+		in.Repeat = bills.Never
+		_, err := f.update(f.casey, b.ID, in)
+		f.check(err)
+		in.FirstOn = day("2027-02-27")
+		_, err = f.update(f.casey, b.ID, in)
+		f.check(err)
+		in.FirstOn, in.Repeat = day("2027-02-28"), bills.Monthly
+		_, err = f.update(f.casey, b.ID, in)
+		f.check(err)
+		f.moveTo("2027-03-01")
+		f.wantDues(f.casey, b.ID, "2027-02-28 6500 overdue entry 2027-02-28 2027-02 6500", "2027-03-28 6500 notPaid entry 2027-03-28 2027-03 6500")
 	})
 }
 

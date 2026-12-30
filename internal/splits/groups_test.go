@@ -100,8 +100,8 @@ func (f *fixture) bill(group, billType int64, payer money.PersonID, month string
 // SQL, so no due dates or entries are made yet. first is its first date.
 func (f *fixture) repeating(group, billType int64, payee string, payer money.PersonID, first string) int64 {
 	f.t.Helper()
-	id := f.scalar(`insert into bills (owner_id, name, expected_cents, repeat, first_on, made_through)
-		values ($1, $2, 90000, 'monthly', $3::date, $3::date - 1) returning id`, int64(payer), payee, first)
+	id := f.scalar(`insert into bills (owner_id, name, expected_cents, repeat, first_on, due_day, made_through)
+		values ($1, $2, 90000, 'monthly', $3::date, extract(day from $3::date), $3::date - 1) returning id`, int64(payer), payee, first)
 	split := f.scalar(`insert into bill_splits (bill_id, group_id, bill_type_id, payer_id, from_on)
 		values ($1, $2, $3, $4, date_trunc('month', $5::date)) returning id`, id, group, billType, int64(payer), first)
 	f.exec(`insert into bill_split_portions (split_id, person_id, bp) select $1, person_id, bp from bill_type_portions where bill_type_id = $2`,

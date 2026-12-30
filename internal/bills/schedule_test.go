@@ -47,6 +47,18 @@ func TestDates(t *testing.T) {
 			want: []string{"2029-02-28", "2030-02-28", "2031-02-28", "2032-02-29"},
 		},
 		{
+			name: "monthly on the 31st, first in February",
+			s:    Schedule{First: date("2027-02-28"), Day: 31, Repeat: Monthly},
+			from: "2027-01-01", to: "2027-04-30",
+			want: []string{"2027-02-28", "2027-03-31", "2027-04-30"},
+		},
+		{
+			name: "yearly on the 31st in February",
+			s:    Schedule{First: date("2027-02-28"), Day: 31, Repeat: Yearly},
+			from: "2027-01-01", to: "2029-12-31",
+			want: []string{"2027-02-28", "2028-02-29", "2029-02-28"},
+		},
+		{
 			name: "never",
 			s:    Schedule{First: date("2027-03-10"), Repeat: Never},
 			from: "2027-01-01", to: "2028-12-31",

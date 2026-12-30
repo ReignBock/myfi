@@ -895,8 +895,8 @@ func TestStoredDueBeforeTheFirstDate(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newLinkFixture(t)
 			f.moveTo(c.today)
-			id := f.scalar(`insert into bills (owner_id, name, expected_cents, repeat, first_on, paid_from_account_id)
-				values ($1, 'Rent', 90000, $2, $3, $4) returning id`, int64(f.jordan), c.repeat, day(c.anchor), f.everyday)
+			id := f.scalar(`insert into bills (owner_id, name, expected_cents, repeat, first_on, due_day, paid_from_account_id)
+				values ($1, 'Rent', 90000, $2, $3, extract(day from $3::date), $4) returning id`, int64(f.jordan), c.repeat, day(c.anchor), f.everyday)
 			f.exec(`insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values ($1, $2, $2, 90000)`, id, day(c.on))
 			to := day(c.today).AddDate(2, 0, 0)
 			anchor := day(c.anchor)
