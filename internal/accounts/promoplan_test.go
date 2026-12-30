@@ -74,7 +74,10 @@ func TestPromotionDetailsRules(t *testing.T) {
 		field  string
 		change func(*accounts.Details)
 	}{
-		{"payoffDays", func(d *accounts.Details) { d.PurchaseOn, d.PayoffDays = ptr(day("2025-06-01")), ptr(1000) }}, // before the purchase
+		// Before the purchase.
+		{"payoffDays", func(d *accounts.Details) {
+			d.PurchaseOn, d.PayoffDays = ptr(day("2025-06-01")), ptr(1000)
+		}},
 		{"payoffDays", func(d *accounts.Details) { d.PayoffDays = ptr(0) }},
 		{"payoffDays", func(d *accounts.Details) { d.PayoffDays = ptr(1096) }},
 		{"purchaseCents", func(d *accounts.Details) { d.PurchaseCents = ptr[money.Cents](0) }},
