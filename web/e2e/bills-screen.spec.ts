@@ -7,6 +7,7 @@ import {
 	openRow,
 	readyToHold,
 	rowAction,
+	signIn,
 	signInNew,
 	transactionRow
 } from './helpers';
@@ -239,6 +240,51 @@ test('split a bill, then end the split', async ({ page, browser }, info) => {
 	await expect(page.getByText(`Nobody owes anything for ${monthName(month)}.`)).toBeVisible();
 	await page.goto('/bills');
 	await expect(billRow(page, name)).toHaveCount(1);
+});
+
+test('a bill of the 31st keeps its day for a member who first sees it in a shorter month', async ({
+	page,
+	browser
+}, info) => {
+	const s = await seedGroup(page, browser, info, 'Bill day');
+	// The last day of the last month before this one without a 31st, and the 31st before it.
+	const dayBefore = (month: string) => addDays(`${month.slice(0, 7)}-01`, -1);
+	let end = dayBefore(s.today);
+	while (end.endsWith('31')) end = dayBefore(end);
+	const first = dayBefore(end);
+	const name = `Parking ${s.name}`;
+	const bill = await addOwn(page.request, name, 9000, first);
+	await ok(
+		await page.request.put(`/api/v1/bills/${bill.id}/split`, {
+			headers: origin,
+			data: { groupId: s.groupId, billTypeId: s.billTypeId, payerId: s.jordanId, fromOn: end }
+		})
+	);
+
+	const context = await browser.newContext();
+	const casey = await context.newPage();
+	await signIn(casey, 'Casey');
+	await casey.goto(`/bills/${bill.id}`);
+	await expect(casey.getByText('Monthly on the 31st')).toBeVisible();
+	const edit = casey.getByRole('dialog', { name: 'Edit bill' });
+	/** Changes the repeat alone, and returns the due date the form shows. */
+	const repeat = async (label: string) => {
+		await menuItem(casey, 'Edit');
+		const on = await edit.getByLabel('Due date').inputValue();
+		await edit.getByLabel('Repeat').selectOption({ label });
+		await edit.getByRole('button', { name: 'Save' }).click();
+		await expect(edit).toBeHidden();
+		return on;
+	};
+	const next = await repeat('Yearly');
+	await expect(
+		casey.getByText(`Yearly on ${monthName(next.slice(0, 7))} ${Number(next.slice(8))}`)
+	).toBeVisible();
+	await repeat('Monthly');
+	await expect(casey.getByText('Monthly on the 31st')).toBeVisible();
+	const payments = casey.getByRole('region', { name: 'Payments' });
+	await expect(transactionRow(payments, longDay(end))).toHaveCount(1);
+	await context.close();
 });
 
 test('auto-confirm turns on from the menu of a split bill', async ({ page }, info) => {

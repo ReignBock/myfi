@@ -107,7 +107,7 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 func toBillDetail(v accounts.BillView, dues []accounts.BillDue) gen.BillDetail {
 	b := toBillSummary(v)
 	out := gen.BillDetail{Id: b.Id, Revision: b.Revision, Kind: gen.BillDetailKind(b.Kind), Name: b.Name, NameHidden: b.NameHidden,
-		Currency: b.Currency, DueCurrencies: b.DueCurrencies, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
+		Currency: b.Currency, DueCurrencies: b.DueCurrencies, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, DueDay: b.DueDay, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
 		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next, LastPaidCents: b.LastPaidCents, LastCurrency: b.LastCurrency,
 		SharedOverdueCents: b.SharedOverdueCents, SharedLeftThisMonthCents: b.SharedLeftThisMonthCents, OverdueCount: b.OverdueCount,
 		OverdueCents: b.OverdueCents, LeftThisMonthCents: b.LeftThisMonthCents, Can: b.Can,

@@ -66,7 +66,7 @@ Success means the family uses it. When a family member wants a change, the owner
 **Due dates**
 
 - Each due date has its own expected amount, actual amount and status. An unpaid one stays overdue while the next ones carry on.
-- The 29th to the 31st fall on the last day of a shorter month. The bill keeps the day it was given, also when its first date is in a shorter month.
+- The 29th to the 31st fall on the last day of a shorter month. The bill keeps the day it was given, also when its first date is in a shorter month, or its repeat changes there.
 - A changed amount, day or Repeat applies from today on, to due dates that nothing pays yet. One due date can be changed or removed alone. A removed one does not come back.
 - A person can type an actual amount when no transaction will arrive.
 - Stop ends the due dates from today on and keeps the rest. Only a bill with nothing paid can be deleted.

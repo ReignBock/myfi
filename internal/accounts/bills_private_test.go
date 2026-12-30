@@ -1282,6 +1282,27 @@ func TestBillKeepsItsDay(t *testing.T) {
 		f.wantDues(f.casey, b.ID, "2027-02-28 6500 overdue entry 2027-02-28 2027-02 6500", "2027-03-31 6500 overdue entry 2027-03-31 2027-03 6500",
 			"2027-04-30 6500 notPaid entry 2027-04-30 2027-04 6500")
 	})
+	// The page sends the next due date with a new repeat, not the first one.
+	t.Run("a later due date with a new repeat", func(t *testing.T) {
+		f := newLinkFixture(t)
+		b := f.addBill(f.jordan, phone("2026-10-31"))
+		f.moveTo("2027-02-10")
+		in := phone("2027-02-28")
+		for _, in.Repeat = range []bills.Repeat{bills.Yearly, bills.Monthly} {
+			v, err := f.update(f.jordan, b.ID, in)
+			f.check(err)
+			if got := v.Schedule.DueDay(); got != 31 {
+				t.Fatalf("%s, its day is %d", in.Repeat, got)
+			}
+		}
+		// The same date with the same repeat is a new date, typed over the one of today.
+		in.FirstOn = day("2027-04-30")
+		v, err := f.update(f.jordan, b.ID, in)
+		f.check(err)
+		if got := v.Schedule.DueDay(); got != 30 {
+			t.Fatalf("a new date gives the day %d", got)
+		}
+	})
 	t.Run("due once, then monthly again", func(t *testing.T) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, phone("2026-10-31"))

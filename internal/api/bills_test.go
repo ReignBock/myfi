@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -177,6 +178,25 @@ func canDo(can map[string]bool) string {
 		}
 	}
 	return strings.Join(out, " ")
+}
+
+// TestBillDetailHasTheSummary: reading one bill gives each field that the list gives.
+func TestBillDetailHasTheSummary(t *testing.T) {
+	s := newLinkSetup(t)
+	id := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-10-31", "paidFromAccountId": s.everyday}).ID
+	var list []map[string]any
+	s.e.As(s.jordan).Do("GET", at("/bills"), nil).Decode(&list)
+	var one map[string]any
+	s.e.As(s.jordan).Do("GET", at("/bills/%d", id), nil).Decode(&one)
+	i := slices.IndexFunc(list, func(b map[string]any) bool { return b["id"] == float64(id) })
+	if i < 0 || list[i]["dueDay"] != 31.0 {
+		t.Fatalf("list = %+v", list)
+	}
+	for field, want := range list[i] {
+		if got := one[field]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %v, want %v", field, got, want)
+		}
+	}
 }
 
 func TestBillFlow(t *testing.T) {

@@ -2849,7 +2849,7 @@ export interface components {
             expectedCents: number;
             /**
              * Format: date
-             * @description The first due date. The bill repeats on its day. Sent back as the bill has it, the bill keeps its `dueDay`.
+             * @description The first due date. The bill repeats on its day. The bill keeps its `dueDay` when this is the `firstOn` it has, or one of its due dates with a new `repeat`.
              * @example 2026-12-21
              */
             firstOn: string;

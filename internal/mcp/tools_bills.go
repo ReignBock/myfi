@@ -286,7 +286,7 @@ type saveBillIn struct {
 	TransactionID     int64       `json:"transaction_id,omitempty" jsonschema:"add: a transaction that pays the first due date, from list_transactions; it sets the actual amount, and its account pays the bill unless you give another"`
 	Name              string      `json:"name,omitempty" jsonschema:"add and change: 1 to 80 characters, such as City Utilities"`
 	Expected          string      `json:"expected,omitempty" jsonschema:"add and change: the expected amount, positive, such as 138.40, in the bill's currency; change_due: in the due date's own currency, which get_bill gives beside it"`
-	FirstOn           string      `json:"first_on,omitempty" jsonschema:"add and change: the first due date, YYYY-MM-DD; the bill repeats on its day, but keeps its due_day when this is the first_on it has"`
+	FirstOn           string      `json:"first_on,omitempty" jsonschema:"add and change: the first due date, YYYY-MM-DD; the bill repeats on its day, but keeps its due_day when this is the first_on it has, or one of its due dates with a new repeat"`
 	Repeat            string      `json:"repeat,omitempty" jsonschema:"add and change: never, monthly, or yearly"`
 	PaidFromAccountID *int64      `json:"paid_from_account_id,omitempty" jsonschema:"add and change: an account you can edit, which pays the bill; 0 for none"`
 	GroupID           int64       `json:"group_id,omitempty" jsonschema:"add: a group of yours, from get_group, that splits the new bill from its first due date on"`
