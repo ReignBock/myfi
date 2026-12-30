@@ -90,8 +90,8 @@
 	<h2>Paid another way</h2>
 	<p>
 		If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts
-		due. Tap the menu button on its row, then Paid another way. It leaves the list. The same menu
-		then has Undo Paid another way.
+		due. Tap the menu button on its row, then Paid another way. It is no longer due. Undo on its row
+		takes it back.
 	</p>
 
 	<h2>Balance after allocation</h2>

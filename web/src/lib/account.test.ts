@@ -47,23 +47,17 @@ describe('sinceQuery', () => {
 });
 
 describe('dueNote', () => {
-	it('joins its parts with commas', () => {
-		expect(dueNote({ financeDay: '2026-12-10', handled: true }, 'USD')).toBe(
-			'Finance day Dec 10, 2026, Paid another way'
-		);
-		expect(dueNote({ financeDay: '2026-12-10', handled: false }, 'USD')).toBe(
-			'Finance day Dec 10, 2026'
-		);
-		expect(dueNote({ handled: true }, 'USD')).toBe('Paid another way');
-		expect(dueNote({ handled: false }, 'USD')).toBe('');
+	it('names the finance day', () => {
+		expect(dueNote({ financeDay: '2026-12-10' }, 'USD')).toBe('Finance day Dec 10, 2026');
+		expect(dueNote({}, 'USD')).toBe('');
 	});
 
 	it('names a planned payment', () => {
-		expect(dueNote({ handled: false, plannedCents: 30000 }, 'USD')).toBe('Planned payment $300');
-		expect(dueNote({ financeDay: '2026-12-01', handled: false, plannedCents: 30000 }, 'USD')).toBe(
+		expect(dueNote({ plannedCents: 30000 }, 'USD')).toBe('Planned payment $300');
+		expect(dueNote({ financeDay: '2026-12-01', plannedCents: 30000 }, 'USD')).toBe(
 			'Finance day Dec 1, 2026, Planned payment $300'
 		);
-		expect(dueNote({ handled: false, plannedCents: 30000 }, 'EUR')).toBe('Planned payment 300 EUR');
+		expect(dueNote({ plannedCents: 30000 }, 'EUR')).toBe('Planned payment 300 EUR');
 	});
 });
 

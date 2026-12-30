@@ -382,15 +382,13 @@ function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boo
 }
 
 /**
- * The note under an amount due: its finance day, its planned payment, and
- * whether it was marked paid another way, joined with commas. currency is the
- * account's.
+ * The note under an amount due: its finance day and its planned payment, joined
+ * with a comma. currency is the account's.
  */
 export function dueNote(
 	d: {
 		financeDay?: string;
 		plannedCents?: number;
-		handled: boolean;
 		onFinanceDay?: boolean;
 	},
 	currency: string
@@ -400,7 +398,6 @@ export function dueNote(
 	else if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
 	if (d.plannedCents != null)
 		parts.push(`Planned payment ${formatMoney(d.plannedCents, currency)}`);
-	if (d.handled) parts.push('Paid another way');
 	return parts.join(', ');
 }
 

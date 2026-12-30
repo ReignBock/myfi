@@ -634,11 +634,13 @@ test.describe(() => {
 		// Paid another way, then its undo.
 		await review.click();
 		await menu.getByRole('button', { name: 'Paid another way', exact: true }).click();
-		await expect(row).toContainText('Paid another way');
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Paid another way');
 		await expect(prompt).toHaveCount(0);
-		await row.getByRole('button', { name: `Actions for Due ${longDay(due)}` }).click();
-		await menu.getByRole('button', { name: 'Undo Paid another way' }).click();
+		const undo = row.getByRole('button', { name: 'Undo Paid another way' });
+		await expect(undo).toBeFocused();
+		await undo.click();
 		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
+		await expect(row.getByRole('button', { name: /^Actions for/ })).toBeFocused();
 
 		// Once a group has settled its month, there is no undo.
 		handled = true;

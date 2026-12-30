@@ -20,8 +20,9 @@
 	// An account's amounts due as a table: when (a link to the transactions
 	// since the one before), its note, the amount, and its status. A card's
 	// coming payment can be planned; a past one marked paid another way, and
-	// that taken back. Both sit in the row's menu, and the plan form opens in a
-	// row under it. onchanged runs after a change, so the page loads again.
+	// that taken back. The first two sit in the row's menu, Undo in its place, and
+	// the plan form opens in a row under it. onchanged runs after a change, so the
+	// page loads again.
 	let {
 		accountId,
 		kind,
@@ -106,6 +107,10 @@
 		} finally {
 			busy = null;
 		}
+		// The button that was pressed is gone when the row now offers another.
+		await tick();
+		if (document.activeElement === document.body)
+			document.getElementById(`act-${key}`)?.querySelector('button')?.focus();
 	}
 
 	// A prompt's Review opens its row's menu: scrolled into view, then open.
@@ -139,12 +144,12 @@
 					planError = '';
 				}
 			});
-		if (canUndoHandled(d) || canMarkHandled(d, today))
+		if (!d.handled && canMarkHandled(d, today))
 			items.push({
-				label: d.handled ? 'Undo Paid another way' : 'Paid another way',
+				label: 'Paid another way',
 				needsConnection: true,
 				disabled: busy !== null,
-				help: d.handled ? undefined : paidAnotherWayHelp(d.payoff ? 'payoff' : 'due'),
+				help: paidAnotherWayHelp(d.payoff ? 'payoff' : 'due'),
 				onclick: () => void markHandled(d)
 			});
 		return items;
@@ -187,9 +192,21 @@
 						</span>
 					</td>
 					<td class={{ warn: d.overdue }}>
-						{[status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
+						{d.handled
+							? 'Paid another way'
+							: [status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
 					</td>
-					<td class="act">
+					<td class="act" id="act-{dueKey(d)}">
+						{#if editable && canUndoHandled(d)}
+							<Button
+								variant="quiet"
+								needsConnection
+								disabled={busy !== null}
+								onclick={() => markHandled(d)}
+							>
+								Undo<span class="visually-hidden"> Paid another way, {dueWhen(d)}</span>
+							</Button>
+						{/if}
 						<RowMenu
 							bind:this={menus[dueKey(d)]}
 							label={`Actions for ${dueWhen(d)}`}
