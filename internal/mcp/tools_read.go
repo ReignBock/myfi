@@ -1143,6 +1143,7 @@ type suggestionOut struct {
 	EntryID       *int64 `json:"entry_id,omitempty" jsonschema:"the due date's payment in its group's month, which get_month takes; missing until it has one"`
 	TargetName    string `json:"target_name"`
 	OtherSide     bool   `json:"other_side,omitempty" jsonschema:"true for the expected other side of a transaction added manually on another account; accept it instead of linking a payment, so the money counts once"`
+	Linked        bool   `json:"linked,omitempty" jsonschema:"true when the transaction is already linked as a payment, and the target is that payment as someone added it manually; accept it so the money counts once"`
 	GroupID       *int64 `json:"group_id,omitempty" jsonschema:"the bill's group"`
 	GroupName     string `json:"group_name,omitempty" jsonschema:"the bill's group's name"`
 	TargetOn      string `json:"target_on,omitempty" jsonschema:"YYYY-MM-DD: the bill's date, the due date the payment would count toward, the money in's date, or the expected transaction's date; missing for a payment whose account has no open amount due"`
@@ -1184,7 +1185,7 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 	for _, g := range gs {
 		s := suggestionOut{ID: g.ID, TransactionID: g.TransactionID,
 			AccountID: g.AccountID, AccountName: g.AccountName, PostedOn: g.PostedOn.Format(dateOnly),
-			Amount: money.FormatDollars(g.Amount), Currency: g.Currency, Description: g.Description, TargetKind: g.TargetKind, OtherSide: g.OtherSide,
+			Amount: money.FormatDollars(g.Amount), Currency: g.Currency, Description: g.Description, TargetKind: g.TargetKind, OtherSide: g.OtherSide, Linked: g.Linked,
 			TargetID: g.TargetID, TargetName: g.TargetName, BillID: g.BillID, ScheduledOn: dateOf(g.ScheduledOn), EntryID: g.EntryID, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
 			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Paid: dollarsOf(g.Paid), Score: g.Score}
 		if g.TargetKind == accounts.TargetBill {

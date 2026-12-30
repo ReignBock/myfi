@@ -72,6 +72,9 @@ describe('targetText', () => {
 		expect(targetText(s(1, 1, 'bill', 1, 'City Electric'))).toBe('Bill: City Electric');
 		expect(targetText(s(1, 1, 'payment', 1, 'Rewards Card'))).toBe('Payment to Rewards Card');
 		expect(targetText(s(1, 1, 'transfer', 1, 'Savings'))).toBe('Transfer with Savings');
+		expect(targetText({ ...s(1, 1, 'transfer', 1, 'Car loan'), linked: true })).toBe(
+			'Payment added manually to Car loan'
+		);
 		expect(targetText(s(1, 1, 'expected', 1, 'Rent'))).toBe('Expected transaction: Rent');
 		expect(targetText(s(1, 1, 'pay', 1, 'Salary'))).toBe('Pay: Salary');
 	});
@@ -176,6 +179,10 @@ describe('questionParts', () => {
 			return q.before + q.name + q.after;
 		};
 		expect(ask('transfer', 'Rainy Day')).toBe('Is this a transfer to Rainy Day?');
+		const typed = questionParts({ ...s(1, 1, 'transfer', 1, 'Car loan'), linked: true });
+		expect(typed.before + typed.name + typed.after).toBe(
+			'Is this the payment added manually to Car loan?'
+		);
 		expect(ask('expected', 'Gym membership')).toBe('Is this the expected Gym membership?');
 		expect(ask('pay', 'Salary')).toBe('Is this your pay, Salary?');
 	});

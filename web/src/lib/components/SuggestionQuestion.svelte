@@ -13,7 +13,7 @@
 	}: {
 		suggestion: Pick<
 			components['schemas']['Suggestion'],
-			'targetKind' | 'targetName' | 'groupId' | 'billId' | 'scheduledOn' | 'entryId'
+			'targetKind' | 'targetName' | 'linked' | 'groupId' | 'billId' | 'scheduledOn' | 'entryId'
 		>;
 	} = $props();
 

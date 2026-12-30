@@ -557,7 +557,7 @@ test("say that the bank's record is a payment added manually", async ({ page }, 
 			.balanceCents;
 
 	await page.goto('/suggestions');
-	const item = page.getByRole('row', { name: 'Is this a transfer to Car loan?' });
+	const item = page.getByRole('row', { name: 'Is this the payment added manually to Car loan?' });
 	await expect(item).toContainText('CITY UTILITIES');
 	await expect(item).toContainText('Same amount, 5 days apart');
 	await item.getByRole('button', { name: /^Accept/ }).click();

@@ -36,6 +36,9 @@ func TestAskAboutTypedPayment(t *testing.T) {
 			if g.TargetKind != kind {
 				f.t.Fatalf("a suggestion of kind %s, want %s", g.TargetKind, kind)
 			}
+			if !g.Linked {
+				f.t.Fatal("the suggestion does not say that the record is linked")
+			}
 			ids = append(ids, g.TransactionID)
 		}
 		slices.Sort(ids)

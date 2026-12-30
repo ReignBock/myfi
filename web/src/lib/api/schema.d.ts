@@ -4596,6 +4596,8 @@ export interface components {
             targetName: string;
             /** @description True for the expected other side of a transaction that someone added manually on another account. Accepting it links the two, so the money counts once. In one currency, that transaction gets this one's amount. */
             otherSide: boolean;
+            /** @description True when the transaction is already linked as a payment, and the target is that payment as someone added it manually. Accepting it makes the money count once. Left out otherwise. */
+            linked?: boolean;
             /**
              * Format: int64
              * @description The group that splits the due date.

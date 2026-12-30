@@ -151,7 +151,7 @@ type Suggestion struct {
 	GroupName     *string
 	Share         *money.Cents
 	Paid          *money.Cents
-	linked        bool // the transaction is linked as a payment
+	Linked        bool // the transaction is linked as a payment, and the target is that payment added manually
 }
 
 // AutoConfirm is one person's auto-confirm switch for a target. Streak is how
@@ -843,7 +843,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			var g Suggestion
 			var amount int64
 			err := r.Scan(&g.ID, &g.TransactionID, &g.AccountID, &g.AccountName, &g.PostedOn, &amount, &g.Currency, &g.Description,
-				&g.TargetKind, &g.TargetID, &g.Score, &g.OtherSide, &g.linked)
+				&g.TargetKind, &g.TargetID, &g.Score, &g.OtherSide, &g.Linked)
 			g.Amount = money.Cents(amount)
 			return g, err
 		})
@@ -858,7 +858,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			if !ok {
 				continue
 			}
-			if g.linked {
+			if g.Linked {
 				typed, err := typedPaymentOf(ctx, tx, actor, Transaction{ID: g.TransactionID, Amount: g.Amount}, g.TargetKind, g.TargetID)
 				if err != nil {
 					return err

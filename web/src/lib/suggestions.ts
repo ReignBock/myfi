@@ -61,14 +61,16 @@ export function waitingText(n: number): string {
 }
 
 /** What a suggestion links the transaction to. */
-export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): string {
+export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName' | 'linked'>): string {
 	switch (s.targetKind) {
 		case 'bill':
 			return `Bill: ${s.targetName}`;
 		case 'payment':
 			return `Payment to ${s.targetName}`;
 		case 'transfer':
-			return `Transfer with ${s.targetName}`;
+			return s.linked
+				? `Payment added manually to ${s.targetName}`
+				: `Transfer with ${s.targetName}`;
 		case 'expected':
 			return `Expected transaction: ${s.targetName}`;
 		case 'pay':
@@ -131,14 +133,18 @@ const questionAround: Record<Suggestion['targetKind'], [string, string]> = {
  * The question a suggestion asks, such as "Is this your City Electric bill?",
  * in three parts: the words before the target's name, the name,
  * and the words after it. The page colors the name, so a name that reads like
- * part of a sentence still stands out.
+ * part of a sentence still stands out. A transaction already linked as a payment is
+ * asked about that payment as someone added it.
  */
-export function questionParts(s: Pick<Suggestion, 'targetKind' | 'targetName'>): {
+export function questionParts(s: Pick<Suggestion, 'targetKind' | 'targetName' | 'linked'>): {
 	before: string;
 	name: string;
 	after: string;
 } {
-	const [before, after] = questionAround[s.targetKind];
+	const [before, after] =
+		s.linked && s.targetKind === 'transfer'
+			? ['Is this the payment added manually to ', '?']
+			: questionAround[s.targetKind];
 	return { before, name: s.targetName, after };
 }
 
