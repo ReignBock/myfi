@@ -964,9 +964,15 @@ func TestSplitPaidFromWaitsForPayerChange(t *testing.T) {
 // waitForLock waits until a session waits for a lock another one holds.
 func (f *linkFixture) waitForLock() {
 	f.t.Helper()
-	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) == 0; i++ {
+	f.waitForLocks(1)
+}
+
+// waitForLocks waits until n sessions wait for locks that others hold.
+func (f *linkFixture) waitForLocks(n int64) {
+	f.t.Helper()
+	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) < n; i++ {
 		if i == 500 {
-			f.t.Fatal("nothing waits for the lock")
+			f.t.Fatalf("fewer than %d sessions wait for a lock", n)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

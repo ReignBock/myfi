@@ -952,12 +952,12 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 	return true, nil
 }
 
-// shareOf returns the actor's share of a bill's total, split by the bill's
-// portions, or nil when the total or the portions cannot be split.
-func shareOf(ctx context.Context, q querier, actor money.PersonID, billID int64, total money.Cents) (*money.Cents, error) {
-	rows, err := q.Query(ctx, `select person_id, bp from split_entry_portions where entry_id = $1 order by person_id`, billID)
+// shareOf returns the actor's share of total, split by the portions of the split
+// entry entryID, or nil when the total or the portions cannot be split.
+func shareOf(ctx context.Context, q querier, actor money.PersonID, entryID int64, total money.Cents) (*money.Cents, error) {
+	rows, err := q.Query(ctx, `select person_id, bp from split_entry_portions where entry_id = $1 order by person_id`, entryID)
 	if err != nil {
-		return nil, fmt.Errorf("read bill portions: %w", err)
+		return nil, fmt.Errorf("read entry portions: %w", err)
 	}
 	portions, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (money.Portion, error) {
 		var person int64
@@ -966,7 +966,7 @@ func shareOf(ctx context.Context, q querier, actor money.PersonID, billID int64,
 		return money.Portion{Person: money.PersonID(person), BP: money.BasisPoints(bp)}, err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read bill portions: %w", err)
+		return nil, fmt.Errorf("read entry portions: %w", err)
 	}
 	return shareIn(actor, total, portions), nil
 }

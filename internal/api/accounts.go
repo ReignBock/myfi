@@ -622,7 +622,7 @@ func (s *Server) AddEntry(ctx context.Context, req gen.AddEntryRequestObject) (g
 	return gen.AddEntry201JSONResponse(toTransaction(t)), nil
 }
 
-// AddExpected adds an expected transaction, or a bill for money out.
+// AddExpected adds an expected transaction. Money out is refused: that is a bill.
 func (s *Server) AddExpected(ctx context.Context, req gen.AddExpectedRequestObject) (gen.AddExpectedResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {

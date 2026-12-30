@@ -708,7 +708,7 @@ func TestBillRightsEndpoint(t *testing.T) {
 	}
 	s.shareAccount(t, s.everyday, s.casey, "none")
 	split := s.splitBill(t, nil)
-	if p := wantProblem(t, s.e.As(s.casey).Do("PUT", at("/bills/%d/split/paid-from", split.ID), map[string]any{"paidFromAccountId": nil}), 403); p.Detail == "" {
+	if p := wantProblem(t, s.e.As(s.casey).Do("PUT", at("/bills/%d/split/paid-from", split.ID), map[string]any{"paidFromAccountId": nil}), 403); p.Detail != "Your rights on this bill do not allow this." {
 		t.Errorf("a member who does not pay = %+v", p)
 	}
 	var list []oneBillBody

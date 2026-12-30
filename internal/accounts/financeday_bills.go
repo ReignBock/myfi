@@ -88,8 +88,9 @@ func (pl placedBill) paid() bool {
 }
 
 // pickedBills returns the bills for which the payer of a split, running or
-// ended, picked an account the person can see. Their due dates may land in the
-// person's panels though the person is not in them.
+// ended, picked an account the person owns or that is shared with them, hidden or
+// not. Their due dates may land in the person's panels though the person is not in
+// them.
 func pickedBills(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
 	var out []int64
 	err := collect(ctx, q, `select distinct sp.bill_id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id

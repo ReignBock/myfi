@@ -63,10 +63,17 @@ func TestConcurrentLinks(t *testing.T) {
 	b := f.addBill(f.jordan, utilities("2026-11-20"))
 	f.split(f.jordan, b.ID, f.halves("2026-11-20"))
 	txs := []int64{f.tx(f.everyday, "2026-11-14", -6000, "CITY UTIL"), f.tx(f.syncedAccount(f.jordan, accounts.KindChecking, "Second"), "2026-11-15", -7840, "CITY UTIL")}
+	hold, err := f.db.Begin(f.ctx)
+	f.check(err)
+	defer func() { _ = hold.Rollback(f.ctx) }()
+	_, err = hold.Exec(f.ctx, `select 1 from split_groups where id = $1 for update`, f.group)
+	f.check(err)
 	errs := make(chan error, len(txs))
 	for _, tx := range txs {
 		go func() { errs <- f.svc.LinkToDue(f.ctx, f.jordan, tx, b.ID, day("2026-11-20")) }()
 	}
+	f.waitForLocks(2)
+	f.check(hold.Commit(f.ctx))
 	for range txs {
 		f.check(<-errs)
 	}
@@ -319,8 +326,8 @@ func TestUnlinkOpensASplitBill(t *testing.T) {
 				}
 				f.check(open(f, tx))
 				f.wantEntries(bill, "2026-11-10 18000/- Jordan")
-				if v, _ := f.readBill(f.jordan, bill); v.Expected == nil || *v.Expected != -18000 && *v.Expected != 18000 {
-					t.Fatalf("the bill expects %v", v.Expected)
+				if v, _ := f.readBill(f.jordan, bill); centsOf(v.Expected) != 18000 {
+					t.Fatalf("the bill expects %d, want 18000", centsOf(v.Expected))
 				}
 			})
 		}

@@ -741,13 +741,7 @@ func TestAccountBillTwoPaymentsAtOnce(t *testing.T) {
 	for _, tx := range txs {
 		go func() { done <- f.svc.LinkPayment(f.ctx, f.jordan, tx, loan, nil) }()
 	}
-	f.waitForLock()
-	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) < 2; i++ {
-		if i == 500 {
-			t.Fatal("only one payment waits")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	f.waitForLocks(2)
 	f.check(hold.Commit(f.ctx))
 	f.check(errors.Join(<-done, <-done))
 	f.wantEntries(bill, "2026-12-15 185000/185000 Jordan")
