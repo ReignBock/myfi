@@ -83,6 +83,7 @@ type dueBody struct {
 	Handled    bool   `json:"handled"`
 	Settled    *bool  `json:"settled"`
 	Moved      *bool  `json:"moved"`
+	Movable    *bool  `json:"movable"`
 	Predicted  *bool  `json:"predicted"`
 	SinceOn    string `json:"sinceOn"`
 	Planned    *int64 `json:"plannedCents"`
@@ -260,6 +261,7 @@ func TestPrivateAccountIs404(t *testing.T) {
 		{"PUT", at("/accounts/%d/planned-payments/2026-12-10", a.ID), map[string]any{"amountCents": 100}},
 		{"DELETE", at("/accounts/%d/planned-payments/2026-12-10", a.ID), nil},
 		{"POST", at("/accounts/%d/handled/2026-11-10", a.ID), nil},
+		{"GET", at("/accounts/%d/handled/2026-11-10", a.ID), nil},
 		{"DELETE", at("/accounts/%d/handled/2026-11-10", a.ID), nil},
 		{"GET", at("/accounts/%d/transactions", a.ID), nil},
 		{"POST", at("/accounts/%d/entries", a.ID), entryBody},

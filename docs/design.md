@@ -93,7 +93,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - The account's owner starts the split. The payer's finance days then decide its due dates for everyone.
 - An entry gets the payments linked to its due date, up to the amount due. Money on top of it, such as extra principal, is not shared.
-- An entry counts toward settling once its due date is paid in full, or marked Paid another way. Marked so, it shares the amount due. The mark can be taken back until its month is settled.
+- An entry counts toward settling once its due date is paid in full, or marked Paid another way. Marked so, it shares the amount due. The mark can be taken back until its month is settled. When that makes a payment count for another due date, myFi asks first and names the payment. Marking the same due date again puts the payment back. A mark that would change nothing is refused: the due date is paid, and its payment can count for no other one.
 - A typed payment counts on the account at once. Its entry waits until the payment is linked.
 - The last payment shares what the account still owes. When what it owes falls, the amount shared goes down only after 7 days, because a bank can report a payment and the balance on different days.
 - Two people can pay the same loan. Each payment keeps its due date, and what one person links or unlinks never lowers what the other has paid. A payment that is not needed counts for nobody. When it takes a due date that an unlink left free, it gives that one back once the payment that had it is linked again.

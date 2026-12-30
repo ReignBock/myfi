@@ -418,25 +418,34 @@ func registerShareAccount(s *sdk.Server, e env, t Tool) {
 
 type planPaymentIn struct {
 	AccountID   int64  `json:"account_id"`
-	Action      string `json:"action" jsonschema:"plan, remove_plan, mark_handled, unmark_handled, or dismiss_warning"`
-	DueOn       string `json:"due_on,omitempty" jsonschema:"plan, remove_plan, mark_handled and unmark_handled: the due date, YYYY-MM-DD, from get_account's due list"`
+	Action      string `json:"action" jsonschema:"plan, remove_plan, mark_handled, preview_unmark, unmark_handled, or dismiss_warning"`
+	DueOn       string `json:"due_on,omitempty" jsonschema:"every action but dismiss_warning: the due date, YYYY-MM-DD, from get_account's due list"`
 	Amount      string `json:"amount,omitempty" jsonschema:"plan: dollars you plan to pay, positive, such as 150.00"`
-	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning, and mark_handled and unmark_handled with payoff: the promotion inside a card; leave it out for a promotion account"`
-	Payoff      bool   `json:"payoff,omitempty" jsonschema:"mark_handled and unmark_handled: true for the payoff due on due_on, not the regular payment"`
+	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning, and mark_handled, preview_unmark and unmark_handled with payoff: the promotion inside a card; leave it out for a promotion account"`
+	Payoff      bool   `json:"payoff,omitempty" jsonschema:"mark_handled, preview_unmark and unmark_handled: true for the payoff due on due_on, not the regular payment"`
 }
 
 type planPaymentOut struct {
-	AccountID int64  `json:"account_id"`
-	DueOn     string `json:"due_on,omitempty"`
-	Planned   string `json:"planned,omitempty" jsonschema:"dollars planned, after plan"`
-	Handled   bool   `json:"handled,omitempty" jsonschema:"true after mark_handled"`
-	Dismissed bool   `json:"dismissed,omitempty" jsonschema:"true after dismiss_warning"`
+	AccountID int64     `json:"account_id"`
+	DueOn     string    `json:"due_on,omitempty"`
+	Planned   string    `json:"planned,omitempty" jsonschema:"dollars planned, after plan"`
+	Handled   bool      `json:"handled,omitempty" jsonschema:"true after mark_handled"`
+	Dismissed bool      `json:"dismissed,omitempty" jsonschema:"true after dismiss_warning"`
+	Moves     []moveOut `json:"moves,omitempty" jsonschema:"preview_unmark: the payments that unmark_handled would move; left out when none moves"`
+}
+
+type moveOut struct {
+	PostedOn  string   `json:"posted_on" jsonschema:"the day of the payment, YYYY-MM-DD"`
+	Amount    string   `json:"amount" jsonschema:"dollars"`
+	Yours     bool     `json:"yours" jsonschema:"true when it is from an account of yours"`
+	CountsFor []string `json:"counts_for" jsonschema:"the due dates it then counts for, YYYY-MM-DD"`
 }
 
 var planPaymentActions = actionsOf[planPaymentIn](
 	action{"plan", "due_on amount"},
 	action{"remove_plan", "due_on"},
 	action{"mark_handled", "due_on payoff promotion_id"},
+	action{"preview_unmark", "due_on payoff promotion_id"},
 	action{"unmark_handled", "due_on payoff promotion_id"},
 	action{"dismiss_warning", "promotion_id"},
 )
@@ -444,7 +453,7 @@ var planPaymentActions = actionsOf[planPaymentIn](
 var planPaymentSchema = planPaymentActions.schema(nil)
 
 var planPaymentTool = Tool{Name: "plan_payment",
-	Ops:   []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled", "unmarkDueHandled", "dismissPromotionWarning"},
+	Ops:   []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled", "previewUnmarkDueHandled", "unmarkDueHandled", "dismissPromotionWarning"},
 	Write: true, Register: registerPlanPayment}
 
 func registerPlanPayment(s *sdk.Server, e env, t Tool) {
@@ -457,7 +466,9 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
 			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
 			"(give promotion_id for a promotion inside a card), apart from the regular payment. action unmark_handled takes that back with the same arguments, so the amount is due again; " +
-			"it is refused while a group shares the due date and its month is settled, and for a due date with moved true. action dismiss_warning hides " +
+			"it is refused while a group shares the due date and its month is settled, and for a due date with moved true. It can move a payment to that due date from a later one, " +
+			"which is then unpaid: action preview_unmark lists those payments and changes nothing. Use it first, and when it lists any, " +
+			"ask the person before unmark_handled. mark_handled then puts them back. It is refused for a paid due date of a group when it would change nothing. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
 	}, planPaymentActions, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
@@ -493,6 +504,18 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 				return planPaymentOut{}, err
 			}
 			out.Handled = true
+		case "preview_unmark":
+			moves, err := e.d.Accounts.PreviewUnmark(ctx, me, in.AccountID, due, accounts.DueItem{Payoff: in.Payoff, PromotionID: in.PromotionID})
+			if err != nil {
+				return planPaymentOut{}, err
+			}
+			for _, m := range moves {
+				o := moveOut{PostedOn: m.On.Format(dateOnly), Amount: money.FormatDollars(m.Amount), Yours: m.Yours, CountsFor: []string{}}
+				for _, on := range m.For {
+					o.CountsFor = append(o.CountsFor, on.Format(dateOnly))
+				}
+				out.Moves = append(out.Moves, o)
+			}
 		case "unmark_handled":
 			if err := e.d.Accounts.UnmarkHandled(ctx, me, in.AccountID, due, accounts.DueItem{Payoff: in.Payoff, PromotionID: in.PromotionID}); err != nil {
 				return planPaymentOut{}, err

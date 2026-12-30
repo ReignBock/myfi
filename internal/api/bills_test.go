@@ -418,6 +418,62 @@ func TestDueOfAMovedBill(t *testing.T) {
 	wantProblem(t, s.e.As(s.jordan).Do("DELETE", at("/accounts/%d/handled/%s", loan, all[0].DueOn), nil), 409)
 }
 
+// TestPreviewUndo: the preview of an undo lists the payments it moves and changes nothing.
+// The due date they then pay can be marked again, which puts them back.
+func TestPreviewUndo(t *testing.T) {
+	s := newLinkSetup(t)
+	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
+	scalar(t, s.e, `update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1 returning 0`, loan)
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", loan), map[string]any{"dueDay": 5, "rateBp": 600, "paymentCents": 10000, "termMonths": 360}), 204)
+	handled := at("/accounts/%d/handled/2026-11-05", loan)
+	type move struct {
+		PostedOn    string   `json:"postedOn"`
+		AmountCents int64    `json:"amountCents"`
+		Yours       bool     `json:"yours"`
+		CountsFor   []string `json:"countsFor"`
+	}
+	preview := func(who money.PersonID) []move {
+		t.Helper()
+		res := s.e.As(who).Do("GET", handled, nil)
+		wantStatus(t, res, 200)
+		if !bytes.HasPrefix(res.Body, []byte("[")) {
+			t.Fatalf("preview = %s", res.Body)
+		}
+		var out []move
+		res.Decode(&out)
+		return out
+	}
+	due := func() []dueBody {
+		t.Helper()
+		var out []dueBody
+		s.e.As(s.jordan).Do("GET", at("/accounts/%d/due", loan), nil).Decode(&out)
+		return out
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("POST", handled, map[string]any{}), 204)
+	if got := preview(s.jordan); len(got) != 0 {
+		t.Fatalf("with no payment = %+v", got)
+	}
+	s.pay(t, loan, "2026-11-20", 10000)
+	before := due()
+	got := preview(s.jordan)
+	if len(got) != 1 || got[0].PostedOn != "2026-11-20" || got[0].AmountCents != 10000 || !got[0].Yours || !slices.Equal(got[0].CountsFor, []string{"2026-11-05"}) {
+		t.Fatalf("preview = %+v", got)
+	}
+	s.shareAccount(t, loan, s.riley, "view")
+	wantProblem(t, s.e.As(s.riley).Do("GET", handled, nil), 403)
+	if now := due(); !reflect.DeepEqual(now, before) || !before[0].Handled || !before[1].Covered {
+		t.Fatalf("due = %+v, before the preview %+v", now, before)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("DELETE", handled, nil), 204)
+	if now := due(); now[0].Handled || !now[0].Covered || now[0].Movable == nil || now[1].Covered || now[1].Movable != nil {
+		t.Fatalf("after the undo = %+v", now)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("POST", handled, map[string]any{}), 204)
+	if now := due(); !reflect.DeepEqual(now, before) {
+		t.Fatalf("marked again = %+v, want %+v", now, before)
+	}
+}
+
 func TestBillHistoryEndpoint(t *testing.T) {
 	s := newLinkSetup(t)
 	b := s.splitBill(t, nil)
@@ -803,10 +859,9 @@ func TestAccountBillPayments(t *testing.T) {
 			t.Fatalf("reads\n%s\nwant\n%s", got, strings.Join(lines, "\n"))
 		}
 	}
-	// markDueHandled takes the paid date too, but it is not offered there: the
-	// payment would then count nowhere.
+	// The paid date can be marked too: its payment would then pay all of October.
 	const from = " HOME LENDER from Everyday"
-	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0 can",
 		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 overdue 10000 can", "2026-12-10 notPaid 10000")
 	s.shareAccount(t, loan, s.riley, "view")
 	want(s.riley, "2026-09-10 paid 0 paid 10000 on 2026-10-09", "2026-10-10 overdue 5000 paid 5000 on 2026-10-09", "2026-11-10 overdue 10000", "2026-12-10 notPaid 10000")
@@ -816,10 +871,10 @@ func TestAccountBillPayments(t *testing.T) {
 
 	// The flag's operation is markDueHandled, or unmarkDueHandled once it is marked.
 	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/accounts/%d/handled/2026-11-10", loan), map[string]any{}), 204)
-	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0 can",
 		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 handled 0 can", "2026-12-10 notPaid 10000")
 	wantStatus(t, s.e.As(s.jordan).Do("DELETE", at("/accounts/%d/handled/2026-11-10", loan), nil), 204)
-	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0 can",
 		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 overdue 10000 can", "2026-12-10 notPaid 10000")
 }
 

@@ -573,8 +573,13 @@ test.describe(() => {
 		const due = addDays(today, -3);
 		let handled = false;
 		let settled = false;
+		// The payments that an undo moves, which pay the due date then.
+		let moves: { postedOn: string; amountCents: number; yours: boolean; countsFor: string[] }[] =
+			[];
 		await page.route(/\/handled\//, async (route) => {
-			handled = route.request().method() === 'POST';
+			const method = route.request().method();
+			if (method === 'GET') return route.fulfill({ json: moves });
+			handled = method === 'POST';
 			await route.fulfill({ status: 204 });
 		});
 		await page.route(new RegExp(`/api/v1/accounts/${card.id}/due(\\?|$)`), (route) =>
@@ -586,10 +591,11 @@ test.describe(() => {
 						kind: 'card',
 						dueOn: due,
 						amountCents: 3500,
-						paidCents: 0,
-						covered: false,
-						overdue: !handled,
+						paidCents: !handled && moves.length ? 3500 : 0,
+						covered: !handled && moves.length > 0,
+						overdue: !handled && moves.length === 0,
 						handled,
+						...(!handled && moves.length ? { movable: true } : {}),
 						...(settled ? { settled } : {}),
 						predicted: false,
 						sinceOn: addDays(due, -30),
@@ -641,6 +647,31 @@ test.describe(() => {
 		await undo.click();
 		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
 		await expect(row.getByRole('button', { name: /^Actions for/ })).toBeFocused();
+
+		// One that moves a payment asks first, and names it.
+		const paid = addDays(today, -1);
+		moves = [{ postedOn: paid, amountCents: 3500, yours: true, countsFor: [due] }];
+		handled = true;
+		await page.reload();
+		await undo.click();
+		const question = page.getByRole('dialog', { name: 'Undo Paid another way?' });
+		await expect(question).toContainText(
+			`Your ${longDay(paid)} payment then counts for ${longDay(due)}.`
+		);
+		await question.getByRole('button', { name: 'Cancel' }).click();
+		await expect(undo).toBeFocused();
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Paid another way');
+		await undo.click();
+		await question.getByRole('button', { name: 'Undo', exact: true }).click();
+		await expect(question).toHaveCount(0);
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Covered');
+		const actions = row.getByRole('button', { name: /^Actions for/ });
+		await expect(actions).toBeFocused();
+		// It is paid now, so no prompt asks about it. The row still offers the way back.
+		await expect(prompt).toHaveCount(0);
+		await actions.click();
+		await menu.getByRole('button', { name: 'Paid another way', exact: true }).click();
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Paid another way');
 
 		// Once a group has settled its month, there is no undo.
 		handled = true;

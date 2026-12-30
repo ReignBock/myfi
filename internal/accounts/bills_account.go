@@ -1033,10 +1033,24 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	if err != nil {
 		return nil, err
 	}
+	pays, err := accountPayments(ctx, q, *b.AccountID, groupOf(sp))
+	if err != nil {
+		return nil, err
+	}
+	links := make([]paymentLink, len(pays))
+	for i, l := range pays {
+		links[i] = l.paymentLink
+	}
+	undone, err := undoneNow(ctx, q, b)
+	if err != nil {
+		return nil, err
+	}
+	movable(p.private, p.privateStarts, links, undone, today)
+	can := p.movableDues(pays, undone, today)
 	out := []BillDue{}
 	for i, d := range p.private {
 		x := BillDue{Links: paid[i], Payoff: d.Payoff, Due: bills.Due{BillID: b.ID, ScheduledOn: d.DueOn, On: d.DueOn, Expected: &d.Amount, Closed: d.Handled,
-			Unshared: sp != nil && !d.DueOn.Before(p.from)}, Status: BillNotPaid, AmountDue: &d, moved: d.Moved}
+			Unshared: sp != nil && !d.DueOn.Before(p.from)}, Status: BillNotPaid, AmountDue: &d, moved: d.Moved, movable: d.Movable}
 		switch {
 		case d.Handled:
 			x.Status = BillClosed
@@ -1055,7 +1069,7 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 			// Paid for the person, as DueFor has it. The entry waits for the bank.
 			d.Actual = d.Expected
 		}
-		out = append(out, BillDue{Due: d.Due, Status: statusOf(d.Due, false, today), Links: paid[len(p.private)+i], Payoff: d.payoff, listed: d.listed, moved: d.moved})
+		out = append(out, BillDue{Due: d.Due, Status: statusOf(d.Due, false, today), Links: paid[len(p.private)+i], Payoff: d.payoff, listed: d.listed, moved: d.moved, movable: slices.Contains(can, d.ID)})
 	}
 	slices.SortStableFunc(out, func(a, b BillDue) int { return cmp.Or(a.On.Compare(b.On), a.ScheduledOn.Compare(b.ScheduledOn)) })
 	if sp == nil {
@@ -1071,6 +1085,14 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 		next = true
 		return later
 	}), nil
+}
+
+// groupOf returns the group of a split, 0 for none.
+func groupOf(sp *splits.Split) int64 {
+	if sp == nil {
+		return 0
+	}
+	return sp.GroupID
 }
 
 // countedLinks returns the payments that count toward each of the amounts due of an

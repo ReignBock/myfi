@@ -1495,6 +1495,7 @@ test("mark a card's payoff Paid another way and take it back", async ({ page }, 
 	};
 	let marked = false;
 	const asked: string[] = [];
+	let moves: { postedOn: string; amountCents: number; yours: boolean; countsFor: string[] }[] = [];
 	const payoff = () => ({
 		...past,
 		expectedCents: 82000,
@@ -1516,8 +1517,10 @@ test("mark a card's payoff Paid another way and take it back", async ({ page }, 
 		});
 	});
 	await page.context().route(/\/handled\//, async (route) => {
-		asked.push(`${route.request().method()} ${route.request().url()}`);
-		marked = route.request().method() === 'POST';
+		const method = route.request().method();
+		asked.push(`${method} ${route.request().url()}`);
+		if (method === 'GET') return route.fulfill({ json: moves });
+		marked = method === 'POST';
 		await route.fulfill({ status: 204 });
 	});
 	await page.goto(`/bills/${id}`);
@@ -1536,8 +1539,25 @@ test("mark a card's payoff Paid another way and take it back", async ({ page }, 
 	const path = `/api/v1/accounts/${card.id}/handled/${late}?payoff=true&promotionId=12`;
 	expect(asked.map((a) => a.replace(/ http:\/\/[^/]+/, ' '))).toEqual([
 		`POST ${path}`,
+		`GET ${path}`,
 		`DELETE ${path}`
 	]);
+
+	// An undo that moves a payment asks first.
+	await payments.getByRole('button', { name: 'Paid another way', exact: true }).click();
+	moves = [{ postedOn: today, amountCents: 82000, yours: false, countsFor: [late] }];
+	const undo = payments.getByRole('button', { name: 'Undo Paid another way' });
+	await undo.click();
+	const question = page.getByRole('dialog', { name: 'Undo Paid another way?' });
+	await expect(question).toContainText(
+		`The ${longDay(today)} payment then counts for ${longDay(late)}.`
+	);
+	await question.getByRole('button', { name: 'Cancel' }).click();
+	await expect(undo).toBeFocused();
+	await undo.click();
+	await question.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(row).toContainText('Overdue');
+	await expect(question).toHaveCount(0);
 
 	// The link opens the details that set the amount and the due day.
 	await page.getByRole('link', { name: 'Travel card details' }).click();

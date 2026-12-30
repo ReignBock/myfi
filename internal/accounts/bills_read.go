@@ -57,6 +57,8 @@ type BillDue struct {
 
 	listed bool // among the amounts due of its account
 	moved  bool // Due.Moved, for the payment of an account
+	// movable is Due.Movable, for the payment of an account.
+	movable bool
 }
 
 // PaidAmount returns what a paid due date cost: what was paid, else what it
@@ -600,8 +602,9 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 // account with the terms t, or its undo on one marked so, but not on a mark that came
 // with a bill that moved here. It is stricter than
 // MarkHandled, which takes a paid date too: the payment would then count nowhere.
-// Only a payoff inside a card is offered while it is paid, once it is past: a card
-// payment goes to the oldest due date first, so it may have been meant for the card.
+// A paid one is offered in two cases, once it is past: when its payment then counts for
+// another due date, and for a payoff inside a card. A card payment goes to the oldest due
+// date first, so it may have been meant for the card.
 func (s *Service) canHandle(t dueTerms, d BillDue) bool {
 	if d.Status == BillClosed {
 		return !d.moved
@@ -609,14 +612,14 @@ func (s *Service) canHandle(t dueTerms, d BillDue) bool {
 	item := DueItem{Payoff: d.Payoff}
 	if a := d.AmountDue; a != nil {
 		ofCard := a.Payoff && a.PromotionID != nil && !a.Handled
-		if !a.Overdue && !ofCard {
+		if !a.Overdue && !ofCard && !d.movable {
 			return false
 		}
 		item.PromotionID = a.PromotionID
-	} else if !d.listed || d.Status != BillNotPaid && d.Status != BillOverdue {
+	} else if !d.listed || d.Status != BillNotPaid && d.Status != BillOverdue && !d.movable {
 		return false
 	}
-	return t.checkHandled(d.On, s.today(), item) == nil
+	return d.movable || t.checkHandled(d.On, s.today(), item) == nil
 }
 
 // fillView completes the view v of the bill b, and its due dates, each with its

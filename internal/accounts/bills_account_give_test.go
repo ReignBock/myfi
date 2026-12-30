@@ -801,9 +801,14 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 //     same holds after the loan's payment changed, since the due dates then differ in
 //     amount. So these orders check the credit, and not how many due dates are paid in
 //     full.
+//   - The orders with marks also mark due dates Paid another way and take that back. An
+//     undo moves the payments that its preview names, and no others. Followed by the same
+//     mark, it leaves every payment, credit and due date as it was. Neither lowers what
+//     anyone pays of the due dates that are not marked. A refused mark changes nothing,
+//     and one that the account offers is never refused.
 //
 // MYFI_TEST_TWO_PAYER_RUNS sets how many orders run, each once without and once with
-// corrected dates. MYFI_TEST_TWO_PAYER_PART, as "2/8", runs every 8th of them from the
+// corrected dates, and once with marks. MYFI_TEST_TWO_PAYER_PART, as "2/8", runs every 8th of them from the
 // third on, so several processes can share them. The orders that found a fault once
 // always run.
 func TestSharedTwoPayers(t *testing.T) {
@@ -825,7 +830,7 @@ func TestSharedTwoPayers(t *testing.T) {
 		if seed%parts == part {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) {
 				t.Parallel()
-				sharedTwoPayers(t, seed, false)
+				sharedTwoPayers(t, seed, false, false)
 			})
 		}
 	}
@@ -839,7 +844,15 @@ func TestSharedTwoPayers(t *testing.T) {
 		if seed%parts == part {
 			t.Run(fmt.Sprint(seed, " with dates"), func(t *testing.T) {
 				t.Parallel()
-				sharedTwoPayers(t, seed, true)
+				sharedTwoPayers(t, seed, true, false)
+			})
+		}
+	}
+	for seed := range runs {
+		if seed%parts == part {
+			t.Run(fmt.Sprint(seed, " with marks"), func(t *testing.T) {
+				t.Parallel()
+				sharedTwoPayers(t, seed, seed%2 == 1, true)
 			})
 		}
 	}
@@ -865,6 +878,13 @@ type twoPayerLinks struct {
 	owed   map[int64]money.Cents // the amount of each due date
 }
 
+// without leaves out the payments of the due dates dues.
+func (l twoPayerLinks) without(dues []string) twoPayerLinks {
+	l.due = maps.Clone(l.due)
+	maps.DeleteFunc(l.due, func(_, due int64) bool { return slices.Contains(dues, fmt.Sprint(due)) })
+	return l
+}
+
 // credit returns what the payments of who pay of the amounts due, and how many due
 // dates they pay in full. only leaves payments out.
 func (l twoPayerLinks) credit(who money.PersonID, only func(tx int64) bool) (credit money.Cents, full int) {
@@ -884,14 +904,16 @@ func (l twoPayerLinks) credit(who money.PersonID, only func(tx int64) bool) (cre
 }
 
 // sharedTwoPayers runs the order of a seed. With redate set, the bank also corrects the
-// dates of payments between its steps.
-func sharedTwoPayers(t *testing.T, seed int64, redate bool) {
+// dates of payments between its steps. With marking set, Jordan also marks due dates Paid
+// another way there, and takes that back.
+func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 	dates := []string{"2026-10-05", "2026-10-14", "2026-10-20", "2026-11-05", "2026-11-14", "2026-12-05"}
 	amounts := []money.Cents{10000, 85000, 100000, mortgagePayment}
 	toSettle := []months.Month{{Year: 2026, Month: time.October}, {Year: 2026, Month: time.November}}
 	toBegin := []string{"2027-01-02", "2027-02-02"}
-	r := rand.New(rand.NewSource(seed))     //nolint:gosec // the same orders on every run
-	dater := rand.New(rand.NewSource(seed)) //nolint:gosec // of its own, so the steps are the same without it
+	r := rand.New(rand.NewSource(seed))      //nolint:gosec // the same orders on every run
+	dater := rand.New(rand.NewSource(seed))  //nolint:gosec // of its own, so the steps are the same without it
+	marker := rand.New(rand.NewSource(seed)) //nolint:gosec // like dater
 	f := newLinkFixture(t)
 	loan, bill := f.autumnLoan()
 	f.share(loan, f.casey, accounts.RightsEdit)
@@ -939,11 +961,11 @@ func sharedTwoPayers(t *testing.T, seed int64, redate bool) {
 				join bill_dues d on d.id = l.bill_due_id where d.bill_id = $1 group by 1 having count(distinct a.owner_id) > 1) x`,
 			"an entry differs from its due date": `split_entries e join bill_dues d on d.id = e.bill_due_id cross join lateral
 				(select coalesce(sum(counted_cents), 0) as paid from payment_links l where l.bill_due_id = d.id) l
-				where d.bill_id = $1 and e.deleted_at is null and (e.actual_cents is distinct from d.actual_cents or (l.paid >= d.expected_cents) <> (d.actual_cents is not null))`,
+				where d.bill_id = $1 and e.deleted_at is null and (e.actual_cents is distinct from d.actual_cents or (l.paid >= d.expected_cents or d.closed_at is not null) <> (d.actual_cents is not null))`,
 			"an entry has another payer": `split_entries e join bill_dues d on d.id = e.bill_due_id left join payment_links l on l.bill_due_id = d.id
 				left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
 				where d.bill_id = $1 and e.deleted_at is null and e.payer_id <> coalesce(a.owner_id, (select owner_id from bills where id = $1))`,
-			"a group shares more than was paid": `split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1 and e.deleted_at is null
+			"a group shares more than was paid": `split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1 and e.deleted_at is null and d.closed_at is null
 				and e.actual_cents > (select coalesce(sum(counted_cents), 0) from payment_links l where l.bill_due_id = d.id)`,
 		} {
 			if n := f.count(sql, bill); n != 0 {
@@ -1109,13 +1131,18 @@ func sharedTwoPayers(t *testing.T, seed int64, redate bool) {
 		t.Helper()
 		p.linked = change(p, "unlink", 0, func() error { return f.svc.Unlink(f.ctx, p.who, p.tx) }) != nil
 	}
+	// closed returns the due dates marked Paid another way. A payment of one counts for
+	// nobody.
+	closed := func() []string {
+		return text(`select id::text from bill_dues where bill_id = $1 and closed_at is not null`, bill)
+	}
 	// quiet makes a change that is about no payment: a month begins, is settled or is
 	// opened again, or the loan's payment changes. It ends the earlier moments, and nobody
 	// has less after it. Only the corrections that waited for a settled month count when
 	// it is opened again, and a due date takes no more than its new amount.
 	quiet := func(name string, act func()) {
 		t.Helper()
-		was := links()
+		was, shut := links(), closed()
 		for _, row := range text(`select concat_ws(' ', l.transaction_id, -t.amount_cents) from payment_links l join transactions t on t.id = l.transaction_id
 			where l.target_account_id = $1 and -t.amount_cents < l.counted_cents`, loan) {
 			var tx int64
@@ -1134,8 +1161,10 @@ func sharedTwoPayers(t *testing.T, seed int64, redate bool) {
 			}
 		}
 		log = append(log, fmt.Sprintf("%s => %q", name, state()))
-		noLess(name, f.jordan, was, now, nil)
-		noLess(name, f.casey, was, now, nil)
+		shutNow := closed()
+		for _, who := range []money.PersonID{f.jordan, f.casey} {
+			noLess(name, who, was.without(shut).without(shutNow), now.without(shutNow), nil)
+		}
 		for _, q := range ps {
 			q.had = append(q.had, was.due[q.tx])
 			switch a, b := was.due[q.tx], now.due[q.tx]; {
@@ -1172,8 +1201,115 @@ func sharedTwoPayers(t *testing.T, seed int64, redate bool) {
 	follow := func(from int64) error {
 		return f.svc.FollowPayments(f.ctx, f.scalar(`select connection_id from accounts where id = $1`, from))
 	}
+	// deep is state with all that a later step can read of the due dates and payments. Only
+	// what the loan owed at the last look is not in it: each step looks again.
+	deep := func() []string {
+		t.Helper()
+		return slices.Concat(state(), text(`select (to_jsonb(d) - 'owed_cents')::text from bill_dues d where d.bill_id = $1 order by d.id`, bill),
+			text(`select to_jsonb(p)::text from payment_dues p join bill_dues d on d.id = p.bill_due_id where d.bill_id = $1 order by p.transaction_id, p.bill_due_id`, bill),
+			text(`select concat_ws(' ', e.id, e.month, e.expected_cents, e.actual_cents, e.payer_id, coalesce(e.payer_before_id, e.payer_id)) from split_entries e
+				join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1 and e.deleted_at is null order by e.id`, bill))
+	}
+	marked := map[string]bool{}
+	try := func(act func() error) bool {
+		t.Helper()
+		before := deep()
+		err := act()
+		var conflict *accounts.ConflictError
+		if err != nil && !errors.As(err, &conflict) {
+			t.Fatal(err)
+		}
+		if err != nil && !slices.Equal(deep(), before) {
+			fail("a refused mark or undo changed something: %v", err)
+		}
+		return err == nil
+	}
+	mark := func(on string) {
+		t.Helper()
+		offered := false
+		for _, d := range f.dueFor(f.jordan, loan) {
+			offered = offered || d.DueOn.Equal(day(on)) && (d.Overdue || d.Movable)
+		}
+		quiet("mark "+on, func() {
+			ok := try(func() error { return f.svc.MarkHandled(f.ctx, f.jordan, loan, day(on), accounts.DueItem{}) })
+			if marked[on] = ok; !ok {
+				if log = append(log, "refused"); offered {
+					fail("the mark on %s is offered and refused", on)
+				}
+			}
+		})
+	}
+	// unmark takes a mark back, and with again set marks the due date again.
+	unmark := func(on string, again bool) {
+		t.Helper()
+		before, was, shut := deep(), links(), closed()
+		var preview []accounts.PaymentMove
+		ok := try(func() (err error) {
+			preview, err = f.svc.PreviewUnmark(f.ctx, f.jordan, loan, day(on), accounts.DueItem{})
+			return err
+		})
+		if !slices.Equal(deep(), before) {
+			fail("the preview of %s changed something", on)
+		}
+		undo := func() error { return f.svc.UnmarkHandled(f.ctx, f.jordan, loan, day(on), accounts.DueItem{}) }
+		check := func() {
+			t.Helper()
+			moved, now := 0, links()
+			for tx, due := range now.due {
+				if was.due[tx] != due {
+					moved++
+				}
+			}
+			if moved != len(preview) {
+				fail("the undo of %s moves %d payments, and its preview has %+v", on, moved, preview)
+			}
+			for _, who := range []money.PersonID{f.jordan, f.casey} {
+				noLess("undo "+on, who, was.without(shut), now.without(closed()), nil)
+			}
+		}
+		if !again {
+			quiet("undo "+on, func() {
+				if try(undo) != ok {
+					fail("the undo of %s is refused, and its preview is not, or the other way round", on)
+				}
+				if marked[on] = !ok; ok {
+					check()
+				}
+			})
+			return
+		}
+		if !ok {
+			return
+		}
+		f.check(undo())
+		check()
+		if i := slices.IndexFunc(f.dueFor(f.jordan, loan), func(d accounts.Due) bool { return d.DueOn.Equal(day(on)) && (d.Overdue || d.Movable) }); i < 0 {
+			fail("the mark on %s is not offered after its undo", on)
+		}
+		_, dues := f.readBill(f.jordan, bill)
+		if i := slices.IndexFunc(dues, func(d accounts.BillDue) bool { return d.On.Equal(day(on)) }); !dues[i].Can.Handle {
+			fail("the bill does not offer the mark on %s after its undo", on)
+		}
+		log = append(log, fmt.Sprintf("undo %s and mark it again => %q", on, state()))
+		f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day(on), accounts.DueItem{}))
+		if after := deep(); !slices.Equal(after, before) {
+			fail("%s is marked again\nbefore %q\nafter %q", on, before, after)
+		}
+	}
 	var settled []months.Month
 	for step := range 16 {
+		if marking && marker.Intn(3) == 0 {
+			past := []string{"2026-10-15", "2026-11-15"}
+			if len(toBegin) < 2 {
+				past = append(past, "2026-12-15")
+			}
+			switch on := past[marker.Intn(len(past))]; {
+			case !marked[on]:
+				mark(on)
+			default:
+				unmark(on, marker.Intn(3) > 0)
+			}
+		}
 		if uneven = uneven || step == 8 && seed%8 == 5; uneven && step == 8 {
 			// The loan's payment changes in the middle: up in one half of these orders, down
 			// in the other. The due dates that are not paid yet get the new amount.

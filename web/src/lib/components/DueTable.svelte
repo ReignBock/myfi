@@ -11,6 +11,7 @@
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import RowMenu from './RowMenu.svelte';
+	import UndoPaidAnotherWay from './UndoPaidAnotherWay.svelte';
 	import { dueToOpen } from '#lib/openDue.svelte.ts';
 	import { tick } from 'svelte';
 
@@ -81,33 +82,47 @@
 		);
 	}
 
-	// Marks an amount due Paid another way, or takes that back. A payoff is marked apart
-	// from the regular payment on the same day.
+	// Marks an amount due Paid another way. A payoff is marked apart from the regular
+	// payment on the same day.
 	function markHandled(d: Due) {
 		const params = {
 			path: { accountId, dueOn: d.dueOn },
 			query: d.payoff ? { payoff: true, promotionId: d.promotionId } : {}
 		};
 		return act(dueKey(d), () =>
-			d.handled
-				? call(api.DELETE('/accounts/{accountId}/handled/{dueOn}', { params }))
-				: call(api.POST('/accounts/{accountId}/handled/{dueOn}', { params }))
+			call(api.POST('/accounts/{accountId}/handled/{dueOn}', { params }))
 		);
 	}
 
+	// Takes the mark back, or asks first when that moves a payment.
+	let undoing = $state<UndoPaidAnotherWay>();
+	let asked = '';
+
+	function undo(d: Due, from: HTMLElement) {
+		asked = dueKey(d);
+		return act(asked, () => undoing!.undo({ ...d, accountId }, from));
+	}
+
+	const notChanged = 'The amount due could not be changed. Try again.';
+
+	/** Runs a change of a row and loads the page again, unless fn returns false: it changed nothing. */
 	async function act(key: string, fn: () => Promise<unknown>) {
 		busy = key;
 		failed = null;
 		try {
-			await fn();
+			if ((await fn()) === false) return;
 			planning = null;
 			await onchanged();
 		} catch (e) {
-			failed = { key, text: problemText(e, 'The amount due could not be changed. Try again.') };
+			failed = { key, text: problemText(e, notChanged) };
 		} finally {
 			busy = null;
 		}
-		// The button that was pressed is gone when the row now offers another.
+		await refocus(key);
+	}
+
+	/** The button that was pressed is gone when the row now offers another. */
+	async function refocus(key: string) {
 		await tick();
 		if (document.activeElement === document.body)
 			document.getElementById(`act-${key}`)?.querySelector('button')?.focus();
@@ -202,7 +217,7 @@
 								variant="quiet"
 								needsConnection
 								disabled={busy !== null}
-								onclick={() => markHandled(d)}
+								onclick={(e) => undo(d, e.currentTarget as HTMLElement)}
 							>
 								Undo<span class="visually-hidden"> Paid another way, {dueWhen(d)}</span>
 							</Button>
@@ -257,6 +272,13 @@
 		</tbody>
 	</table>
 {/if}
+
+<UndoPaidAnotherWay
+	bind:this={undoing}
+	onundone={onchanged}
+	onfailed={(e) => problemText(e, notChanged)}
+	onclose={() => void refocus(asked)}
+/>
 
 <style>
 	.muted {

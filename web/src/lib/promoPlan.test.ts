@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	canMarkHandled,
 	canUndoHandled,
+	moveLines,
+	needsMark,
 	duePromptText,
 	daysBetween,
 	dueWhen,
@@ -305,6 +307,43 @@ describe('canMarkHandled', () => {
 			false
 		);
 		expect(canMarkHandled({ ...item, overdue: true, payoff: false }, '2027-04-06')).toBe(true);
+	});
+});
+
+describe('needsMark', () => {
+	it('leaves out a paid due date whose payment can count for another one', () => {
+		const paid = { dueOn: '2026-11-15', overdue: false, handled: false, payoff: false };
+		expect(needsMark({ ...paid, overdue: true }, '2026-12-10')).toBe(true);
+		expect(needsMark({ ...paid, movable: true } as typeof paid, '2026-12-10')).toBe(false);
+		expect(canMarkHandled(paid, '2026-12-10')).toBe(false);
+		expect(canMarkHandled({ ...paid, movable: true }, '2026-12-10')).toBe(true);
+	});
+});
+
+describe('moveLines', () => {
+	const dec9 = {
+		postedOn: '2026-12-09',
+		amountCents: 185000,
+		yours: true,
+		countsFor: ['2026-11-15']
+	};
+	it('names each payment and the due dates it then counts for', () => {
+		expect(
+			moveLines([
+				dec9,
+				{ ...dec9, postedOn: '2027-01-09', yours: false, countsFor: ['2026-11-15', '2026-12-15'] },
+				{ ...dec9, postedOn: '2027-01-10', countsFor: [] }
+			])
+		).toEqual([
+			'Your Dec 9, 2026 payment then counts for Nov 15, 2026.',
+			'The Jan 9, 2027 payment then counts for Nov 15, 2026 and Dec 15, 2026.',
+			'Your Jan 10, 2027 payment then counts for no due date.'
+		]);
+	});
+	it('says payments of one day that move alike once', () => {
+		expect(moveLines([dec9, { ...dec9, amountCents: 5000 }])).toEqual([
+			'Your 2 payments of Dec 9, 2026 then count for Nov 15, 2026.'
+		]);
 	});
 });
 

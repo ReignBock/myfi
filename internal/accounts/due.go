@@ -73,6 +73,7 @@ type Due struct {
 	Payoff        bool
 	OnFinanceDay  bool
 	Settled       bool // the month of its split entry is settled, so its mark stays
+	Movable       bool // past and paid, and a mark takes its payment off it: see markMovable
 	Moved         bool // Handled came with a bill that moved to this account, so its mark stays
 
 	// shared marks a due date the running split of the payment covers, or one
@@ -598,8 +599,10 @@ func (s *Service) DueFor(ctx context.Context, actor money.PersonID, accountID in
 		if err != nil {
 			return err
 		}
-		out, err = dueItems(ctx, tx, a, days, s.today())
-		return err
+		if out, err = dueItems(ctx, tx, a, days, s.today()); err != nil {
+			return err
+		}
+		return s.markMovable(ctx, tx, a, out, days)
 	})
 	if err != nil {
 		return nil, err
@@ -692,7 +695,10 @@ type handledRecord struct {
 // regular payment due on dueOn, or the payoff item names. A payoff's mark is
 // apart from the regular payment's on the same day. It needs edit rights.
 // Marking it again changes nothing. The due date of a group that splits the
-// payment is then Paid another way.
+// payment is then Paid another way, and its payments count for the due dates that wait
+// for them. A mark that would change nothing is a ConflictError: the due
+// date is paid and its payments can count for no other one, or its month is settled.
+// After UnmarkHandled the same mark brings back what each payment paid.
 func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
 	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		on := months.DateOf(dueOn)
@@ -700,17 +706,36 @@ func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, account
 		if err != nil {
 			return err
 		}
-		if err := terms.checkHandled(on, s.today(), item); err != nil {
+		b, sp, ok, err := accountBill(ctx, tx, accountID)
+		if err != nil {
 			return err
 		}
-		if err := handleDue(ctx, tx, actor, accountID, on, item); err != nil {
+		var stored int64
+		if ok {
+			if on, stored, err = s.storedDate(ctx, tx, b, on, item); err != nil {
+				return err
+			}
+		}
+		if err := terms.checkHandled(on, s.today(), item); err != nil && (stored == 0 || !on.Before(s.today())) {
 			return err
 		}
-		b, sp, _, err := accountBill(ctx, tx, accountID)
-		if err != nil || sp == nil {
-			return err
+		var marked bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4)`,
+			accountID, on, item.Payoff, item.PromotionID).Scan(&marked); err != nil {
+			return fmt.Errorf("read a handled mark: %w", err)
 		}
-		return s.syncSplit(ctx, tx, &actor, b, sp)
+		if marked {
+			return nil
+		}
+		if sp == nil && !item.Payoff {
+			if err := s.checkFrees(ctx, tx, terms.account, actor, on); err != nil {
+				return err
+			}
+		}
+		if !ok || terms.account.kind == KindCard {
+			return handleDue(ctx, tx, actor, accountID, on, item)
+		}
+		return s.markSplit(ctx, tx, actor, b, sp, on, item)
 	})
 }
 
@@ -721,28 +746,51 @@ func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, account
 // that moved to the account: that bill has the month, which is owed once.
 func (s *Service) UnmarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
 	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		on := months.DateOf(dueOn)
-		var moved bool
-		err := tx.QueryRow(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4 returning moved`,
-			accountID, on, item.Payoff, item.PromotionID).Scan(&moved)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("take back a handled mark: %w", err)
-		}
-		if moved {
-			return &ConflictError{Reason: reasonMovedMonth}
-		}
-		if err := record(ctx, tx, accountID, &actor, ActionUnhandled, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID}, nil); err != nil {
-			return err
-		}
-		b, sp, ok, err := accountBill(ctx, tx, accountID)
-		if err != nil || !ok {
-			return err
-		}
-		return s.reopenDue(ctx, tx, actor, b, sp, on)
+		return s.unmark(ctx, tx, actor, accountID, months.DateOf(dueOn), item)
 	})
+}
+
+// unmark is UnmarkHandled on a locked account.
+func (s *Service) unmark(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, on time.Time, item DueItem) error {
+	b, sp, ok, err := accountBill(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	listed := on // with its mark there, or on the date of its stored due date
+	var dueID int64
+	if ok {
+		if on, dueID, err = s.storedDate(ctx, tx, b, on, item); err != nil {
+			return err
+		}
+	}
+	note := ok && item.PromotionID == nil // a payoff inside a card can always be marked again
+	var moved bool
+	err = tx.QueryRow(ctx, `delete from due_handled where account_id = $1 and due_on = any($2) and payoff = $3 and promotion_id is not distinct from $4 returning moved`,
+		accountID, []time.Time{listed, on}, item.Payoff, item.PromotionID).Scan(&moved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("take back a handled mark: %w", err)
+	}
+	if moved {
+		return &ConflictError{Reason: reasonMovedMonth}
+	}
+	if note {
+		if err := noteMark(ctx, tx, b, on, item); err != nil {
+			return err
+		}
+	}
+	if err := record(ctx, tx, accountID, &actor, ActionUnhandled, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID}, nil); err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	if err := s.reopenDue(ctx, tx, actor, b, sp, on); err != nil || !note {
+		return err
+	}
+	return noteUndone(ctx, tx, b, on, dueID, item)
 }
 
 // dueTerms are what says which due dates an account has.

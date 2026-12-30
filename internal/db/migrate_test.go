@@ -24,18 +24,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 39 {
-		t.Fatalf("first Migrate version = %d, want 39", v)
+	if v != 40 {
+		t.Fatalf("first Migrate version = %d, want 40", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 39 {
-		t.Fatalf("second Migrate version = %d, want 39", v)
+	if v != 40 {
+		t.Fatalf("second Migrate version = %d, want 40", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -50,7 +50,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 		"simplefin_connections", "simplefin_requests", "connection_errors", "accounts",
 		"account_balances", "transactions", "transaction_comments", "account_shares",
 		"finance_days", "account_details", "promotions", "planned_payments",
-		"confirmed_balances", "due_handled", "bill_links", "payment_links",
+		"confirmed_balances", "due_handled", "undone_marks", "bill_links", "payment_links",
 		"transfer_pairs", "suggestions", "auto_confirm", "account_history",
 		"budgets", "budget_amounts", "pay_sources", "pay_missed", "budget_history", "expected_matches", "loan_escrow", "promotion_dismissals",
 		"savings_rates", "savings_interest", "interest_marks", "rate_warning_dismissals", "shortfall_dismissals",

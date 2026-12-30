@@ -565,6 +565,59 @@ func TestHandleAnAccountsDueDate(t *testing.T) {
 	}
 }
 
+// TestPreviewUnmark: preview_unmark lists the payments that unmark_handled moves, and changes
+// nothing. The due date they then pay says that it is movable.
+func TestPreviewUnmark(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	loan, everyday := h.loan(jordan), h.manual(jordan, "Everyday", accounts.KindChecking, 500000)
+	h.exec(`update accounts set created_at = '2026-10-20' where id = $1`, loan)
+	h.exec(`update account_details set due_day = 5 where account_id = $1`, loan)
+	h.exec(`update bills set first_on = '2026-01-05', due_day = 5 where account_id = $1`, loan)
+	c := h.tools(oidctest.Jordan)
+	args := func(action string) map[string]any {
+		return map[string]any{"action": action, "account_id": loan, "due_on": "2026-11-05"}
+	}
+	type result struct {
+		Handled bool `json:"handled"`
+		Moves   []struct {
+			PostedOn  string   `json:"posted_on"`
+			Amount    string   `json:"amount"`
+			Yours     bool     `json:"yours"`
+			CountsFor []string `json:"counts_for"`
+		} `json:"moves"`
+	}
+	do := func(action string) (out result) {
+		t.Helper()
+		decode(t, callTool(t, c.cs, "plan_payment", args(action)), &out)
+		return out
+	}
+	do("mark_handled")
+	if got := do("preview_unmark"); len(got.Moves) != 0 {
+		t.Errorf("with no payment = %+v", got)
+	}
+	decode(t, callTool(t, c.cs, "save_entry", map[string]any{"action": "add", "account_id": everyday, "other_account_id": loan, "posted_on": "2026-11-18",
+		"amount": "-334.30", "description": "Car lender"}), &struct{}{})
+	got := do("preview_unmark")
+	if len(got.Moves) != 1 || got.Moves[0].PostedOn != "2026-11-18" || got.Moves[0].Amount != "334.30" || !got.Moves[0].Yours || !slices.Equal(got.Moves[0].CountsFor, []string{"2026-11-05"}) {
+		t.Errorf("preview = %+v", got)
+	}
+	if do("unmark_handled").Handled {
+		t.Error("still handled")
+	}
+	var a struct {
+		Due []struct {
+			DueOn   string `json:"due_on"`
+			Movable bool   `json:"movable"`
+		} `json:"due"`
+	}
+	decode(t, callTool(t, c.cs, "get_account", map[string]any{"account_id": loan}), &a)
+	if len(a.Due) < 2 || a.Due[0].DueOn != "2026-11-05" || !a.Due[0].Movable || a.Due[1].Movable {
+		t.Errorf("due = %+v", a.Due)
+	}
+}
+
 // TestRefsThatNoToolTakes: an ID that no tool takes is left out, and a group's entry comes
 // with its group.
 func TestRefsThatNoToolTakes(t *testing.T) {

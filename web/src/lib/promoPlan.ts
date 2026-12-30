@@ -299,12 +299,12 @@ export function duePromptText(d: { dueOn: string; overdue: boolean; payoff: bool
 }
 
 /**
- * Whether an amount due offers Paid another way: when it is overdue, and for a
+ * Whether an amount due waits for Paid another way: when it is overdue, and for a
  * promotion inside a card also a past payoff that a card payment covered.
  * Only Paid another way pays a card promotion off, since card payments go to
  * the oldest item first and may have been meant for the card.
  */
-export function canMarkHandled(
+export function needsMark(
 	d: { dueOn: string; overdue: boolean; handled: boolean; payoff: boolean; promotionId?: number },
 	today: string
 ): boolean {
@@ -321,4 +321,35 @@ export function canUndoHandled(d: {
 	moved?: boolean;
 }): boolean {
 	return d.handled && !d.settled && !d.moved;
+}
+
+/**
+ * Whether an amount due offers Paid another way: when it waits for it, and when its
+ * payment can count for another due date.
+ */
+export function canMarkHandled(
+	d: Parameters<typeof needsMark>[0] & { movable?: boolean },
+	today: string
+): boolean {
+	return needsMark(d, today) || !!d.movable;
+}
+
+/**
+ * What an undo of Paid another way does to payments, a sentence for each: "Your Dec 9, 2026
+ * payment then counts for Nov 15, 2026." Payments of one day that move alike share one.
+ */
+export function moveLines(moves: components['schemas']['PaymentMove'][]): string[] {
+	const alike = new Map<string, number>();
+	for (const m of moves) {
+		const key = JSON.stringify([m.yours, m.postedOn, m.countsFor]);
+		alike.set(key, (alike.get(key) ?? 0) + 1);
+	}
+	return [...alike].map(([key, n]) => {
+		const [yours, postedOn, countsFor] = JSON.parse(key) as [boolean, string, string[]];
+		const whose = yours ? 'Your' : 'The';
+		const dates = countsFor.map(formatDate).join(' and ') || 'no due date';
+		return n === 1
+			? `${whose} ${formatDate(postedOn)} payment then counts for ${dates}.`
+			: `${whose} ${n} payments of ${formatDate(postedOn)} then count for ${dates}.`;
+	});
 }

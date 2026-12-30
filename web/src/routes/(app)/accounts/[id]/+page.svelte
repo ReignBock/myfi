@@ -50,7 +50,7 @@
 	import { formatMoney, accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
 	import { addHelp } from '#lib/help.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
-	import { canMarkHandled, duePromptText } from '#lib/promoPlan.ts';
+	import { duePromptText, needsMark } from '#lib/promoPlan.ts';
 	import { dueToOpen } from '#lib/openDue.svelte.ts';
 	import { pickText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
@@ -624,7 +624,7 @@
 
 	// Past amounts due that may wait for Paid another way, each a prompt.
 	const handledDue = $derived(
-		editable && today && loaded ? loaded.due.filter((d) => canMarkHandled(d, today!)) : []
+		editable && today && loaded ? loaded.due.filter((d) => needsMark(d, today!)) : []
 	);
 
 	// The menu drops down from under the button that opened it.

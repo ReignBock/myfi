@@ -128,6 +128,10 @@ func toDue(d accounts.Due) gen.Due {
 		v := true
 		out.Moved = &v
 	}
+	if d.Movable {
+		v := true
+		out.Movable = &v
+	}
 	if d.OnFinanceDay {
 		v := true
 		out.OnFinanceDay = &v
@@ -535,6 +539,27 @@ func (s *Server) MarkDueHandled(ctx context.Context, req gen.MarkDueHandledReque
 		return nil, err
 	}
 	return gen.MarkDueHandled204Response{}, nil
+}
+
+// PreviewUnmarkDueHandled lists the payments that UnmarkDueHandled would move.
+func (s *Server) PreviewUnmarkDueHandled(ctx context.Context, req gen.PreviewUnmarkDueHandledRequestObject) (gen.PreviewUnmarkDueHandledResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item := accounts.DueItem{Payoff: req.Params.Payoff != nil && *req.Params.Payoff, PromotionID: req.Params.PromotionId}
+	moves, err := s.Accounts.PreviewUnmark(ctx, me, req.AccountId, req.DueOn.Time, item)
+	if err != nil {
+		return nil, err
+	}
+	out := make(gen.PreviewUnmarkDueHandled200JSONResponse, len(moves))
+	for i, m := range moves {
+		out[i] = gen.PaymentMove{PostedOn: date(m.On), AmountCents: int64(m.Amount), Yours: m.Yours, CountsFor: []openapi_types.Date{}}
+		for _, on := range m.For {
+			out[i].CountsFor = append(out[i].CountsFor, date(on))
+		}
+	}
+	return out, nil
 }
 
 // UnmarkDueHandled takes back MarkDueHandled.

@@ -900,11 +900,15 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Preview undo paid another way
+         * @description Lists the payments that `unmarkDueHandled` would move with the same arguments, oldest first, and the due dates each then counts for. A payment that passed the due date by can go there, and leave a later one unpaid. The list is empty when none moves. Nothing changes. It needs edit rights, and answers 409 when the undo does.
+         */
+        get: operations["previewUnmarkDueHandled"];
         put?: never;
         /**
          * Mark a past amount due paid another way
-         * @description Marks a past amount due of a card, loan or promotion paid another way (Paid another way in the app: paid without a payment myFi can link), so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing.
+         * @description Marks a past amount due of a card, loan or promotion paid another way (Paid another way in the app: paid without a payment myFi can link), so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing. A payment of a due date marked so can count for another one: after `unmarkDueHandled` the same mark puts the payments back. While a group shares the due date, a mark that would change nothing answers 409: the due date is paid and its payment can count for no other one, or its month is settled.
          */
         post: operations["markDueHandled"];
         /**
@@ -4162,6 +4166,8 @@ export interface components {
             settled?: boolean;
             /** @description True when `handled` came with a bill that moved to this account and has this month: it cannot be taken back. Left out otherwise. */
             moved?: boolean;
+            /** @description True when the due date is past and covered, and `markDueHandled` takes its payment off it: the payment can count for another due date, or an undo just gave it the payment. Only `listAccountDue` fills it in. Left out otherwise. */
+            movable?: boolean;
             /** @description True when a predicted balance set `amountCents`. */
             predicted: boolean;
             /**
@@ -4190,6 +4196,30 @@ export interface components {
             promotionName?: string;
             /** @description True for the extra payment of a card paid in full every finance day: `dueOn` is a finance day without a due date of the card. It is never overdue. Left out otherwise. */
             onFinanceDay?: boolean;
+        };
+        /** @description A payment that counts for other due dates after an undo of paid another way. */
+        PaymentMove: {
+            /**
+             * Format: date
+             * @description The day of the payment.
+             * @example 2026-12-09
+             */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description What the payment counts for, positive cents.
+             * @example 185000
+             */
+            amountCents: number;
+            /** @description True when the payment is from an account of the caller. */
+            yours: boolean;
+            /**
+             * @description The due dates it then counts for, oldest first. Empty for none.
+             * @example [
+             *       "2026-11-15"
+             *     ]
+             */
+            countsFor: string[];
         };
         PlannedPaymentInput: {
             /**
@@ -7155,6 +7185,42 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    previewUnmarkDueHandled: {
+        parameters: {
+            query?: {
+                /** @description True is about the payoff due on `dueOn`, not the regular payment. */
+                payoff?: boolean;
+                /** @description With `payoff`, the promotion inside a card whose payoff it is. Left out for a promotion account's payoff. */
+                promotionId?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description One of the account's due dates. */
+                dueOn: components["parameters"]["DueOn"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payments that would move. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMove"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
     markDueHandled: {
         parameters: {
             query?: {
@@ -7185,6 +7251,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

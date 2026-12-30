@@ -228,10 +228,7 @@ func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.Perso
 		return err
 	}
 	if _, err := tx.Exec(ctx, `insert into payment_states (account_id, payments, links, dues, state)
-		select $1, `+linkedHash+`,
-			(select coalesce(jsonb_agg(jsonb_build_object('transaction_id', l.tx, 'bill_due_id', l.due, 'how', coalesce(p.how, 'linked'))), '[]')
-				from `+linkedRows+` l left join payment_dues p on p.transaction_id = l.tx and p.bill_due_id = l.due),
-			(select coalesce(jsonb_agg(to_jsonb(d)), '[]') from bill_dues d where d.bill_id = $7), ''
+		select $1, `+linkedHash+`, `+linksNow+`, `+duesNow+`, ''
 		on conflict (account_id, payments) do update set links = excluded.links, dues = excluded.dues`,
 		append(linkedArgs(b, p, true), b.ID)...); err != nil {
 		return fmt.Errorf("remember the payments of bill %d: %w", b.ID, err)
@@ -250,60 +247,79 @@ func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.Perso
 // unlinked and linked again, in any order, pay what they paid, and the due dates have
 // the amounts they had. done reports whether it did.
 func (s *Service) giveAsBefore(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (done bool, err error) {
-	var key string
+	var was paidBefore
 	var gone bool
 	// A due date that an unlink removed for good cannot come back.
-	err = tx.QueryRow(ctx, `select s.payments, exists (select 1 from jsonb_to_recordset(s.links) was(bill_due_id bigint)
+	err = tx.QueryRow(ctx, `select s.links, s.dues, exists (select 1 from jsonb_to_recordset(s.links) was(bill_due_id bigint)
 			where was.bill_due_id is not null and not exists (select 1 from bill_dues d where d.id = was.bill_due_id))
 		from payment_states s where s.account_id = $1 and s.payments = `+linkedHash,
-		linkedArgs(b, takenOff{}, false)...).Scan(&key, &gone)
+		linkedArgs(b, takenOff{}, false)...).Scan(&was.links, &was.dues, &gone)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && gone {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("read what the payments of bill %d paid before: %w", b.ID, err)
 	}
+	moved, err := bringBack(ctx, tx, b, was)
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `insert into payment_dues (transaction_id, bill_due_id, how)
+		select was.transaction_id, was.bill_due_id, was.how from jsonb_to_recordset($1) was(transaction_id bigint, bill_due_id bigint, how text)
+		where was.transaction_id = any($2) and was.transaction_id > 0 and was.bill_due_id is not null
+		on conflict (transaction_id, bill_due_id) do update set seq = default, how = excluded.how`, was.links, moved); err != nil {
+		return false, fmt.Errorf("remember the due dates of the payments of bill %d: %w", b.ID, err)
+	}
+	if _, err := tx.Exec(ctx, `update payment_dues p set how = was.how from jsonb_to_recordset($1) was(transaction_id bigint, bill_due_id bigint, how text)
+		where p.transaction_id = was.transaction_id and p.bill_due_id = was.bill_due_id`, was.links); err != nil {
+		return false, fmt.Errorf("remember how the payments of bill %d got their due dates: %w", b.ID, err)
+	}
+	return true, s.syncMoved(ctx, tx, actor, b, sp, moved)
+}
+
+// paidBefore is what the payments of an account's bill paid at one time. links are the
+// payments, each with its due date and how it got it, and dues the rows of bill_dues.
+type paidBefore struct{ links, dues []byte }
+
+// The SQL that selects links and dues of paidBefore from linkedRows, with the bill as $7.
+const (
+	linksNow = `(select coalesce(jsonb_agg(jsonb_build_object('transaction_id', l.tx, 'bill_due_id', l.due, 'how', coalesce(p.how, 'linked'))), '[]')
+			from ` + linkedRows + ` l left join payment_dues p on p.transaction_id = l.tx and p.bill_due_id = l.due)`
+	duesNow = `(select coalesce(jsonb_agg(to_jsonb(d)), '[]') from bill_dues d where d.bill_id = $7)`
+)
+
+// bringBack gives the due dates of an account's locked bill the amounts they had, and its
+// payments the due dates they had. It returns the payments that this moves, by linkKey.
+func bringBack(ctx context.Context, tx pgx.Tx, b bills.Bill, was paidBefore) ([]int64, error) {
 	if _, err := tx.Exec(ctx, `update bill_dues d set expected_cents = was.expected_cents, actual_cents = was.actual_cents, name = was.name, deleted_at = was.deleted_at,
 			highest_cents = was.highest_cents, highest_on = was.highest_on, unraised_cents = was.unraised_cents, lower_on = was.lower_on, higher_on = was.higher_on,
 			owed_cents = was.owed_cents
-		from payment_states s cross join jsonb_populate_recordset(null::bill_dues, s.dues) was
-		where s.account_id = $1 and s.payments = $2 and d.id = was.id`, *b.AccountID, key); err != nil {
-		return false, fmt.Errorf("bring the due dates of bill %d back: %w", b.ID, err)
+		from jsonb_populate_recordset(null::bill_dues, $1) was where d.id = was.id`, was.dues); err != nil {
+		return nil, fmt.Errorf("bring the due dates of bill %d back: %w", b.ID, err)
 	}
 	// One made since then has no share to keep, so the plan can end it.
 	if _, err := tx.Exec(ctx, `update bill_dues d set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null
-		from payment_states s where s.account_id = $1 and s.payments = $2 and d.bill_id = $3
-			and not exists (select 1 from jsonb_populate_recordset(null::bill_dues, s.dues) was where was.id = d.id)`, *b.AccountID, key, b.ID); err != nil {
-		return false, fmt.Errorf("clear the new due dates of bill %d: %w", b.ID, err)
+		where d.bill_id = $1 and not exists (select 1 from jsonb_populate_recordset(null::bill_dues, $2) was where was.id = d.id)`, b.ID, was.dues); err != nil {
+		return nil, fmt.Errorf("clear the new due dates of bill %d: %w", b.ID, err)
 	}
 	moved, err := collectIDs(ctx, tx, `update payment_links l set bill_due_id = was.bill_due_id
-		from payment_states s cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint)
-		where s.account_id = $1 and s.payments = $2 and l.target_account_id = s.account_id and `+linkKey+` = was.transaction_id
-			and l.bill_due_id is distinct from was.bill_due_id
-		returning `+linkKey, *b.AccountID, key)
+		from jsonb_to_recordset($2) was(transaction_id bigint, bill_due_id bigint)
+		where l.target_account_id = $1 and `+linkKey+` = was.transaction_id and l.bill_due_id is distinct from was.bill_due_id
+		returning `+linkKey, *b.AccountID, was.links)
 	if err != nil {
-		return false, fmt.Errorf("bring the payments of bill %d back: %w", b.ID, err)
+		return nil, fmt.Errorf("bring the payments of bill %d back: %w", b.ID, err)
 	}
-	keys := slices.Collect(maps.Keys(moved))
+	return slices.Collect(maps.Keys(moved)), nil
+}
+
+// syncMoved is syncSplit after the payments moved, by linkKey, got other due dates.
+func (s *Service) syncMoved(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, moved []int64) error {
 	paid, err := collectIDs(ctx, tx, `select l.bill_due_id from payment_links l where l.target_account_id = $1 and `+linkKey+` = any($2) and l.bill_due_id is not null`,
-		*b.AccountID, keys)
+		*b.AccountID, moved)
 	if err != nil {
-		return false, fmt.Errorf("read what the payments of bill %d pay: %w", b.ID, err)
+		return fmt.Errorf("read what the payments of bill %d pay: %w", b.ID, err)
 	}
-	if _, err := tx.Exec(ctx, `insert into payment_dues (transaction_id, bill_due_id, how)
-		select was.transaction_id, was.bill_due_id, was.how from payment_states s
-		cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint, how text)
-		where s.account_id = $1 and s.payments = $2 and was.transaction_id = any($3) and was.transaction_id > 0 and was.bill_due_id is not null
-		on conflict (transaction_id, bill_due_id) do update set seq = default, how = excluded.how`, *b.AccountID, key, keys); err != nil {
-		return false, fmt.Errorf("remember the due dates of the payments of bill %d: %w", b.ID, err)
-	}
-	if _, err := tx.Exec(ctx, `update payment_dues p set how = was.how from payment_states s
-		cross join jsonb_to_recordset(s.links) was(transaction_id bigint, bill_due_id bigint, how text)
-		where s.account_id = $1 and s.payments = $2 and p.transaction_id = was.transaction_id and p.bill_due_id = was.bill_due_id`,
-		*b.AccountID, key); err != nil {
-		return false, fmt.Errorf("remember how the payments of bill %d got their due dates: %w", b.ID, err)
-	}
-	return true, s.syncSplit(ctx, tx, &actor, b, sp, slices.Collect(maps.Keys(paid))...)
+	return s.syncSplit(ctx, tx, &actor, b, sp, slices.Collect(maps.Keys(paid))...)
 }
 
 // givePayments gives the payments of a locked account to the due dates of its

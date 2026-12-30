@@ -52,9 +52,10 @@
 		<li>To count it as paid without an amount, tap Paid another way.</li>
 	</ul>
 	<p>
-		Undo Paid another way takes it back. When a group shares the due date and its month is settled,
-		reopen the month first.
+		Undo Paid another way takes it back. When a payment then counts for another due date, myFi names
+		it and asks first. To put the payment back, mark the same due date Paid another way again.
 	</p>
+	<p>When a group shares the due date and its month is settled, reopen the month first.</p>
 
 	<h2>When the amount differs</h2>
 	<p>

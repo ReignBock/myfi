@@ -24,6 +24,7 @@
 	import Facts from './Facts.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import ScrollMore from './ScrollMore.svelte';
+	import UndoPaidAnotherWay from './UndoPaidAnotherWay.svelte';
 	import WordTag from './WordTag.svelte';
 
 	type Payment = components['schemas']['BillPayment'];
@@ -125,12 +126,13 @@
 		return formatMoney(cents, d.currency);
 	}
 
+	/** Runs a change of a due date and reads the bill again, unless fn returns false: it changed nothing. */
 	async function act(id: string, fallback: string, fn: () => Promise<unknown>): Promise<void> {
 		if (busy) return;
 		busy = id;
 		failed = null;
 		try {
-			await fn();
+			if ((await fn()) === false) return;
 			await told.changed();
 		} catch (e) {
 			const text = await told.failed(e, fallback);
@@ -138,28 +140,40 @@
 		} finally {
 			busy = null;
 		}
-		// The button that was pressed may be gone.
+		await refocus(id);
+	}
+
+	/** The button that was pressed may be gone. */
+	async function refocus(id: string): Promise<void> {
 		await tick();
 		if (document.activeElement === document.body) rowButton(id)?.focus();
 	}
 
-	/** Marks a due date Paid another way, or takes that back. */
-	function markHandled(d: BillDue) {
+	const notMarked = 'Paid another way could not be saved. Try again.';
+	let undoing = $state<UndoPaidAnotherWay>();
+	let asked = '';
+
+	/**
+	 * Marks a due date Paid another way, or takes that back. That asks first when it moves
+	 * a payment of an account.
+	 */
+	function markHandled(d: BillDue, from: HTMLElement) {
 		const handled = d.status !== 'handled';
-		void act(dueId(d), 'Paid another way could not be saved. Try again.', () => {
+		asked = dueId(d);
+		void act(asked, notMarked, () => {
 			if (bill.accountId == null) {
 				const path = { billId: bill.id, scheduledOn: d.scheduledOn };
 				return call(
 					api.PATCH('/bills/{billId}/dues/{scheduledOn}', { params: { path }, body: { handled } })
 				);
 			}
+			const { accountId } = bill;
+			if (!handled) return undoing!.undo({ ...d, accountId }, from);
 			const params = {
-				path: { accountId: bill.accountId, dueOn: d.dueOn },
+				path: { accountId, dueOn: d.dueOn },
 				query: d.payoff ? { payoff: true, promotionId: d.promotionId } : {}
 			};
-			return handled
-				? call(api.POST('/accounts/{accountId}/handled/{dueOn}', { params }))
-				: call(api.DELETE('/accounts/{accountId}/handled/{dueOn}', { params }));
+			return call(api.POST('/accounts/{accountId}/handled/{dueOn}', { params }));
 		});
 	}
 
@@ -435,7 +449,7 @@
 												needsConnection
 												disabled={busy !== null}
 												describedby={tip}
-												onclick={() => markHandled(d)}
+												onclick={(e) => markHandled(d, e.currentTarget as HTMLElement)}
 											>
 												{undo ? 'Undo Paid another way' : 'Paid another way'}
 											</Button>
@@ -492,6 +506,13 @@
 		{/if}
 	{/snippet}
 </ConfirmDialog>
+
+<UndoPaidAnotherWay
+	bind:this={undoing}
+	onundone={told.changed}
+	onfailed={(e) => told.failed(e, notMarked)}
+	onclose={() => void refocus(asked)}
+/>
 
 <style>
 	p {

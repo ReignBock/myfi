@@ -809,7 +809,7 @@ func TestWriteToolHints(t *testing.T) {
 		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
 		"share_account": {"rights": {"view", "edit", "none"}},
-		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "unmark_handled", "dismiss_warning"}},
+		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "preview_unmark", "unmark_handled", "dismiss_warning"}},
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
 		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay"},

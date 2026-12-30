@@ -91,7 +91,8 @@
 	<p>
 		If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts
 		due. Tap the menu button on its row, then Paid another way. It is no longer due. Undo on its row
-		takes it back.
+		takes it back. When a payment then counts for another due date, myFi names it and asks first. To
+		put the payment back, mark the same due date Paid another way again.
 	</p>
 
 	<h2>Balance after allocation</h2>
