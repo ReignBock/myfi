@@ -1,4 +1,5 @@
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
 import {
 	follow,
@@ -524,6 +525,48 @@ test('link a card payment', async ({ page }, info) => {
 	await page.goto(`/accounts/${checking.id}`);
 	await expect(transactionRow(transactions, 'ONLINE TRANSFER OUT')).toBeVisible();
 	await expect(transactions.getByText('Payment to Paid card')).toHaveCount(0);
+});
+
+test("say that the bank's record is a payment added manually", async ({ page }, info) => {
+	await signInNew(page, info, 'Typed payment');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const token = await (await page.request.get(`${simplefinURL}/setup-token`)).text();
+	const conn = await ok<{ id: number }>(
+		await page.request.post('/api/v1/connections', { headers: origin, data: { setupToken: token } })
+	);
+	await ok(await page.request.post(`/api/v1/connections/${conn.id}/sync`, { headers: origin }));
+	const loan = await manualAccount(page.request, 'Car loan', 'loan', -500000, addDays(today, -40));
+
+	// The payment is on the loan already, added manually 5 days before the bank's.
+	const accounts = await ok<{ id: number; name: string }[]>(
+		await page.request.get('/api/v1/accounts?view=mine')
+	);
+	const checking = accounts.find((a) => a.name === 'Bills Checking')!;
+	const { transactions } = await ok<{
+		transactions: { id: number; postedOn: string; description: string }[];
+	}>(await page.request.get(`/api/v1/accounts/${checking.id}/transactions`));
+	const charge = transactions.find((t) => t.description === 'CITY UTILITIES')!;
+	await entry(page.request, loan.id, addDays(charge.postedOn, -5), 4530, 'Loan payment');
+	const linked = await page.request.post(`/api/v1/transactions/${charge.id}/links`, {
+		headers: origin,
+		data: { kind: 'payment', targetAccountId: loan.id }
+	});
+	expect(linked.ok(), await linked.text()).toBe(true);
+	const owed = async () =>
+		(await ok<{ balanceCents: number }>(await page.request.get(`/api/v1/accounts/${loan.id}`)))
+			.balanceCents;
+
+	await page.goto('/suggestions');
+	const item = page.getByRole('row', { name: 'Is this a transfer to Car loan?' });
+	await expect(item).toContainText('CITY UTILITIES');
+	await expect(item).toContainText('Same amount, 5 days apart');
+	await item.getByRole('button', { name: /^Accept/ }).click();
+	await expect(item).toHaveCount(0);
+	// The payment counts once, and stays linked.
+	expect(await owed()).toBe(-495470);
+	await page.goto(`/accounts/${checking.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	await expect(await openRow(list, 'CITY UTILITIES')).toContainText('Car loan');
 });
 
 test('make a bill from a transaction', async ({ page, browser }, info) => {
