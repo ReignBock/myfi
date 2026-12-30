@@ -247,8 +247,8 @@ func insertBillLink(ctx context.Context, tx pgx.Tx, actor *money.PersonID, due, 
 	if actor != nil {
 		by = new(int64(*actor))
 	}
-	if _, err := tx.Exec(ctx, `insert into bill_links (bill_due_id, entry_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, due, entry, t.ID, by, automatic, t.PostedOn, int64(t.Amount), t.Description, a.name); err != nil {
+	if _, err := tx.Exec(ctx, `insert into bill_links (bill_due_id, entry_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, payer_id)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, due, entry, t.ID, by, automatic, t.PostedOn, int64(t.Amount), t.Description, a.name, int64(a.owner)); err != nil {
 		return fmt.Errorf("link to bill: %w", err)
 	}
 	return nil

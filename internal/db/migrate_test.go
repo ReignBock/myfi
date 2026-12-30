@@ -1149,7 +1149,8 @@ func TestBillsKnowTheirDay(t *testing.T) {
 }
 
 // TestPaymentsKnowTheirPayer: a linked payment gets the owner of its account as its
-// payer. Nobody knows the one of an account that is gone.
+// payer. From an account that is gone, the entry of the due date says who paid, else nobody
+// knows.
 func TestPaymentsKnowTheirPayer(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Empty(t)
@@ -1163,6 +1164,15 @@ func TestPaymentsKnowTheirPayer(t *testing.T) {
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values (10, 1, '2026-09-01', -5000, 'Car', 'manual')`,
 		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, counted_cents, counted_currency, snap_description, snap_account_name) values
 			(10, 2, 1, false, '2026-09-01', -5000, 5000, 'USD', 'Car', 'Hers'), (null, 2, 1, false, '2026-09-02', -5000, 5000, 'USD', 'Car', 'Old')`,
+		`insert into split_groups (id, name) values (1, 'Home')`,
+		`insert into bill_types (id, group_id, name) values (1, 1, 'Phone')`,
+		`insert into bills (id, owner_id, name, repeat, first_on) values (1, 1, 'Phone', 'monthly', '2026-09-10')`,
+		`insert into bill_dues (id, bill_id, scheduled_on, due_on) values (1, 1, '2026-09-10', '2026-09-10'), (2, 1, '2026-10-10', '2026-10-10'), (3, 1, '2026-11-10', '2026-11-10')`,
+		`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, bill_due_id) values
+			(1, 1, 'Phone', 1, '2026-09-10', '2026-09-01', 100, 1), (1, 1, 'Phone', 2, '2026-10-10', '2026-10-01', 100, 2)`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values (11, 1, '2026-09-10', -100, 'Phone', 'manual')`,
+		`insert into bill_links (bill_due_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name) values
+			(1, 11, 1, '2026-09-10', -100, 'Phone', 'Hers'), (2, null, 1, '2026-10-10', -100, 'Phone', 'Shared'), (3, null, 1, '2026-11-10', -100, 'Phone', 'Private')`,
 	} {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -1171,12 +1181,14 @@ func TestPaymentsKnowTheirPayer(t *testing.T) {
 	if err := db.MigrateTo(ctx, pool, 37); err != nil {
 		t.Fatalf("migrate to 37: %v", err)
 	}
-	var got string
-	if err := pool.QueryRow(ctx, `select string_agg(snap_account_name || ' ' || coalesce(payer_id, 0), ', ' order by snap_posted_on) from payment_links`).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if want := "Hers 2, Old 0"; got != want {
-		t.Errorf("payers = %q, want %q", got, want)
+	for table, want := range map[string]string{"payment_links": "Hers 2, Old 0", "bill_links": "Hers 2, Shared 2, Private 0"} {
+		var got string
+		if err := pool.QueryRow(ctx, `select string_agg(snap_account_name || ' ' || coalesce(payer_id, 0), ', ' order by snap_posted_on) from `+table).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("payers of %s = %q, want %q", table, got, want)
+		}
 	}
 }
 

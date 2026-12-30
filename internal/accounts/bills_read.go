@@ -673,7 +673,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 			if in || actor == b.Owner {
 				x.Entry, x.Settled = &e, slices.Contains(settled, d.ID)
 				x.Can.Percentages = in && r.EditSplit && !x.Settled
-				x.Can.Payer = x.Can.Percentages && !slices.ContainsFunc(x.Links, func(l splits.BillLink) bool { return l.TransactionID != nil })
+				x.Can.Payer = x.Can.Percentages && !slices.ContainsFunc(x.Links, func(l splits.BillLink) bool { return l.SaysPayer })
 			} else {
 				x.Comment = ""
 			}

@@ -62,8 +62,8 @@ func (f *linkFixture) split(who money.PersonID, id int64, in splits.SplitInput) 
 // that no group splits.
 func (f *linkFixture) payDue(billID int64, on string, tx int64) {
 	f.t.Helper()
-	f.exec(`insert into bill_links (bill_due_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		select d.id, t.id, a.owner_id, t.posted_on, t.amount_cents, t.description, a.name
+	f.exec(`insert into bill_links (bill_due_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, payer_id)
+		select d.id, t.id, a.owner_id, t.posted_on, t.amount_cents, t.description, a.name, a.owner_id
 		from bill_dues d, transactions t join accounts a on a.id = t.account_id
 		where d.bill_id = $1 and d.scheduled_on = $2 and t.id = $3`, billID, day(on), tx)
 }

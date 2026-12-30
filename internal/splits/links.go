@@ -32,7 +32,8 @@ const ReasonLinkedActual = "This bill's amount comes from its linked transaction
 // the account's current name, or its name when the account was removed.
 // TransactionID is nil once the account is removed; the rest stays as a
 // record. Automatic is true for a link myFi made by itself. OwnerSees is true
-// when the bill's owner could see the account at its removal.
+// when the bill's owner could see the account at its removal. SaysPayer is true when the
+// owner of the account is who paid, also once it is removed.
 type BillLink struct {
 	PostedOn      time.Time
 	Amount        money.Cents
@@ -41,6 +42,7 @@ type BillLink struct {
 	Automatic     bool
 	TransactionID *int64
 	OwnerSees     bool
+	SaysPayer     bool
 }
 
 // EntryLinks returns the transactions linked to an entry, oldest first. It checks
@@ -82,7 +84,8 @@ type dueLink struct {
 func readLinks(ctx context.Context, q querier, where string, arg int64) ([]dueLink, error) {
 	rows, err := q.Query(ctx, `
 		select l.bill_due_id, l.snap_posted_on, l.snap_amount_cents, l.snap_description,
-			coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, l.owner_sees
+			coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, l.owner_sees,
+			l.payer_id is not null and l.snap_amount_cents <> 0
 		from `+linkRows+` l
 		left join transactions t on t.id = l.transaction_id
 		left join accounts a on a.id = t.account_id
@@ -94,7 +97,7 @@ func readLinks(ctx context.Context, q querier, where string, arg int64) ([]dueLi
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dueLink, error) {
 		var l dueLink
 		var amount int64
-		err := r.Scan(&l.dueID, &l.PostedOn, &amount, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID, &l.OwnerSees)
+		err := r.Scan(&l.dueID, &l.PostedOn, &amount, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID, &l.OwnerSees, &l.SaysPayer)
 		l.Amount = money.Cents(amount)
 		return l, err
 	})
@@ -163,16 +166,15 @@ func LinkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.P
 }
 
 // payingOwner returns the owner of the accounts whose transactions pay a due
-// date, or nil without a link. A payment of a loan or promotion keeps its payer when
-// the account is removed. A bill that a person entered does not know it any more, and it
-// is nil then. Accounts of two people are a ConflictError, and so is a payment whose
-// payer nobody knows beside another. A payment that counts for 0 pays nothing.
+// date, or nil without a link. A transaction keeps its payer when the account is removed.
+// The owner is nil when nobody knows it. Accounts of two people are a ConflictError, and
+// so is a payment whose payer nobody knows beside another. A payment that counts for 0
+// pays nothing.
 func payingOwner(ctx context.Context, q querier, dueID int64) (*money.PersonID, error) {
 	var owners int
 	var owner *int64
 	if err := q.QueryRow(ctx, `select count(distinct coalesce(p.payer, 0)), min(p.payer) from (
-			select a.owner_id as payer from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
-			where l.bill_due_id = $1
+			select payer_id as payer from bill_links where bill_due_id = $1
 			union all select payer_id from payment_links where bill_due_id = $1 and counted_cents > 0) p`,
 		dueID).Scan(&owners, &owner); err != nil {
 		return nil, fmt.Errorf("read who pays due date %d: %w", dueID, err)
@@ -263,9 +265,9 @@ func (s *Service) FollowTransactions(ctx context.Context, tx pgx.Tx, cur Entry) 
 // rows of bill_links: those, and the payments linked to an account whose payment
 // a group splits, each with what arrived.
 const linkRows = `(select id, entry_id, bill_due_id, transaction_id, automatic, snap_posted_on, snap_amount_cents, snap_description,
-		snap_account_name, owner_sees from bill_links
+		snap_account_name, owner_sees, payer_id from bill_links
 	union all select id, null, bill_due_id, transaction_id, automatic, snap_posted_on, -counted_cents, snap_description,
-		snap_account_name, owner_sees from payment_links where bill_due_id is not null)`
+		snap_account_name, owner_sees, payer_id from payment_links where bill_due_id is not null)`
 
 // linkOfEntry is the SQL test that link l is one of entry $1: to its due date,
 // or to the entry itself for a split transaction.
