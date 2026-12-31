@@ -434,7 +434,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		}
 		if !shared.covers(it.DueOn) {
 			p.private = append(p.private, it)
-			p.privateStarts = append(p.privateStarts, startOf(it.DueOn, days, p.det))
+			p.privateStarts = append(p.privateStarts, it.countsFrom(days, p.det))
 			continue
 		}
 		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.Amount, Closed: it.Handled}, covered: true, listed: true, payoff: it.Payoff, moved: it.Moved,

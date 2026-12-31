@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 )
@@ -346,8 +347,9 @@ func (s *Service) SetDetails(ctx context.Context, actor money.PersonID, accountI
 // setDetailsTx is SetDetails inside the caller's transaction, after the
 // caller has checked the actor's rights. It makes the bill of the account's
 // payment, or brings it in line. The payer of a split one who changes Paid from
-// changes that of the split too. A past due date that the change alone makes
-// overdue is marked handled: nobody owed it before.
+// changes that of the split too. What was paid stays paid, with its amount
+// (keepPaid). A past due date that the change alone makes overdue is marked
+// handled: nobody owed it before.
 func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
 	var kind string
 	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
@@ -413,7 +415,7 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	var owed []Due
 	if cur != nil {
-		if owed, err = s.ownersDue(ctx, tx, accountID); err != nil {
+		if owed, err = s.keepPaid(ctx, tx, accountID); err != nil {
 			return err
 		}
 	}
@@ -469,7 +471,7 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if err := s.followAccount(ctx, tx, actor, accountID, change); err != nil || cur == nil {
 		return err
 	}
-	now, err := s.ownersDue(ctx, tx, accountID)
+	now, _, err := s.ownersDue(ctx, tx, accountID)
 	if err != nil {
 		return err
 	}
@@ -481,21 +483,23 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	return nil
 }
 
-// ownersDue returns an account's amounts due as its owner sees them.
-func (s *Service) ownersDue(ctx context.Context, tx pgx.Tx, accountID int64) ([]Due, error) {
+// ownersDue returns an account's amounts due as its owner sees them, and the owner's
+// finance days.
+func (s *Service) ownersDue(ctx context.Context, tx pgx.Tx, accountID int64) ([]Due, financeday.Days, error) {
 	a, err := s.readDueAccount(ctx, tx, accountID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var owner int64
 	if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, accountID).Scan(&owner); err != nil {
-		return nil, fmt.Errorf("read the owner of account %d: %w", accountID, err)
+		return nil, nil, fmt.Errorf("read the owner of account %d: %w", accountID, err)
 	}
 	days, err := financeDaysOf(ctx, tx, money.PersonID(owner))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return dueItems(ctx, tx, a, days, s.today())
+	items, err := dueItems(ctx, tx, a, days, s.today())
+	return items, days, err
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who
@@ -654,6 +658,9 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	if kind != KindCard {
 		return Promotion{}, &ConflictError{Reason: "Only a card holds promotions."}
 	}
+	if _, err := s.keepPaid(ctx, tx, accountID); err != nil {
+		return Promotion{}, err
+	}
 	today := s.today()
 	var id int64
 	if err := tx.QueryRow(ctx, `insert into promotions (account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp,
@@ -760,6 +767,9 @@ func (s *Service) UpdatePromotion(ctx context.Context, actor money.PersonID, acc
 		after := promotionChangeRecord{next.ID, next.Name, next.PurchaseCents, next.PayoffDays}
 		if reflect.DeepEqual(before, after) {
 			return nil
+		}
+		if _, err := s.keepPaid(ctx, tx, accountID); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `update promotions set name = $2, purchase_cents = $3, payoff_days = $4
 			where id = $1`, promotionID, next.Name, int64(next.PurchaseCents), next.PayoffDays); err != nil {

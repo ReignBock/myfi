@@ -546,6 +546,7 @@ var removeSteps = []struct{ what, sql string }{
 	{"delete promotions", `delete from promotions where account_id = $1`},
 	{"delete planned payments", `delete from planned_payments where account_id = $1`},
 	{"delete handled dues", `delete from due_handled where account_id = $1`},
+	{"delete paid dues", `delete from paid_dues where account_id = $1`},
 	{"delete undone marks", `delete from undone_marks where account_id = $1`},
 	{"delete payment states", `delete from payment_states where account_id = $1`},
 	{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},

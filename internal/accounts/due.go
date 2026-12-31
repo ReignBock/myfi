@@ -53,6 +53,8 @@ import (
 // to. DueOn is then that finance day. Amount is what the card owes that day
 // outside its promotions. It is never overdue, planned or handled, and what
 // is unpaid of it is left out of the card's later amounts due.
+//
+// One that was paid when the account's details changed keeps its Amount: see paidDue.
 type Due struct {
 	AccountID     int64
 	AccountName   string
@@ -87,6 +89,7 @@ type Due struct {
 	// counted are the parts of payments that Paid is made of. For a due date that a
 	// group shares it has only those on their way.
 	counted []countedPayment
+	paid    *paidDue // it was paid before the details changed
 }
 
 // countedPayment is the part of a payment that counts toward one amount due.
@@ -353,10 +356,23 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 			return nil, nil, err
 		}
 	}
+	paid, err := readPaidDues(ctx, q, a.id, links, shared)
+	if err != nil {
+		return nil, nil, err
+	}
 	payoffs := payoffsOf(a, det, promos)
 	var extra []time.Time
+	stands := map[*paidDue]bool{} // for a payoff the account has now
 	for _, p := range payoffs {
 		extra = append(extra, p.on)
+		stands[paidPayoff(paid, p.terms.promotionID, p.on, today)] = true
+	}
+	// The paid payoff of a promotion account that has no payoff now, or a later one.
+	var old []*paidDue
+	for i, p := range paid {
+		if p.payoff && p.promotion == 0 && a.kind == KindPromotion && !stands[&paid[i]] {
+			old, extra = append(old, &paid[i]), append(extra, p.on)
+		}
 	}
 	dates := dueDates(det.DueDay, a.createdAt, today, through, days, extra)
 	// A promotion account pays nothing on or after its payoff date but the
@@ -374,10 +390,6 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	newItem := func(due time.Time) (Due, time.Time) {
 		d := Due{AccountID: a.id, AccountName: a.name, Kind: a.kind, DueOn: due}
 		d.FinanceDay, d.HasFinanceDay = financeday.For(due, days)
-		start := d.FinanceDay
-		if !d.HasFinanceDay {
-			start = dueDateBefore(det.DueDay, due)
-		}
 		d.SinceOn = dueDateBefore(det.DueDay, due)
 		for _, l := range links {
 			if l.on.After(due) {
@@ -385,7 +397,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 			}
 			d.SinceOn = l.on
 		}
-		return d, start
+		return d, d.countsFrom(days, det)
 	}
 	// unpaid is what is left to pay of the extra payments listed so far.
 	var unpaid money.Cents
@@ -445,19 +457,28 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	}
 
 	for _, due := range dates {
-		if isRegularDueDate(det.DueDay, due) && (lastPayment == nil || due.Before(*lastPayment)) {
+		was := paidRegular(paid, due)
+		if isRegularDueDate(det.DueDay, due) && (lastPayment == nil || due.Before(*lastPayment) || was != nil) {
 			d, start := newItem(due)
 			if err := addExtra(start); err != nil {
 				return nil, nil, err
 			}
-			if a.kind == KindCard && planned[due] > 0 {
+			switch {
+			case was != nil:
+				d.paid, d.Amount, start = was, was.amount, was.from
+			case a.kind == KindCard && planned[due] > 0:
 				plan := planned[due]
 				d.Planned = &plan
 				d.Amount = planned[due]
-			} else {
+			default:
 				owed, known, predicted, err := owedOn(ctx, q, a, det, promos, start, today)
 				if err != nil {
 					return nil, nil, err
+				}
+				for _, p := range old { // the balance of that day still has what it paid
+					if !p.on.Before(start) && p.on.Before(due) {
+						owed = max(0, owed-p.amount)
+					}
 				}
 				switch {
 				case a.kind == KindCard && known:
@@ -495,10 +516,19 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 			if p.promo != nil {
 				d.PromotionName = p.promo.name
 			}
-			if d.Amount, d.Predicted, err = p.amount(ctx, q, a, det, days, start, today); err != nil {
+			if was := paidPayoff(paid, d.PromotionID, due, today); was != nil {
+				d.paid, d.Amount, start = was, was.amount, was.from
+			} else if d.Amount, d.Predicted, err = p.amount(ctx, q, a, det, days, start, today); err != nil {
 				return nil, nil, err
 			}
 			add(d, start)
+		}
+		for _, was := range old {
+			if was.on.Equal(due) {
+				d, _ := newItem(due)
+				d.Payoff, d.paid, d.Amount = true, was, was.amount
+				add(d, was.from)
+			}
 		}
 	}
 	if err := addExtra(through.AddDate(0, 0, 1)); err != nil {

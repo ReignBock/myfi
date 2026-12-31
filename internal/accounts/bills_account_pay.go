@@ -103,7 +103,7 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 	on := make([]time.Time, len(items))
 	starts := make([]time.Time, len(items))
 	for i, d := range items {
-		on[i], starts[i] = d.DueOn, startOf(d.DueOn, days, det)
+		on[i], starts[i] = d.DueOn, d.countsFrom(days, det)
 	}
 	for i, k := range shared.pair(on) {
 		d := &items[i]

@@ -154,7 +154,7 @@ Success means the family uses it. When a family member wants a change, the owner
 An amount due is a due date of a card's, loan's or promotion's bill.
 
 - A card's payment follows its setting: in full by the due date (the default), in full every finance day, or a set amount each month. A planned payment for one date wins. People pay cards differently, so this is a setting and not a rule.
-- Paid means linked payments, oldest amount first, each cent once. An uncovered amount past its date stays overdue until it is paid or marked Paid another way.
+- Paid means linked payments, oldest amount first, each cent once. An uncovered amount past its date stays overdue until it is paid or marked Paid another way. A past one that is paid keeps its amount when the details of the account change, for as long as its payments are linked.
 - A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
 
 ## 9. Linking

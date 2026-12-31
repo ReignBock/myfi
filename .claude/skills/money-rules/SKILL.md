@@ -95,6 +95,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 
 - A card's amount due is its planned payment, else its owed balance on the finance day. A loan or promotion account's amount is its payment, never more than its owed balance when that is known.
 - How a card is paid (`Details.CardPayment`, tests in `cardpayment_test.go`): `due_date` is the rule above. `finance_day` adds an amount due (`Due.OnFinanceDay`) on each finance day from the current one on without a due date of the card: what it owes that day outside promotions, never overdue, and its unpaid part is left out of the next amount due. `amount` caps each amount due at `PaymentCents`; the rest stays card debt, so its charges never come off as card charges.
+- A past amount due that is paid keeps its amount, and its payments, when the details change (`internal/accounts/due_paid.go`, `TestPaidStaysPaid`).
 - Paid is the sum of linked payments on or after the item's finance day. A payment counts toward the oldest uncovered item first, each cent once. A handled item takes none.
 - A typed payment whose other side the bank has yet to report also counts toward Paid; its expected other side is then what Finance day counts (`TestOtherSideCoversDue`).
 - Covered means Paid is at least the amount. Overdue means the due date passed, not covered and not handled.

@@ -376,9 +376,7 @@ func frees(items []Due, starts []time.Time, links []paymentLink, i int) bool {
 func itemStarts(items []Due, days financeday.Days, det *Details) []time.Time {
 	starts := make([]time.Time, len(items))
 	for i, d := range items {
-		if starts[i] = startOf(d.DueOn, days, det); d.OnFinanceDay {
-			starts[i] = d.DueOn
-		}
+		starts[i] = d.countsFrom(days, det)
 	}
 	return starts
 }
