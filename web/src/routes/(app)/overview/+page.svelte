@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Tags from '#lib/components/Tags.svelte';
+	import ViewSwitch from '#lib/components/ViewSwitch.svelte';
 	import WordTag from '#lib/components/WordTag.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -320,17 +321,13 @@
 </Page>
 
 {#snippet views()}
-	<nav class="views" aria-label="View">
-		<a
-			href={resolve('/(app)/overview?view=mine')}
-			aria-current={data.view === 'mine' ? 'page' : undefined}
-		>
-			Personal
-		</a>
-		<a href={resolve('/(app)/overview')} aria-current={data.view === 'ours' ? 'page' : undefined}>
-			Shared
-		</a>
-	</nav>
+	<ViewSwitch
+		current={data.view}
+		views={[
+			{ id: 'mine', label: 'Personal', href: resolve('/(app)/overview?view=mine') },
+			{ id: 'ours', label: 'Shared', href: resolve('/(app)/overview') }
+		]}
+	/>
 {/snippet}
 
 <!-- The viewer's own hidden accounts, each opening the account, where
@@ -439,22 +436,6 @@
 	.status {
 		color: var(--muted);
 		font-size: var(--text-sm);
-	}
-	.views {
-		display: flex;
-		gap: var(--space-1);
-	}
-	.views a {
-		padding: var(--space-2) var(--space-3);
-		border-radius: var(--radius);
-		color: var(--muted);
-		text-decoration: none;
-		font-size: var(--text-sm);
-	}
-	.views a[aria-current='page'] {
-		background: var(--surface2);
-		color: var(--text);
-		font-weight: 600;
 	}
 	.stack {
 		display: grid;
