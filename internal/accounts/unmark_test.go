@@ -19,7 +19,7 @@ func markable(t *testing.T) (f *linkFixture, loan, bill int64) {
 	loan = f.syncedAccount(f.jordan, accounts.KindLoan, "Mortgage")
 	f.exec(`update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1`, loan)
 	f.balance(loan, "2026-12-01", -25000000)
-	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+	f.enter(loan, mortgageTerms)
 	return f, loan, f.billOf(loan)
 }
 

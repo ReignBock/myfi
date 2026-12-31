@@ -38,6 +38,8 @@
 		<li>In Paid from, choose the checking or savings account you pay it from.</li>
 		<li>Tap Save details.</li>
 	</ol>
+	<p>A change of the details starts with the next due date. Past due dates stay as they were.</p>
+
 	<p>
 		Amounts due and predictions need these details. Synced cards and loans need them too. The
 		finance day look-ahead takes the payments out of the Paid from account.

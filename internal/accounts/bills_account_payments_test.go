@@ -244,7 +244,7 @@ func TestNewDueDayOwesNothingOld(t *testing.T) {
 				overdue = append(overdue, d.DueOn.Format(time.DateOnly))
 			}
 		}
-		if !slices.Equal(overdue, []string{"2026-11-22"}) {
+		if !slices.Equal(overdue, []string{"2026-11-15"}) {
 			t.Fatalf("overdue = %v, want November alone", overdue)
 		}
 	})
@@ -554,11 +554,11 @@ func TestMoveBillStartsWithTheOldestUnpaid(t *testing.T) {
 	terms := mortgageTerms
 	terms.DueDay = 20
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-	want("185000", "185000")
+	f.wantEntries(v.ID, "2026-10-15 185000/185000 Jordan", "2026-12-20 185000/185000 Jordan")
 
 	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, v.ID))
 	f.split(f.jordan, v.ID, f.halves("2026-10-15"))
-	want("185000", "185000")
+	f.wantEntries(v.ID, "2026-10-15 185000/185000 Jordan", "2026-12-20 185000/185000 Jordan")
 }
 
 // TestMoveBillWithAMovedDate: a due date that someone moved into another month is still

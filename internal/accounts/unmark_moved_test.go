@@ -66,7 +66,7 @@ func TestUnmarkMovedMonth(t *testing.T) {
 			terms.DueDay = 20
 			f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
 			f.moveTo("2027-01-25")
-			refused("2026-11-20")
+			refused("2026-11-15")
 			refused("2027-01-20")
 			if d := f.dueOn(f.dueFor(f.jordan, loan), "2027-01-20"); !d.Handled || !d.Moved {
 				t.Errorf("January = %+v", d)

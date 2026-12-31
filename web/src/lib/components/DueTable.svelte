@@ -150,7 +150,7 @@
 			needsConnection?: boolean;
 			help?: HelpPart[];
 		}[] = [];
-		if (kind === 'card' && !d.payoff && !d.onFinanceDay && !d.covered && d.dueOn >= today)
+		if (kind === 'card' && !d.payoff && !d.onFinanceDay && d.dueOn >= today)
 			items.push({
 				label: 'Plan a payment',
 				onclick: () => {

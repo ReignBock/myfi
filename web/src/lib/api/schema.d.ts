@@ -874,13 +874,13 @@ export interface paths {
         get?: never;
         /**
          * Plan a card payment
-         * @description Sets what the caller plans to pay on a card for one due date. It needs edit rights. `dueOn` must be one of the card's due dates. An account that is not a card answers 409, and so does a due date that is paid: it keeps its amount.
+         * @description Sets what the caller plans to pay on a card for one due date. It needs edit rights. `dueOn` must be one of the card's due dates. An account that is not a card answers 409, and so does a due date that has passed: it keeps its amount.
          */
         put: operations["setPlannedPayment"];
         post?: never;
         /**
          * Remove a planned card payment
-         * @description Removes the planned payment for one due date. It needs edit rights. A due date that is paid keeps its amount, so it answers 409.
+         * @description Removes the planned payment for one due date. It needs edit rights. A due date that has passed keeps its amount, so it answers 409.
          */
         delete: operations["removePlannedPayment"];
         options?: never;

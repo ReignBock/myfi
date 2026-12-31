@@ -777,7 +777,8 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 //  4. Only an unlink or a correction to a lower amount lowers a person's own credit, by
 //     no more than the payment paid where it was.
 //  5. A new payment that is refused changes nothing. One linked before is never refused.
-//  6. Payments that are unlinked and linked again, in any order, give the state before.
+//  6. Payments that are unlinked and linked again, or linked and unlinked, in any order,
+//     give the state before.
 //  7. A settled month stays.
 //
 // The exceptions to 3 and 4, each with its reason:
@@ -786,8 +787,9 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 //     other payments go back too. A payment that counted for nobody, and since the unlink
 //     got a due date that another payment had right before it, gives way. So after that
 //     step the other person has at least what their other payments paid before.
-//   - The link that brings back the last of the payments of an earlier moment, with only
-//     unlinks and links of those payments since, gives the state of that moment (rule 6).
+//   - A link or unlink that leaves the payments of an earlier moment, with only unlinks and
+//     links since, gives the state of that moment (rule 6). A new payment ends all moments
+//     but the one before its link.
 //     Nobody has less than at that moment, but a person can have less than one step ago:
 //     a payment that counted for nobody at that moment does so again.
 //   - A correction to a lower amount waits while its month is settled (rule 7). It counts
@@ -1002,12 +1004,13 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		f.check(rows.Err())
 		return out
 	}
-	// A moment is the state before an unlink, by the payments linked then. It holds
+	// A moment is the state before a link or an unlink, by the payments linked then. It holds
 	// while nothing happens but unlinks and links of those payments.
 	type moment struct {
 		state []string
 		got   map[int64]string // how each payment had its due date
 		at    int              // the step
+		may   bool             // a quiet step since left the state as it was: it can hold no longer
 	}
 	moments := map[string]moment{}
 	linkedNow := func(l twoPayerLinks) string {
@@ -1077,18 +1080,48 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 				}
 			}
 		}
+		remember := func() {
+			m := moment{state: before, got: map[int64]string{}, at: steps}
+			for _, q := range ps {
+				if _, linked := was.due[q.tx]; linked {
+					m.got[q.tx] = q.got
+				}
+			}
+			moments[linkedNow(was)] = m
+		}
+		// again reports whether the payments are those of an earlier moment, and checks that
+		// the state is too.
+		again := func() bool {
+			m, ok := moments[linkedNow(now)]
+			if !ok {
+				return false
+			}
+			if !slices.Equal(after, m.state) {
+				if m.may {
+					return false
+				}
+				fail("the payments are those of step %d again\nthen %q\nnow %q", m.at, m.state, after)
+			}
+			for _, q := range ps {
+				switch q.got = m.got[q.tx]; {
+				case name == "unlink" && was.due[q.tx] == 0 && now.due[q.tx] != 0:
+					q.got = "free"
+				case q.linkedAt > m.at:
+					q.got = ""
+				}
+			}
+			return true
+		}
 		mine := was
 		switch name {
 		case "unlink":
-			moments[linkedNow(was)] = moment{state: before, got: map[int64]string{}, at: steps}
-			for _, q := range ps {
-				if _, linked := was.due[q.tx]; linked {
-					moments[linkedNow(was)].got[q.tx] = q.got
-				}
-			}
+			remember()
 			p.wasOn, p.then = was.due[p.tx], was.due
 			mine = twoPayerLinks{who: was.who, amount: was.amount, owed: was.owed, due: maps.Clone(was.due)}
 			delete(mine.due, p.tx)
+			if again() {
+				return nil
+			}
 		case "correct":
 			if now.amount[p.tx] != was.amount[p.tx] {
 				clear(moments)
@@ -1105,19 +1138,12 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 			if !slices.ContainsFunc(slices.Collect(maps.Values(moments)), func(m moment) bool { _, ok := m.got[p.tx]; return ok }) {
 				clear(moments)
 			}
-			if m, ok := moments[linkedNow(now)]; ok {
-				if !slices.Equal(after, m.state) {
-					fail("the payments of step %d are linked again\nthen %q\nnow %q", m.at, m.state, after)
-				}
-				for _, q := range ps {
-					if q.got = m.got[q.tx]; q.linkedAt > m.at {
-						q.got = ""
-					}
-				}
+			remember()
+			if again() {
 				return nil
 			}
 		}
-		if again := name == "link" && p.ever && p.wasOn != 0; again {
+		if name == "link" && p.ever && p.wasOn != 0 {
 			noLess(name, other(p.who), was, now, firm)
 		} else {
 			noLess(name, other(p.who), was, now, nil)
@@ -1144,14 +1170,14 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		return text(`select id::text from bill_dues where bill_id = $1 and closed_at is not null`, bill)
 	}
 	// quiet makes a change that is about no payment: a month begins, is settled or is
-	// opened again, or the loan's payment changes. It ends the earlier moments, and nobody
+	// opened again, or the loan's payment changes. It ends the earlier moments when it changes the state, and nobody
 	// has less after it. Only the corrections that waited for a settled month count when
 	// it is opened again, and a due date takes no more than its new amount.
 	// With back set, the change may also bring the payments back to that state.
 	var back []string
 	quiet := func(name string, act func()) {
 		t.Helper()
-		was, shut := links(), closed()
+		was, shut, before := links(), closed(), state()
 		for _, row := range text(`select concat_ws(' ', l.transaction_id, -t.amount_cents) from payment_links l join transactions t on t.id = l.transaction_id
 			where l.target_account_id = $1 and -t.amount_cents < l.counted_cents`, loan) {
 			var tx int64
@@ -1162,7 +1188,14 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		}
 		act()
 		steps++
-		clear(moments)
+		if slices.Equal(state(), before) {
+			for k, m := range moments {
+				m.may = true
+				moments[k] = m
+			}
+		} else {
+			clear(moments)
+		}
 		now := links()
 		for due, owed := range now.owed {
 			if _, had := was.owed[due]; had {

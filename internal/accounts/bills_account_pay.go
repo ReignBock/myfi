@@ -36,6 +36,8 @@ type sharedDues struct {
 	from  *time.Time
 	group int64
 	apart []months.Month
+	// payoff is the date of a promotion account's payoff, nil for none.
+	payoff *time.Time
 }
 
 // readShared returns the shared due dates of an account's payment.
@@ -51,7 +53,13 @@ func readShared(ctx context.Context, q querier, accountID int64) (sharedDues, er
 	if out.rows, err = readSplitDues(ctx, q, b.ID); err != nil {
 		return out, err
 	}
-	out.apart, err = monthsApart(ctx, q, b.ID)
+	if out.apart, err = monthsApart(ctx, q, b.ID); err != nil {
+		return out, err
+	}
+	terms, err := readTerms(ctx, q, accountID)
+	if n := len(terms[0]); n > 0 {
+		out.payoff = terms[0][n-1].payoffOn
+	}
 	return out, err
 }
 
@@ -70,15 +78,18 @@ func monthsApart(ctx context.Context, q querier, billID int64) ([]months.Month, 
 }
 
 // pair returns the index of the stored due date that stands for each of the
-// account's due dates on, or -1: the one on its date, else one of its month. Each
-// stands for one.
+// account's due dates on, or -1: the one on its date, else one of its month that is not
+// the payoff. Each stands for one.
 func (s sharedDues) pair(on []time.Time) []int {
 	out := make([]int, len(on))
 	for i := range out {
 		out[i] = -1
 	}
 	taken := make([]bool, len(s.rows))
-	for _, fits := range []func(a, b time.Time) bool{time.Time.Equal, func(a, b time.Time) bool { return months.Of(a) == months.Of(b) }} {
+	sameMonth := func(a, b time.Time) bool {
+		return months.Of(a) == months.Of(b) && (s.payoff == nil || !b.Equal(*s.payoff))
+	}
+	for _, fits := range []func(a, b time.Time) bool{time.Time.Equal, sameMonth} {
 		for i, d := range on {
 			for k, r := range s.rows {
 				if out[i] < 0 && !taken[k] && fits(d, r.was.ScheduledOn) {
@@ -90,14 +101,18 @@ func (s sharedDues) pair(on []time.Time) []int {
 	return out
 }
 
+// has reports whether a due date on on is stored, or the running split covers it.
+func (s sharedDues) has(on time.Time) bool {
+	return s.covers(on) || slices.ContainsFunc(s.rows, func(r splitDue) bool { return months.Of(r.was.ScheduledOn) == months.Of(on) })
+}
+
 // covers reports whether the running split covers a due date on on.
 func (s sharedDues) covers(on time.Time) bool {
 	return s.from != nil && !on.Before(*s.from) && !slices.Contains(s.apart, months.Of(on))
 }
 
 // countPayments fills in what is paid of the amounts due of a loan or promotion
-// account, oldest first. A kept one takes its own payments before any other takes one:
-// see due_past.go. links are its payments, oldest first. One on its way,
+// account, oldest first. links are its payments, oldest first. One on its way,
 // typed on the account while the bank has yet to report its other side, is not
 // linked yet, and counts for the due date it would go to.
 func countPayments(items []Due, links []paymentLink, shared sharedDues, days financeday.Days, det *Details, today time.Time) {
@@ -114,6 +129,10 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 		}
 		r := shared.rows[k]
 		d.dueID, d.Settled = r.ID, r.settled
+		if r.paidUp() && (r.settled || !shared.runs(k, d.DueOn)) { // it keeps its date
+			d.DueOn = r.On
+			d.FinanceDay, d.HasFinanceDay = financeday.For(d.DueOn, days)
+		}
 		switch {
 		case r.Closed:
 			d.Handled = true
@@ -124,12 +143,6 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			}
 		}
 		d.Paid = min(r.paid, d.Amount)
-	}
-	links = slices.Clone(links)
-	for i := range items {
-		if !items[i].shared {
-			items[i].takeOwn(links)
-		}
 	}
 	var free []paymentLink
 	for _, l := range links {
@@ -146,7 +159,7 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			free = append(free, l)
 		}
 	}
-	for i := range items {
+	for _, i := range byOrder(items) {
 		d := &items[i]
 		for k := range free {
 			if d.shared || d.Handled || d.Paid == d.Amount {

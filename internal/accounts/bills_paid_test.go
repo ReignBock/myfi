@@ -333,7 +333,7 @@ func TestPaidCardPayments(t *testing.T) {
 	t.Parallel()
 	plan := func(f *linkFixture, card int64, on string, amount money.Cents) {
 		f.t.Helper()
-		f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day(on), &amount))
+		f.planOn(card, on, amount)
 	}
 	total := func(f *linkFixture, want money.Cents, in ...string) {
 		f.t.Helper()

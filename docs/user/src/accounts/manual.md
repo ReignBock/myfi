@@ -23,6 +23,8 @@ The account's Transactions list ends with Account added to myFi, dated with the 
 4. In Paid from, choose the checking or savings account you pay it from.
 5. Tap Save details.
 
+A change of the details starts with the next due date. Past due dates stay as they were.
+
 Amounts due and predictions need these details. Synced cards and loans need them too. The finance day look-ahead takes the payments out of the Paid from account.
 
 How you pay it decides what the finance day lists for a card:

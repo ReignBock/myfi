@@ -209,8 +209,8 @@ func owesNow(ctx context.Context, q querier, a dueAccount, det *Details, due, to
 }
 
 // shareAmounts works out the amounts of the due dates the running split covers,
-// oldest first. Each leaves the ones after it what the account owes less what is
-// still to pay of it, and so does an amount due nobody shares that is still to come.
+// in the order in which they take payments. Each leaves the ones after it what
+// the account owes less what is still to pay of it, and so does an amount due nobody shares that is still to come.
 // The private ones already have what is paid of them.
 func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, items []Due, links []paymentLink, shared sharedDues, days financeday.Days, today time.Time) error {
 	var escrow []Escrow
@@ -229,8 +229,8 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 	pair := shared.pair(on)
 	newest := newestPaid(shared, on, pair)
 	spare := leftOver(items, links, escrow, since)
-	for i, k := range pair {
-		d := &items[i]
+	for _, i := range byOrder(items) {
+		k, d := pair[i], &items[i]
 		in := escrowOn(escrow, d.DueOn)
 		if !shared.runs(k, d.DueOn) {
 			if !d.shared && !d.Covered && !d.Handled && !d.DueOn.Before(today) {
@@ -259,11 +259,9 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		// of what the account owes, and links are its payments. A payment pays the escrow
 		// first, and the rest is what it took off the loan.
 		limit := money.MaxBillCents
-		if !d.Payoff && det.PaymentCents != nil {
-			limit = *det.PaymentCents
-		}
-		if d.kept != nil {
-			limit = d.kept.amount
+		payment := det.at(d.DueOn).PaymentCents
+		if !d.Payoff && payment != nil {
+			limit = *payment
 		}
 		result := func(taken money.Cents, links []paymentLink) money.Cents {
 			if !known {
@@ -317,7 +315,7 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		}
 		now.result, now.private, now.escrow = result, private, in
 		d.Amount, d.share = now.amount, &now
-		d.Predicted = predicted && (d.Payoff || det.PaymentCents == nil || d.Amount < *det.PaymentCents) || d.Payoff && private+taken > 0
+		d.Predicted = predicted && (d.Payoff || payment == nil || d.Amount < *payment) || d.Payoff && private+taken > 0
 		if !d.Handled && row.paid < d.Amount {
 			taken += toLoan(d.Amount-row.paid, in)
 		}
@@ -375,13 +373,49 @@ func typedBalance(ctx context.Context, tx pgx.Tx, billID int64) error {
 	return err
 }
 
-// startAnew is the shareChange of the details and the escrow: the amounts become what
-// they come to now. A due date kept from a split that ended keeps what it was.
+// startAnew is the shareChange of the escrow: the amounts become what they come to now. A
+// due date kept from a split that ended keeps what it was.
 func startAnew(ctx context.Context, tx pgx.Tx, billID int64) error {
 	_, err := tx.Exec(ctx, `update bill_dues d set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null
-		from bill_splits sp where d.bill_id = $1 and d.closed_at is null and sp.bill_id = d.bill_id and sp.ended_on is null and `+splits.CoversSQL+`
-			and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.group_id <> sp.group_id and e.deleted_at is null)`, billID)
+		from bill_splits sp where `+sharedNow, billID)
 	return err
+}
+
+// sharedNow is the SQL test that the running split sp of bill $1 shares its due date d, which
+// is not marked.
+const sharedNow = `d.bill_id = $1 and d.closed_at is null and sp.bill_id = d.bill_id and sp.ended_on is null and ` + splits.CoversSQL + `
+	and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.group_id <> sp.group_id and e.deleted_at is null)`
+
+// newDetails is the shareChange of the details, for the due dates to come and the unpaid
+// ones that det does not list any more. One that is paid ahead has its new amount too, and
+// the rest is due, unless its month is settled. A payoff that keeps its date since was, with
+// no payment due before it, has nothing new.
+func (s *Service) newDetails(was, det *Details) shareChange {
+	today := s.today()
+	payoff := det.term().payoffOn
+	same := payoff
+	if payoff != nil && (!equalDate(payoff, was.term().payoffOn) || len(det.dates().in(today.AddDate(0, 0, -1), payoff.AddDate(0, 0, -1))) > 0) {
+		same = nil
+	}
+	return func(ctx context.Context, tx pgx.Tx, billID int64) error {
+		var first *time.Time
+		if err := tx.QueryRow(ctx, `select min(scheduled_on) from bill_dues where bill_id = $1`, billID).Scan(&first); err != nil || first == nil {
+			return err
+		}
+		listed := det.dates().in(first.AddDate(0, 0, -1), today)
+		for _, k := range det.kept {
+			listed = append(listed, k.on)
+		}
+		if payoff != nil {
+			listed = append(listed, *payoff)
+		}
+		_, err := tx.Exec(ctx, `update bill_dues d set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null,
+				actual_cents = case when d.scheduled_on < $2 or exists (select 1 from split_entries e
+					join settled_months m on m.group_id = e.group_id and m.month = e.month where e.bill_due_id = d.id and e.deleted_at is null) then d.actual_cents end
+			from bill_splits sp where (d.scheduled_on >= $2 or d.actual_cents is null and d.scheduled_on <> all($3))
+				and d.scheduled_on is distinct from $4 and `+sharedNow, billID, today, listed, same)
+		return err
+	}
 }
 
 // storeShare stores the amount a group shares on a due date. One of 0 is put away:

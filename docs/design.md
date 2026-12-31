@@ -163,11 +163,14 @@ Success means the family uses it. When a family member wants a change, the owner
 
 An amount due is a due date of a card's, loan's or promotion's bill.
 
-- A card's payment follows its setting: in full by the due date (the default), in full every finance day, or a set amount each month. A planned payment for one date wins, except on a due date that is paid: that one keeps its amount, so the plan is refused. People pay cards differently, so this is a setting and not a rule.
+- A card's payment follows its setting: in full by the due date (the default), in full every finance day, or a set amount each month. A planned payment for one date wins. It can change until that date has passed. People pay cards differently, so this is a setting and not a rule.
 - Paid means linked payments, oldest amount first, each cent once. An uncovered amount past its date stays overdue until it is paid or marked Paid another way.
-- A change of an account's details leaves the past as it was. A past amount due that is paid keeps its amount and the payments that paid it, also when its due day moves before the day the account was added. Other payments go to the other amounts due. When a bank corrects one of its payments, or one of several is unlinked, only the missing part is due. When none of them is linked any more, the new details apply. One paid ahead is kept only when the change puts its date in the past.
-- A change of details makes no past month due that nobody owed, and keeps what is Paid another way.
-- What is kept goes when the kind of the account changes. A loan's payment is never a card payment, and changing the kind back does not bring it back.
+- A change of an account's details starts with the next due date. Every past due date keeps its date, its amount and its Paid another way mark. Payments go to the oldest due date first, before and after a change.
+- A new amount applies from the first due date that is today or later. When that one is paid ahead, the rest of the new amount is due.
+- A new due day applies to this month when its date is today or later and this month has had no due date yet. Else it applies from next month.
+- The changes of one day are one change. The first details can be corrected on their day, for the past months too, until a due date is marked or a group shares one.
+- A payoff is one event. One that has passed and is paid, part-paid or marked stays as it was. Any other gets the new date. When that date has passed too, the payoff is overdue, and takes no payment from a due date that was past before.
+- An account that changes its kind starts anew. It has no due date from before its new details, and its marks go. Changing the kind back does not bring them back.
 - A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
 
 ## 9. Linking

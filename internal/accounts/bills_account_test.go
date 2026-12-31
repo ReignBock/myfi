@@ -29,8 +29,18 @@ func (f *linkFixture) homeLoan() int64 {
 	f.moveTo("2026-12-10")
 	f.days(f.jordan, 1, 15)
 	loan := f.manualOf(f.jordan, accounts.KindLoan, "Mortgage", -25000000, "2026-11-20")
-	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+	f.enter(loan, mortgageTerms)
 	return loan
+}
+
+// enter gives an account its first details on the day before, so a change now is no
+// correction of them.
+func (f *linkFixture) enter(account int64, d accounts.Details) {
+	f.t.Helper()
+	now := f.clk.now()
+	f.clk.set(now.AddDate(0, 0, -1))
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, account, d))
+	f.clk.set(now)
 }
 
 // billOf returns the bill of an account's payment, 0 for none.
@@ -457,13 +467,13 @@ func TestAccountBillUnpaidFollows(t *testing.T) {
 	f.wantEntries(bill, "2026-12-12 190000/- Jordan")
 	f.pay(loan, "2026-12-10", 190000)
 	f.wantEntries(bill, "2026-12-12 190000/190000 Jordan")
-	// December is paid, so another day gives it no second due date.
+	// December is still to come, so it moves, and the rest of the new amount is due.
 	terms.DueDay, terms.PaymentCents = 28, cents(200000)
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-	f.wantEntries(bill, "2026-12-12 190000/190000 Jordan")
+	f.wantEntries(bill, "2026-12-28 200000/- Jordan")
 	f.moveTo("2027-01-02")
 	f.generate()
-	f.wantEntries(bill, "2026-12-12 190000/190000 Jordan", "2027-01-28 200000/- Jordan")
+	f.wantEntries(bill, "2026-12-28 200000/- Jordan", "2027-01-28 200000/- Jordan")
 }
 
 // TestAccountBillSplitFromAPaidDate: a due date paid before counts as one split

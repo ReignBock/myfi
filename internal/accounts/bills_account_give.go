@@ -110,7 +110,10 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if err := linkedByPerson(ctx, tx, b, payTx); err != nil {
 		return err
 	}
-	back, err := s.giveAsBefore(ctx, tx, actor, b, sp)
+	if err := rememberPaid(ctx, tx, b, takenOff{tx: payTx}, false); err != nil {
+		return err
+	}
+	back, err := s.giveAsBefore(ctx, tx, &actor, b, sp)
 	if err != nil {
 		return err
 	}
@@ -236,32 +239,47 @@ func leaveAs(ctx context.Context, tx pgx.Tx, b bills.Bill) error {
 // The hash that names the payments in linkedRows.
 const linkedHash = `(select md5(coalesce(string_agg(concat_ws(' ', l.tx, l.day, l.cents), ', ' order by l.tx), '')) from ` + linkedRows + ` l)`
 
+// rememberPaid remembers for giveAsBefore what the payments of an account's locked bill pay
+// now: those without p, or with was set those with it.
+func rememberPaid(ctx context.Context, tx pgx.Tx, b bills.Bill, p takenOff, was bool) error {
+	if _, err := tx.Exec(ctx, `insert into payment_states (account_id, payments, links, dues, state)
+		select $1, `+linkedHash+`, `+linksNow+`, `+duesNow+`, ''
+		on conflict (account_id, payments) do update set links = excluded.links, dues = excluded.dues`,
+		append(linkedArgs(b, p, was), b.ID)...); err != nil {
+		return fmt.Errorf("remember the payments of bill %d: %w", b.ID, err)
+	}
+	return nil
+}
+
 // giveWithout gives the payments of a locked account out again after p was unlinked. It
 // remembers how everything was before, for giveAsBefore.
 func (s *Service) giveWithout(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, p takenOff) error {
 	if err := stillAsLeft(ctx, tx, b, p, true); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `insert into payment_states (account_id, payments, links, dues, state)
-		select $1, `+linkedHash+`, `+linksNow+`, `+duesNow+`, ''
-		on conflict (account_id, payments) do update set links = excluded.links, dues = excluded.dues`,
-		append(linkedArgs(b, p, true), b.ID)...); err != nil {
-		return fmt.Errorf("remember the payments of bill %d: %w", b.ID, err)
+	if err := rememberPaid(ctx, tx, b, p, true); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `update payment_dues set seq = default, how = $3 where transaction_id = $1 and bill_due_id = $2`, p.tx, p.due, unlinked); err != nil {
 		return fmt.Errorf("remember what payment %d was unlinked from: %w", p.tx, err)
 	}
-	if err := s.givePayments(ctx, tx, actor, b, sp, change{}); err != nil {
+	back, err := s.giveAsBefore(ctx, tx, actor, b, sp)
+	if err != nil {
 		return err
+	}
+	if !back {
+		if err := s.givePayments(ctx, tx, actor, b, sp, change{}); err != nil {
+			return err
+		}
 	}
 	return leaveAs(ctx, tx, b)
 }
 
 // giveAsBefore brings a locked account back to how it was when the same payments were
 // linked before, if only links and unlinks changed it since. So payments that are
-// unlinked and linked again, in any order, pay what they paid, and the due dates have
+// linked and unlinked again, in any order, pay what they paid, and the due dates have
 // the amounts they had. done reports whether it did.
-func (s *Service) giveAsBefore(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (done bool, err error) {
+func (s *Service) giveAsBefore(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split) (done bool, err error) {
 	var was paidBefore
 	var gone bool
 	err = tx.QueryRow(ctx, `select s.links, s.dues, `+dueGone+`
@@ -331,13 +349,13 @@ func bringBack(ctx context.Context, tx pgx.Tx, b bills.Bill, was paidBefore) ([]
 }
 
 // syncMoved is syncSplit after the payments moved, by linkKey, got other due dates.
-func (s *Service) syncMoved(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, moved []int64) error {
+func (s *Service) syncMoved(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, moved []int64) error {
 	paid, err := collectIDs(ctx, tx, `select l.bill_due_id from payment_links l where l.target_account_id = $1 and `+linkKey+` = any($2) and l.bill_due_id is not null`,
 		*b.AccountID, moved)
 	if err != nil {
 		return fmt.Errorf("read what the payments of bill %d pay: %w", b.ID, err)
 	}
-	return s.syncSplit(ctx, tx, &actor, b, sp, slices.Collect(maps.Keys(paid))...)
+	return s.syncSplit(ctx, tx, actor, b, sp, slices.Collect(maps.Keys(paid))...)
 }
 
 // givePayments gives the payments of a locked account to the due dates of its
@@ -426,11 +444,16 @@ func (p accountPlan) giveOut(pays []accountPayment, why change) (placed, error) 
 
 // sinceFirst returns the payments since the ones of the first shared due date count.
 func (p accountPlan) sinceFirst(pays []accountPayment) []accountPayment {
-	i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.covered })
-	if i < 0 {
+	var first *time.Time
+	for _, d := range p.dues {
+		if d.covered && (first == nil || d.start.Before(*first)) {
+			first = &d.start
+		}
+	}
+	if first == nil {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(pays), func(l accountPayment) bool { return l.on.Before(p.dues[i].start) })
+	return slices.DeleteFunc(slices.Clone(pays), func(l accountPayment) bool { return l.on.Before(*first) })
 }
 
 // arrange gives the payments without a due date in at to those still open, and all out
@@ -808,37 +831,22 @@ func (d splitDue) own() money.Cents {
 	return *d.Expected
 }
 
-// privateLeft returns what the amounts due nobody shares can take of payments, besides the
-// own payments of the kept ones.
+// privateLeft returns what the amounts due nobody shares can take of payments.
 func (p accountPlan) privateLeft() []money.Cents {
 	left := make([]money.Cents, len(p.private))
 	for i, d := range p.private {
 		if !d.Handled {
 			left[i] = d.Amount
-			if d.kept != nil {
-				for _, own := range d.kept.parts {
-					left[i] = max(0, left[i]-min(own.amount, own.paymentLink.amount))
-				}
-			}
 		}
 	}
 	return left
 }
 
 // privateTakes returns what each amount due nobody shares takes of a payment when
-// it can still take left, and the total with what the payment is kept for.
+// it can still take left, and the total.
 func (p accountPlan) privateTakes(left []money.Cents, l paymentLink) (takes []money.Cents, total money.Cents) {
 	takes = make([]money.Cents, len(left))
-	for _, d := range p.private {
-		if d.kept != nil && !d.Handled {
-			for _, own := range d.kept.parts {
-				if own.id == l.id {
-					total += min(l.amount-total, own.amount)
-				}
-			}
-		}
-	}
-	for i := range left {
+	for _, i := range byOrder(p.private) {
 		if !l.on.Before(p.privateStarts[i]) {
 			takes[i] = min(l.amount-total, left[i])
 			total += takes[i]

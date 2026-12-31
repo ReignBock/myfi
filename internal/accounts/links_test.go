@@ -647,6 +647,17 @@ func (f *linkFixture) visa() int64 {
 	return card
 }
 
+// planOn plans a payment on a card's due date while it is still to come.
+func (f *linkFixture) planOn(card int64, on string, amount money.Cents) {
+	f.t.Helper()
+	now := f.clk.now()
+	if due := day(on); due.Before(now) {
+		f.clk.set(due)
+	}
+	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day(on), &amount))
+	f.clk.set(now)
+}
+
 // TestPaymentToManualCardCountsOnce: a payment linked to a manual card pairs
 // the matching manually added payment on the card as a transfer, and the card's
 // balance counts the money once.

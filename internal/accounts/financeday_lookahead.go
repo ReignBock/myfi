@@ -217,12 +217,16 @@ func laterPayments(det *Details, plans []PromoPlan, escrow []Escrow, owed *money
 	if det == nil || det.PaymentCents == nil {
 		return out
 	}
-	for _, due := range dueDatesIn(det.DueDay, last, end) {
+	for _, due := range det.dates().in(last, end) {
 		// A promotion account pays nothing more on or after its payoff date.
 		if payoffOn != nil && !due.Before(*payoffOn) {
 			break
 		}
-		pay := *det.PaymentCents
+		payment := det.at(due).PaymentCents
+		if payment == nil {
+			continue
+		}
+		pay := *payment
 		if owed != nil {
 			// A loan's payment pays escrow too: only the rest lowers what it
 			// owes, and it stops once nothing is owed.

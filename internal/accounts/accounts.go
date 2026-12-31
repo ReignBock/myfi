@@ -440,11 +440,11 @@ type kindRecord struct {
 }
 
 // dropForKind removes what an account of kind to would not take, when its
-// kind changes from from: what is kept of its past amounts due, so no payment of a
-// loan becomes one of a card, details the new kind refuses, and a card's
-// promotions, their balances and its planned payments when it stops being a card, a loan's escrow when it stops being a loan, and a savings account's
-// rates, interest pick and interest marks when it stops being savings. It
-// adds what it removed to rec.
+// kind changes from from: its due dates so far with their marks, details the new
+// kind refuses, a card's promotions, their balances and its planned payments
+// when it stops being a card, a loan's escrow when it stops being a loan, and a
+// savings account's rates, interest pick and interest marks when it stops being
+// savings. It adds what it removed to rec.
 func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec *kindRecord) error {
 	det, err := readDetails(ctx, tx, id)
 	if err != nil {
@@ -460,8 +460,18 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 		}
 	}
 	if from != to {
-		if _, err := tx.Exec(ctx, `delete from past_dues where account_id = $1`, id); err != nil {
-			return fmt.Errorf("remove the past amounts due: %w", err)
+		// The new kind has no due date before its details.
+		for _, sql := range []string{
+			`delete from due_terms where account_id = $1`,
+			`delete from past_payoffs where account_id = $1`,
+			`delete from due_handled where account_id = $1`,
+			`delete from undone_marks where account_id = $1`,
+			`delete from changed_details where account_id = $1`,
+			`insert into due_terms (account_id) values ($1)`,
+		} {
+			if _, err := tx.Exec(ctx, sql, id); err != nil {
+				return fmt.Errorf("remove the due dates of account %d: %w", id, err)
+			}
 		}
 	}
 	if from == KindLoan && to != KindLoan {
@@ -543,9 +553,6 @@ var removeSteps = []struct{ what, sql string }{
 	{"delete suggestions to the account", `delete from suggestions where (target_kind = 'payment' and target_id = $1)
 		or (target_kind in ('transfer', 'expected') and target_id in (select id from transactions where account_id = $1))`},
 	{"delete pay suggestions", `delete from suggestions where target_kind = 'pay' and target_id in (select id from pay_sources where account_id = $1)`},
-	{"keep past payments", `update past_due_payments p set payment_link_id = l.id, transaction_id = null from payment_links l
-		where l.transaction_id = p.transaction_id and p.transaction_id in (select id from transactions where account_id = $1)
-			and l.target_account_id = (select d.account_id from past_dues d where d.id = p.past_due_id)`},
 	{"delete transactions", `delete from transactions where account_id = $1`},
 	{"delete balances", `delete from account_balances where account_id = $1`},
 	{"delete shares", `delete from account_shares where account_id = $1`},
@@ -554,7 +561,9 @@ var removeSteps = []struct{ what, sql string }{
 	{"delete promotions", `delete from promotions where account_id = $1`},
 	{"delete planned payments", `delete from planned_payments where account_id = $1`},
 	{"delete handled dues", `delete from due_handled where account_id = $1`},
-	{"delete past dues", `delete from past_dues where account_id = $1`},
+	{"delete changed details", `delete from changed_details where account_id = $1`},
+	{"delete terms", `delete from due_terms where account_id = $1`},
+	{"delete past payoffs", `delete from past_payoffs where account_id = $1`},
 	{"delete undone marks", `delete from undone_marks where account_id = $1`},
 	{"delete payment states", `delete from payment_states where account_id = $1`},
 	{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},

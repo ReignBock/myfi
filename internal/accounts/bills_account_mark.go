@@ -24,8 +24,8 @@ import (
 //   - The undo opens a due date. A payment that passed it by can go there.
 //   - The mark closes one. Its payments go to the due dates that wait for them.
 //
-// An undo remembers what the payments paid before. While nothing else changed, the same mark
-// is offered, and on a split account it brings all of it back.
+// A mark and an undo each remember what the payments paid before. While nothing else changed,
+// the other one brings all of it back on a split account, and the same mark is offered.
 
 // reasonMarkPaid refuses a mark that would change nothing.
 const reasonMarkPaid = "This due date is paid, and its payment can count for no other one."
@@ -50,8 +50,21 @@ func (s *Service) markSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID
 		}
 		return handleDue(ctx, tx, actor, *b.AccountID, on, item)
 	}
-	if back, err := s.markAsBefore(ctx, tx, actor, b, sp, on, item); err != nil || back {
+	was, err := takeRemembered(ctx, tx, b, on, item)
+	if err != nil {
 		return err
+	}
+	if err := noteMark(ctx, tx, b, on, item); err != nil {
+		return err
+	}
+	if was != nil {
+		if err := handleDue(ctx, tx, actor, *b.AccountID, on, item); err != nil {
+			return err
+		}
+		if err := s.bringMarkBack(ctx, tx, actor, b, sp, *was); err != nil {
+			return err
+		}
+		return noteAfter(ctx, tx, b, on, 0, item)
 	}
 	var why change
 	if i >= 0 && !stored[i].Closed {
@@ -75,7 +88,10 @@ func (s *Service) markSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	if err := handleDue(ctx, tx, actor, *b.AccountID, on, item); err != nil {
 		return err
 	}
-	return s.givePayments(ctx, tx, &actor, b, sp, why)
+	if err := s.givePayments(ctx, tx, &actor, b, sp, why); err != nil {
+		return err
+	}
+	return noteAfter(ctx, tx, b, on, 0, item)
 }
 
 // storedDate returns the date of the stored due date that stands for an account's amount
@@ -215,9 +231,9 @@ func (p accountPlan) gains(start []splitDue, pays []accountPayment, at placed) b
 	return sum(now) > before
 }
 
-// noteMark remembers what the payments of an account's locked bill pay while the due date
-// on on is marked Paid another way. The caller takes the mark back and then calls
-// noteUndone.
+// noteMark remembers what the payments of an account's locked bill pay before the due date
+// on on is marked Paid another way, or its mark is taken back. The caller does that and then
+// calls noteAfter.
 func noteMark(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, item DueItem) error {
 	if _, err := tx.Exec(ctx, `insert into undone_marks (account_id, due_on, payoff, links, dues, had, state)
 		select $1, $8, $9, `+linksNow+`, `+duesNow+`, (select coalesce(jsonb_agg(to_jsonb(p)), '[]') from `+hadNow+`), ''
@@ -233,10 +249,10 @@ func noteMark(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, item D
 const hadNow = `payment_dues p join bill_dues d on d.id = p.bill_due_id and d.bill_id = $7
 	join payment_links l on l.transaction_id = p.transaction_id and l.target_account_id = $1`
 
-// noteUndone notes how the undo of the mark of the due date on on leaves the due dates and
+// noteAfter notes how a mark of the due date on on, or its undo, leaves the due dates and
 // payments. dueID is its stored due date, 0 for none, which can have the date of a new due
 // day now.
-func noteUndone(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, dueID int64, item DueItem) error {
+func noteAfter(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, dueID int64, item DueItem) error {
 	now, err := stateOf(ctx, tx, b, takenOff{}, false)
 	if err != nil {
 		return err
@@ -247,7 +263,7 @@ func noteUndone(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, dueI
 	}
 	if !to.Equal(on) {
 		if _, err := tx.Exec(ctx, `delete from undone_marks where account_id = $1 and due_on = $2 and payoff = $3`, *b.AccountID, to, item.Payoff); err != nil {
-			return fmt.Errorf("make room for an undone mark: %w", err)
+			return fmt.Errorf("make room for a mark: %w", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `update undone_marks set due_on = $4, state = $5 where account_id = $1 and due_on = $2 and payoff = $3`, *b.AccountID, on, item.Payoff, to, now); err != nil {
@@ -256,37 +272,44 @@ func noteUndone(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, dueI
 	return nil
 }
 
-// markAsBefore marks the due date on on of an account's locked bill again after an undo,
-// and brings the payments and due dates back to how they were before it, if nothing
-// changed them since and the undo removed none of them for good. done reports whether it
-// did.
-func (s *Service) markAsBefore(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, on time.Time, item DueItem) (done bool, err error) {
+// beforeMark is what noteMark or noteDetails remembered: had are the rows of payment_dues.
+type beforeMark struct {
+	paidBefore
+	had []byte
+}
+
+// takeRemembered returns what noteMark remembered of the due date on on of an account's
+// locked bill, and forgets it. It is nil when anything changed the payments or due dates
+// since, or removed one of them for good.
+func takeRemembered(ctx context.Context, tx pgx.Tx, b bills.Bill, on time.Time, item DueItem) (*beforeMark, error) {
 	now, err := stateOf(ctx, tx, b, takenOff{}, false)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	var was paidBefore
-	var had []byte
+	var was beforeMark
 	var state string
 	var gone bool
 	err = tx.QueryRow(ctx, `delete from undone_marks s where account_id = $1 and due_on = $2 and payoff = $3 returning links, dues, had, state, `+dueGone,
-		*b.AccountID, on, item.Payoff).Scan(&was.links, &was.dues, &had, &state, &gone)
+		*b.AccountID, on, item.Payoff).Scan(&was.links, &was.dues, &was.had, &state, &gone)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && (state != now || gone) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read what the payments of bill %d paid before: %w", b.ID, err)
+		return nil, fmt.Errorf("read what the payments of bill %d paid before: %w", b.ID, err)
 	}
-	if err := handleDue(ctx, tx, actor, *b.AccountID, on, item); err != nil {
-		return false, err
-	}
+	return &was, nil
+}
+
+// bringMarkBack brings the payments and due dates of an account's locked bill back to how
+// they were before a mark or its undo.
+func (s *Service) bringMarkBack(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, was beforeMark) error {
 	if _, err := tx.Exec(ctx, `update bill_dues d set closed_at = was.closed_at, closed_by = was.closed_by
 		from jsonb_populate_recordset(null::bill_dues, $1) was where d.id = was.id`, was.dues); err != nil {
-		return false, fmt.Errorf("mark the due dates of bill %d again: %w", b.ID, err)
+		return fmt.Errorf("bring the marks of bill %d back: %w", b.ID, err)
 	}
-	moved, err := bringBack(ctx, tx, b, was)
+	moved, err := bringBack(ctx, tx, b, was.paidBefore)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, sql := range []string{
 		`delete from payment_dues p using bill_dues d, payment_links l where d.id = p.bill_due_id and d.bill_id = $2
@@ -294,15 +317,88 @@ func (s *Service) markAsBefore(ctx context.Context, tx pgx.Tx, actor money.Perso
 		`insert into payment_dues select was.* from jsonb_populate_recordset(null::payment_dues, $3) was
 			join payment_links l on l.transaction_id = was.transaction_id and l.target_account_id = $1 join bill_dues d on d.id = was.bill_due_id and d.bill_id = $2`,
 	} {
-		if _, err := tx.Exec(ctx, sql, *b.AccountID, b.ID, had); err != nil {
-			return false, fmt.Errorf("remember the due dates of the payments of bill %d: %w", b.ID, err)
+		if _, err := tx.Exec(ctx, sql, *b.AccountID, b.ID, was.had); err != nil {
+			return fmt.Errorf("remember the due dates of the payments of bill %d: %w", b.ID, err)
 		}
 	}
-	return true, s.syncMoved(ctx, tx, actor, b, sp, moved)
+	return s.syncMoved(ctx, tx, &actor, b, sp, moved)
 }
 
-// undoneNow returns the due dates of an account's bill whose mark a person took back. Its
-// value is true while markAsBefore brings back what the payments paid.
+// termsNow is the SQL of a hash that names the terms of account $1.
+const termsNow = `(select md5(concat_ws('; ', (select string_agg(concat_ws(' ', t.promotion_id, coalesce(t.from_month::text, '-'), t.due_day, t.rate_bp, coalesce(t.payment_cents, -1),
+			t.card_payment, coalesce(t.payoff_on::text, '-'), t.payoff_listed, t.payoff_order), ', ' order by t.promotion_id, t.from_month)
+		from due_terms t where t.account_id = $1 and t.replaced_on is null),
+	(select string_agg(concat_ws(' ', k.promotion_id, k.due_on, k.amount_cents), ', ' order by k.id) from past_payoffs k where k.account_id = $1))))`
+
+// noteDetails remembers the payments and due dates of an account's locked bill before a
+// change of the details. A later change on that day that gives the same terms again brings
+// them back, while nothing but the details changed: see detailsBack.
+func (s *Service) noteDetails(ctx context.Context, tx pgx.Tx, b bills.Bill) error {
+	now, err := stateOf(ctx, tx, b, takenOff{}, false)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from changed_details where account_id = $1 and (changed_on <> $2 or state <> $3)`, *b.AccountID, s.today(), now); err != nil {
+		return fmt.Errorf("forget bill %d before its details change: %w", b.ID, err)
+	}
+	if _, err := tx.Exec(ctx, `insert into changed_details (account_id, changed_on, links, dues, had, terms, state)
+		select $1, $8, `+linksNow+`, `+duesNow+`, (select coalesce(jsonb_agg(to_jsonb(p)), '[]') from `+hadNow+`), `+termsNow+`, $9
+		on conflict (account_id, terms) do update set links = excluded.links, dues = excluded.dues, had = excluded.had`,
+		append(linkedArgs(b, takenOff{}, false), b.ID, s.today(), now)...); err != nil {
+		return fmt.Errorf("remember bill %d before its details change: %w", b.ID, err)
+	}
+	return nil
+}
+
+// detailsBack returns what noteDetails remembered when the account of a locked bill has the
+// same terms again, else nil. It is nil too when another due date has the place of one.
+func detailsBack(ctx context.Context, tx pgx.Tx, b bills.Bill) (*beforeMark, error) {
+	var was beforeMark
+	err := tx.QueryRow(ctx, `select links, dues, had from changed_details s where account_id = $1 and terms = `+termsNow+`
+			and not exists (select 1 from jsonb_populate_recordset(null::bill_dues, s.dues) was join bill_dues d on d.bill_id = was.bill_id and d.scheduled_on = was.scheduled_on
+				where not exists (select 1 from jsonb_populate_recordset(null::bill_dues, s.dues) o where o.id = d.id))`, *b.AccountID).
+		Scan(&was.links, &was.dues, &was.had)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read bill %d before its details changed: %w", b.ID, err)
+	}
+	return &was, nil
+}
+
+// bringDetailsBack is bringMarkBack after a change of the details, which can also have moved
+// or removed due dates.
+func (s *Service) bringDetailsBack(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, was beforeMark) error {
+	for _, sql := range []string{
+		// Off their dates first, so two can change places.
+		`update bill_dues d set scheduled_on = was.scheduled_on + interval '100 years' from jsonb_populate_recordset(null::bill_dues, $1) was
+			where d.id = was.id and d.scheduled_on <> was.scheduled_on`,
+		`update bill_dues d set scheduled_on = was.scheduled_on, due_on = was.due_on from jsonb_populate_recordset(null::bill_dues, $1) was
+			where d.id = was.id and d.scheduled_on <> was.scheduled_on`,
+		`insert into bill_dues select was.* from jsonb_populate_recordset(null::bill_dues, $1) was where not exists (select 1 from bill_dues d where d.id = was.id)`,
+	} {
+		if _, err := tx.Exec(ctx, sql, was.dues); err != nil {
+			return fmt.Errorf("bring the due dates of bill %d back: %w", b.ID, err)
+		}
+	}
+	return s.bringMarkBack(ctx, tx, actor, b, sp, was)
+}
+
+// noteDetailsAfter notes how a change of the details leaves the due dates and payments.
+func noteDetailsAfter(ctx context.Context, tx pgx.Tx, b bills.Bill) error {
+	now, err := stateOf(ctx, tx, b, takenOff{}, false)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update changed_details set state = $2 where account_id = $1`, *b.AccountID, now); err != nil {
+		return fmt.Errorf("note bill %d after its details changed: %w", b.ID, err)
+	}
+	return nil
+}
+
+// undoneNow returns the due dates of an account's bill that a person marked or took a mark
+// back from. Its value is true while the other one brings back what the payments paid.
 func undoneNow(ctx context.Context, q querier, b bills.Bill) (map[handledKey]bool, error) {
 	var out map[handledKey]bool
 	rows := map[handledKey]string{} // the state to compare, "" once it cannot come back
@@ -354,15 +450,9 @@ func frees(items []Due, starts []time.Time, links []paymentLink, i int) bool {
 		for j := range items {
 			d := &items[j]
 			d.Paid, d.counted = 0, nil
-			if d.shared || marked && j == i {
-				continue
-			}
-			if d.takeOwn(left); j != i {
-				sum += d.Paid
-			}
-			d.Amount -= d.Paid
 		}
-		for j, d := range items {
+		for _, j := range byOrder(items) {
+			d := items[j]
 			if d.shared || d.Handled || marked && j == i {
 				continue
 			}
@@ -433,7 +523,7 @@ func (s *Service) checkFrees(ctx context.Context, q querier, a dueAccount, actor
 		if err != nil {
 			return err
 		}
-		items, err := dueItems(ctx, q, a, days, s.today())
+		items, err := allDueItems(ctx, q, a, days, s.today())
 		if err != nil {
 			return err
 		}

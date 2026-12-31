@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -589,6 +590,7 @@ func TestPreviewUnmark(t *testing.T) {
 	loan, everyday := h.loan(jordan), h.manual(jordan, "Everyday", accounts.KindChecking, 500000)
 	h.exec(`update accounts set created_at = '2026-10-20' where id = $1`, loan)
 	h.exec(`update account_details set due_day = 5 where account_id = $1`, loan)
+	h.exec(`update due_terms set due_day = 5 where account_id = $1`, loan)
 	h.exec(`update bills set first_on = '2026-01-05', due_day = 5 where account_id = $1`, loan)
 	c := h.tools(oidctest.Jordan)
 	args := func(action string) map[string]any {
@@ -798,9 +800,11 @@ func TestSplitLoanTellsNothingOfTheAccount(t *testing.T) {
 	if b.Kind != "loan" || b.Name != "Car loan" || len(b.Dues) == 0 || b.Dues[0].Expected != "334.30" || b.AccountID != nil || b.PaidFromAccountID != nil {
 		t.Errorf("bill = %+v", b)
 	}
+	times := regexp.MustCompile(`"at":"[^"]*"`)
 	for _, text := range []string{raw(t, callTool(t, casey.cs, "get_bill", map[string]any{"bill_id": own.ID})),
 		raw(t, callTool(t, casey.cs, "list_bills", nil)),
 		raw(t, callTool(t, casey.cs, "get_bill", map[string]any{"bill_id": own.ID, "history": true}))} {
+		text = times.ReplaceAllString(text, "") // their digits are of no account
 		for _, secret := range []string{"balance", "rate", "8412", "6.00", "account_id", "accountId", "term"} {
 			if strings.Contains(text, secret) {
 				t.Errorf("a member reads %q in %s", secret, text)

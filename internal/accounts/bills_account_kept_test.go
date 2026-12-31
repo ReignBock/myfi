@@ -18,7 +18,7 @@ func (f *linkFixture) keptMonth() (loan, bill, december int64, cabin splits.Spli
 	loan = f.syncedAccount(f.jordan, accounts.KindLoan, "Mortgage")
 	f.exec(`update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1`, loan)
 	f.balance(loan, "2026-12-01", -25000000)
-	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+	f.enter(loan, mortgageTerms)
 	bill = f.billOf(loan)
 	november := f.pay(loan, "2026-11-14", mortgagePayment)
 	f.split(f.jordan, bill, f.halves("2026-12-15"))
@@ -96,7 +96,7 @@ func TestKeptEntryOfAnotherGroup(t *testing.T) {
 		terms := mortgageTerms
 		terms.PaymentCents = ptr(money.Cents(190000))
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-		f.wantKept(bill, "2026-11-15 190000/- Jordan", kept)
+		f.wantKept(bill, open, kept)
 	})
 	t.Run("a balance of 0", func(t *testing.T) {
 		type loanBill struct {

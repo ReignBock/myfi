@@ -65,12 +65,12 @@ func (f *linkFixture) paidLoan() (loan, october, november int64) {
 	loan = f.syncedAccount(f.jordan, accounts.KindLoan, "Mortgage")
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, loan)
 	f.balance(loan, "2026-10-01", -25000000)
-	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+	f.enter(loan, mortgageTerms)
 	return loan, f.pay(loan, "2026-10-14", mortgagePayment), f.pay(loan, "2026-11-18", mortgagePayment)
 }
 
-// TestPaidStaysPaid: a change of a loan's details leaves what was paid as it was, and
-// frees none of its payments for the next due date.
+// TestPaidStaysPaid: a change of a loan's details leaves the past due dates as they were,
+// and frees none of their payments for the next one.
 func TestPaidStaysPaid(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -82,9 +82,9 @@ func TestPaidStaysPaid(t *testing.T) {
 		"a lower payment": {func(d *accounts.Details) { d.PaymentCents = cents(100000) },
 			[]string{"10-15 185000 paid", "11-15 185000 paid", "12-15 100000 unpaid"}},
 		"a later due day": {func(d *accounts.Details) { d.DueDay = 28 },
-			[]string{"10-28 185000 paid", "11-28 185000 paid", "12-28 185000 unpaid"}},
+			[]string{"10-15 185000 paid", "11-15 185000 paid", "12-28 185000 unpaid"}},
 		"an earlier due day": {func(d *accounts.Details) { d.DueDay = 2 },
-			[]string{"10-02 185000 paid", "11-02 185000 paid", "12-02 185000 overdue", "01-02 185000 unpaid"}},
+			[]string{"10-15 185000 paid", "11-15 185000 paid", "12-15 185000 unpaid"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
@@ -98,8 +98,8 @@ func TestPaidStaysPaid(t *testing.T) {
 	}
 }
 
-// TestPaidStaysPaidTwice: the amount is the one that was paid, also after more changes,
-// and only while its payment is linked.
+// TestPaidStaysPaidTwice: a past due date keeps its amount also after more changes, and
+// when its payment is unlinked.
 func TestPaidStaysPaidTwice(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
@@ -111,7 +111,7 @@ func TestPaidStaysPaidTwice(t *testing.T) {
 		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 paid", fmt.Sprintf("12-15 %d unpaid", p))
 	}
 	f.check(f.svc.Unlink(f.ctx, f.jordan, november))
-	f.wantPaid(loan, "10-15 185000 paid", "11-15 200000 overdue", "12-15 200000 unpaid")
+	f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 200000 unpaid")
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, november, loan, nil))
 	f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 paid", "12-15 200000 unpaid")
 }
@@ -131,7 +131,7 @@ func TestPaidCardStaysPaid(t *testing.T) {
 			card := f.syncedAccount(f.jordan, accounts.KindCard, "Visa")
 			f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
 			terms := accounts.Details{DueDay: 20, RateBP: 2499, MinPaymentCents: cents(3500)}
-			f.check(f.svc.SetDetails(f.ctx, f.jordan, card, terms))
+			f.enter(card, terms)
 			f.balance(card, "2026-09-20", -40000)
 			f.balance(card, "2026-10-15", -50000)
 			f.balance(card, "2026-11-01", -90000)
@@ -158,7 +158,7 @@ func TestPaidCardStaysPaid(t *testing.T) {
 }
 
 // TestPaidPromotionStaysPaid: the same for a 0% promotion, for its payments and its
-// payoff, also when the change takes their dates away.
+// payoff, also when the change gives the payoff another date.
 func TestPaidPromotionStaysPaid(t *testing.T) {
 	t.Parallel()
 	base := accounts.Details{DueDay: 5, PaymentCents: cents(10000), PromoEndOn: ptr(day("2026-11-20")), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}
@@ -167,7 +167,7 @@ func TestPaidPromotionStaysPaid(t *testing.T) {
 		want   []string
 	}{
 		"a higher payment":  {func(d *accounts.Details) { d.PaymentCents = cents(15000) }, []string{"11-05 10000 paid", "11-17 20000 paid"}},
-		"an earlier payoff": {func(d *accounts.Details) { d.PayoffDays = ptr(17) }, []string{"11-03 20000 paid", "11-05 10000 paid"}},
+		"an earlier payoff": {func(d *accounts.Details) { d.PayoffDays = ptr(17) }, []string{"11-05 10000 paid", "11-17 20000 paid"}},
 		"a later end":       {func(d *accounts.Details) { d.PromoEndOn = ptr(day("2027-06-20")) }, []string{"11-05 10000 paid", "11-17 20000 paid"}},
 		"no payoff":         {func(d *accounts.Details) { d.PayoffDays = nil }, []string{"11-05 10000 paid", "11-17 20000 paid"}},
 	} {
@@ -179,7 +179,7 @@ func TestPaidPromotionStaysPaid(t *testing.T) {
 			f.balance(sofa, "2026-10-20", -30000)
 			f.balance(sofa, "2026-11-05", -20000)
 			f.balance(sofa, "2026-11-18", 0)
-			f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, base))
+			f.enter(sofa, base)
 			f.pay(sofa, "2026-11-04", 10000)
 			f.pay(sofa, "2026-11-17", 20000)
 			f.wantPaid(sofa, "11-05 10000 paid", "11-17 20000 paid")
@@ -211,8 +211,8 @@ func (f *linkFixture) addedOn(account int64, on string) {
 	f.exec(`update accounts set created_at = $2 where id = $1`, account, day(on))
 }
 
-// TestChangeAddsNoDueDate: another due day lists no month from before the first one the
-// account had, and a payment from $0 up makes no past month due.
+// TestChangeAddsNoDueDate: another due day lists no other past due date, and a payment from
+// $0 up makes no past month due.
 func TestChangeAddsNoDueDate(t *testing.T) {
 	t.Parallel()
 	t.Run("a later due day", func(t *testing.T) {
@@ -223,7 +223,7 @@ func TestChangeAddsNoDueDate(t *testing.T) {
 			terms := mortgageTerms
 			terms.DueDay, terms.PaymentCents = 28, cents(p)
 			f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-			f.wantPaid(loan, "10-28 185000 paid", "11-28 185000 paid", fmt.Sprintf("12-28 %d unpaid", p))
+			f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 paid", fmt.Sprintf("12-28 %d unpaid", p))
 		}
 	})
 	t.Run("an earlier due day", func(t *testing.T) {
@@ -233,11 +233,13 @@ func TestChangeAddsNoDueDate(t *testing.T) {
 		terms := mortgageTerms
 		terms.DueDay = 5
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-		f.wantPaid(loan, "10-05 185000 paid", "11-05 185000 paid", "12-05 185000 overdue", "01-05 185000 unpaid")
-		// Back on the 15th an unpaid October is owed again.
+		// December 5 has passed, so the new day starts in January.
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 paid", "12-15 185000 unpaid")
+		f.moveTo("2027-01-02")
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 paid", "12-15 185000 overdue", "01-05 185000 unpaid")
 		f.check(f.svc.Unlink(f.ctx, f.jordan, october))
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
-		f.wantPaid(loan, "10-15 185000 overdue", "11-15 185000 paid", "12-15 185000 unpaid")
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 185000 overdue", "01-15 185000 unpaid")
 	})
 	t.Run("a first payment", func(t *testing.T) {
 		f := newLinkFixture(t)
@@ -246,7 +248,7 @@ func TestChangeAddsNoDueDate(t *testing.T) {
 		f.addedOn(sofa, "2026-10-01")
 		f.balance(sofa, "2026-10-01", -300000)
 		terms := accounts.Details{DueDay: 5, PaymentCents: cents(0), PromoEndOn: ptr(day("2027-11-20")), PostPromoRateBP: ptr(money.RateBP(2499))}
-		f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+		f.enter(sofa, terms)
 		f.pay(sofa, "2026-11-04", 10000)
 		terms.PaymentCents = cents(10000)
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
@@ -254,9 +256,9 @@ func TestChangeAddsNoDueDate(t *testing.T) {
 	})
 }
 
-// TestKeptPaymentsStay: a kept due date holds its own payments, and gives them to another
-// one only when it is marked.
-func TestKeptPaymentsStay(t *testing.T) {
+// TestPaymentsAfterAChange: payments go to the oldest due date first, also after a change of
+// details.
+func TestPaymentsAfterAChange(t *testing.T) {
 	t.Parallel()
 	raise := func(f *linkFixture, loan int64, to money.Cents) {
 		f.t.Helper()
@@ -269,9 +271,9 @@ func TestKeptPaymentsStay(t *testing.T) {
 		loan, october, _ := f.paidLoan()
 		raise(f, loan, 190000)
 		f.check(f.svc.Unlink(f.ctx, f.jordan, october))
-		f.wantPaid(loan, "10-15 190000 overdue", "11-15 185000 paid", "12-15 190000 unpaid")
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 190000 unpaid")
 		f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-10-15"), accounts.DueItem{}))
-		f.wantPaid(loan, "10-15 190000 closed", "11-15 185000 paid", "12-15 190000 unpaid")
+		f.wantPaid(loan, "10-15 185000 closed", "11-15 185000 paid", "12-15 190000 unpaid")
 	})
 	t.Run("the bank corrects one", func(t *testing.T) {
 		f := newLinkFixture(t)
@@ -295,7 +297,10 @@ func TestKeptPaymentsStay(t *testing.T) {
 		terms := mortgageTerms
 		terms.DueDay, terms.PaymentCents = 5, cents(190000)
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-		f.wantPaid(loan, "10-05 185000 paid", "11-05 185000 paid", "12-05 185000 paid", "01-05 190000 unpaid")
+		// It is still to come, so the rest of the new amount is due.
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 paid", "12-15 190000 paid 185000")
+		f.moveTo("2026-12-20")
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 paid", "12-15 190000 overdue", "01-05 190000 unpaid")
 	})
 	t.Run("the paying account is removed", func(t *testing.T) {
 		f := newLinkFixture(t)
@@ -306,32 +311,51 @@ func TestKeptPaymentsStay(t *testing.T) {
 	})
 }
 
-// TestKindChangeDropsWhatWasKept: the past of a loan says nothing of a card.
-func TestKindChangeDropsWhatWasKept(t *testing.T) {
+// TestKindChangeStartsAnew: an account that changes its kind has no past due date under the
+// new one, and no mark of the old one.
+func TestKindChangeStartsAnew(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	loan, _, _ := f.paidLoan()
-	terms := mortgageTerms
-	terms.PaymentCents = cents(190000)
-	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-	if n := f.count(`past_dues where account_id = $1`, loan); n == 0 {
-		t.Fatal("nothing is kept of the loan")
+	loan, october, _ := f.paidLoan()
+	f.check(f.svc.Unlink(f.ctx, f.jordan, october))
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-10-15"), accounts.DueItem{}))
+	f.balance(loan, "2026-12-09", -50000)
+	for _, kind := range []string{accounts.KindCard, accounts.KindLoan} {
+		f.must(f.svc.UpdateAccount(f.ctx, f.jordan, loan, accounts.AccountUpdate{Kind: &kind}))
+		if due := f.dueFor(f.jordan, loan); len(due) != 0 {
+			t.Fatalf("a %s without details has %+v", kind, due)
+		}
+		terms := mortgageTerms
+		if kind == accounts.KindCard {
+			terms = accounts.Details{DueDay: 5, RateBP: 2499, MinPaymentCents: cents(3500)}
+		}
+		terms.DueDay = 5
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+		if due := f.dueFor(f.jordan, loan); len(due) != 1 || !due[0].DueOn.Equal(day("2027-01-05")) {
+			t.Fatalf("the %s has %+v, want January 5 alone", kind, due)
+		}
 	}
-	kind := accounts.KindCard
-	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, loan, accounts.AccountUpdate{Kind: &kind}))
-	if n := f.count(`past_dues where account_id = $1`, loan); n != 0 {
-		t.Fatalf("%d past due dates are left", n)
+	if n := f.count(`due_handled where account_id = $1`, loan); n != 0 {
+		t.Fatalf("%d marks are left", n)
 	}
 }
 
-// TestPlannedPaymentOnAPaidDate: it is refused, and so is taking one away.
-func TestPlannedPaymentOnAPaidDate(t *testing.T) {
+// TestPlannedPaymentOnAPastDate: it is refused, and so is taking one away. One on a date to
+// come can change, also when that is paid ahead.
+func TestPlannedPaymentOnAPastDate(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-11-25")
 	card := f.visa()
-	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day("2026-11-20"), cents(6500)))
-	f.pay(card, "2026-11-18", 6500)
+	f.planOn(card, "2026-11-20", 6500)
+	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day("2026-12-20"), cents(5000)))
+	f.pay(card, "2026-11-24", 11500)
+	if d := f.dueOn(f.dueFor(f.jordan, card), "2026-12-20"); !d.Covered {
+		t.Fatalf("December = %+v, want it paid ahead", d)
+	}
+	for _, amount := range []*money.Cents{cents(9000), nil} {
+		f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day("2026-12-20"), amount))
+	}
 	var conflict *accounts.ConflictError
 	for _, amount := range []*money.Cents{cents(9000), nil} {
 		if err := f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day("2026-11-20"), amount); !errors.As(err, &conflict) {
@@ -347,7 +371,7 @@ func TestPaymentsOfOneDayKeepTheirOrder(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-11-25")
 	card := f.visa()
-	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day("2026-11-20"), cents(6500)))
+	f.planOn(card, "2026-11-20", 6500)
 	first := f.pay(card, "2026-11-18", 8000)
 	f.pay(card, "2026-11-18", 7000)
 	want := []string{"11-18 Visa 1500 paid", "11-18 Visa 7000 paid", "11-20 Visa 6500 paid"}
@@ -357,17 +381,132 @@ func TestPaymentsOfOneDayKeepTheirOrder(t *testing.T) {
 	f.wantPaidIn(f.jordan, "2026-11", want...)
 }
 
-// TestMarkMovesOverAStray: a mark that belongs to no due date is in the way of none that
-// moves to its day.
-func TestMarkMovesOverAStray(t *testing.T) {
+// TestMarkStaysPlanFollows: another due day leaves a mark on its date. A planned payment on
+// a date to come follows its month, and one on a past date stays.
+func TestMarkStaysPlanFollows(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	loan, october, _ := f.paidLoan()
-	f.check(f.svc.Unlink(f.ctx, f.jordan, october))
-	f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-10-15"), accounts.DueItem{}))
-	f.exec(`insert into due_handled (account_id, due_on, by_person, payoff) values ($1, '2026-10-28', $2, false)`, loan, int64(f.jordan))
-	terms := mortgageTerms
+	f.today("2026-11-10")
+	card := f.visa()
+	terms := accounts.Details{DueDay: 20, RateBP: 2499, MinPaymentCents: cents(3500)}
+	f.enter(card, terms)
+	f.balance(card, "2026-09-10", -90000)
+	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day("2026-11-20"), cents(6500)))
+	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day("2026-12-20"), cents(7000)))
+	f.today("2026-12-02")
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, card, day("2026-10-20"), accounts.DueItem{}))
 	terms.DueDay = 28
-	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-	f.wantPaid(loan, "10-28 185000 closed", "11-28 185000 paid", "12-28 185000 unpaid")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, terms))
+	f.wantDue(f.jordan, card, "2026-10-20 0/90000 handled", "2026-11-20 0/6500 overdue", "2026-12-28 0/7000")
+}
+
+// TestFirstEntryCorrected: the first details can be corrected on their day, for the past
+// months too. Once a due date is marked, or on a later day, a change leaves the past.
+func TestFirstEntryCorrected(t *testing.T) {
+	t.Parallel()
+	first := []string{"10-05 190000 overdue", "11-05 190000 overdue", "12-05 190000 overdue", "01-05 190000 unpaid"}
+	terms := mortgageTerms
+	terms.DueDay, terms.PaymentCents = 5, cents(190000)
+	loan := func(t *testing.T) (*linkFixture, int64) {
+		f := newLinkFixture(t)
+		f.moveTo("2026-12-10")
+		loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Mortgage")
+		f.addedOn(loan, "2026-10-01")
+		f.balance(loan, "2026-10-01", -25000000)
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+		f.pay(loan, "2026-10-04", mortgagePayment)
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 185000 unpaid")
+		return f, loan
+	}
+	t.Run("the same day", func(t *testing.T) {
+		f, loan := loan(t)
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+		f.wantPaid(loan, first...)
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 185000 unpaid")
+	})
+	t.Run("the next day", func(t *testing.T) {
+		f, loan := loan(t)
+		f.moveTo("2026-12-11")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 190000 unpaid")
+	})
+	t.Run("once one is marked", func(t *testing.T) {
+		f, loan := loan(t)
+		f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-11-15"), accounts.DueItem{}))
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 closed", "12-15 190000 unpaid")
+	})
+	t.Run("once a group shares one", func(t *testing.T) {
+		f, loan := loan(t)
+		f.split(f.jordan, f.billOf(loan), f.halves("2026-12-15"))
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 190000 unpaid")
+	})
+}
+
+// TestPayoffMovedToAPassedDate: the payoff shows the date the person gave, and is overdue.
+// It takes no payment from a due date that was past before.
+func TestPayoffMovedToAPassedDate(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-10")
+	sofa := f.syncedAccount(f.jordan, accounts.KindPromotion, "Sofa")
+	f.addedOn(sofa, "2026-10-20")
+	f.balance(sofa, "2026-10-20", -300000)
+	terms := accounts.Details{DueDay: 5, PaymentCents: cents(10000), PromoEndOn: ptr(day("2027-06-20")), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}
+	f.enter(sofa, terms)
+	f.pay(sofa, "2026-11-04", 10000)
+	f.pay(sofa, "2026-12-04", 10000)
+	f.wantPaid(sofa, "11-05 10000 paid", "12-05 10000 paid", "01-05 10000 unpaid")
+	terms.PromoEndOn = ptr(day("2026-12-04"))
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+	due := f.dueFor(f.jordan, sofa)
+	i := slices.IndexFunc(due, func(d accounts.Due) bool { return d.Payoff })
+	if i < 0 || !due[i].DueOn.Equal(day("2026-12-01")) || due[i].Paid != 0 || !due[i].Overdue {
+		t.Fatalf("due = %+v, want an overdue payoff on December 1", due)
+	}
+	for _, d := range due {
+		if !d.Payoff && d.DueOn.Before(day("2026-12-10")) && !d.Covered {
+			t.Errorf("%s is not paid any more", d.DueOn.Format("01-02"))
+		}
+	}
+	terms.PromoEndOn = ptr(day("2027-06-20"))
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+	f.wantPaid(sofa, "11-05 10000 paid", "12-05 10000 paid", "01-05 10000 unpaid")
+}
+
+// TestPaymentOlderThanTheList: a payment for a due date from before the 12 months counts for
+// no other one.
+func TestPaymentOlderThanTheList(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan, _, _ := f.paidLoan()
+	f.addedOn(loan, "2025-11-01")
+	for m := 1; m < 10; m++ {
+		f.pay(loan, fmt.Sprintf("2026-%02d-14", m), mortgagePayment)
+	}
+	f.pay(loan, "2025-11-14", mortgagePayment)
+	want := func(first string) {
+		t.Helper()
+		if d := f.dueFor(f.jordan, loan); d[0].DueOn.Format("2006-01-02") != first || d[len(d)-1].Paid != 0 {
+			t.Fatalf("due = %+v, want them from %s with December open", d, first)
+		}
+	}
+	// November and December 2025 take the two oldest, so one of the twelve since is open.
+	open := func() (out []string) {
+		for _, d := range f.dueFor(f.jordan, loan) {
+			if d.Overdue {
+				out = append(out, d.DueOn.Format("2006-01"))
+			}
+		}
+		return out
+	}
+	want("2025-12-15")
+	was := open()
+	f.moveTo("2026-12-16")
+	want("2026-01-15")
+	if now := open(); !slices.Equal(now, append(was, "2026-12")) {
+		t.Fatalf("overdue = %v, want %v and December", now, was)
+	}
 }

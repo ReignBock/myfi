@@ -177,7 +177,7 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 		}
 		on := from
 		for _, split := range sched {
-			on = nextDueDate(det.DueDay, on)
+			on = det.dates().next(on)
 			split.Escrow = sum.Escrow
 			sum.Payments = append(sum.Payments, LoanPayment{On: on, Paid: split.Principal + split.Interest + split.Escrow,
 				Split: split, Estimated: true, Future: true})
@@ -200,15 +200,6 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 	}
 	sum.StatedEndOn = statedEnd(det, sum.EndOn)
 	return sum, nil
-}
-
-// nextDueDate returns the first due date after day.
-func nextDueDate(dueDay int, day time.Time) time.Time {
-	if d := financeday.OnDate(dueDay, day.Year(), day.Month()); d.After(day) {
-		return d
-	}
-	n := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-	return financeday.OnDate(dueDay, n.Year(), n.Month())
 }
 
 // statedEnd is the last payment date the details state: the term's last
@@ -253,10 +244,10 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 	if det.FirstPaymentOn != nil {
 		first := months.DateOf(*det.FirstPaymentOn)
 		if !first.After(today) {
-			dates = append([]time.Time{first}, dueDatesIn(det.DueDay, first, today)...)
+			dates = append([]time.Time{first}, det.dates().in(first, today)...)
 		}
 	} else {
-		dates = dueDatesIn(det.DueDay, since, today)
+		dates = det.dates().in(since, today)
 	}
 
 	var sched []money.PaymentSplit
@@ -274,7 +265,7 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 
 	// The next due date takes the payments made after the last one, up to
 	// today; it is listed only when there are any.
-	next := nextDueDate(det.DueDay, today)
+	next := det.dates().next(today)
 	if det.FirstPaymentOn != nil && det.FirstPaymentOn.After(today) {
 		next = months.DateOf(*det.FirstPaymentOn)
 	}
@@ -302,7 +293,7 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 		if i > 0 {
 			return dates[i-1]
 		}
-		return previousDueDate(det.DueDay, dates[0])
+		return det.dates().before(dates[0])
 	}
 	paid, err := loanPaymentsIn(ctx, q, a, prevOf(firstOwn), today)
 	if err != nil {

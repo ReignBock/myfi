@@ -19,11 +19,26 @@ import (
 // TestPaidInAnyOrder: a loan, a card or a promotion is paid, corrected, marked, planned,
 // split and given other details in a random order for each seed. It checks these rules:
 //
-//   - A change of details makes no due date overdue that was not, and no paid one unpaid or
-//     gone. It lists no past month that nobody owed.
+//   - A change of details leaves every past due date as it was: its date, its amount, what
+//     is paid of it and its mark. It lists no other past one.
+//   - A change of details whose day in this month is still to come lists that day, when this
+//     month had no due date yet.
+//   - No step changes the date or the amount of a past due date of a loan or promotion.
+//   - Every cent linked counts while a due date that it may count for is open.
 //   - The due dates never have more paid of them than was linked.
 //   - Paid has the paid rows of the bills' pages, for everyone who sees the account.
 //   - A step and its undo leave the due dates as they were.
+//
+// Four cases are left out:
+//
+//   - A due date that a group keeps after its split ended leaves it for good once it is no
+//     longer paid: see held.
+//   - A typed payment that lost its bank record gets it back when the record is linked
+//     again: see typed.
+//   - The first entry of the details can be corrected on its day, past months included,
+//     while no due date is marked or split: see firstEntry.
+//   - A payoff date that changes twice on one day, with a payment linked between, takes
+//     that payment by the second change: see payoffGap.
 //
 // MYFI_TEST_TWO_PAYER_RUNS sets how many orders run.
 func TestPaidInAnyOrder(t *testing.T) {
@@ -48,8 +63,11 @@ type paidOrder struct {
 	kind    string
 	terms   accounts.Details
 	today   time.Time
-	split   bool // a group has shared the bill, so other tests have its rules
-	seen    map[months.Month]bool
+	split   bool // a group has shared the bill
+	added   time.Time
+	other   bool      // the kind has changed, and a loan may owe nothing
+	entered time.Time // the day of the first details
+	moved   string    // the day the payoff date changed, and the payments linked then
 	log     []string
 }
 
@@ -90,29 +108,39 @@ func (o *paidOrder) state() string {
 // is the one before.
 func (o *paidOrder) step(name string, act, undo func() error) bool {
 	o.t.Helper()
-	before := o.state()
+	before, past, held, typed := o.state(), o.past(false), o.held(), o.typed()
 	if !o.try(name, act) {
 		return false
 	}
 	o.check()
-	if !o.split {
-		if !o.try("take back "+name, undo) {
-			if strings.HasPrefix(name, "plan ") {
-				return true // it made the due date paid, and that one keeps its amount
-			}
-			o.fail("%s cannot be taken back", name)
-		}
-		if after := o.state(); after != before {
-			o.fail("%s and its undo change\n    %s\nto\n    %s", name, before, after)
-		}
-		if o.r.Intn(3) == 0 {
-			return false
-		}
-		if !o.try(name+" again", act) {
-			o.fail("%s cannot be made again", name)
-		}
+	o.keeps(name, past, before)
+	left := o.held() < held // it left the group for good
+	if !o.try("take back "+name, undo) {
+		o.fail("%s cannot be taken back", name)
+	}
+	if after := o.state(); after != before && !left && o.typed() == typed {
+		o.fail("%s and its undo change\n    %s\nto\n    %s", name, before, after)
+	}
+	if o.r.Intn(3) == 0 {
+		return false
+	}
+	if !o.try(name+" again", act) {
+		o.fail("%s cannot be made again", name)
 	}
 	return true
+}
+
+// typed counts the payments typed on the account that have their bank record. To link a
+// payment again gives it one that lost its own.
+func (o *paidOrder) typed() int64 {
+	return o.scalar(`select count(*) from transfer_pairs p join transactions t on t.id = p.in_transaction_id where t.account_id = $1`, o.account)
+}
+
+// held counts the due dates in the months of a group whose split ended. One that is no
+// longer paid leaves them, and only a new split brings it back.
+func (o *paidOrder) held() int64 {
+	return o.scalar(`select count(*) from split_entries e join bill_dues d on d.id = e.bill_due_id join bills b on b.id = d.bill_id
+		where b.account_id = $1 and e.deleted_at is null and not exists (select 1 from bill_splits s where s.bill_id = b.id and s.ended_on is null)`, o.account)
 }
 
 func (o *paidOrder) check() {
@@ -122,10 +150,28 @@ func (o *paidOrder) check() {
 		var paid money.Cents
 		for _, d := range o.dueFor(who, o.account) {
 			paid += d.Paid
-			o.seen[months.Of(d.DueOn)] = true
 		}
 		if paid > linked {
 			o.fail("%d sees %d paid, and %d is linked", who, paid, linked)
+		}
+		dues := o.dueFor(who, o.account)
+		if o.added.Before(o.today.AddDate(0, -12, 0)) {
+			dues = nil // older due dates than the listed ones take their payments too
+		}
+		for _, d := range dues {
+			listed := dues[0].DueOn
+			if !d.Overdue || d.Payoff {
+				continue
+			}
+			// A payment that names a shared due date stays with it, also what is beyond its amount.
+			later := money.Cents(o.scalar(`select coalesce(sum(l.counted_cents), 0) from payment_links l join transactions t on t.id = l.transaction_id
+				where l.target_account_id = $1 and t.posted_on >= $2 and l.bill_due_id is null`, o.account, d.DueOn))
+			later += money.Cents(o.scalar(`select coalesce(sum(least(l.paid, coalesce(b.actual_cents, b.expected_cents))), 0)::bigint from bill_dues b
+				join (select bill_due_id, sum(counted_cents) paid from payment_links where target_account_id = $1 group by 1) l on l.bill_due_id = b.id
+				where b.due_on >= $2`, o.account, listed))
+			if later > paid {
+				o.fail("CENTS: %d sees %s open and %d paid, and %d is linked since\n    %s", who, d.DueOn.Format(time.DateOnly), paid, later, o.state())
+			}
 		}
 		if diff := o.paidDiffers(who); diff != "" {
 			o.fail("Paid for %d: %s", who, diff)
@@ -133,70 +179,116 @@ func (o *paidOrder) check() {
 	}
 }
 
+// past are the past due dates as Jordan sees them, by date. whole adds what is paid of each
+// and its mark, and the payoffs that have either.
+func (o *paidOrder) past(whole bool) []string {
+	o.t.Helper()
+	out := []string{}
+	for _, d := range o.dueFor(o.jordan, o.account) {
+		if d.OnFinanceDay || !d.DueOn.Before(o.today) || d.Payoff && (!whole || d.Paid == 0 && !d.Handled) {
+			continue
+		}
+		text := fmt.Sprintf("%s payoff %v: %d", d.DueOn.Format(time.DateOnly), d.Payoff, d.Amount)
+		if whole {
+			text += fmt.Sprintf(", paid %d, marked %v", d.Paid, d.Handled)
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
+// keeps checks that a step left the past due dates of a loan or promotion their dates and
+// amounts. A card's amount follows its balance and its planned payment. A paid one that a
+// group shares has what was paid, so a corrected payment changes it.
+func (o *paidOrder) keeps(name string, past []string, before string) {
+	o.t.Helper()
+	if o.split && strings.Contains(name, " now") {
+		return
+	}
+	if now := o.past(false); o.kind != accounts.KindCard && !slices.Equal(now, past) {
+		o.fail("PAST AMOUNT: %s changes\n    %s\nto\n    %s\nbefore\n    %s\nafter\n    %s", name, strings.Join(past, "\n    "), strings.Join(now, "\n    "), before, o.state())
+	}
+}
+
+// firstEntry reports whether a change now corrects the first entry of the details.
+func (o *paidOrder) firstEntry() bool {
+	return o.today.Equal(o.entered) && o.scalar(`select (select count(*) from due_handled where account_id = $1)
+		+ (select count(*) from bill_dues d join bills b on b.id = d.bill_id where b.account_id = $1)`, o.account) == 0
+}
+
+// payments are the day and what is linked to the account.
+func (o *paidOrder) payments() string {
+	var out string
+	o.linkFixture.check(o.db.QueryRow(o.ctx, `select coalesce(string_agg(transaction_id || ' ' || counted_cents, ',' order by id), '') from payment_links where target_account_id = $1`, o.account).Scan(&out))
+	return o.today.Format(time.DateOnly) + " " + out
+}
+
+func (o *paidOrder) movedToday() bool {
+	return strings.HasPrefix(o.moved, o.today.Format(time.DateOnly))
+}
+
+// payoffGap reports whether the payoff date changed today, and a payment since.
+func (o *paidOrder) payoffGap() bool { return o.movedToday() && o.moved != o.payments() }
+
 // change sets other details, and checks what that may not do.
 func (o *paidOrder) change(name string, terms accounts.Details) {
 	o.t.Helper()
 	was := o.terms
-	before := o.dueFor(o.jordan, o.account)
 	set := func(d accounts.Details) func() error {
 		return func() error { return o.svc.SetDetails(o.ctx, o.jordan, o.account, d) }
 	}
-	state := o.state()
+	state, past, first, gap := o.state(), o.past(true), o.firstEntry(), o.payoffGap()
 	if !o.try(name, set(terms)) {
 		return
 	}
 	o.terms = terms
-	after := o.dueFor(o.jordan, o.account)
-	same := func(a, b accounts.Due) bool {
-		if a.OnFinanceDay || b.OnFinanceDay || a.Payoff != b.Payoff {
+	if first || gap {
+		past = o.past(true)
+	}
+	had, today := slices.Clone(past), o.movedToday()
+	// A payoff that a change of today gave its date is no due date that was past before.
+	isNew := func(s string) bool {
+		if was.PayoffDays == nil || !today && was.PromoEndOn.Equal(*terms.PromoEndOn) {
 			return false
 		}
-		return a.Payoff || months.Of(a.DueOn) == months.Of(b.DueOn)
+		return (today || !slices.Contains(had, s)) && slices.ContainsFunc([]accounts.Details{was, terms}, func(d accounts.Details) bool {
+			return strings.HasPrefix(s, d.PromoEndOn.AddDate(0, 0, -*d.PayoffDays).Format(time.DateOnly)+" payoff true")
+		})
 	}
-	find := func(l []accounts.Due, d accounts.Due) *accounts.Due {
-		if i := slices.IndexFunc(l, func(x accounts.Due) bool { return same(x, d) }); i >= 0 {
-			return &l[i]
-		}
-		return nil
-	}
-	// The change alone makes a due date paid, or lists one that was marked before, such as
-	// one of a promotion whose payment was $0. That stays when the change is taken back.
-	pays := false
-	if !o.split {
-		for _, d := range after {
-			b := find(before, d)
-			if d.Overdue && (b != nil && settledDue(*b) || b == nil && !o.seen[months.Of(d.DueOn)]) {
-				o.fail("%s makes %s overdue, before\n    %s\nafter\n    %s", name, d.DueOn.Format(time.DateOnly), state, o.state())
-			}
-			if !d.Payoff && !d.OnFinanceDay && d.DueOn.Before(o.today) && !o.seen[months.Of(d.DueOn)] {
-				o.fail("%s lists %s, which nobody owed, before\n    %s\nafter\n    %s", name, d.DueOn.Format(time.DateOnly), state, o.state())
-			}
-			pays = pays || d.Covered && !d.OnFinanceDay && (b == nil || !settledDue(*b)) || d.Handled && b == nil
-		}
-		for _, b := range before {
-			d := find(after, b)
-			if b.OnFinanceDay || !settledDue(b) || !b.DueOn.Before(o.today) && (d == nil || !d.DueOn.Before(o.today)) {
-				continue
-			}
-			if d == nil || !settledDue(*d) || b.Covered && !b.Handled && d.Amount != b.Amount {
-				o.fail("%s loses the paid %s, before\n    %s\nafter\n    %s", name, b.DueOn.Format(time.DateOnly), state, o.state())
-			}
-		}
+	o.changed(name, state, slices.DeleteFunc(past, isNew), isNew)
+	if !gap && !equalDay(was.PromoEndOn, terms.PromoEndOn) {
+		o.moved = o.payments()
 	}
 	o.check()
-	if o.split || pays {
-		return
-	}
 	if !o.try("take back "+name, set(was)) {
-		o.fail("%s cannot be taken back", name)
+		o.fail("UNDO: %s cannot be taken back", name)
 	}
-	if now := o.state(); now != state {
-		o.fail("%s and its undo change\n    %s\nto\n    %s", name, state, now)
+	if now := o.state(); now != state && !gap {
+		o.fail("UNDO: %s and its undo change\n    %s\nto\n    %s", name, state, now)
 	}
 	o.terms = was
 	if o.r.Intn(3) > 0 {
 		o.try(name+" again", set(terms))
 		o.terms = terms
+	}
+}
+
+func equalDay(a, b *time.Time) bool { return a == b || a != nil && b != nil && a.Equal(*b) }
+
+// changed checks the due dates after a change of details, with what they were before it.
+func (o *paidOrder) changed(name, state string, past []string, isNew func(string) bool) {
+	o.t.Helper()
+	now := slices.DeleteFunc(o.past(true), isNew)
+	if !slices.Equal(now, past) {
+		o.fail("PAST: %s changes\n    %s\nto\n    %s\nbefore\n    %s\nafter\n    %s", name, strings.Join(past, "\n    "), strings.Join(now, "\n    "), state, o.state())
+	}
+	month := months.Of(o.today)
+	on := months.DueDate(month, o.terms.DueDay)
+	if o.kind != accounts.KindLoan || o.other || on.Before(o.today) || slices.ContainsFunc(past, func(s string) bool { return strings.HasPrefix(s, month.String()) }) {
+		return
+	}
+	if !slices.ContainsFunc(o.dueFor(o.jordan, o.account), func(d accounts.Due) bool { return d.DueOn.Equal(on) }) {
+		o.fail("MISSING: %s does not list %s, before\n    %s\nafter\n    %s", name, on.Format(time.DateOnly), state, o.state())
 	}
 }
 
@@ -214,17 +306,30 @@ func (o *paidOrder) firstTerms() accounts.Details {
 
 func paidInOrder(t *testing.T, seed int64) {
 	o := &paidOrder{linkFixture: newLinkFixture(t), r: rand.New(rand.NewSource(seed)), //nolint:gosec // the same orders on every run
-		kind: []string{accounts.KindLoan, accounts.KindCard, accounts.KindPromotion}[seed%3], seen: map[months.Month]bool{}}
+		kind: []string{accounts.KindLoan, accounts.KindCard, accounts.KindPromotion}[seed%3]}
 	r := o.r
 	o.today = day("2026-12-10")
 	o.moveTo("2026-12-10")
 	o.days(o.jordan, 1, 15)
 	o.days(o.casey, 10, 25)
-	o.account = o.syncedAccount(o.jordan, o.kind, "Home payment")
+	if r.Intn(3) == 0 {
+		o.account = o.manualOf(o.jordan, o.kind, "Home payment", -90000000, "2025-10-01")
+	} else {
+		o.account = o.syncedAccount(o.jordan, o.kind, "Home payment")
+	}
 	o.share(o.account, o.casey, accounts.RightsView)
 	o.share(o.account, o.riley, accounts.RightsView)
-	o.exec(`update accounts set created_at = $2 where id = $1`, o.account, day("2026-09-05").AddDate(0, 0, r.Intn(45)))
-	for on := day("2026-08-10"); on.Before(day("2027-04-01")); on = on.AddDate(0, 0, 9) {
+	switch r.Intn(4) {
+	case 0: // this month
+		o.added = day("2026-12-01").AddDate(0, 0, r.Intn(10))
+	case 1: // near the 12 months that the list goes back
+		o.added = day("2025-11-20").AddDate(0, 0, r.Intn(60))
+	default:
+		o.added = day("2026-09-05").AddDate(0, 0, r.Intn(45))
+	}
+	o.exec(`update accounts set created_at = $2 where id = $1`, o.account, o.added)
+	first := o.added.AddDate(0, 0, -9)
+	for on := first; on.Before(day("2027-04-01")); on = on.AddDate(0, 0, 9) {
 		owed := money.Cents(90000000)
 		if o.kind == accounts.KindCard {
 			owed = []money.Cents{0, 90000, 185000, 210000}[r.Intn(4)]
@@ -232,11 +337,25 @@ func paidInOrder(t *testing.T, seed int64) {
 		o.balance(o.account, on.Format(time.DateOnly), -owed)
 	}
 	o.terms = o.firstTerms()
+	o.terms.DueDay = []int{5, 15, 15, 31}[r.Intn(4)]
+	if o.added.Month() == time.December && r.Intn(2) == 0 { // its day in this month was before it was added
+		o.terms.DueDay = 1
+	}
+	if o.entered = o.today; r.Intn(3) > 0 { // the day before, so a change today is no correction
+		o.entered = o.today.AddDate(0, 0, -1)
+		o.moveTo(o.entered.Format(time.DateOnly))
+	}
 	o.linkFixture.check(o.svc.SetDetails(o.ctx, o.jordan, o.account, o.terms))
-	conn := o.scalar(`select connection_id from accounts where id = $1`, o.everyday)
+	o.moveTo(o.today.Format(time.DateOnly))
+	if o.kind == accounts.KindCard && r.Intn(2) == 0 {
+		o.must(o.svc.AddPromotion(o.ctx, o.jordan, o.account, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2025-10-15"),
+			EndOn: day([]string{"2026-11-20", "2027-01-12", "2027-08-20"}[r.Intn(3)]), PaymentCents: 10000, PostPromoRateBP: 2699,
+			Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(3)}))
+		o.log = append(o.log, "a promotion inside the card")
+	}
 	var linked, loose []int64
 	date := func() string {
-		return day("2026-09-12").AddDate(0, 0, r.Intn(int(o.today.Sub(day("2026-09-12")).Hours()/24)+1)).Format(time.DateOnly)
+		return first.AddDate(0, 0, r.Intn(int(o.today.Sub(first).Hours()/24)+1)).Format(time.DateOnly)
 	}
 	link := func(tx int64) func() error {
 		return func() error { return o.svc.LinkPayment(o.ctx, o.jordan, tx, o.account, nil) }
@@ -245,7 +364,7 @@ func paidInOrder(t *testing.T, seed int64) {
 		return func() error { return o.svc.Unlink(o.ctx, o.jordan, tx) }
 	}
 	// Most months start paid.
-	for m := day("2026-09-14"); m.Before(o.today); m = m.AddDate(0, 1, 0) {
+	for m := first; m.Before(o.today); m = m.AddDate(0, 1, 0) {
 		if r.Intn(4) > 0 {
 			tx := o.tx(o.everyday, m.AddDate(0, 0, r.Intn(6)).Format(time.DateOnly), -185000, "LENDER")
 			if o.try(fmt.Sprintf("%d pays", tx), link(tx)) {
@@ -256,7 +375,7 @@ func paidInOrder(t *testing.T, seed int64) {
 	o.check()
 	for range 30 {
 		dues := o.dueFor(o.jordan, o.account)
-		switch n := r.Intn(24); {
+		switch n := r.Intn(26); {
 		case n < 4:
 			amount, on := []money.Cents{185000, 185000, 100000, 5000}[r.Intn(4)], date()
 			tx := o.tx(o.everyday, on, -amount, "LENDER")
@@ -287,7 +406,8 @@ func paidInOrder(t *testing.T, seed int64) {
 			correct := func(amount int64, on time.Time) func() error {
 				return func() error {
 					o.exec(`update transactions set amount_cents = $2, posted_on = $3 where id = $1`, tx, amount, on)
-					return o.svc.FollowPayments(o.ctx, conn)
+					o.svc.FollowCorrections(o.ctx)
+					return nil
 				}
 			}
 			if now < 0 {
@@ -309,8 +429,12 @@ func paidInOrder(t *testing.T, seed int64) {
 			}
 		case n < 16:
 			terms := o.terms
-			terms.DueDay = []int{2, 5, 12, 15, 20, 28}[r.Intn(6)]
+			terms.DueDay = []int{1, 5, 12, 15, 20, 28, 29, 30, 31}[r.Intn(9)]
 			o.change(fmt.Sprintf("due day %d", terms.DueDay), terms)
+		case n == 16 && o.kind == accounts.KindPromotion && r.Intn(2) == 0:
+			terms := o.terms
+			terms.PromoEndOn = ptr(day([]string{"2026-10-20", "2026-11-20", "2026-12-08", "2027-01-12", "2027-08-20"}[r.Intn(5)]))
+			o.change("promotion ends "+terms.PromoEndOn.Format(time.DateOnly), terms)
 		case n < 19:
 			terms := o.terms
 			amount := []money.Cents{190000, 185000, 100000, 250000}[r.Intn(4)]
@@ -340,22 +464,39 @@ func paidInOrder(t *testing.T, seed int64) {
 					kind = accounts.KindLoan
 				}
 				_, err := o.svc.UpdateAccount(o.ctx, o.jordan, o.account, accounts.AccountUpdate{Kind: &kind})
-				o.kind = kind
+				o.kind, o.other = kind, true
 				return err
 			})
-			o.terms, o.seen = o.firstTerms(), map[months.Month]bool{}
+			o.terms, o.entered = o.firstTerms(), time.Time{}
 			o.try("new details", func() error { return o.svc.SetDetails(o.ctx, o.jordan, o.account, o.terms) })
 		case n == 21 && o.kind != accounts.KindCard && r.Intn(3) == 0:
+			state, past := o.state(), o.past(false)
 			o.split = o.try("split", func() error {
 				_, err := o.svc.SplitBill(o.ctx, o.jordan, o.billOf(o.account), o.halves(date()))
 				return err
 			}) || o.split
+			if !o.other { // a loan that was a card can owe less than its past payments
+				o.keeps("split", past, state)
+			}
 		case n == 22 && o.split:
 			o.try("end the split", func() error {
 				_, err := o.svc.EndBillSplit(o.ctx, o.jordan, o.billOf(o.account))
 				return err
 			})
-		case n == 23 && o.today.Before(day("2027-02-15")):
+		case n == 24:
+			amount, on := []money.Cents{185000, 60000}[r.Intn(2)], day(date())
+			var typed accounts.Transaction
+			if o.try(fmt.Sprintf("type %d on %s", amount, on.Format(time.DateOnly)), func() (err error) {
+				typed, err = o.svc.AddEntry(o.ctx, o.jordan, o.account, accounts.EntryInput{PostedOn: on, Amount: amount, Description: "Payment"})
+				return err
+			}) {
+				o.check()
+				tx := o.tx(o.everyday, on.AddDate(0, 0, r.Intn(3)).Format(time.DateOnly), -amount, "LENDER")
+				if o.try(fmt.Sprintf("%d is the bank record of %d", tx, typed.ID), link(tx)) {
+					linked = append(linked, tx)
+				}
+			}
+		case (n == 23 || n == 25) && o.today.Before(day("2027-02-15")):
 			o.today = o.today.AddDate(0, 0, 3+r.Intn(18))
 			o.log = append(o.log, "today is "+o.today.Format(time.DateOnly))
 			o.moveTo(o.today.Format(time.DateOnly))
