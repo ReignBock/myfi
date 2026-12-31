@@ -76,9 +76,10 @@ Success means the family uses it. When a family member wants a change, the owner
 - Upcoming lists each bill once, on its oldest unpaid due date. A bill that is stopped or due once leaves it when nothing is left to pay.
 - Paid lists the paid due dates of one month: those that are paid or Paid another way on the bill's own page, with the same amounts and for the same people. A due date is in the month it was due, also when it was paid later. One Paid another way without an amount of its own counts at the amount that was due.
 - Paid has two totals, Bills paid and Card payments. They are never added up, because a card payment can hold bills charged to that card. Loans and promotions count in Bills paid.
+- A payment of a card, or the part of it, that counts toward no due date has a row of its own on the day it was paid, on the card's bill and in Paid. So Card payments has every cent linked to a card once, except part of an amount due that is not paid in full yet, which waits in Upcoming. Loans and promotions have no such row: extra principal is not a bill.
 - A month that stays on an entered bill after This is a loan payment is there once: the loan's row shows only to someone who does not see the bill's.
 - Paid goes back 12 months, whole months only, because the due dates of cards, loans and promotions do.
-- Stopped bills are in the screen's menu, each with the day it stopped.
+- The screen's menu has Stopped bills, each with the day it stopped, and Older bills: those that do not repeat and were due before the first month of Paid. Every bill is in Upcoming, Paid or one of the two.
 
 **Who sees and changes a bill**
 

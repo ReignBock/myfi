@@ -41,9 +41,9 @@ When a group shares the due date and its month is settled, reopen the month firs
 On Bills, tap Paid. The arrows go to an earlier or later month. A bill is in the month it was due, even when you paid it later.
 
 - Bills paid is the total of the month, with loan and promotion payments.
-- Card payments is the total paid to your cards. It can include bills charged to a card, so the two are not added together.
+- Card payments is the total paid to your cards. It can include bills charged to a card, so the two are not added together. A payment for no due date, such as one on a finance day, is in the month you paid it.
 
-Paid has about the last 12 months. For an older payment of a bill that repeats, open the bill from Upcoming, or from Stopped bills.
+Paid has about the last 12 months. For an older payment of a bill that repeats, open the bill from Upcoming, or from Stopped bills. For an older bill that does not repeat, open the menu on Bills and tap Older bills.
 
 ## When the amount differs
 

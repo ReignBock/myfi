@@ -48,9 +48,12 @@ type BillDue struct {
 	// AmountDue is the account's amount due that this is, for a due date of an
 	// account's payment that nobody shares. Two of one card can have the same date.
 	AmountDue *Due
-	Payoff    bool        // of a promotion
-	Left      money.Cents // to pay, 0 once it is paid
-	Can       DueActions
+	Payoff    bool // of a promotion
+	// PaymentNumber is set on a payment of a card that counts toward no due date: 1, 2 and
+	// so on for those of one day. Its dates are the day it was paid. See aloneOnCard.
+	PaymentNumber int
+	Left          money.Cents // to pay, 0 once it is paid
+	Can           DueActions
 	// People are those that Entry names. Only UpdateDue fills them in: a BillView has
 	// those of all its due dates.
 	People []splits.Member
@@ -125,8 +128,9 @@ type BillView struct {
 	bills.Bill
 	Kind     string // "bill", "loan", "card", "promotion"
 	Currency string
-	// Finished says that nothing is left to pay of it for good: it is stopped, or due once.
-	Finished     bool
+	// Place is where the Bills screen has the bill, and LastDue its last due date.
+	Place        BillPlace
+	LastDue      *time.Time
 	PaidFromName string
 	Split        *splits.Split
 	GroupName    string
@@ -145,10 +149,37 @@ type BillView struct {
 	MoveTo        []Account
 }
 
+// BillPlace is the part of the Bills screen that has a bill.
+type BillPlace string
+
+// The places of a bill. One that is stopped or due once leaves Upcoming when nothing is left
+// to pay. A stopped one is then with the stopped bills. Any other is in Paid while that has
+// the month of its last due date, and with the older bills after that. So is a stopped one
+// for someone who sees it without its name and schedule.
+const (
+	PlaceUpcoming BillPlace = "upcoming"
+	PlacePaid     BillPlace = "paid"
+	PlaceStopped  BillPlace = "stopped"
+	PlaceOlder    BillPlace = "older"
+)
+
+// placeOf returns the place of the bill b that v shows.
+func placeOf(b bills.Bill, v BillView, today time.Time) BillPlace {
+	switch {
+	case v.Next != nil || b.Schedule.StoppedOn == nil && b.Schedule.Repeat != bills.Never:
+		return PlaceUpcoming
+	case b.Schedule.StoppedOn != nil && !v.Rights.Anonymous:
+		return PlaceStopped
+	case v.LastDue != nil && months.Of(*v.LastDue).Before(firstPaidMonth(today)):
+		return PlaceOlder
+	}
+	return PlacePaid
+}
+
 // ListBills returns the bills the actor can see, by the date of the oldest due
 // date not paid yet, then those with none left to pay, by name. A bill that does
-// not repeat and has no due date left that the actor sees is not in the list;
-// GetBill still reads it.
+// not repeat, or that is only in Paid, is not in the list once it has no due date left
+// that the actor sees; GetBill still reads it.
 func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillView, error) {
 	if s.splits == nil {
 		return nil, errNoSplits
@@ -159,7 +190,7 @@ func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillVi
 			return err
 		}
 		return s.visibleBills(ctx, tx, actor, func(b bills.Bill, v BillView, dues []BillDue) error {
-			if b.Schedule.Repeat != bills.Never || len(dues) > 0 {
+			if len(dues) > 0 || b.Schedule.Repeat != bills.Never && v.Place != PlacePaid {
 				out = append(out, v)
 			}
 			return nil
@@ -724,12 +755,15 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		if !out[i].On.After(end) {
 			*left += out[i].Left
 		}
+		if v.LastDue == nil || out[i].On.After(*v.LastDue) {
+			v.LastDue = &out[i].On
+		}
 		if v.Next == nil && (out[i].Status == BillOverdue || out[i].Status == BillNotPaid) {
 			v.Next = &out[i]
 		}
 	}
 	slices.Sort(v.DueCurrencies)
-	v.Finished = v.Next == nil && (b.Schedule.StoppedOn != nil || b.Schedule.Repeat == bills.Never)
+	v.Place = placeOf(b, v, s.today())
 	v.People, err = peopleOf(ctx, q, v, out)
 	return v, out, err
 }

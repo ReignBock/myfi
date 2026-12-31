@@ -1011,7 +1011,8 @@ func (s *Service) followSplit(ctx context.Context, accountID int64) (int, error)
 
 // accountDues returns the due dates of the bill b of an account's payment, oldest
 // first: every one so far, and the next. A private bill has them by the viewer's
-// finance days, and one with the running split sp by its payer's. It checks no
+// finance days, and one with the running split sp by its payer's. A card's bill also has
+// the payments that count toward no due date: see aloneOnCard. It checks no
 // rights: the caller leaves out what the viewer may not see, and fills in entries
 // and the linked payments of the stored ones. These have only those on their way.
 func (s *Service) accountDues(ctx context.Context, q querier, viewer money.PersonID, b bills.Bill, sp *splits.Split) ([]BillDue, error) {
@@ -1030,6 +1031,13 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	items := slices.Clone(p.private)
 	for _, d := range p.dues {
 		items = append(items, Due{counted: d.onWay})
+	}
+	alone, err := s.aloneOnCard(ctx, q, *b.AccountID, p.private)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range alone {
+		items = append(items, Due{counted: []countedPayment{c}})
 	}
 	paid, err := countedLinks(ctx, q, *b.AccountID, items)
 	if err != nil {
@@ -1051,6 +1059,9 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	can := p.movableDues(pays, undone, today)
 	out := []BillDue{}
 	for i, d := range p.private {
+		if d.OnFinanceDay && d.Covered {
+			continue // among alone
+		}
 		x := BillDue{Links: paid[i], Payoff: d.Payoff, Due: bills.Due{BillID: b.ID, ScheduledOn: d.DueOn, On: d.DueOn, Expected: &d.Amount, Closed: d.Handled,
 			Unshared: sp != nil && !d.DueOn.Before(p.from)}, Status: BillNotPaid, AmountDue: &d, moved: d.Moved, movable: d.Movable}
 		switch {
@@ -1073,6 +1084,14 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 		}
 		out = append(out, BillDue{Due: d.Due, Status: statusOf(d.Due, false, today), Links: paid[len(p.private)+i], Payoff: d.payoff, listed: d.listed, moved: d.moved, movable: slices.Contains(can, d.ID)})
 	}
+	number := 0
+	for i, c := range alone {
+		if number++; i > 0 && !c.on.Equal(alone[i-1].on) {
+			number = 1
+		}
+		out = append(out, BillDue{Due: bills.Due{BillID: b.ID, ScheduledOn: c.on, On: c.on, Actual: &c.amount}, Status: BillPaid,
+			Links: paid[len(p.private)+len(p.dues)+i], PaymentNumber: number})
+	}
 	slices.SortStableFunc(out, func(a, b BillDue) int { return cmp.Or(a.On.Compare(b.On), a.ScheduledOn.Compare(b.ScheduledOn)) })
 	if sp == nil {
 		return out, nil
@@ -1087,6 +1106,40 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 		next = true
 		return later
 	}), nil
+}
+
+// aloneOnCard returns the payments of a card, or the parts of them, that count toward none
+// of its due dates, oldest first, as far back as these go: extra payments, and what is paid
+// on top of an amount due. items are its amounts due. The payment of a finance day is among
+// them once it is made, since that day is no due date and leaves the list when it is past.
+// Any other account has none: what is paid on top of a loan's payment is no bill.
+func (s *Service) aloneOnCard(ctx context.Context, q querier, accountID int64, items []Due) ([]countedPayment, error) {
+	a, err := s.readDueAccount(ctx, q, accountID)
+	if err != nil || a.kind != KindCard {
+		return nil, err
+	}
+	links, err := countingPayments(ctx, q, accountID)
+	if err != nil {
+		return nil, err
+	}
+	var out []countedPayment
+	for _, l := range links {
+		left := l.amount
+		for _, d := range items {
+			if d.OnFinanceDay && d.Covered {
+				continue
+			}
+			for _, c := range d.counted {
+				if c.id == l.id && c.onWay == l.onWay {
+					left -= c.amount
+				}
+			}
+		}
+		if left > 0 && !l.on.Before(dueFloor(s.today())) {
+			out = append(out, countedPayment{l, left})
+		}
+	}
+	return out, nil
 }
 
 // groupOf returns the group of a split, 0 for none.

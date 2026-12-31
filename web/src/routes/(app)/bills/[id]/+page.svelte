@@ -61,6 +61,7 @@
 
 	const billId = $derived(Number(page.params.id));
 	const openOn = $derived(page.url.searchParams.get('due'));
+	const openPayment = $derived(Number(page.url.searchParams.get('payment')) || null);
 
 	let bill = $state.raw<BillDetail | null>(null);
 	let me = $state.raw<Me | null>(null);
@@ -726,6 +727,7 @@
 					{bill}
 					today={me.today}
 					{openOn}
+					{openPayment}
 					onchanged={reloading(visit)}
 					onactual={offer(visit)}
 					onfailed={failing(visit)}

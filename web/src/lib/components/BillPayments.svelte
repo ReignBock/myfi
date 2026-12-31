@@ -8,6 +8,7 @@
 	import {
 		dueId,
 		dueNamed,
+		dueNote,
 		paidAmount,
 		partPaid,
 		statusText,
@@ -40,6 +41,7 @@
 		bill,
 		today,
 		openOn = null,
+		openPayment = null,
 		onchanged,
 		onactual,
 		onfailed
@@ -48,6 +50,8 @@
 		today: string;
 		/** The scheduledOn of a due date to show open. */
 		openOn?: string | null;
+		/** The paymentNumber, when that is a card payment for no due date. */
+		openPayment?: number | null;
 		/** Reads the bill again. */
 		onchanged: () => Promise<unknown>;
 		/** Runs after an actual amount was typed, with the button to return to. */
@@ -90,7 +94,7 @@
 		const on = openOn;
 		if (!on) return;
 		untrack(() => {
-			const due = dueNamed(bill.dues, on);
+			const due = dueNamed(bill.dues, on, openPayment);
 			if (due) void show(due);
 		});
 	});
@@ -287,8 +291,8 @@
 			{const stands = $derived(statusText(d.status, partPaid(d), d.currency))}
 			<tr class={['line', { open: isOpen }]} onclick={(e) => rowClick(e, id)}>
 				<td class="desc">
-					<span class="when">{formatDate(d.dueOn)}</span>{#if d.payoff}<span class="note">
-							Payoff{d.promotionName ? ` of ${d.promotionName}` : ''}
+					<span class="when">{formatDate(d.dueOn)}</span>{#if dueNote(d)}<span class="note">
+							{dueNote(d)}
 						</span>{/if}<span class={['note', 'phone', { late }]}>{stands}</span>
 				</td>
 				<td class="amt wide">
@@ -318,7 +322,11 @@
 						id="{uid}-{id}-button"
 						aria-expanded={isOpen}
 						aria-controls="{uid}-{id}"
-						aria-label="Details for {formatDate(d.dueOn)}{d.payoff ? ', payoff' : ''}"
+						aria-label="Details for {formatDate(d.dueOn)}{d.payoff
+							? ', payoff'
+							: d.paymentNumber
+								? `, payment ${d.paymentNumber}`
+								: ''}"
 						onclick={() => toggle(id)}
 					>
 						<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">

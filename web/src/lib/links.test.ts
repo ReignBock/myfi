@@ -163,6 +163,11 @@ describe('the bills a transaction can pay', () => {
 		expect(linkDues(dues, 'EUR').map((d) => d.dueOn)).toEqual(['2026-11-05']);
 	});
 
+	it('offers no payment of a card as a due date', () => {
+		const dues = [due('2026-11-18', 'paid', { paymentNumber: 1 }), due('2026-11-20', 'paid')];
+		expect(linkDues(dues, 'USD').map((d) => d.dueOn)).toEqual(['2026-11-20']);
+	});
+
 	it('lists a bill in another currency that kept a due date in this one', () => {
 		const list = [
 			// Its next due date is not in dollars.

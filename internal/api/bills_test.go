@@ -70,7 +70,7 @@ type oneBillBody struct {
 	} `json:"split"`
 	Currency      string          `json:"currency"`
 	DueCurrencies []string        `json:"dueCurrencies"`
-	Finished      bool            `json:"finished"`
+	Place         string          `json:"place"`
 	Next          *billDueBody    `json:"next"`
 	OverdueCount  int             `json:"overdueCount"`
 	Overdue       int64           `json:"overdueCents"`
@@ -944,9 +944,9 @@ func TestAccountBillPayoff(t *testing.T) {
 	}
 }
 
-// TestBillCurrencyAndFinished: a bill says which currency its amounts are in, and
-// whether nothing is left to pay of it for good.
-func TestBillCurrencyAndFinished(t *testing.T) {
+// TestBillCurrencyAndPlace: a bill says which currency its amounts are in, and
+// which part of the Bills screen has it.
+func TestBillCurrencyAndPlace(t *testing.T) {
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, loan)
@@ -962,10 +962,10 @@ func TestBillCurrencyAndFinished(t *testing.T) {
 	s.e.As(s.jordan).Do("GET", at("/bills"), nil).Decode(&list)
 	got := map[int64]string{}
 	for _, b := range list {
-		got[b.ID] = fmt.Sprint(b.Currency, " ", b.Finished)
+		got[b.ID] = fmt.Sprint(b.Currency, " ", b.Place)
 	}
 	delete(got, s.bill.ID)
-	want := map[int64]string{s.billOf(t, loan): "EUR false", due.ID: "USD false", late.ID: "USD false", stopped.ID: "USD true", once.ID: "USD true", open.ID: "USD false"}
+	want := map[int64]string{s.billOf(t, loan): "EUR upcoming", due.ID: "USD upcoming", late.ID: "USD upcoming", stopped.ID: "USD stopped", once.ID: "USD paid", open.ID: "USD upcoming"}
 	if !maps.Equal(got, want) {
 		t.Fatalf("list = %v, want %v", got, want)
 	}

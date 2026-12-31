@@ -91,7 +91,7 @@ func dueText(bill int64, d accounts.BillDue) string {
 	if c := d.PaidAmount(); c != nil {
 		amount = fmt.Sprint(*c)
 	}
-	return fmt.Sprintf("%d %s %s %s %s", bill, d.ScheduledOn.Format(time.DateOnly), d.Currency, amount, d.Status)
+	return fmt.Sprintf("%d %s %d %s %s %s", bill, d.ScheduledOn.Format(time.DateOnly), d.PaymentNumber, d.Currency, amount, d.Status)
 }
 
 // TestPaidBills: every kind of bill is in the month it was due, at what was paid.
@@ -259,4 +259,177 @@ func TestPaidBillsSight(t *testing.T) {
 	f.splitBill(bill, "2026-12-05")
 	f.leave(f.casey)
 	f.wantPaidIn(f.casey, "2026-12")
+}
+
+// TestPaidCardPayments: Card payments has all the money linked to a card, each cent once:
+// at its due date, or on the day it was paid when it counts toward none.
+func TestPaidCardPayments(t *testing.T) {
+	t.Parallel()
+	plan := func(f *linkFixture, card int64, on string, amount money.Cents) {
+		f.t.Helper()
+		f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day(on), &amount))
+	}
+	total := func(f *linkFixture, want money.Cents, in ...string) {
+		f.t.Helper()
+		var sum money.Cents
+		for _, m := range in {
+			sum += f.paidIn(f.jordan, m).CardPayments["USD"]
+		}
+		if sum != want {
+			f.t.Errorf("card payments = %d, want %d", sum, want)
+		}
+	}
+	t.Run("only on finance days", func(t *testing.T) {
+		f, visa := cardPaid(t, accounts.CardPaymentFinanceDay, nil)
+		f.pay(visa, "2026-12-22", 50000)
+		f.wantPaidIn(f.jordan, "2026-12", "12-22 Visa 50000 paid")
+		// The finance day is past, and the payment stays where it was.
+		f.today("2027-01-02")
+		f.wantPaidIn(f.jordan, "2026-12", "12-22 Visa 50000 paid")
+		f.balance(visa, "2027-01-01", -6000)
+		f.pay(visa, "2027-01-02", 6000)
+		total(f, 56000, "2026-12", "2027-01")
+	})
+	t.Run("a finance day paid in part", func(t *testing.T) {
+		f, visa := cardPaid(t, accounts.CardPaymentFinanceDay, nil)
+		f.pay(visa, "2026-12-22", 20000)
+		f.wantPaidIn(f.jordan, "2026-12")
+		f.today("2027-01-02")
+		f.wantPaidIn(f.jordan, "2026-12", "12-22 Visa 20000 paid")
+	})
+	t.Run("only by due date", func(t *testing.T) {
+		f := newLinkFixture(t)
+		card := f.visa()
+		plan(f, card, "2026-11-20", 6500)
+		f.pay(card, "2026-11-18", 6500)
+		f.wantPaidIn(f.jordan, "2026-11", "11-20 Visa 6500 paid")
+	})
+	t.Run("both in one month, and more than the amount due", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.today("2026-11-25")
+		card := f.visa()
+		plan(f, card, "2026-11-20", 6500)
+		f.pay(card, "2026-11-18", 8000)
+		f.pay(card, "2026-11-18", 1000)
+		f.pay(card, "2026-11-22", 3000)
+		f.wantPaidIn(f.jordan, "2026-11", "11-18 Visa 1500 paid", "11-18 Visa 1000 paid", "11-20 Visa 6500 paid", "11-22 Visa 3000 paid")
+		total(f, 12000, "2026-11")
+		_, dues := f.readBill(f.jordan, f.billOf(card))
+		for _, d := range dues {
+			if d.PaymentNumber > 0 && (d.Can != accounts.DueActions{} || len(d.Links) != 1) {
+				t.Errorf("payment %+v", d)
+			}
+		}
+	})
+	t.Run("a payment for a due date of the next month", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.today("2026-12-22")
+		card := f.visa()
+		plan(f, card, "2026-12-20", 6500)
+		f.pay(card, "2026-11-28", 7000)
+		f.wantPaidIn(f.jordan, "2026-11", "11-28 Visa 500 paid")
+		f.wantPaidIn(f.jordan, "2026-12", "12-20 Visa 6500 paid")
+	})
+	t.Run("paid another way", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.today("2026-11-25")
+		card := f.visa()
+		plan(f, card, "2026-11-20", 6500)
+		f.check(f.svc.MarkHandled(f.ctx, f.jordan, card, day("2026-11-20"), accounts.DueItem{}))
+		f.pay(card, "2026-11-23", 2000)
+		f.wantPaidIn(f.jordan, "2026-11", "11-20 Visa 6500 closed", "11-23 Visa 2000 paid")
+	})
+	t.Run("a typed payment and its bank record", func(t *testing.T) {
+		f := newLinkFixture(t)
+		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+		plan(f, card, "2026-11-10", 20000)
+		f.must(f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"}))
+		f.pay(card, "2026-11-04", 30000)
+		f.wantPaidIn(f.jordan, "2026-11", "11-04 Store card 10000 paid", "11-10 Store card 20000 paid")
+	})
+	t.Run("not on a loan", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 200000})
+		f.wantPaidIn(f.jordan, "2026-10", "10-15 Mortgage 185000 paid")
+	})
+}
+
+// TestBillPlaces: every bill is on Upcoming or in Paid, or is with the stopped or with the
+// older bills.
+func TestBillPlaces(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-11-01")
+	add := func(name string, repeat bills.Repeat, on string, shared bool) int64 {
+		t.Helper()
+		in := f.paidFrom(phone(on), f.everyday)
+		if in.Name, in.Repeat = name, repeat; shared {
+			in = f.shared(in)
+		}
+		return f.addBill(f.jordan, in).ID
+	}
+	settle := func(bill int64, on string, stop bool) {
+		t.Helper()
+		f.must(f.changeDue(f.jordan, bill, on, accounts.DueInput{Actual: cents(6500)}))
+		if stop {
+			f.check(f.svc.StopBill(f.ctx, f.jordan, bill))
+		}
+	}
+	add("Monthly", bills.Monthly, "2026-11-01", false)
+	settle(add("Monthly, paid", bills.Monthly, "2026-10-20", false), "2026-10-20", false)
+	settle(add("Yearly, stopped", bills.Yearly, "2026-10-20", false), "2026-10-20", true)
+	f.check(f.svc.StopBill(f.ctx, f.jordan, add("Stopped, overdue", bills.Monthly, "2026-10-20", false)))
+	add("Once, overdue", bills.Never, "2026-10-20", false)
+	settle(add("Once, paid", bills.Never, "2026-10-20", false), "2026-10-20", false)
+	f.must(f.changeDue(f.jordan, add("Once, another way", bills.Never, "2026-10-21", false), "2026-10-21", accounts.DueInput{Closed: ptr(true)}))
+	settle(add("Once, split", bills.Never, "2026-10-20", true), "2026-10-20", false)
+	settle(add("Split, stopped", bills.Monthly, "2026-10-20", true), "2026-10-20", true)
+	f.visa()
+	f.loan(f.jordan, "Car loan", 10, 33430)
+	f.share(f.everyday, f.riley, accounts.RightsView)
+
+	check := func(who money.PersonID, want map[accounts.BillPlace][]string) {
+		t.Helper()
+		list, err := f.svc.ListBills(f.ctx, who)
+		f.check(err)
+		got := map[accounts.BillPlace][]string{}
+		inPaid := map[int64]bool{}
+		first := f.paidFirst(who)
+		for m := first.First; !first.Last.Before(m); m = m.Next() {
+			for _, p := range f.paidIn(who, m.String()).Bills {
+				inPaid[p.Bill.ID] = true
+			}
+		}
+		for _, v := range list {
+			got[v.Place] = append(got[v.Place], v.Name)
+			if v.Place == accounts.PlacePaid && !inPaid[v.ID] || v.Place == accounts.PlaceOlder && inPaid[v.ID] {
+				t.Errorf("%s is %s, in Paid %v", v.Name, v.Place, inPaid[v.ID])
+			}
+		}
+		for _, names := range got {
+			slices.Sort(names)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("places for %d =\n%v\nwant\n%v", who, got, want)
+		}
+	}
+	const split = "Split bill"
+	upcoming := []string{"Car loan", "Monthly", "Monthly, paid", "Once, overdue", "Stopped, overdue", "Visa"}
+	once := []string{"Once, another way", "Once, paid", "Once, split"}
+	stopped := []string{"Split, stopped", "Yearly, stopped"}
+	check(f.jordan, map[accounts.BillPlace][]string{"upcoming": upcoming, "paid": once, "stopped": stopped})
+	riley := []string{"Monthly", "Monthly, paid", "Once, overdue", "Stopped, overdue"}
+	check(f.riley, map[accounts.BillPlace][]string{"upcoming": riley, "paid": {"Once, another way", "Once, paid", split, split}, "stopped": {"Yearly, stopped"}})
+	f.moveTo("2027-11-02")
+	check(f.jordan, map[accounts.BillPlace][]string{"upcoming": upcoming, "older": once, "stopped": stopped})
+	check(f.riley, map[accounts.BillPlace][]string{"upcoming": riley, "older": {"Once, another way", "Once, paid", split, split}, "stopped": {"Yearly, stopped"}})
+}
+
+// paidFirst returns what was paid this month as who sees it, with the first and last month.
+func (f *linkFixture) paidFirst(who money.PersonID) accounts.PaidMonth {
+	f.t.Helper()
+	v, err := f.svc.PaidBills(f.ctx, who, nil)
+	f.check(err)
+	return v
 }

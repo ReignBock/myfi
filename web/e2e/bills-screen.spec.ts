@@ -230,6 +230,79 @@ test('see what was paid, month by month', async ({ page }, info) => {
 	await expect(page).toHaveURL(/view=paid$/);
 });
 
+test('an older bill is in the menu, and a card payment for no due date in Paid', async ({
+	page
+}, info) => {
+	await signInNew(page, info, 'Older reader');
+	const today = await todayOf(page.request);
+	const long = `${monthFrom(today, -20)}-12`;
+	const roof = await ok<{ id: number }>(
+		await page.request.post('/api/v1/bills', {
+			headers: origin,
+			data: {
+				name: 'Roof repair',
+				expectedCents: 7000,
+				firstOn: long,
+				repeat: 'never',
+				actualCents: 7000
+			}
+		})
+	);
+	const cash = await addCash(page.request, 'Household cash', addDays(today, -5));
+	const card = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Store card',
+				kind: 'card',
+				startingBalanceCents: -30000,
+				startingOn: addDays(today, -5)
+			}
+		})
+	);
+	// The payments are from before the days that count toward the next due date.
+	const dueDay = Number(addDays(today, -3).slice(8));
+	const saved = await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+		headers: origin,
+		data: { dueDay, rateBp: 2000, minPaymentCents: 2500 }
+	});
+	expect(saved.ok(), await saved.text()).toBe(true);
+	for (const cents of [4000, 2500]) {
+		const spent = await ok<{ id: number }>(
+			await page.request.post(`/api/v1/accounts/${cash.id}/entries`, {
+				headers: origin,
+				data: { postedOn: addDays(today, -5), amountCents: -cents, description: 'STORE CARD' }
+			})
+		);
+		const linked = await page.request.post(`/api/v1/transactions/${spent.id}/links`, {
+			headers: origin,
+			data: { kind: 'payment', targetAccountId: card.id }
+		});
+		expect(linked.ok(), await linked.text()).toBe(true);
+	}
+
+	await page.goto('/bills');
+	await expect(billRow(page, 'Roof repair')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Bills menu' }).click();
+	await expect(page.getByRole('button', { name: 'Stopped bills' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Older bills' }).click();
+	await expect(billRow(page, 'Roof repair')).toContainText(longDay(long));
+	await billRow(page, 'Roof repair').getByRole('link').click();
+	await expect(page).toHaveURL(new RegExp(`/bills/${roof.id}$`));
+
+	const on = addDays(today, -5);
+	await page.goto(`/bills?view=paid&month=${on.slice(0, 7)}`);
+	const total = page.getByRole('listitem').filter({ hasText: 'Card payments' });
+	await expect(total).toContainText('$65');
+	const second = billRow(page, 'Store card').filter({ hasText: '$25' });
+	await expect(second).toContainText('Paid on this day');
+	await second.getByRole('link').click();
+	await expect(page).toHaveURL(new RegExp(`due=${on}&payment=2$`));
+	const details = page.getByRole('button', { name: /^Details for .*, payment 2$/ });
+	await expect(details).toHaveAttribute('aria-expanded', 'true');
+	await expect(details).toBeFocused();
+});
+
 test('a late answer for another month is dropped', async ({ page }, info) => {
 	await signInNew(page, info, 'Paid racer');
 	const today = await todayOf(page.request);

@@ -1246,7 +1246,7 @@ export interface paths {
         };
         /**
          * List what was paid in a month
-         * @description Returns the due dates of one month that are paid or Paid another way, of every bill the caller can see, by date. A due date is in the month it was due, also when it was paid later, and shows what `readBill` shows the caller of it. One paid in part is not here. A transaction split alone is no bill. Months go back 12 months, or 11 when part of the oldest one is more than 12 months ago: older payments are on each bill.
+         * @description Returns the due dates of one month that are paid or Paid another way, of every bill the caller can see, by date. A due date is in the month it was due, also when it was paid later, and shows what `readBill` shows the caller of it. A payment of a card that counts toward no due date is in the month it was paid. A due date paid in part is not here. A transaction split alone is no bill. Months go back 12 months, or 11 when part of the oldest one is more than 12 months ago: older payments are on each bill.
          */
         get: operations["listPaidBills"];
         put?: never;
@@ -2647,6 +2647,11 @@ export interface components {
             promotionName?: string;
             /** @description True when myFi predicts the amount of a card, loan or promotion. Left out for every other due date. */
             predicted?: boolean;
+            /**
+             * @description Set on a payment of a card that counts toward no due date, such as one on a finance day, or the part above the amount due. `scheduledOn` and `dueOn` are then the day it was paid. It numbers those of one day, from 1.
+             * @example 1
+             */
+            paymentNumber?: number;
             can: components["schemas"]["BillDueCan"];
         };
         /** @description The due dates of one month that are paid, with what they came to. */
@@ -2746,6 +2751,11 @@ export interface components {
              * @example Sofa
              */
             promotionName?: string;
+            /**
+             * @description Set on a payment of a card that counts toward no due date, such as one on a finance day, or the part above the amount due. `scheduledOn` and `dueOn` are then the day it was paid. It numbers those of one day, from 1.
+             * @example 1
+             */
+            paymentNumber?: number;
             /** @description How a group split it. Left out when none did, and when the caller may not see it. */
             split?: components["schemas"]["PaidSplit"];
         };
@@ -2790,8 +2800,18 @@ export interface components {
              *     ]
              */
             dueCurrencies: string[];
-            /** @description True for a bill that is stopped, or due once, with nothing left to pay. A stopped bill with an overdue due date is not finished. */
-            finished: boolean;
+            /**
+             * @description Where the Bills screen has it. A bill that is stopped or due once leaves `upcoming` when nothing is left to pay. A stopped one is then `stopped`. Any other is `paid` while `listPaidBills` has the month of its last due date, and `older` after that.
+             * @example upcoming
+             * @enum {string}
+             */
+            place: "upcoming" | "paid" | "stopped" | "older";
+            /**
+             * Format: date
+             * @description Its last due date. Only for `older`.
+             * @example 2025-03-12
+             */
+            lastDueOn?: string;
             /**
              * Format: int64
              * @example 13840

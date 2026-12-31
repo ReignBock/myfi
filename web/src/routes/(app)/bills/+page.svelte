@@ -7,7 +7,9 @@
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import {
 		billRows,
+		dueNote,
 		leftToPayThisMonth,
+		olderBills,
 		otherCurrencies,
 		overdueTotal,
 		paidSteps,
@@ -108,7 +110,13 @@
 	}
 
 	const rows = $derived(billRows(bills ?? []));
-	const stopped = $derived(stoppedBills(bills ?? []));
+	/** The lists in the menu that have a bill. */
+	const lists = $derived(
+		[
+			{ name: 'Stopped bills', day: 'Stopped', bills: stoppedBills(bills ?? []) },
+			{ name: 'Older bills', day: 'Due', bills: olderBills(bills ?? []) }
+		].filter((l) => l.bills.length > 0)
+	);
 	const leftElsewhere = $derived(otherCurrencies(bills ?? [], 'leftThisMonthCents'));
 	const overdueElsewhere = $derived(otherCurrencies(bills ?? [], 'overdueCents'));
 
@@ -132,10 +140,12 @@
 
 	let popup = $state<Popup>();
 	let menuButton = $state<HTMLButtonElement>();
-	let panel = $state<'menu' | 'stopped'>('menu');
+	/** The name of the open list, or null for the menu. */
+	let listName = $state<string | null>(null);
+	const openList = $derived(lists.find((l) => l.name === listName));
 
-	async function openPanel(p: 'menu' | 'stopped') {
-		panel = p;
+	async function openPanel(name: string | null) {
+		listName = name;
 		await tick();
 		if (menuButton) popup?.open(menuButton);
 	}
@@ -221,16 +231,15 @@
 		</thead>
 		<tbody>
 			{#each list as d, i (i)}
-				{const href = $derived(`${billHref(d.billId)}?due=${d.scheduledOn}`)}
+				{const payment = $derived(d.paymentNumber ? `&payment=${d.paymentNumber}` : '')}
+				{const href = $derived(`${billHref(d.billId)}?due=${d.scheduledOn}${payment}`)}
 				{const split = $derived(d.split ? splitText(d.split) : '')}
 				<tr onclick={(e) => rowClick(e, href)}>
 					<td class="date wide">{formatDate(d.dueOn)}</td>
 					<td class="desc">
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
 						<a {href}>{d.name}</a>
-						{#if d.payoff}<span class="note">
-								Payoff{d.promotionName ? ` of ${d.promotionName}` : ''}
-							</span>{/if}
+						{#if dueNote(d)}<span class="note">{dueNote(d)}</span>{/if}
 						{#if d.status === 'handled'}<span class="note">{statusWords.handled}</span>{/if}
 						<span class="phone lines">
 							<span>{formatDate(d.dueOn)}</span>
@@ -265,14 +274,14 @@
 		]}
 	/>
 	{@render add()}
-	{#if stopped.length > 0}
+	{#if lists.length > 0}
 		<button
 			type="button"
 			class="menu-button"
 			bind:this={menuButton}
 			aria-label="Bills menu"
 			aria-haspopup="dialog"
-			onclick={() => void openPanel('menu')}
+			onclick={() => void openPanel(null)}
 		>
 			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
 				<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
@@ -384,24 +393,26 @@
 	{/if}
 	<Popup
 		bind:this={popup}
-		label={panel === 'menu' ? 'Bills menu' : 'Stopped bills'}
-		heading={panel === 'menu' ? 'Bills' : undefined}
+		label={openList?.name ?? 'Bills menu'}
+		heading={openList ? undefined : 'Bills'}
 	>
-		{#if panel === 'menu'}
+		{#if !openList}
 			<ul class="menu-list">
-				<li>
-					<button type="button" onclick={() => void openPanel('stopped')}>Stopped bills</button>
-				</li>
+				{#each lists as l (l.name)}
+					<li>
+						<button type="button" onclick={() => void openPanel(l.name)}>{l.name}</button>
+					</li>
+				{/each}
 			</ul>
 		{:else}
 			<div class="menu-body">
-				<h2 class="popup-title">Stopped bills</h2>
+				<h2 class="popup-title">{openList.name}</h2>
 				<table class="data">
 					<thead>
-						<tr><th scope="col">Bill</th><th scope="col">Stopped</th></tr>
+						<tr><th scope="col">Bill</th><th scope="col">{openList.day}</th></tr>
 					</thead>
 					<tbody>
-						{#each stopped as b (b.id)}
+						{#each openList.bills as b (b.id)}
 							<tr onclick={(e) => rowClick(e, billHref(b.id))}>
 								<td class="desc"><a href={billHref(b.id)}>{b.name}</a></td>
 								<td class="date">{formatDate(b.on)}</td>

@@ -84,7 +84,7 @@ function rowOf(b: BillSummary): BillRow {
 export function billRows(list: BillSummary[]): BillRow[] {
 	const late = (r: BillRow) => (r.overdueCount > 0 ? 0 : 1);
 	return list
-		.filter((b) => !b.finished)
+		.filter((b) => b.place === 'upcoming')
 		.map(rowOf)
 		.sort(
 			(a, b) =>
@@ -95,11 +95,26 @@ export function billRows(list: BillSummary[]): BillRow[] {
 		);
 }
 
-/** The stopped bills with the day each stopped, the newest first. */
-export function stoppedBills(list: BillSummary[]): { id: number; name: string; on: string }[] {
+/** A bill in a list of the menu, with the day it stopped or was last due. */
+export type MenuBill = { id: number; name: string; on: string };
+
+function menuBills(list: BillSummary[], day: (b: BillSummary) => string | undefined): MenuBill[] {
 	return list
-		.flatMap((b) => (b.stoppedOn ? [{ id: b.id, name: b.name, on: b.stoppedOn }] : []))
+		.flatMap((b) => {
+			const on = day(b);
+			return on ? [{ id: b.id, name: b.name, on }] : [];
+		})
 		.sort((a, b) => b.on.localeCompare(a.on) || a.name.localeCompare(b.name) || a.id - b.id);
+}
+
+/** The stopped bills with the day each stopped, the newest first. */
+export function stoppedBills(list: BillSummary[]): MenuBill[] {
+	return menuBills(list, (b) => b.stoppedOn);
+}
+
+/** The bills due before the months Paid has, with their last due date, the newest first. */
+export function olderBills(list: BillSummary[]): MenuBill[] {
+	return menuBills(list, (b) => b.lastDueOn);
 }
 
 /** What the Paid view's arrows open from month: each the nearest month in first to last. */
@@ -195,14 +210,33 @@ export function statusText(status: BillStatus, paidCents: number, currency: stri
 	return paidCents > 0 ? `${word}, ${formatMoney(paidCents, currency)} paid` : word;
 }
 
-/** Tells a bill's due dates apart: a card can have two on one day. */
-export function dueId(d: Pick<BillDue, 'scheduledOn' | 'payoff' | 'promotionId'>): string {
-	return [d.scheduledOn, d.payoff ? 'payoff' : '', d.promotionId ?? ''].join('-');
+/** Tells a bill's due dates apart: a card can have several rows on one day. */
+export function dueId(
+	d: Pick<BillDue, 'scheduledOn' | 'payoff' | 'promotionId' | 'paymentNumber'>
+): string {
+	return [d.scheduledOn, d.payoff ? 'payoff' : '', d.promotionId ?? '', d.paymentNumber ?? ''].join(
+		'-'
+	);
 }
 
-/** The due date an address names by its scheduledOn: the overdue one of two on one day. */
-export function dueNamed(dues: BillDue[], scheduledOn: string): BillDue | null {
+/** What a row says under its date or name: a payoff, or a payment for no due date. */
+export function dueNote(d: Pick<BillDue, 'payoff' | 'promotionName' | 'paymentNumber'>): string {
+	if (d.payoff) return `Payoff${d.promotionName ? ` of ${d.promotionName}` : ''}`;
+	return d.paymentNumber ? 'Paid on this day' : '';
+}
+
+/**
+ * The due date an address names by its scheduledOn: the overdue one of two on one day.
+ * payment names a card payment of that day that counts toward no due date.
+ */
+export function dueNamed(
+	dues: BillDue[],
+	scheduledOn: string,
+	payment: number | null = null
+): BillDue | null {
 	const on = dues.filter((d) => d.scheduledOn === scheduledOn);
+	const named = payment && on.find((d) => d.paymentNumber === payment);
+	if (named) return named;
 	return on.find((d) => d.status === 'overdue') ?? on[0] ?? null;
 }
 

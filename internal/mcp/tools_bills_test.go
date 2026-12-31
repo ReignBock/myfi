@@ -202,7 +202,7 @@ func TestBillTools(t *testing.T) {
 	if out := c.saveBill(map[string]any{"action": "stop", "bill_id": b.ID}); !out.Stopped {
 		t.Errorf("stopped = %+v", out)
 	}
-	if got := c.bill(b.ID); got.StoppedOn != "2026-11-15" || !got.Finished {
+	if got := c.bill(b.ID); got.StoppedOn != "2026-11-15" || got.Place != "stopped" {
 		t.Errorf("stopped bill = %+v", got)
 	}
 	gym := c.saveBill(map[string]any{"action": "add", "name": "Gym", "expected": "20", "first_on": "2026-11-20", "repeat": "never"}).Bill

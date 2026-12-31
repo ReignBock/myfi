@@ -32,7 +32,8 @@ type billOut struct {
 	FirstOn           string          `json:"first_on,omitempty" jsonschema:"the first due date you see, YYYY-MM-DD"`
 	DueDay            int             `json:"due_day,omitempty" jsonschema:"the day of the month a bill that repeats is due on; a shorter month has it on its last day"`
 	StoppedOn         string          `json:"stopped_on,omitempty" jsonschema:"the day it stopped, YYYY-MM-DD; nothing is due from then on"`
-	Finished          bool            `json:"finished,omitempty" jsonschema:"true for a bill that is stopped, or due once, with nothing left to pay"`
+	Place             string          `json:"place" jsonschema:"where the Bills screen has it: upcoming, or once nothing is left to pay of a bill that is stopped or due once: stopped, paid (list_bills with paid_month has it), or older (due before the first of those months)"`
+	LastDueOn         string          `json:"last_due_on,omitempty" jsonschema:"only for older: its last due date, YYYY-MM-DD"`
 	AccountID         *int64          `json:"account_id,omitempty" jsonschema:"the loan, card or promotion whose payment it is, when you can see it"`
 	PaidFromAccountID *int64          `json:"paid_from_account_id,omitempty" jsonschema:"the account it is paid from, when you can see it"`
 	PaidFromName      string          `json:"paid_from_name,omitempty"`
@@ -79,6 +80,7 @@ type billDueOut struct {
 	Entry         *dueEntryOut  `json:"entry,omitempty" jsonschema:"its payment in the group's month; missing when no group splits it"`
 	Payoff        bool          `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff"`
 	PromotionID   *int64        `json:"promotion_id,omitempty" jsonschema:"the promotion inside the card whose payoff it is"`
+	NoDueDate     bool          `json:"no_due_date,omitempty" jsonschema:"true for a payment of a card that counts toward no due date, such as an extra payment or the part above the amount due; scheduled_on and due_on are then the date of the payment"`
 	PromotionName string        `json:"promotion_name,omitempty"`
 	Predicted     bool          `json:"predicted,omitempty" jsonschema:"true when the amount is myFi's estimate"`
 	Can           []string      `json:"can" jsonschema:"what you may do with it now. With save_bill change_due: change (due_on, expected, actual, clear_actual and comment), portions (bill_type_id and portions) and payer (payer_id). handled: mark it paid another way, or take that back once its status is handled, with save_bill change_due for kind bill, else with plan_payment mark_handled or unmark_handled: give it the bill's account_id, this due_on, and for a payoff also payoff true and the promotion_id beside it, if there is one. remove: save_bill remove_due"`
@@ -130,7 +132,7 @@ func toBillLinkOuts(links []splits.BillLink) []billLinkOut {
 func toBillDueOut(d accounts.BillDue, n names) billDueOut {
 	out := billDueOut{ScheduledOn: d.ScheduledOn.Format(dateOnly), DueOn: d.On.Format(dateOnly), Currency: d.Currency,
 		Expected: dollarsOf(d.Expected), Actual: dollarsOf(d.Actual), Left: money.FormatDollars(d.Left), Status: billStatus(d.Status),
-		Comment: d.Comment, Transactions: toBillLinkOuts(d.Links), Payoff: d.Payoff,
+		Comment: d.Comment, Transactions: toBillLinkOuts(d.Links), Payoff: d.Payoff, NoDueDate: d.PaymentNumber > 0,
 		Can: allowed([]string{"change", "portions", "payer", "handled", "remove"},
 			d.Can.Change, d.Can.Percentages, d.Can.Payer, d.Can.Handle, d.Can.Remove)}
 	if e := d.Entry; e != nil {
@@ -147,7 +149,7 @@ func toBillDueOut(d accounts.BillDue, n names) billDueOut {
 func toBillOut(v accounts.BillView) *billOut {
 	n := namesOf(v.People)
 	out := &billOut{ID: v.ID, Revision: v.Revision, Kind: v.Kind, Name: v.Name, NameHidden: v.Rights.Anonymous, Currency: v.Currency,
-		Expected: dollarsOf(v.Expected), Finished: v.Finished, AccountID: v.AccountID, PaidFromAccountID: v.PaidFrom, PaidFromName: v.PaidFromName,
+		Expected: dollarsOf(v.Expected), Place: string(v.Place), AccountID: v.AccountID, PaidFromAccountID: v.PaidFrom, PaidFromName: v.PaidFromName,
 		OwnerName: v.OwnerName, OverdueCount: v.OverdueCount, Overdue: money.FormatDollars(v.Overdue), LeftThisMonth: money.FormatDollars(v.LeftThisMonth),
 		Can: allowed([]string{"change", "pick_paid_from", "stop", "delete", "split", "end_split", "move_to_account", "auto_confirm", "history"},
 			v.Can.Change, v.Can.PickPaidFrom, v.Can.Stop, v.Can.Delete, v.Can.Split, v.Can.EndSplit, v.Can.MoveToAccount, v.Can.AutoConfirm, v.Can.History)}
@@ -156,6 +158,9 @@ func toBillOut(v accounts.BillView) *billOut {
 		if v.Schedule.Repeat != bills.Never {
 			out.DueDay = v.Schedule.DueDay()
 		}
+	}
+	if v.Place == accounts.PlaceOlder {
+		out.LastDueOn = dateOf(v.LastDue)
 	}
 	if sp := v.Split; sp != nil {
 		out.Split = &billSplitOut{GroupID: sp.GroupID, GroupName: v.GroupName, BillTypeID: sp.BillTypeID, PayerID: int64(sp.Payer),
@@ -208,6 +213,7 @@ type paidBillOut struct {
 	Currency      string       `json:"currency"`
 	Predicted     bool         `json:"predicted,omitempty" jsonschema:"true when paid is an amount due that myFi estimates"`
 	Payoff        bool         `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff"`
+	NoDueDate     bool         `json:"no_due_date,omitempty" jsonschema:"true for a payment of a card that counts toward no due date, such as an extra payment or the part above the amount due; scheduled_on and due_on are then the date of the payment"`
 	PromotionName string       `json:"promotion_name,omitempty" jsonschema:"the promotion inside the card whose payoff it is"`
 	GroupName     string       `json:"group_name,omitempty" jsonschema:"the group that split it"`
 	Portions      []portionOut `json:"portions,omitempty" jsonschema:"how that group split it"`
@@ -227,7 +233,7 @@ func toPaidMonthOut(v accounts.PaidMonth) *paidMonthOut {
 		amount, predicted := p.Amount()
 		row := paidBillOut{BillID: p.Bill.ID, Kind: p.Bill.Kind, Name: p.Bill.Name, NameHidden: p.Bill.Rights.Anonymous,
 			ScheduledOn: p.Due.ScheduledOn.Format(dateOnly), DueOn: p.Due.On.Format(dateOnly), Status: billStatus(p.Due.Status),
-			Paid: dollarsOf(amount), Currency: p.Due.Currency, Predicted: predicted, Payoff: p.Due.Payoff, GroupName: p.GroupName}
+			Paid: dollarsOf(amount), Currency: p.Due.Currency, Predicted: predicted, Payoff: p.Due.Payoff, NoDueDate: p.Due.PaymentNumber > 0, GroupName: p.GroupName}
 		if a := p.Due.AmountDue; a != nil {
 			row.PromotionName = a.PromotionName
 		}
@@ -248,7 +254,7 @@ func registerListBills(s *sdk.Server, e env, t Tool) {
 			"splits, and the payment of each card, loan and 0% promotion account you can see. Each gives its bill_id (id), its " +
 			"oldest unpaid due date (next), what is overdue, who splits it, and what you may do (can). Give paid_month to list " +
 			"instead the due dates of that month that are paid, for about the last 12 months. Its two totals, bills_paid and " +
-			"card_payments, must not be added up. Amounts are positive " +
+			"card_payments, must not be added up. A card payment that counts toward no due date is in the month it was paid. Amounts are positive " +
 			"text such as \"138.40\", in the bill's currency: add up only those in one currency. " +
 			"get_bill shows all due dates of one.",
 	}, e.listBills)

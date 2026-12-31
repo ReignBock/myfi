@@ -5,10 +5,12 @@ import {
 	billProblem,
 	dateWindow,
 	billRows,
+	dueId,
+	dueNote,
+	olderBills,
 	paidSteps,
 	stoppedBills,
 	dueForm,
-	dueId,
 	dueNamed,
 	lastPaid,
 	leftToPayThisMonth,
@@ -86,7 +88,7 @@ function bill(
 		nameHidden: false,
 		currency: 'USD',
 		dueCurrencies: ['USD'],
-		finished: false,
+		place: 'upcoming',
 		expectedCents: cents,
 		repeat: 'monthly',
 		firstOn: on,
@@ -166,8 +168,8 @@ describe('billRows', () => {
 	it('leaves out a bill with nothing left to pay for good', () => {
 		const stopped = { stoppedOn: '2026-12-10', repeat: 'monthly' as const };
 		const list = [
-			bill('Dentist', '2026-10-02', 9000, 0, { finished: true, next: undefined }),
-			bill('Gym', '2025-01-05', 4000, 0, { ...stopped, finished: true, next: undefined }),
+			bill('Dentist', '2026-10-02', 9000, 0, { place: 'paid', next: undefined }),
+			bill('Gym', '2025-01-05', 4000, 0, { ...stopped, place: 'stopped', next: undefined }),
 			bill('Pool', '2026-12-05', 4000, 4000, stopped)
 		];
 		expect(billRows(list).map((r) => r.name)).toEqual(['Pool']);
@@ -177,6 +179,17 @@ describe('billRows', () => {
 		]);
 	});
 
+	it('lists the older bills by their last due date, the newest first', () => {
+		const older = (on: string) => ({ place: 'older' as const, lastDueOn: on, next: undefined });
+		const list = [
+			bill('Roof', '2024-03-02', 9000, 0, older('2024-03-02')),
+			bill('Dentist', '2025-10-02', 9000, 0, older('2025-10-02')),
+			bill('Rent', '2027-01-01', 185000, 0)
+		];
+		expect(olderBills(list).map((r) => r.name)).toEqual(['Dentist', 'Roof']);
+		expect(billRows(list).map((r) => r.name)).toEqual(['Rent']);
+	});
+
 	it('lists the stopped bills by the day they stopped, the newest first', () => {
 		const list = [
 			bill('Gym', '2025-01-05', 4000, 0, { stoppedOn: '2025-06-01' }),
@@ -184,6 +197,16 @@ describe('billRows', () => {
 			bill('Rent', '2027-01-01', 185000, 0)
 		];
 		expect(stoppedBills(list).map((r) => r.name)).toEqual(['Pool', 'Gym']);
+	});
+});
+
+describe('a payment of a card for no due date', () => {
+	it('is told apart from others of its day', () => {
+		const pay = (paymentNumber?: number) => ({ scheduledOn: '2026-11-18', paymentNumber });
+		expect(new Set([pay(), pay(1), pay(2)].map(dueId)).size).toBe(3);
+		expect(dueNote(pay(2))).toBe('Paid on this day');
+		expect(dueNote({ payoff: true, promotionName: 'Sofa' })).toBe('Payoff of Sofa');
+		expect(dueNote(pay())).toBe('');
 	});
 });
 
@@ -706,6 +729,9 @@ describe('dueNamed', () => {
 		expect(dueNamed([paid, payoff, next], '2026-12-10')).toBe(payoff);
 		expect(dueNamed([paid, payoff, next], '2027-01-10')).toBe(next);
 		expect(dueNamed([paid], '2026-11-10')).toBeNull();
+		const extra = { ...paid, paymentNumber: 2 };
+		expect(dueNamed([paid, extra], '2026-12-10')).toBe(paid);
+		expect(dueNamed([paid, extra], '2026-12-10', 2)).toBe(extra);
 	});
 });
 

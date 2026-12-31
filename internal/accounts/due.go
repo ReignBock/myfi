@@ -308,7 +308,6 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 
 	planned := map[time.Time]money.Cents{}
 	handled := map[handledKey]bool{} // with keptMonth
-	var links []paymentLink
 	if err := collect(ctx, q, `select due_on, amount_cents from planned_payments where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var on time.Time
 		var amount int64
@@ -327,25 +326,9 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	}); err != nil {
 		return nil, nil, fmt.Errorf("read handled dues: %w", err)
 	}
-	// Each link counts once, for what arrived.
-	// A link from an expected transaction counts for nothing. A manually added
-	// payment whose other side the bank has yet to report counts as linked
-	// (otherside.go): that side is already among the expected transactions.
-	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false from payment_links l
-		left join transactions t on t.id = l.transaction_id
-		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
-		union all
-		select h.posted_on, h.amount_cents, h.id, 0, true from transactions h join transactions e on e.other_side_id = h.id
-		where h.account_id = $1 and h.amount_cents > 0 and not exists (select 1 from transfer_pairs p where p.in_transaction_id = h.id)
-		order by 1, 3`, a.id, func(r pgx.Rows) error {
-		var l paymentLink
-		var amount int64
-		err := r.Scan(&l.on, &amount, &l.id, &l.dueID, &l.onWay)
-		l.amount = money.Cents(amount)
-		links = append(links, l)
-		return err
-	}); err != nil {
-		return nil, nil, fmt.Errorf("read payment links: %w", err)
+	links, err := countingPayments(ctx, q, a.id)
+	if err != nil {
+		return nil, nil, err
 	}
 	var promos []promoInfo
 	if a.kind == KindCard {
@@ -538,6 +521,31 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 		return nil, nil, err
 	}
 	return out, links, nil
+}
+
+// countingPayments returns the payments linked to an account, oldest first. Each link counts
+// once, for what arrived. One from an expected transaction counts for nothing. A manually
+// added payment whose other side the bank has yet to report counts as linked
+// (otherside.go): that side is already among the expected transactions.
+func countingPayments(ctx context.Context, q querier, accountID int64) ([]paymentLink, error) {
+	var out []paymentLink
+	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false from payment_links l
+		left join transactions t on t.id = l.transaction_id
+		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
+		union all
+		select h.posted_on, h.amount_cents, h.id, 0, true from transactions h join transactions e on e.other_side_id = h.id
+		where h.account_id = $1 and h.amount_cents > 0 and not exists (select 1 from transfer_pairs p where p.in_transaction_id = h.id)
+		order by 1, 3`, accountID, func(r pgx.Rows) error {
+		var l paymentLink
+		var amount int64
+		err := r.Scan(&l.on, &amount, &l.id, &l.dueID, &l.onWay)
+		l.amount = money.Cents(amount)
+		out = append(out, l)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("read payment links: %w", err)
+	}
+	return out, nil
 }
 
 // extraPaymentDays returns the finance days from the current one through

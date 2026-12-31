@@ -166,7 +166,7 @@ export function nearestBill(t: { amountCents: number }, bills: BillSummary[]): B
 
 /** The due dates that can still take a payment in currency, newest first. */
 export function linkDues(dues: BillDue[], currency: string): BillDue[] {
-	return dues.filter((d) => !d.settled && d.currency === currency).reverse();
+	return dues.filter((d) => !d.settled && !d.paymentNumber && d.currency === currency).reverse();
 }
 
 /** The due date to start with: the unpaid one nearest to the transaction, else the nearest. */

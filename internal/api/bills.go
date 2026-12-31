@@ -63,6 +63,9 @@ func toBillDue(d accounts.BillDue) gen.BillDue {
 	if d.Payoff {
 		out.Payoff = &d.Payoff
 	}
+	if d.PaymentNumber > 0 {
+		out.PaymentNumber = &d.PaymentNumber
+	}
 	if a := d.AmountDue; a != nil {
 		if a.Predicted {
 			out.Predicted = &a.Predicted
@@ -74,7 +77,7 @@ func toBillDue(d accounts.BillDue) gen.BillDue {
 
 func toBillSummary(v accounts.BillView) gen.BillSummary {
 	out := gen.BillSummary{Id: v.ID, Revision: v.Revision, Kind: gen.BillSummaryKind(v.Kind), Name: v.Name, NameHidden: v.Rights.Anonymous,
-		Currency: v.Currency, DueCurrencies: append([]string{}, v.DueCurrencies...), Finished: v.Finished, ExpectedCents: centsPtr(v.Expected), AccountId: v.AccountID, PaidFromAccountId: v.PaidFrom, PaidFromName: textPtr(v.PaidFromName),
+		Currency: v.Currency, DueCurrencies: append([]string{}, v.DueCurrencies...), Place: gen.BillSummaryPlace(v.Place), ExpectedCents: centsPtr(v.Expected), AccountId: v.AccountID, PaidFromAccountId: v.PaidFrom, PaidFromName: textPtr(v.PaidFromName),
 		OwnerName:    textPtr(v.OwnerName),
 		OverdueCount: v.OverdueCount, OverdueCents: int64(v.Overdue), LeftThisMonthCents: int64(v.LeftThisMonth),
 		Can: gen.BillCan{Change: v.Can.Change, PickPaidFrom: v.Can.PickPaidFrom, Stop: v.Can.Stop, Remove: v.Can.Delete, Split: v.Can.Split,
@@ -85,6 +88,9 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 		if day := v.Schedule.DueDay(); v.Schedule.Repeat != bills.Never {
 			out.DueDay = &day
 		}
+	}
+	if v.Place == accounts.PlaceOlder {
+		out.LastDueOn = datePtr(v.LastDue)
 	}
 	if sp := v.Split; sp != nil {
 		out.Split = &gen.BillSplit{GroupId: sp.GroupID, GroupName: v.GroupName, BillTypeId: sp.BillTypeID, PayerId: int64(sp.Payer),
@@ -106,7 +112,7 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 func toBillDetail(v accounts.BillView, dues []accounts.BillDue) gen.BillDetail {
 	b := toBillSummary(v)
 	out := gen.BillDetail{Id: b.Id, Revision: b.Revision, Kind: gen.BillDetailKind(b.Kind), Name: b.Name, NameHidden: b.NameHidden,
-		Currency: b.Currency, DueCurrencies: b.DueCurrencies, Finished: b.Finished, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, DueDay: b.DueDay, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
+		Currency: b.Currency, DueCurrencies: b.DueCurrencies, Place: gen.BillDetailPlace(b.Place), LastDueOn: b.LastDueOn, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, DueDay: b.DueDay, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
 		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next,
 		SharedOverdueCents: b.SharedOverdueCents, SharedLeftThisMonthCents: b.SharedLeftThisMonthCents, OverdueCount: b.OverdueCount,
 		OverdueCents: b.OverdueCents, LeftThisMonthCents: b.LeftThisMonthCents, Can: b.Can,
@@ -182,6 +188,9 @@ func toPaidBill(p accounts.PaidBill) gen.PaidBill {
 	}
 	if p.Due.Payoff {
 		out.Payoff = &p.Due.Payoff
+	}
+	if p.Due.PaymentNumber > 0 {
+		out.PaymentNumber = &p.Due.PaymentNumber
 	}
 	if a := p.Due.AmountDue; a != nil {
 		out.PromotionName = textPtr(a.PromotionName)
