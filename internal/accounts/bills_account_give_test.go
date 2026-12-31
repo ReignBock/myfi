@@ -1472,6 +1472,9 @@ func TestLinkFreesAPaymentForTheSplit(t *testing.T) {
 	f.wantEntries(bill, "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan")
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
 	f.wantEntries(bill, "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+	// It leaves a small part of October to the newer one, which pays more of November.
+	f.pay(loan, "2026-10-14", mortgagePayment-5000)
+	f.wantDue(f.jordan, loan, "2026-09-15 185000/185000 covered", "2026-10-15 180000/185000 overdue", "2026-11-15 185000/185000 covered", "2026-12-15 0/185000")
 }
 
 // TestSharedPaidMonthKeepsItsPayment: the finance days that decide change after a

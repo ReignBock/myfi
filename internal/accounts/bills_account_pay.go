@@ -226,24 +226,31 @@ func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.Pers
 			return nil, err
 		}
 		pays = slices.DeleteFunc(pays, func(l accountPayment) bool { return l.dueID != 0 })
-		left := p.privateLeft()
 		out := map[int64]int{}
-		p.pays = p.sinceFirst(pays)
-		for _, l := range pays {
-			takes, total := p.privateTakes(left, l.paymentLink)
-			// What the account owes today can leave a due date less than its payment, or nothing.
-			i, _ := p.target(l, true)
-			if i >= 0 && l.payer != unknownPayer && min(l.amount, p.raisedBy(i, l)-p.dues[i].paid) > total {
-				p.take(i, l)
-				out[l.id] = i
-				continue
-			}
-			for i := range left {
-				left[i] -= takes[i]
-			}
-		}
+		p.giveMore(pays, out, true)
 		return out, nil
 	})
+}
+
+// giveMore gives each of the payments without a due date to the shared one it would go to,
+// in at, when that takes more of it than the amounts due nobody shares. strict is as in
+// target.
+func (p accountPlan) giveMore(pays []accountPayment, at map[int64]int, strict bool) {
+	left := p.privateLeft()
+	p.pays = p.sinceFirst(pays)
+	for _, l := range pays {
+		takes, total := p.privateTakes(left, l.paymentLink)
+		// What the account owes today can leave a due date less than its payment, or nothing.
+		i, _ := p.target(l, strict)
+		if i >= 0 && l.payer != unknownPayer && min(l.amount, p.raisedBy(i, l)-p.dues[i].paid) > total {
+			p.take(i, l)
+			at[l.id] = i
+			continue
+		}
+		for i := range left {
+			left[i] -= takes[i]
+		}
+	}
 }
 
 // placePayments gives payments to the due dates of the running split sp, and

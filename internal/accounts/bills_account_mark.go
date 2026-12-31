@@ -179,7 +179,7 @@ func (p accountPlan) off(i int, pays []accountPayment) []int64 {
 	_, before := p.privatePays(slices.DeleteFunc(slices.Clone(pays), isFree))
 	takers, after := p.privatePays(pays)
 	out := slices.DeleteFunc(slices.Clone(free), func(id int64) bool { return !slices.Contains(takers, id) })
-	pays = p.release(pays, 0)
+	pays = p.release(pays, 0, nil)
 	start := slices.Clone(p.dues)
 	at, err := p.giveOut(slices.Clone(pays), change{})
 	if err != nil || full && after <= before && !p.gains(start, pays, at) {

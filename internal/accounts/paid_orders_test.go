@@ -122,7 +122,10 @@ func (o *paidOrder) step(name string, act, undo func() error) bool {
 	if !o.try("take back "+name, undo) {
 		o.fail("%s cannot be taken back", name)
 	}
-	if after := o.state(); after != before && !left && o.typed() == typed {
+	// A loan that was a card can owe less than its payment. A correction then raises the due
+	// date, and the lower amount waits some days: see TestPaidInAnyOrder.
+	waits := o.split && o.other && strings.Contains(name, " now")
+	if after := o.state(); after != before && !left && !waits && o.typed() == typed {
 		o.fail("%s and its undo change\n    %s\nto\n    %s", name, before, after)
 	}
 	if o.r.Intn(3) == 0 {
@@ -140,11 +143,12 @@ func (o *paidOrder) typed() int64 {
 	return o.scalar(`select count(*) from transfer_pairs p join transactions t on t.id = p.in_transaction_id where t.account_id = $1`, o.account)
 }
 
-// held counts the due dates in the months of a group whose split ended. One that is no
-// longer paid leaves them, and only a new split brings it back.
+// held counts the due dates in the months of a group whose split ended, and their payments.
+// One that is no longer paid leaves them, and only a new split brings it back. So does a
+// payment that is unlinked.
 func (o *paidOrder) held() int64 {
 	return o.scalar(`select count(*) from split_entries e join bill_dues d on d.id = e.bill_due_id join bills b on b.id = d.bill_id
-		where b.account_id = $1 and e.deleted_at is null and not exists (select 1 from bill_splits s where s.bill_id = b.id and s.ended_on is null)`, o.account)
+		left join payment_links l on l.bill_due_id = d.id where b.account_id = $1 and e.deleted_at is null and not exists (select 1 from bill_splits s where s.bill_id = b.id and s.ended_on is null)`, o.account)
 }
 
 func (o *paidOrder) check() {
@@ -162,17 +166,25 @@ func (o *paidOrder) check() {
 		if o.added.Before(o.today.AddDate(0, -12, 0)) {
 			dues = nil // older due dates than the listed ones take their payments too
 		}
+		listed := []time.Time{}
 		for _, d := range dues {
-			listed := dues[0].DueOn
+			listed = append(listed, d.DueOn)
+		}
+		for _, d := range dues {
 			if !d.Overdue || d.Payoff {
 				continue
 			}
 			// A payment that names a shared due date stays with it, also what is beyond its amount.
-			later := money.Cents(o.scalar(`select coalesce(sum(l.counted_cents), 0) from payment_links l join transactions t on t.id = l.transaction_id
-				where l.target_account_id = $1 and t.posted_on >= $2 and l.bill_due_id is null`, o.account, d.DueOn))
+			// While a group shares the bill, any other one goes whole to one due date too.
+			most := money.MaxBillCents
+			if o.split {
+				most = d.Amount
+			}
+			later := money.Cents(o.scalar(`select coalesce(sum(least(l.counted_cents, $3)), 0)::bigint from payment_links l join transactions t on t.id = l.transaction_id
+				where l.target_account_id = $1 and t.posted_on >= $2 and l.bill_due_id is null`, o.account, d.DueOn, int64(most)))
 			later += money.Cents(o.scalar(`select coalesce(sum(least(l.paid, coalesce(b.actual_cents, b.expected_cents))), 0)::bigint from bill_dues b
 				join (select bill_due_id, sum(counted_cents) paid from payment_links where target_account_id = $1 group by 1) l on l.bill_due_id = b.id
-				where b.due_on >= $2`, o.account, listed))
+				where b.due_on = any($2)`, o.account, listed))
 			if later > paid {
 				o.fail("CENTS: %d sees %s open and %d paid, and %d is linked since\n    %s", who, d.DueOn.Format(time.DateOnly), paid, later, o.state())
 			}
@@ -209,6 +221,9 @@ func (o *paidOrder) keeps(name string, past []string, before string) {
 	if o.split && strings.Contains(name, " now") {
 		return
 	}
+	if o.split && o.other {
+		return // a loan that was a card can owe less than its payment, and a payment raises the due date again
+	}
 	if now := o.past(false); o.kind != accounts.KindCard && !slices.Equal(now, past) {
 		o.fail("PAST AMOUNT: %s changes\n    %s\nto\n    %s\nbefore\n    %s\nafter\n    %s", name, strings.Join(past, "\n    "), strings.Join(now, "\n    "), before, o.state())
 	}
@@ -217,6 +232,7 @@ func (o *paidOrder) keeps(name string, past []string, before string) {
 // firstEntry reports whether a change now corrects the first entry of the details.
 func (o *paidOrder) firstEntry() bool {
 	return o.today.Equal(o.entered) && o.scalar(`select (select count(*) from due_handled where account_id = $1)
+		+ (select count(*) from bill_splits s join bills b on b.id = s.bill_id where b.account_id = $1)
 		+ (select count(*) from bill_dues d join bills b on b.id = d.bill_id where b.account_id = $1)`, o.account) == 0
 }
 
@@ -480,9 +496,7 @@ func paidInOrder(t *testing.T, seed int64) {
 				_, err := o.svc.SplitBill(o.ctx, o.jordan, o.billOf(o.account), o.halves(date()))
 				return err
 			}) || o.split
-			if !o.other { // a loan that was a card can owe less than its past payments
-				o.keeps("split", past, state)
-			}
+			o.keeps("split", past, state)
 		case n == 22 && o.split:
 			o.try("end the split", func() error {
 				_, err := o.svc.EndBillSplit(o.ctx, o.jordan, o.billOf(o.account))

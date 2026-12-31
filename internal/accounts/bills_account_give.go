@@ -379,14 +379,7 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 		if err != nil {
 			return nil, err
 		}
-		dues := slices.Clone(p.dues)
-		out, err := p.giveOut(p.release(slices.Clone(pays), why.added), why)
-		if i, ok := out[why.added]; err == nil && why.added != 0 && (!ok || i < 0) {
-			// It pays an amount due nobody shares, or none. A later payment that paid that one
-			// before is free now.
-			copy(p.dues, dues)
-			out, err = p.giveOut(p.release(slices.Clone(pays), 0), change{})
-		}
+		out, err := p.giveAll(pays, why)
 		for _, l := range pays {
 			switch i, ok := out[l.id]; {
 			case !ok || i < 0 || l.id == why.added:
@@ -405,6 +398,35 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 		return fmt.Errorf("note how the payments of bill %d got their due dates: %w", b.ID, err)
 	}
 	return nil
+}
+
+// giveAll releases the payments and gives them out. One that counts for an amount due nobody
+// shares goes to a shared due date instead when that takes more of it.
+func (p accountPlan) giveAll(pays []accountPayment, why change) (placed, error) {
+	dues := slices.Clone(p.dues)
+	var shared []int64
+	for {
+		out, err := p.giveOut(p.release(slices.Clone(pays), why.added, shared), why)
+		if err != nil {
+			return nil, err
+		}
+		if i, ok := out[why.added]; why.added != 0 && (!ok || i < 0) {
+			// It pays an amount due nobody shares, or none. A later payment that paid that one
+			// before is free now.
+			why = change{}
+		} else {
+			more := placed{}
+			p.giveMore(slices.DeleteFunc(slices.Clone(pays), func(l accountPayment) bool {
+				i, ok := out[l.id]
+				return ok && i >= 0 || !ok && l.dueID != 0 || !l.inGroup || slices.Contains(shared, l.id)
+			}), more, false)
+			if len(more) == 0 {
+				return out, nil
+			}
+			shared = slices.AppendSeq(shared, maps.Keys(more))
+		}
+		copy(p.dues, dues)
+	}
 }
 
 // placed is the index of the due date that each payment is given to, by the payment's
@@ -679,8 +701,8 @@ func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed
 // release takes the payments off the due dates that wait for them and returns those
 // to give out again. A payment stays where it is when it names a due date that is
 // settled, marked Paid another way or not in the running split, when it counts for
-// an amount due nobody shares, or when its payer has left the group or is unknown.
-func (p accountPlan) release(pays []accountPayment, added int64) []accountPayment {
+// an amount due nobody shares and is not in shared, or when its payer has left the group or is unknown.
+func (p accountPlan) release(pays []accountPayment, added int64, shared []int64) []accountPayment {
 	for i := range p.dues {
 		if d := &p.dues[i]; d.takes() {
 			d.paid, d.links, d.payer = 0, 0, 0
@@ -689,7 +711,7 @@ func (p accountPlan) release(pays []accountPayment, added int64) []accountPaymen
 	}
 	left := p.privateLeft()
 	return slices.DeleteFunc(pays, func(l accountPayment) bool {
-		if l.id == added {
+		if l.id == added || slices.Contains(shared, l.id) {
 			return false
 		}
 		if l.dueID != 0 {

@@ -492,6 +492,12 @@ func TestFirstEntryCorrected(t *testing.T) {
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
 		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 190000 unpaid")
 	})
+	t.Run("once a split starts later", func(t *testing.T) {
+		f, loan := loan(t)
+		f.split(f.jordan, f.billOf(loan), f.halves("2027-01-15"))
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+		f.wantPaid(loan, "10-15 185000 paid", "11-15 185000 overdue", "12-15 190000 unpaid")
+	})
 }
 
 // TestPayoffMovedToAPassedDate: the payoff shows the date the person gave, and is overdue.

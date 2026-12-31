@@ -219,7 +219,8 @@ func (s *Service) startTerm(ctx context.Context, tx pgx.Tx, c termChange) error 
 	// The first entry is corrected on its day while nothing stands on its due dates.
 	if err := exec(`update due_terms set entered_on = null`+own+` and from_month is null and entered_on is not null
 		and (entered_on < $3 or exists (select 1 from due_handled h where h.account_id = $1)
-			or exists (select 1 from bill_dues d join bills b on b.id = d.bill_id where b.account_id = $1))`, today); err != nil {
+			or exists (select 1 from bills b where b.account_id = $1 and (exists (select 1 from bill_splits s where s.bill_id = b.id)
+				or exists (select 1 from bill_dues d where d.bill_id = b.id))))`, today); err != nil {
 		return err
 	}
 	for _, sql := range []string{
