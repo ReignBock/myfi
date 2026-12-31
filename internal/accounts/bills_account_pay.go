@@ -96,7 +96,8 @@ func (s sharedDues) covers(on time.Time) bool {
 }
 
 // countPayments fills in what is paid of the amounts due of a loan or promotion
-// account, oldest first. links are its payments, oldest first. One on its way,
+// account, oldest first. A kept one takes its own payments before any other takes one:
+// see due_past.go. links are its payments, oldest first. One on its way,
 // typed on the account while the bank has yet to report its other side, is not
 // linked yet, and counts for the due date it would go to.
 func countPayments(items []Due, links []paymentLink, shared sharedDues, days financeday.Days, det *Details, today time.Time) {
@@ -123,6 +124,12 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			}
 		}
 		d.Paid = min(r.paid, d.Amount)
+	}
+	links = slices.Clone(links)
+	for i := range items {
+		if !items[i].shared {
+			items[i].takeOwn(links)
+		}
 	}
 	var free []paymentLink
 	for _, l := range links {

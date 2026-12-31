@@ -53,7 +53,9 @@ type BillDue struct {
 	// so on for those of one day. Its dates are the day it was paid. See aloneOnCard.
 	PaymentNumber int
 	Left          money.Cents // to pay, 0 once it is paid
-	Can           DueActions
+	// EntryHidden says that a group the person may not see has split it. Entry is then nil.
+	EntryHidden bool
+	Can         DueActions
 	// People are those that Entry names. Only UpdateDue fills them in: a BillView has
 	// those of all its due dates.
 	People []splits.Member
@@ -106,15 +108,13 @@ type BillActions struct {
 // BillView is a bill as one person sees it. PaidFrom is the account it is paid
 // from now: the payer's pick while a group splits it. It is nil for someone who
 // cannot see that account. Next is the oldest due date not paid yet, nil when
-// there is none, Last the newest one that is paid or Paid another way, nil when
 // there is none, and OverdueCount how many are overdue. Overdue is what is left to
 // pay of those, and LeftThisMonth of every one due by the end of this month. People
 // are those that Split and the entries name, and MoveTo the accounts that
 // MoveBillToAccount takes for the bill, which only GetBill fills in. Every amount
 // is in Currency, except those of a due date in another, which is a shared one of a
 // split that ended: SharedOverdue and SharedLeft are what is left of these, in US
-// dollars. Past says that nothing is left to pay of a bill that is stopped
-// or due once. OwnerName names the owner, whose default paying account pays the
+// dollars. OwnerName names the owner, whose default paying account pays the
 // bill without PaidFrom, for someone else who can pick that account.
 //
 // Someone who does not own the bill sees of a split one only what the split
@@ -721,7 +721,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 				x.Can.Percentages = in && r.EditSplit && !x.Settled
 				x.Can.Payer = x.Can.Percentages && !slices.ContainsFunc(x.Links, func(l splits.BillLink) bool { return l.SaysPayer })
 			} else {
-				x.Comment = ""
+				x.Comment, x.EntryHidden = "", true
 			}
 		} else if sp.Covers(d) {
 			in, shared = r.EditSplit, true

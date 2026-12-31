@@ -16,7 +16,8 @@ import (
 
 // PaidBill is one paid due date as the bill's own page shows it to a person. Bill is that
 // bill. GroupName and Portions say how a group split it: empty when none did, or the
-// person may not see it.
+// person may not see it. The name is for the members of the group, and for the owner of the
+// bill while the group splits it.
 type PaidBill struct {
 	Bill      BillView
 	Due       BillDue
@@ -134,7 +135,7 @@ func (s *Service) allPaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 			if d.Status != BillPaid && d.Status != BillClosed || months.Of(d.On).Before(from) {
 				continue
 			}
-			p, err := toPaidBill(ctx, tx, v, d, groups)
+			p, err := toPaidBill(ctx, tx, actor, v, d, groups)
 			if err != nil {
 				return err
 			}
@@ -167,18 +168,24 @@ func (s *Service) allPaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, 
 }
 
 // toPaidBill returns the paid due date d of the bill v with how it is split: as its entry
-// says, else as the running split that covers it. groups has the names read so far.
-func toPaidBill(ctx context.Context, q querier, v BillView, d BillDue, groups map[int64]string) (PaidBill, error) {
+// says, else as the running split that covers it. groups has the names read so far for the
+// actor.
+func toPaidBill(ctx context.Context, q querier, actor money.PersonID, v BillView, d BillDue, groups map[int64]string) (PaidBill, error) {
 	p := PaidBill{Bill: v, Due: d}
 	if d.Entry == nil {
-		if v.Split.Covers(d.Due) {
+		if !d.EntryHidden && v.Split.Covers(d.Due) {
 			p.GroupName, p.Portions = v.GroupName, v.Split.Portions
 		}
 		return p, nil
 	}
+	if v.Split != nil && v.Split.GroupID == d.Entry.GroupID {
+		p.GroupName, p.Portions = v.GroupName, d.Entry.Portions
+		return p, nil
+	}
 	name, ok := groups[d.Entry.GroupID]
 	if !ok {
-		if err := q.QueryRow(ctx, `select name from split_groups where id = $1`, d.Entry.GroupID).Scan(&name); err != nil {
+		if err := q.QueryRow(ctx, `select case when exists (select 1 from group_members m where m.group_id = g.id and m.person_id = $2) then name else '' end
+			from split_groups g where id = $1`, d.Entry.GroupID, int64(actor)).Scan(&name); err != nil {
 			return PaidBill{}, fmt.Errorf("read the name of group %d: %w", d.Entry.GroupID, err)
 		}
 		groups[d.Entry.GroupID] = name

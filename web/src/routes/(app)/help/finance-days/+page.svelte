@@ -83,8 +83,8 @@
 		<li>Enter the Planned payment and tap Save plan.</li>
 	</ol>
 	<p>
-		The planned payment becomes the amount due. To go back to the whole balance, tap Pay the full
-		amount.
+		The planned payment becomes the amount due. A due date that is paid takes no plan. To go back to
+		the whole balance, tap Pay the full amount.
 	</p>
 
 	<h2>Paid another way</h2>

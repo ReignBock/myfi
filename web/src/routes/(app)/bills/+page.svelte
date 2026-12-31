@@ -465,6 +465,10 @@
 		font-weight: 600;
 		text-align: center;
 	}
+	/* The table's own heading row already keeps clear of the title. */
+	.popup-title {
+		margin-bottom: 0;
+	}
 	table.data td.desc .note {
 		display: block;
 		margin-left: 0;

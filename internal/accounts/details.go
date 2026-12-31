@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 )
@@ -347,9 +346,8 @@ func (s *Service) SetDetails(ctx context.Context, actor money.PersonID, accountI
 // setDetailsTx is SetDetails inside the caller's transaction, after the
 // caller has checked the actor's rights. It makes the bill of the account's
 // payment, or brings it in line. The payer of a split one who changes Paid from
-// changes that of the split too. What was paid stays paid, with its amount
-// (keepPaid). A past due date that the change alone makes overdue is marked
-// handled: nobody owed it before.
+// changes that of the split too. What was paid stays paid, with its amount, and no
+// past due date comes that nobody owed: see due_past.go.
 func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
 	var kind string
 	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
@@ -415,7 +413,7 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	var owed []Due
 	if cur != nil {
-		if owed, err = s.keepPaid(ctx, tx, accountID); err != nil {
+		if owed, err = s.keepPast(ctx, tx, accountID, d.dateOf); err != nil {
 			return err
 		}
 	}
@@ -438,7 +436,11 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType, d.CardPayment); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
-	if err := moveMarks(ctx, tx, accountID, d.DueDay); err != nil {
+	was := 0
+	if cur != nil {
+		was = cur.DueDay
+	}
+	if err := moveMarks(ctx, tx, accountID, was, d.DueDay); err != nil {
 		return err
 	}
 	// A new end date makes earlier dismissals of the warning stale: the warning
@@ -471,35 +473,36 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if err := s.followAccount(ctx, tx, actor, accountID, change); err != nil || cur == nil {
 		return err
 	}
-	now, _, err := s.ownersDue(ctx, tx, accountID)
-	if err != nil {
-		return err
-	}
-	for _, d := range newlyOverdue(owed, now) {
-		if err := handleDue(ctx, tx, actor, accountID, d.DueOn, DueItem{Payoff: d.Payoff, PromotionID: d.PromotionID}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.keepRest(ctx, tx, actor, accountID, owed)
 }
 
-// ownersDue returns an account's amounts due as its owner sees them, and the owner's
-// finance days.
-func (s *Service) ownersDue(ctx context.Context, tx pgx.Tx, accountID int64) ([]Due, financeday.Days, error) {
+// dateOf returns the date that a card's, loan's or promotion account's amount due has under
+// the details d: its own for a payoff that they do not have.
+func (d Details) dateOf(o Due) time.Time {
+	if !o.Payoff {
+		return months.DueDate(months.Of(o.DueOn), d.DueDay)
+	}
+	if t, ok := accountTerms(dueAccount{kind: o.Kind}, &d); ok && o.PromotionID == nil && t.payoffOn() != nil {
+		return *t.payoffOn()
+	}
+	return o.DueOn
+}
+
+// ownersDue returns an account's amounts due as its owner sees them.
+func (s *Service) ownersDue(ctx context.Context, tx pgx.Tx, accountID int64) ([]Due, error) {
 	a, err := s.readDueAccount(ctx, tx, accountID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var owner int64
 	if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, accountID).Scan(&owner); err != nil {
-		return nil, nil, fmt.Errorf("read the owner of account %d: %w", accountID, err)
+		return nil, fmt.Errorf("read the owner of account %d: %w", accountID, err)
 	}
 	days, err := financeDaysOf(ctx, tx, money.PersonID(owner))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	items, err := dueItems(ctx, tx, a, days, s.today())
-	return items, days, err
+	return dueItems(ctx, tx, a, days, s.today())
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who
@@ -658,7 +661,8 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	if kind != KindCard {
 		return Promotion{}, &ConflictError{Reason: "Only a card holds promotions."}
 	}
-	if _, err := s.keepPaid(ctx, tx, accountID); err != nil {
+	owed, err := s.keepPast(ctx, tx, accountID, func(d Due) time.Time { return d.DueOn })
+	if err != nil {
 		return Promotion{}, err
 	}
 	today := s.today()
@@ -676,8 +680,10 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	out := Promotion{ID: id, AccountID: accountID, Name: name, PurchaseOn: purchase, EndOn: end,
 		PaymentCents: in.PaymentCents, PostPromoRateBP: in.PostPromoRateBP, Balance: -in.Balance, BalanceOn: today,
 		PurchaseCents: in.PurchaseCents, PayoffDays: in.PayoffDays, TransactionID: in.TransactionID}
-	err := record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, out.record())
-	return out, err
+	if err := s.keepRest(ctx, tx, actor, accountID, owed); err != nil {
+		return Promotion{}, err
+	}
+	return out, record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, out.record())
 }
 
 // fromTransaction fills in's purchase date, purchase amount and, when empty,
@@ -768,12 +774,21 @@ func (s *Service) UpdatePromotion(ctx context.Context, actor money.PersonID, acc
 		if reflect.DeepEqual(before, after) {
 			return nil
 		}
-		if _, err := s.keepPaid(ctx, tx, accountID); err != nil {
+		owed, err := s.keepPast(ctx, tx, accountID, func(d Due) time.Time {
+			if on := payoffDate(next.EndOn, next.PayoffDays); on != nil && d.Payoff && sameID(d.PromotionID, &promotionID) {
+				return *on
+			}
+			return d.DueOn
+		})
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `update promotions set name = $2, purchase_cents = $3, payoff_days = $4
 			where id = $1`, promotionID, next.Name, int64(next.PurchaseCents), next.PayoffDays); err != nil {
 			return fmt.Errorf("update promotion: %w", err)
+		}
+		if err := s.keepRest(ctx, tx, actor, accountID, owed); err != nil {
+			return err
 		}
 		return record(ctx, tx, accountID, &actor, ActionPromotionChanged, before, after)
 	})

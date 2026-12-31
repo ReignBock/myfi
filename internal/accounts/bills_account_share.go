@@ -262,8 +262,8 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		if !d.Payoff && det.PaymentCents != nil {
 			limit = *det.PaymentCents
 		}
-		if d.paid != nil {
-			limit = d.paid.amount
+		if d.kept != nil {
+			limit = d.kept.amount
 		}
 		result := func(taken money.Cents, links []paymentLink) money.Cents {
 			if !known {

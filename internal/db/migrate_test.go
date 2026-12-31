@@ -51,7 +51,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 		"simplefin_connections", "simplefin_requests", "connection_errors", "accounts",
 		"account_balances", "transactions", "transaction_comments", "account_shares",
 		"finance_days", "account_details", "promotions", "planned_payments",
-		"confirmed_balances", "due_handled", "undone_marks", "paid_dues", "bill_links", "payment_links",
+		"confirmed_balances", "due_handled", "undone_marks", "past_dues", "past_due_payments", "bill_links", "payment_links",
 		"transfer_pairs", "suggestions", "auto_confirm", "account_history",
 		"budgets", "budget_amounts", "pay_sources", "pay_missed", "budget_history", "expected_matches", "loan_escrow", "promotion_dismissals",
 		"savings_rates", "savings_interest", "interest_marks", "rate_warning_dismissals", "shortfall_dismissals",

@@ -1461,27 +1461,53 @@ func closeMoved(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID 
 	return nil
 }
 
-// moveMarks brings the marks of closeMoved to an account's new due day, so each month
-// stays owed once.
-func moveMarks(ctx context.Context, tx pgx.Tx, accountID int64, dueDay int) error {
-	var old []time.Time
-	if err := collect(ctx, tx, `select due_on from due_handled where account_id = $1 and moved`, accountID, func(r pgx.Rows) error {
-		var on time.Time
-		err := r.Scan(&on)
-		old = append(old, on)
+// moveMarks brings the marks Paid another way of an account's regular payments from the due
+// day was, 0 for none, to its new one, so each month stays paid or owed as it was. One on no
+// due date of was marks nothing, and goes. Those of closeMoved move from any day. A mark on
+// a due date that a group shares stays: that one keeps its date.
+func moveMarks(ctx context.Context, tx pgx.Tx, accountID int64, was, dueDay int) error {
+	type mark struct {
+		on    time.Time
+		moved bool
+	}
+	var marks []mark
+	if err := collect(ctx, tx, `select h.due_on, h.moved from due_handled h where h.account_id = $1 and not h.payoff
+			and (h.moved or not exists (select 1 from bill_dues d join bills b on b.id = d.bill_id
+				where b.account_id = h.account_id and d.due_on = h.due_on and d.closed_at is not null and d.deleted_at is null))
+		order by h.due_on`, accountID, func(r pgx.Rows) error {
+		var m mark
+		err := r.Scan(&m.on, &m.moved)
+		marks = append(marks, m)
 		return err
 	}); err != nil {
-		return fmt.Errorf("read the kept marks of account %d: %w", accountID, err)
+		return fmt.Errorf("read the marks of account %d: %w", accountID, err)
 	}
-	for _, was := range old {
-		on := months.DueDate(months.Of(was), dueDay)
-		if on.Equal(was) {
+	remove := func(on time.Time) error {
+		if _, err := tx.Exec(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and not payoff`, accountID, on); err != nil {
+			return fmt.Errorf("remove a handled mark: %w", err)
+		}
+		return nil
+	}
+	for _, m := range marks {
+		on := months.DueDate(months.Of(m.on), dueDay)
+		if !m.moved {
+			if was == 0 || on.Equal(m.on) && isRegularDueDate(was, m.on) {
+				continue
+			}
+			if !isRegularDueDate(was, m.on) {
+				if err := remove(m.on); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		if on.Equal(m.on) {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `delete from due_handled where account_id = $1 and due_on = $2 and not payoff`, accountID, on); err != nil {
-			return fmt.Errorf("make room for a handled mark: %w", err)
+		if err := remove(on); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(ctx, `update due_handled set due_on = $3 where account_id = $1 and due_on = $2 and moved`, accountID, was, on); err != nil {
+		if _, err := tx.Exec(ctx, `update due_handled set due_on = $3 where account_id = $1 and due_on = $2 and not payoff`, accountID, m.on, on); err != nil {
 			return fmt.Errorf("move a handled mark: %w", err)
 		}
 	}

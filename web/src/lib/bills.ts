@@ -177,9 +177,9 @@ export function plusCurrencies(
 	return `Plus ${totals.map((t) => formatMoney(t.totalCents, t.currency)).join(', ')}`;
 }
 
-/** "Household 50/50" */
-export function splitText(s: Pick<BillSplit, 'groupName' | 'portions'>): string {
-	return `${s.groupName} ${formatSplit(s.portions)}`;
+/** "Household 50/50", or "50/50" without the name of the group. */
+export function splitText(s: { groupName?: string; portions: BillSplit['portions'] }): string {
+	return [s.groupName, formatSplit(s.portions)].filter(Boolean).join(' ');
 }
 
 function ordinal(n: number): string {

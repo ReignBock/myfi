@@ -1844,7 +1844,8 @@ paths:
       description: >-
         Sets what the caller plans to pay on a card for one due date. It
         needs edit rights. `dueOn` must be one of the card's due dates. An
-        account that is not a card answers 409.
+        account that is not a card answers 409, and so does a due date that is
+        paid: it keeps its amount.
       tags:
         - accounts
       security:
@@ -1877,7 +1878,9 @@ paths:
     delete:
       operationId: removePlannedPayment
       summary: Remove a planned card payment
-      description: Removes the planned payment for one due date. It needs edit rights.
+      description: >-
+        Removes the planned payment for one due date. It needs edit rights. A
+        due date that is paid keeps its amount, so it answers 409.
       tags:
         - accounts
       security:
@@ -5912,11 +5915,11 @@ components:
       type: object
       description: How a group split a paid due date.
       required:
-        - groupName
         - portions
       properties:
         groupName:
           type: string
+          description: Left out for someone who left the group, once it no longer splits the bill.
           example: Household
         portions:
           type: array

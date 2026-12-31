@@ -196,7 +196,10 @@ func toPaidBill(p accounts.PaidBill) gen.PaidBill {
 		out.PromotionName = textPtr(a.PromotionName)
 	}
 	if len(p.Portions) > 0 {
-		out.Split = &gen.PaidSplit{GroupName: p.GroupName, Portions: toPortions(p.Portions)}
+		out.Split = &gen.PaidSplit{Portions: toPortions(p.Portions)}
+		if p.GroupName != "" {
+			out.Split.GroupName = &p.GroupName
+		}
 	}
 	return out
 }

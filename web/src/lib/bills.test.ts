@@ -777,3 +777,14 @@ describe('dateWindow', () => {
 		expect(dateWindow('2028-02-29')).toEqual({ first: '2026-03-01', last: '2029-03-01' });
 	});
 });
+
+describe('splitText', () => {
+	it('leaves out the name of a group the person is not in', () => {
+		const portions = [
+			{ personId: 1, bp: 5000 },
+			{ personId: 2, bp: 5000 }
+		];
+		expect(splitText({ groupName: 'Household', portions })).toBe('Household 50/50');
+		expect(splitText({ portions })).toBe('50/50');
+	});
+});

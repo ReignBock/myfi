@@ -350,7 +350,18 @@ func movable(items []Due, starts []time.Time, links []paymentLink, undone map[ha
 // marked. starts are the days whose payments count toward each item from then on.
 func frees(items []Due, starts []time.Time, links []paymentLink, i int) bool {
 	others := func(marked bool) (sum money.Cents) {
-		left := slices.Clone(links)
+		left, items := slices.Clone(links), slices.Clone(items)
+		for j := range items {
+			d := &items[j]
+			d.Paid, d.counted = 0, nil
+			if d.shared || marked && j == i {
+				continue
+			}
+			if d.takeOwn(left); j != i {
+				sum += d.Paid
+			}
+			d.Amount -= d.Paid
+		}
 		for j, d := range items {
 			if d.shared || d.Handled || marked && j == i {
 				continue

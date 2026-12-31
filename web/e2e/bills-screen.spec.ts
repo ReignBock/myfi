@@ -209,6 +209,7 @@ test('see what was paid, month by month', async ({ page }, info) => {
 	await expect(months.getByRole('link', { name: /^Earlier/ })).toBeFocused();
 	await months.getByRole('link', { name: `Earlier month, ${label(older)}` }).click();
 	await expect(months.getByRole('link', { name: /^Earlier/ })).toHaveCount(0);
+	await expect(months.getByRole('link', { name: 'Nothing earlier' })).toBeFocused();
 	await expect(billRow(page, 'Chimney')).toContainText('Paid another way');
 	await expect(billRow(page, 'Chimney')).toContainText('$70');
 	await expect(billRow(page, 'Dentist')).toContainText('$94.50');

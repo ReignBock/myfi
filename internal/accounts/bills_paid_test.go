@@ -1,11 +1,14 @@
 package accounts_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
@@ -24,66 +27,129 @@ func (f *linkFixture) paidIn(who money.PersonID, month string) accounts.PaidMont
 }
 
 // wantPaidIn checks the paid due dates of a month as who sees them, each as "date name
-// amount status split". It also checks them against the page of every bill, and the totals
-// against the rows.
+// amount status group", and that they are those of the bills' pages.
 func (f *linkFixture) wantPaidIn(who money.PersonID, month string, want ...string) {
 	f.t.Helper()
-	v := f.paidIn(who, month)
-	got, rows := []string{}, []string{}
-	billsPaid, cards := accounts.PaidTotal{}, accounts.PaidTotal{}
-	hasCard := false
-	for _, p := range v.Bills {
-		amount, _ := p.Amount()
+	got := []string{}
+	for _, p := range f.paidIn(who, month).Bills {
 		text := "-"
-		if amount != nil {
+		if amount, _ := p.Amount(); amount != nil {
 			text = fmt.Sprint(*amount)
-			total := billsPaid
-			if p.Bill.Kind == accounts.KindCard {
-				total = cards
-			}
-			total[p.Due.Currency] += *amount
 		}
-		hasCard = hasCard || p.Bill.Kind == accounts.KindCard
 		got = append(got, strings.TrimSpace(fmt.Sprintf("%s %s %s %s %s", p.Due.On.Format("01-02"), p.Bill.Name, text, p.Due.Status, p.GroupName)))
-		rows = append(rows, dueText(p.Bill.ID, p.Due))
 	}
 	if !slices.Equal(got, want) {
 		f.t.Fatalf("%s for %d =\n%s\nwant\n%s", month, who, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if fmt.Sprint(v.BillsPaid) != fmt.Sprint(billsPaid) || hasCard != (v.CardPayments != nil) || hasCard && fmt.Sprint(v.CardPayments) != fmt.Sprint(cards) {
-		f.t.Errorf("%s totals %v and %v, want those of the rows, %v and %v", month, v.BillsPaid, v.CardPayments, billsPaid, cards)
+	if diff := f.paidDiffers(who); diff != "" {
+		f.t.Errorf("Paid for %d: %s", who, diff)
 	}
-	ids, err := f.db.Query(f.ctx, `select id from bills order by id`)
+}
+
+// paidDiffers compares the rows of every month of Paid with the paid due dates on the page
+// of every bill, as who sees them, and the totals with the rows. It returns the first
+// difference.
+func (f *linkFixture) paidDiffers(who money.PersonID) string {
+	f.t.Helper()
+	span, err := f.svc.PaidBills(f.ctx, who, nil)
 	f.check(err)
-	var all []int64
-	for ids.Next() {
-		var id int64
-		f.check(ids.Scan(&id))
-		all = append(all, id)
+	rows := map[string]int{}
+	for m := span.First; !span.Last.Before(m); m = m.Next() {
+		v := f.paidIn(who, m.String())
+		billsPaid, cards := accounts.PaidTotal{}, accounts.PaidTotal(nil)
+		for _, p := range v.Bills {
+			total := billsPaid
+			if p.Bill.Kind == accounts.KindCard {
+				if cards == nil {
+					cards = accounts.PaidTotal{}
+				}
+				total = cards
+			}
+			if amount, _ := p.Amount(); amount != nil {
+				total[p.Due.Currency] += *amount
+			}
+			rows[dueText(p.Bill.ID, p.Due)+splitOf(p.GroupName, p.Portions)]++
+		}
+		if fmt.Sprint(v.BillsPaid) != fmt.Sprint(billsPaid) || (cards == nil) != (v.CardPayments == nil) || fmt.Sprint(v.CardPayments) != fmt.Sprint(cards) {
+			return fmt.Sprintf("%s has the totals %v and %v, and its rows %v and %v", m, v.BillsPaid, v.CardPayments, billsPaid, cards)
+		}
 	}
-	f.check(ids.Err())
-	var pages []string
-	for _, id := range all {
-		_, dues, err := f.svc.GetBill(f.ctx, who, id)
-		if err != nil {
+	type page struct {
+		view    accounts.BillView
+		dues    []accounts.BillDue
+		movedTo int64
+	}
+	pages := map[int64]page{}
+	all, err := f.db.Query(f.ctx, `select id, coalesce(moved_to_account_id, 0) from bills order by id`)
+	f.check(err)
+	for all.Next() {
+		var id int64
+		var p page
+		f.check(all.Scan(&id, &p.movedTo))
+		pages[id] = p
+	}
+	f.check(all.Err())
+	for id, p := range pages {
+		if p.view, p.dues, err = f.svc.GetBill(f.ctx, who, id); err != nil {
+			delete(pages, id)
 			continue
 		}
-		for _, d := range dues {
-			if (d.Status == accounts.BillPaid || d.Status == accounts.BillClosed) && months.Of(d.On).String() == month {
-				pages = append(pages, dueText(id, d))
+		pages[id] = p
+	}
+	// onMoved reports whether the month of a loan's due date is on the page of a bill that
+	// moved to the loan. Paid has it there.
+	onMoved := func(v accounts.BillView, d accounts.BillDue) bool {
+		for _, p := range pages {
+			if v.AccountID != nil && p.movedTo == *v.AccountID && slices.ContainsFunc(p.dues, func(o accounts.BillDue) bool { return months.Of(o.ScheduledOn) == months.Of(d.ScheduledOn) }) {
+				return true
+			}
+		}
+		return false
+	}
+	for id, p := range pages {
+		for _, d := range p.dues {
+			paid := d.Status == accounts.BillPaid || d.Status == accounts.BillClosed
+			if !paid || months.Of(d.On).Before(span.First) || d.Status == accounts.BillClosed && onMoved(p.view, d) {
+				continue
+			}
+			split := ""
+			var group string
+			var member bool
+			switch err := f.db.QueryRow(f.ctx, `select g.name, exists (select 1 from group_members m where m.group_id = g.id and m.person_id = $2)
+				from split_entries e join split_groups g on g.id = e.group_id where e.bill_due_id = $1 and e.deleted_at is null`, d.ID, int64(who)).Scan(&group, &member); {
+			case err == nil && d.Entry != nil && member:
+				split = splitOf(group, d.Entry.Portions)
+			case err == nil && d.Entry != nil:
+				name := "" // of a group that who left, unless its split of the bill runs
+				if sp := p.view.Split; sp != nil && sp.GroupID == d.Entry.GroupID {
+					name = p.view.GroupName
+				}
+				split = splitOf(name, d.Entry.Portions)
+			case errors.Is(err, pgx.ErrNoRows) && p.view.Split.Covers(d.Due):
+				split = splitOf(p.view.GroupName, p.view.Split.Portions)
+			case err != nil && !errors.Is(err, pgx.ErrNoRows):
+				f.t.Fatal(err)
+			}
+			if text := dueText(id, d) + split; rows[text] > 0 {
+				rows[text]--
+			} else {
+				return fmt.Sprintf("a page has %q, and Paid has %v", text, rows)
 			}
 		}
 	}
-	for _, r := range rows {
-		if !slices.Contains(pages, r) {
-			f.t.Errorf("%s has %q, which no page shows: %q", month, r, pages)
+	for text, n := range rows {
+		if n > 0 {
+			return fmt.Sprintf("it has %q, which no page has", text)
 		}
 	}
-	for _, r := range pages {
-		if !slices.Contains(rows, r) && !strings.HasSuffix(r, " closed") {
-			f.t.Errorf("%s misses %q of a page", month, r)
-		}
+	return ""
+}
+
+func splitOf(group string, portions []money.Portion) string {
+	if len(portions) == 0 {
+		return ""
 	}
+	return fmt.Sprintf(" split %q %v", group, portions)
 }
 
 func dueText(bill int64, d accounts.BillDue) string {
@@ -432,4 +498,35 @@ func (f *linkFixture) paidFirst(who money.PersonID) accounts.PaidMonth {
 	v, err := f.svc.PaidBills(f.ctx, who, nil)
 	f.check(err)
 	return v
+}
+
+// TestPaidBillsNameNoHiddenGroup: Paid says of a split what the bill's page says: nothing
+// of one the person may not see, and no name to someone who is not in the group.
+func TestPaidBillsNameNoHiddenGroup(t *testing.T) {
+	t.Parallel()
+	t.Run("another group splits it now", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan := f.oldLoan(nil)
+		bill := f.billOf(loan)
+		f.share(loan, f.riley, accounts.RightsView)
+		f.split(f.jordan, bill, f.halves("2026-12-15"))
+		f.pay(loan, "2026-12-09", mortgagePayment)
+		f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
+		f.split(f.jordan, bill, f.cabin("2026-11-15", f.jordan, f.riley))
+		f.wantPaidIn(f.jordan, "2026-12", "12-15 Mortgage 185000 paid House")
+		f.wantPaidIn(f.riley, "2026-12", "12-15 Mortgage 185000 paid")
+	})
+	t.Run("the owner left the group", func(t *testing.T) {
+		f := newLinkFixture(t)
+		bill := f.addBill(f.jordan, f.shared(phone("2026-11-20"))).ID
+		f.must(f.changeDue(f.jordan, bill, "2026-11-20", accounts.DueInput{Actual: cents(6500)}))
+		f.wantPaidIn(f.jordan, "2026-11", "11-20 Phone 6500 paid House")
+		f.exec(`delete from group_members where group_id = $1 and person_id = $2`, f.group, int64(f.jordan))
+		f.wantPaidIn(f.jordan, "2026-11", "11-20 Phone 6500 paid House")
+		f.exec(`update bill_splits set ended_on = '2026-12-01' where bill_id = $1`, bill)
+		f.wantPaidIn(f.jordan, "2026-11", "11-20 Phone 6500 paid")
+		if rows := f.paidIn(f.jordan, "2026-11").Bills; len(rows) != 1 || len(rows[0].Portions) == 0 {
+			t.Errorf("rows = %+v, want the percentages", rows)
+		}
+	})
 }

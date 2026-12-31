@@ -801,21 +801,36 @@ func (d splitDue) own() money.Cents {
 	return *d.Expected
 }
 
-// privateLeft returns what the amounts due nobody shares can take of payments.
+// privateLeft returns what the amounts due nobody shares can take of payments, besides the
+// own payments of the kept ones.
 func (p accountPlan) privateLeft() []money.Cents {
 	left := make([]money.Cents, len(p.private))
 	for i, d := range p.private {
 		if !d.Handled {
 			left[i] = d.Amount
+			if d.kept != nil {
+				for _, own := range d.kept.parts {
+					left[i] = max(0, left[i]-min(own.amount, own.paymentLink.amount))
+				}
+			}
 		}
 	}
 	return left
 }
 
 // privateTakes returns what each amount due nobody shares takes of a payment when
-// it can still take left, and the total.
+// it can still take left, and the total with what the payment is kept for.
 func (p accountPlan) privateTakes(left []money.Cents, l paymentLink) (takes []money.Cents, total money.Cents) {
 	takes = make([]money.Cents, len(left))
+	for _, d := range p.private {
+		if d.kept != nil && !d.Handled {
+			for _, own := range d.kept.parts {
+				if own.id == l.id {
+					total += min(l.amount-total, own.amount)
+				}
+			}
+		}
+	}
 	for i := range left {
 		if !l.on.Before(p.privateStarts[i]) {
 			takes[i] = min(l.amount-total, left[i])

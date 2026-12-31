@@ -74,7 +74,7 @@ Success means the family uses it. When a family member wants a change, the owner
 **The Bills screen**
 
 - Upcoming lists each bill once, on its oldest unpaid due date. A bill that is stopped or due once leaves it when nothing is left to pay.
-- Paid lists the paid due dates of one month: those that are paid or Paid another way on the bill's own page, with the same amounts and for the same people. A due date is in the month it was due, also when it was paid later. One Paid another way without an amount of its own counts at the amount that was due.
+- Paid lists the paid due dates of one month: those that are paid or Paid another way on the bill's own page, with the same amounts and split, and for the same people. Someone who left a group sees no name for what it split before. A due date is in the month it was due, also when it was paid later. One Paid another way without an amount of its own counts at the amount that was due.
 - Paid has two totals, Bills paid and Card payments. They are never added up, because a card payment can hold bills charged to that card. Loans and promotions count in Bills paid.
 - A payment of a card, or the part of it, that counts toward no due date has a row of its own on the day it was paid, on the card's bill and in Paid. So Card payments has every cent linked to a card once, except part of an amount due that is not paid in full yet, which waits in Upcoming. Loans and promotions have no such row: extra principal is not a bill.
 - A month that stays on an entered bill after This is a loan payment is there once: the loan's row shows only to someone who does not see the bill's.
@@ -163,8 +163,11 @@ Success means the family uses it. When a family member wants a change, the owner
 
 An amount due is a due date of a card's, loan's or promotion's bill.
 
-- A card's payment follows its setting: in full by the due date (the default), in full every finance day, or a set amount each month. A planned payment for one date wins. People pay cards differently, so this is a setting and not a rule.
-- Paid means linked payments, oldest amount first, each cent once. An uncovered amount past its date stays overdue until it is paid or marked Paid another way. A past one that is paid keeps its amount when the details of the account change, for as long as its payments are linked.
+- A card's payment follows its setting: in full by the due date (the default), in full every finance day, or a set amount each month. A planned payment for one date wins, except on a due date that is paid: that one keeps its amount, so the plan is refused. People pay cards differently, so this is a setting and not a rule.
+- Paid means linked payments, oldest amount first, each cent once. An uncovered amount past its date stays overdue until it is paid or marked Paid another way.
+- A change of an account's details leaves the past as it was. A past amount due that is paid keeps its amount and the payments that paid it, also when its due day moves before the day the account was added. Other payments go to the other amounts due. When a bank corrects one of its payments, or one of several is unlinked, only the missing part is due. When none of them is linked any more, the new details apply. One paid ahead is kept only when the change puts its date in the past.
+- A change of details makes no past month due that nobody owed, and keeps what is Paid another way.
+- What is kept goes when the kind of the account changes. A loan's payment is never a card payment, and changing the kind back does not bring it back.
 - A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
 
 ## 9. Linking

@@ -68,7 +68,7 @@ Tap an item to see the account's transactions since the last payment.
 2. Tap the menu button on the amount's row, then Plan a payment.
 3. Enter the Planned payment and tap Save plan.
 
-The planned payment becomes the amount due. To go back to the whole balance, tap Pay the full amount.
+The planned payment becomes the amount due. A due date that is paid takes no plan. To go back to the whole balance, tap Pay the full amount.
 
 ## Paid another way
 

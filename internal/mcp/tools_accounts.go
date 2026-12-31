@@ -463,7 +463,7 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 		Description: "Works on one due date, or one 0% promotion, of an account (account_id from overview). Every action but " +
 			"dismiss_warning needs due_on, from get_account. " +
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
-			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
+			"such as \"150.00\". action remove_plan removes that plan. Both are refused on a due date that is paid. action mark_handled marks a past due date " +
 			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
 			"(give promotion_id for a promotion inside a card), apart from the regular payment. action unmark_handled takes that back with the same arguments, so the amount is due again; " +
 			"it is refused while a group shares the due date and its month is settled, and for a due date with moved true. It can move a payment to that due date from a later one, " +
