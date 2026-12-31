@@ -297,7 +297,10 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 	if err := countShared(ctx, q, a, items, links, shared, days, today); err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(items, func(d Due) bool { return d.Amount == 0 }), nil
+	return slices.DeleteFunc(items, func(d Due) bool {
+		// A past one that a split covers is stored, unless its payer's finance days leave it at 0.
+		return d.Amount == 0 || d.shared && d.dueID == 0 && d.DueOn.Before(today)
+	}), nil
 }
 
 // amountsDue is dueItemsThrough before the payments of a loan or promotion

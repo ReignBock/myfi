@@ -1508,3 +1508,52 @@ func TestSharedPaidMonthKeepsItsPayment(t *testing.T) {
 		settles(f, 92500, 92500, 0)
 	})
 }
+
+// TestSplitNearlyPaidLoan: a split of a loan that is nearly paid off, from an earlier due
+// date on, takes the payments of all its due dates. What the loan owes today is less than
+// these came to.
+func TestSplitNearlyPaidLoan(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-10")
+	f.days(f.jordan, 1, 15)
+	loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Mortgage")
+	f.exec(`update accounts set created_at = '2026-09-20T00:00:00Z' where id = $1`, loan)
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+	f.balance(loan, "2026-09-25", -470000)
+	f.pay(loan, "2026-10-14", mortgagePayment)
+	f.balance(loan, "2026-10-16", -285000)
+	f.pay(loan, "2026-11-13", mortgagePayment)
+	f.balance(loan, "2026-11-15", -100000)
+	bill := f.billOf(loan)
+	f.split(f.jordan, bill, f.halves("2026-10-15"))
+	f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-11-13 for 2026-11-15")
+	f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 100000/- Jordan")
+}
+
+// TestSplitByPayersDays: the payer's finance days say whether a due date of a split has an
+// amount. Nobody sees one that these days leave at $0.
+func TestSplitByPayersDays(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-10")
+	f.days(f.jordan, 1, 15)
+	f.days(f.casey, 10, 25)
+	loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Credit line")
+	f.share(loan, f.casey, accounts.RightsView)
+	f.exec(`update accounts set created_at = '2026-09-20T00:00:00Z' where id = $1`, loan)
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+	f.balance(loan, "2026-09-25", -500000)
+	f.balance(loan, "2026-10-28", 0) // Jordan's finance day before November 15 has this
+	f.balance(loan, "2026-11-05", -90000)
+	f.balance(loan, "2026-11-20", 0)
+	f.pay(loan, "2026-10-14", mortgagePayment)
+	f.split(f.jordan, f.billOf(loan), f.halves("2026-10-15"))
+	for _, who := range []money.PersonID{f.jordan, f.casey} {
+		for _, d := range f.dueFor(who, loan) {
+			if d.DueOn.Equal(day("2026-11-15")) {
+				t.Errorf("person %d sees %d due on November 15, want nothing", who, d.Amount)
+			}
+		}
+	}
+}

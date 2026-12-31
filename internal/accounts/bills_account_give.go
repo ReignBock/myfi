@@ -400,9 +400,7 @@ type placed map[int64]int
 // date back from one that got it free. See add and giveBack.
 func (p accountPlan) giveOut(pays []accountPayment, why change) (placed, error) {
 	slices.SortStableFunc(pays, func(a, b accountPayment) int { return a.on.Compare(b.on) })
-	if i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.covered }); i >= 0 {
-		p.pays = slices.DeleteFunc(slices.Clone(pays), func(l accountPayment) bool { return l.on.Before(p.dues[i].start) })
-	}
+	p.pays = p.sinceFirst(pays)
 	was := placed{}
 	for _, l := range pays {
 		was[l.id] = -1
@@ -424,6 +422,15 @@ func (p accountPlan) giveOut(pays []accountPayment, why change) (placed, error) 
 		return i == was[id] && (i < 0 || p.dues[i].ID != 0)
 	})
 	return out, nil
+}
+
+// sinceFirst returns the payments since the ones of the first shared due date count.
+func (p accountPlan) sinceFirst(pays []accountPayment) []accountPayment {
+	i := slices.IndexFunc(p.dues, func(d splitDue) bool { return d.covered })
+	if i < 0 {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(pays), func(l accountPayment) bool { return l.on.Before(p.dues[i].start) })
 }
 
 // arrange gives the payments without a due date in at to those still open, and all out

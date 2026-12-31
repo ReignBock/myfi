@@ -203,13 +203,6 @@ func (s *Service) sharedPaid(ctx context.Context, q querier, accountID int64, pa
 	return out, nil
 }
 
-// next returns the index of the shared due date a payment made on on goes to, or
-// -1 for none: the oldest one the split covers that is not paid in full and
-// counts payments of that day.
-func (p accountPlan) next(on time.Time) int {
-	return slices.IndexFunc(p.dues, func(d splitDue) bool { return d.covered && d.open() && !on.Before(d.start) })
-}
-
 // startPayments gives the payments made before the split sp started to the due
 // dates it covers. One stays with older due dates when these take as much of it
 // as the shared one would: they already count it. So does one whose payer nobody knows.
@@ -222,9 +215,12 @@ func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.Pers
 		pays = slices.DeleteFunc(pays, func(l accountPayment) bool { return l.dueID != 0 })
 		left := p.privateLeft()
 		out := map[int64]int{}
+		p.pays = p.sinceFirst(pays)
 		for _, l := range pays {
 			takes, total := p.privateTakes(left, l.paymentLink)
-			if i := p.next(l.on); i >= 0 && l.payer != unknownPayer && min(l.amount, *p.dues[i].Expected-p.dues[i].paid) > total {
+			// What the account owes today can leave a due date less than its payment, or nothing.
+			i, _ := p.target(l, true)
+			if i >= 0 && l.payer != unknownPayer && min(l.amount, p.raisedBy(i, l)-p.dues[i].paid) > total {
 				p.take(i, l)
 				out[l.id] = i
 				continue
