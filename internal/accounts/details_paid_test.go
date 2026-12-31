@@ -356,3 +356,18 @@ func TestPaymentsOfOneDayKeepTheirOrder(t *testing.T) {
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card, nil))
 	f.wantPaidIn(f.jordan, "2026-11", want...)
 }
+
+// TestMarkMovesOverAStray: a mark that belongs to no due date is in the way of none that
+// moves to its day.
+func TestMarkMovesOverAStray(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan, october, _ := f.paidLoan()
+	f.check(f.svc.Unlink(f.ctx, f.jordan, october))
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-10-15"), accounts.DueItem{}))
+	f.exec(`insert into due_handled (account_id, due_on, by_person, payoff) values ($1, '2026-10-28', $2, false)`, loan, int64(f.jordan))
+	terms := mortgageTerms
+	terms.DueDay = 28
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+	f.wantPaid(loan, "10-28 185000 closed", "11-28 185000 paid", "12-28 185000 unpaid")
+}

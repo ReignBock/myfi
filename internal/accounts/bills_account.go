@@ -1488,19 +1488,19 @@ func moveMarks(ctx context.Context, tx pgx.Tx, accountID int64, was, dueDay int)
 		}
 		return nil
 	}
+	var move []mark
 	for _, m := range marks {
-		on := months.DueDate(months.Of(m.on), dueDay)
-		if !m.moved {
-			if was == 0 || on.Equal(m.on) && isRegularDueDate(was, m.on) {
-				continue
-			}
-			if !isRegularDueDate(was, m.on) {
-				if err := remove(m.on); err != nil {
-					return err
-				}
-				continue
+		switch {
+		case m.moved || was != 0 && isRegularDueDate(was, m.on):
+			move = append(move, m)
+		case was != 0: // before any other moves to its day
+			if err := remove(m.on); err != nil {
+				return err
 			}
 		}
+	}
+	for _, m := range move {
+		on := months.DueDate(months.Of(m.on), dueDay)
 		if on.Equal(m.on) {
 			continue
 		}
