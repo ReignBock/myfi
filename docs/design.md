@@ -169,7 +169,7 @@ An amount due is a due date of a card's, loan's or promotion's bill.
 - A new amount applies from the first due date that is today or later. When that one is paid ahead, the rest of the new amount is due.
 - A new due day applies to this month when its date is today or later and this month has had no due date yet. Else it applies from next month.
 - The changes of one day are one change. The first details can be corrected on their day, for the past months too, until a due date is marked or a group shares one.
-- A payoff is one event. One that has passed and is paid, part-paid or marked stays as it was. Any other gets the new date. When that date has passed too, the payoff is overdue, and takes no payment from a due date that was past before.
+- A payoff is one event. One that has passed and is paid, part-paid or marked stays as it was. Any other gets the new date. When that date has passed too, the payoff is overdue, and takes no payment from a due date that was past before. On a promotion account, the payoff cannot move to the day of a past payment.
 - An account that changes its kind starts anew. It has no due date from before its new details, and its marks go. Changing the kind back does not bring them back.
 - A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
 

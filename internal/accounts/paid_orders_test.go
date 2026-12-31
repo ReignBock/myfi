@@ -29,12 +29,16 @@ import (
 //   - Paid has the paid rows of the bills' pages, for everyone who sees the account.
 //   - A step and its undo leave the due dates as they were.
 //
-// Four cases are left out:
+// Six cases are left out:
 //
 //   - A due date that a group keeps after its split ended leaves it for good once it is no
 //     longer paid: see held.
+//   - A payment to a loan that was a card can raise the due date of a small balance. When
+//     the bank lowers the payment, the lower amount waits some days: see step.
 //   - A typed payment that lost its bank record gets it back when the record is linked
 //     again: see typed.
+//   - A payment that names a shared due date stays with it when a change of the due day
+//     puts one that nobody shares before it: see ahead.
 //   - The first entry of the details can be corrected on its day, past months included,
 //     while no due date is marked or split: see firstEntry.
 //   - A payoff date that changes twice on one day, with a payment linked between, takes
@@ -110,7 +114,7 @@ func (o *paidOrder) state() string {
 // is the one before.
 func (o *paidOrder) step(name string, act, undo func() error) bool {
 	o.t.Helper()
-	before, past, held, typed := o.state(), o.past(false), o.held(), o.typed()
+	before, past, held, typed, ahead := o.state(), o.past(false), o.held(), o.typed(), o.ahead()
 	if !o.try(name, act) {
 		return false
 	}
@@ -125,7 +129,7 @@ func (o *paidOrder) step(name string, act, undo func() error) bool {
 	// A loan that was a card can owe less than its payment. A correction then raises the due
 	// date, and the lower amount waits some days: see TestPaidInAnyOrder.
 	waits := o.split && o.other && strings.Contains(name, " now")
-	if after := o.state(); after != before && !left && !waits && o.typed() == typed {
+	if after := o.state(); after != before && !left && !waits && !ahead && o.typed() == typed {
 		o.fail("%s and its undo change\n    %s\nto\n    %s", name, before, after)
 	}
 	if o.r.Intn(3) == 0 {
@@ -135,6 +139,16 @@ func (o *paidOrder) step(name string, act, undo func() error) bool {
 		o.fail("%s cannot be made again", name)
 	}
 	return true
+}
+
+// ahead reports whether a payment names a shared due date while an older one that nobody
+// shares is open to it: a change of the due day can give this month one. The payment stays,
+// and to unlink and link it again brings it to the older one.
+func (o *paidOrder) ahead() bool {
+	return slices.ContainsFunc(o.dueFor(o.jordan, o.account), func(d accounts.Due) bool {
+		return d.Paid < d.Amount && !d.Handled && o.scalar(`select count(*) from payment_links l join bill_dues b on b.id = l.bill_due_id join bill_splits s on s.bill_id = b.bill_id and s.ended_on is null
+			where l.target_account_id = $1 and l.snap_posted_on >= $2 and s.from_on > $3`, o.account, d.FinanceDay, d.DueOn) > 0
+	})
 }
 
 // typed counts the payments typed on the account that have their bank record. To link a

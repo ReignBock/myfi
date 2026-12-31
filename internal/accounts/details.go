@@ -460,6 +460,9 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if err := s.startTerm(ctx, tx, termChange{account: a, to: d.term(), shown: shown}); err != nil {
 		return err
 	}
+	if err := s.checkPayoff(ctx, tx, a); err != nil {
+		return err
+	}
 	if err := s.followTerms(ctx, tx, accountID); err != nil {
 		return err
 	}

@@ -219,8 +219,10 @@ func (s *Service) sharedPaid(ctx context.Context, q querier, accountID int64, pa
 // startPayments gives the payments made before the split sp started to the due
 // dates it covers. One stays with older due dates when these take as much of it
 // as the shared one would: they already count it. So does one whose payer nobody knows.
+// When one goes to a due date that needs only a part of it, all are given out by date.
 func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) error {
-	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
+	spills := false
+	if err := s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
 		pays, err := accountPayments(ctx, tx, *b.AccountID, sp.GroupID)
 		if err != nil {
 			return nil, err
@@ -228,8 +230,18 @@ func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.Pers
 		pays = slices.DeleteFunc(pays, func(l accountPayment) bool { return l.dueID != 0 })
 		out := map[int64]int{}
 		p.giveMore(pays, out, true)
+		spills = p.spills()
 		return out, nil
-	})
+	}); err != nil || !spills {
+		return err
+	}
+	return s.givePayments(ctx, tx, &actor, b, sp, change{})
+}
+
+// spills reports whether a due date has more than it takes while another one is open.
+func (p accountPlan) spills() bool {
+	return slices.ContainsFunc(p.dues, func(d splitDue) bool { return d.takes() && d.Expected != nil && d.paid > d.own() }) &&
+		slices.ContainsFunc(p.dues, func(d splitDue) bool { return d.covered && d.open() })
 }
 
 // giveMore gives each of the payments without a due date to the shared one it would go to,

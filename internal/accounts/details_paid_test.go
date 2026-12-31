@@ -531,6 +531,29 @@ func TestPayoffMovedToAPassedDate(t *testing.T) {
 	f.wantPaid(sofa, "11-05 10000 paid", "12-05 10000 paid", "01-05 10000 unpaid")
 }
 
+// TestPayoffOnAPastDueDate: a payoff cannot move to the day of a past payment, which stays.
+func TestPayoffOnAPastDueDate(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-10")
+	f.days(f.jordan, 1, 15)
+	account := f.manualOf(f.jordan, accounts.KindPromotion, "Laptop", -9000000, "2026-10-20")
+	terms := accounts.Details{DueDay: 5, PaymentCents: cents(10000), PromoEndOn: ptr(day("2027-08-20")), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}
+	f.enter(account, terms)
+	f.addedOn(account, "2026-10-20")
+	before := f.dueFor(f.jordan, account)
+	terms.PromoEndOn = ptr(day("2026-12-08"))
+	var invalid *accounts.ValidationError
+	if err := f.svc.SetDetails(f.ctx, f.jordan, account, terms); !errors.As(err, &invalid) || invalid.Field != "promoEndOn" {
+		t.Fatalf("err = %v", err)
+	}
+	if after := f.dueFor(f.jordan, account); len(after) != len(before) {
+		t.Errorf("after = %+v", after)
+	}
+	terms.PromoEndOn = ptr(day("2026-12-09"))
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, account, terms))
+}
+
 // TestPaymentOlderThanTheList: a payment for a due date from before the 12 months counts for
 // no other one.
 func TestPaymentOlderThanTheList(t *testing.T) {

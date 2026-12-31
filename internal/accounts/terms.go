@@ -316,6 +316,24 @@ func (s *Service) startTerm(ctx context.Context, tx pgx.Tx, c termChange) error 
 	return put(&month, to)
 }
 
+// checkPayoff refuses a payoff of a promotion account on the day of a past payment: that one
+// stays, and a bill has one due date a day.
+func (s *Service) checkPayoff(ctx context.Context, tx pgx.Tx, a dueAccount) error {
+	all, err := readTerms(ctx, tx, a.id)
+	if err != nil {
+		return err
+	}
+	dates := all[0]
+	on := dates[len(dates)-1].payoffOn
+	if on == nil || on.Before(months.DateOf(a.createdAt)) || !dates.is(*on) {
+		return nil
+	}
+	if t, _ := dates.at(months.Of(*on)); t.payoffOn != nil && !on.Before(*t.payoffOn) {
+		return nil
+	}
+	return &ValidationError{Field: "promoEndOn", Message: fmt.Sprintf("A payment was due on the payoff date, %s. Change the end date or the payoff days.", on.Format(time.DateOnly))}
+}
+
 // keepPayoffs stores the payoffs of c.shown that are past and paid, part-paid or marked. was
 // are the terms before the change. A payoff that only an earlier change of today made is not
 // kept: the changes of one day are one.

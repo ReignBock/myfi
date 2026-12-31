@@ -1477,6 +1477,23 @@ func TestLinkFreesAPaymentForTheSplit(t *testing.T) {
 	f.wantDue(f.jordan, loan, "2026-09-15 185000/185000 covered", "2026-10-15 180000/185000 overdue", "2026-11-15 185000/185000 covered", "2026-12-15 0/185000")
 }
 
+// TestSplitStartIsFinal: a split starts with the payments where any later change leaves them.
+// The one of November 2 fits September, which nobody shares, a little better than October.
+func TestSplitStartIsFinal(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan := f.oldLoan(map[string]money.Cents{"2026-09-16": 99900, "2026-10-27": 100000, "2026-11-02": mortgagePayment, "2026-11-27": mortgagePayment})
+	bill := f.billOf(loan)
+	f.split(f.jordan, bill, f.halves("2026-10-15"))
+	want := []string{"2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan"}
+	f.wantEntries(bill, want...)
+	terms := mortgageTerms
+	terms.PaymentCents = cents(200000)
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
+	f.wantEntries(bill, want...)
+}
+
 // TestSharedPaidMonthKeepsItsPayment: the finance days that decide change after a
 // month was paid. Its payment is now dated before the month's first day, and still
 // pays it when another payment is linked or unlinked.
