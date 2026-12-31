@@ -379,7 +379,14 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 		if err != nil {
 			return nil, err
 		}
-		out, err := p.giveOut(p.release(pays, why.added), why)
+		dues := slices.Clone(p.dues)
+		out, err := p.giveOut(p.release(slices.Clone(pays), why.added), why)
+		if i, ok := out[why.added]; err == nil && why.added != 0 && (!ok || i < 0) {
+			// It pays an amount due nobody shares, or none. A later payment that paid that one
+			// before is free now.
+			copy(p.dues, dues)
+			out, err = p.giveOut(p.release(slices.Clone(pays), 0), change{})
+		}
 		for _, l := range pays {
 			switch i, ok := out[l.id]; {
 			case !ok || i < 0 || l.id == why.added:

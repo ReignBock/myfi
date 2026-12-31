@@ -1457,6 +1457,23 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 	}
 }
 
+// TestLinkFreesAPaymentForTheSplit: an older payment that is linked later pays the due date
+// nobody shares. The newer one that paid it then pays the first shared one.
+func TestLinkFreesAPaymentForTheSplit(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan := f.oldLoan(map[string]money.Cents{"2026-09-10": mortgagePayment})
+	f.pay(loan, "2026-11-14", mortgagePayment)
+	bill := f.billOf(loan)
+	f.split(f.jordan, bill, f.halves("2026-11-15"))
+	f.wantDue(f.jordan, loan, "2026-09-15 185000/185000 covered", "2026-10-15 185000/185000 covered", "2026-11-15 0/185000 overdue", "2026-12-15 0/185000")
+	tx := f.pay(loan, "2026-10-14", mortgagePayment)
+	f.wantDue(f.jordan, loan, "2026-09-15 185000/185000 covered", "2026-10-15 185000/185000 covered", "2026-11-15 185000/185000 covered", "2026-12-15 0/185000")
+	f.wantEntries(bill, "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan")
+	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+	f.wantEntries(bill, "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+}
+
 // TestSharedPaidMonthKeepsItsPayment: the finance days that decide change after a
 // month was paid. Its payment is now dated before the month's first day, and still
 // pays it when another payment is linked or unlinked.

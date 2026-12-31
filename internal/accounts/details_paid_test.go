@@ -205,6 +205,55 @@ func TestPaidStaysPaidInASplit(t *testing.T) {
 	f.wantEntries(bill, "2026-11-15 185000/185000 Jordan", "2026-12-15 190000/- Jordan")
 }
 
+// TestChangeBackUnderASplit: a change of the details and the change back on one day leave the
+// due dates a group shares, their payments and the start of the split as they were.
+func TestChangeBackUnderASplit(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		from   string // the start of the split
+		change func(*accounts.Details)
+	}{
+		"a payoff to a passed date":     {"2026-12-05", func(d *accounts.Details) { d.PromoEndOn = ptr(day("2026-11-20")) }},
+		"the due day":                   {"2026-12-05", func(d *accounts.Details) { d.DueDay = 29 }},
+		"the payment before the payoff": {"2026-12-05", func(d *accounts.Details) { d.PaymentCents = cents(100000) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			f.moveTo("2026-12-10")
+			f.days(f.jordan, 1, 15)
+			account := f.manualOf(f.jordan, accounts.KindPromotion, "Home payment", -90000000, "2026-11-20")
+			f.addedOn(account, "2026-11-25")
+			terms := accounts.Details{DueDay: 5, PaymentCents: cents(185000), PromoEndOn: ptr(day("2027-01-12")), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}
+			f.enter(account, terms)
+			bill := f.billOf(account)
+			f.split(f.jordan, bill, f.halves(c.from))
+			f.pay(account, "2026-12-04", 185000)
+			f.moveTo("2026-12-30")
+			f.pay(account, "2026-12-18", 5000)
+			f.pay(account, "2026-12-19", 100000)
+			rows := func() string {
+				var out string
+				f.check(f.db.QueryRow(f.ctx, `select concat_ws('; ', (select string_agg(concat_ws(' ', d.scheduled_on, d.expected_cents, d.actual_cents, d.deleted_at is null), ', ' order by d.scheduled_on) from bill_dues d where d.bill_id = $1),
+					(select string_agg(concat_ws(' ', l.counted_cents, d.scheduled_on), ', ' order by l.id) from payment_links l left join bill_dues d on d.id = l.bill_due_id where l.target_account_id = $2),
+					(select from_on from bill_splits where bill_id = $1))`, bill, account).Scan(&out))
+				return out
+			}
+			before := rows()
+			other := terms
+			c.change(&other)
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, account, other))
+			if rows() == before {
+				t.Fatal("the change changes nothing")
+			}
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, account, terms))
+			if after := rows(); after != before {
+				t.Errorf("before %s\nafter  %s", before, after)
+			}
+		})
+	}
+}
+
 // addedOn sets the day an account was added.
 func (f *linkFixture) addedOn(account int64, on string) {
 	f.t.Helper()

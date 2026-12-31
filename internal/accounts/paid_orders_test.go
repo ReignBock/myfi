@@ -64,11 +64,13 @@ type paidOrder struct {
 	terms   accounts.Details
 	today   time.Time
 	split   bool // a group has shared the bill
-	added   time.Time
-	other   bool      // the kind has changed, and a loan may owe nothing
-	entered time.Time // the day of the first details
-	moved   string    // the day the payoff date changed, and the payments linked then
-	log     []string
+	// corrected is set once the bank corrected a payment after a group shared the bill.
+	corrected bool
+	added     time.Time
+	other     bool      // the kind has changed, and a loan may owe nothing
+	entered   time.Time // the day of the first details
+	moved     string    // the day the payoff date changed, and the payments linked then
+	log       []string
 }
 
 func (o *paidOrder) fail(format string, args ...any) {
@@ -113,8 +115,10 @@ func (o *paidOrder) step(name string, act, undo func() error) bool {
 		return false
 	}
 	o.check()
-	o.keeps(name, past, before)
-	left := o.held() < held // it left the group for good
+	left := o.held() < held    // it left the group for good
+	if !left || !o.corrected { // one with a corrected payment had what was paid, and has its own amount again
+		o.keeps(name, past, before)
+	}
 	if !o.try("take back "+name, undo) {
 		o.fail("%s cannot be taken back", name)
 	}
@@ -407,6 +411,7 @@ func paidInOrder(t *testing.T, seed int64) {
 				return func() error {
 					o.exec(`update transactions set amount_cents = $2, posted_on = $3 where id = $1`, tx, amount, on)
 					o.svc.FollowCorrections(o.ctx)
+					o.corrected = o.corrected || o.split
 					return nil
 				}
 			}
