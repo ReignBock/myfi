@@ -5,6 +5,8 @@ import {
 	billProblem,
 	dateWindow,
 	billRows,
+	paidSteps,
+	stoppedBills,
 	dueForm,
 	dueId,
 	dueNamed,
@@ -84,7 +86,7 @@ function bill(
 		nameHidden: false,
 		currency: 'USD',
 		dueCurrencies: ['USD'],
-		past: false,
+		finished: false,
 		expectedCents: cents,
 		repeat: 'monthly',
 		firstOn: on,
@@ -125,9 +127,9 @@ const sketch = [
 
 describe('billRows', () => {
 	it('shows the overdue bill first, then the others by date', () => {
-		const { current, past } = billRows(sketch);
+		const rows = billRows(sketch);
 		expect(
-			current.map((r) => [r.name, r.dueOn, r.amountCents, r.paidFrom, r.split, r.status])
+			rows.map((r) => [r.name, r.dueOn, r.amountCents, r.paidFrom, r.split, r.status])
 		).toEqual([
 			['Student loan', '2026-12-18', 18750, 'Everyday', '', 'overdue'],
 			['Phone', '2026-12-30', 6500, 'Everyday', '', 'notPaid'],
@@ -135,7 +137,6 @@ describe('billRows', () => {
 			['Car loan', '2027-01-05', 43033, 'Everyday', '', 'notPaid'],
 			['Car insurance', '2027-12-21', 120000, 'Bills Checking', '', 'notPaid']
 		]);
-		expect(past).toEqual([]);
 	});
 
 	it('orders one date by name, and puts a bill with nothing due last', () => {
@@ -144,14 +145,14 @@ describe('billRows', () => {
 			bill('Water', '2027-01-01', 1000, 0),
 			bill('Internet', '2027-01-01', 1000, 0)
 		];
-		const rows = billRows(list).current;
+		const rows = billRows(list);
 		expect(rows.map((r) => r.name)).toEqual(['Internet', 'Water', 'Card']);
 		expect(rows[2]).toMatchObject({ dueOn: null, status: null, amountCents: null });
 	});
 
 	it('puts the amount of the due date before that of the bill', () => {
 		const b = bill('Power', '2027-01-01', 9900, 0, { expectedCents: 9000 });
-		expect(billRows([b]).current[0]!.amountCents).toBe(9900);
+		expect(billRows([b])[0]!.amountCents).toBe(9900);
 	});
 
 	it('counts the overdue dates and what is paid of the oldest', () => {
@@ -159,42 +160,47 @@ describe('billRows', () => {
 			overdueCount: 2,
 			next: due('2026-11-18', 18750, { leftCents: 13750 })
 		});
-		expect(billRows([b]).current[0]).toMatchObject({ overdueCount: 2, paidCents: 5000 });
+		expect(billRows([b])[0]).toMatchObject({ overdueCount: 2, paidCents: 5000 });
 	});
 
-	it('keeps past bills apart, the newest first', () => {
+	it('leaves out a bill with nothing left to pay for good', () => {
+		const stopped = { stoppedOn: '2026-12-10', repeat: 'monthly' as const };
 		const list = [
-			bill('Dentist', '2026-10-02', 9000, 0, {
-				past: true,
-				next: undefined,
-				repeat: 'never',
-				overdueCount: 0,
-				lastStatus: 'paid',
-				lastPaidCents: 9450
-			}),
-			bill('Chimney', '2026-09-02', 7000, 0, {
-				past: true,
-				next: undefined,
-				repeat: 'never',
-				overdueCount: 0,
-				lastStatus: 'handled'
-			}),
-			bill('Gym', '2025-01-05', 4000, 0, {
-				past: true,
-				next: undefined,
-				stoppedOn: '2026-12-01',
-				overdueCount: 0,
-				lastStatus: 'paid',
-				lastPaidCents: 3900
-			})
+			bill('Dentist', '2026-10-02', 9000, 0, { finished: true, next: undefined }),
+			bill('Gym', '2025-01-05', 4000, 0, { ...stopped, finished: true, next: undefined }),
+			bill('Pool', '2026-12-05', 4000, 4000, stopped)
 		];
-		const { current, past } = billRows(list);
-		expect(current).toEqual([]);
-		expect(past.map((r) => [r.name, r.dueOn, r.status, r.stopped, r.amountCents])).toEqual([
-			['Gym', '2026-12-01', null, true, 3900],
-			['Dentist', '2026-10-02', 'paid', false, 9450],
-			['Chimney', '2026-09-02', 'handled', false, 7000]
+		expect(billRows(list).map((r) => r.name)).toEqual(['Pool']);
+		expect(stoppedBills(list).map((r) => [r.name, r.on])).toEqual([
+			['Gym', '2026-12-10'],
+			['Pool', '2026-12-10']
 		]);
+	});
+
+	it('lists the stopped bills by the day they stopped, the newest first', () => {
+		const list = [
+			bill('Gym', '2025-01-05', 4000, 0, { stoppedOn: '2025-06-01' }),
+			bill('Pool', '2025-01-05', 4000, 0, { stoppedOn: '2026-06-01' }),
+			bill('Rent', '2027-01-01', 185000, 0)
+		];
+		expect(stoppedBills(list).map((r) => r.name)).toEqual(['Pool', 'Gym']);
+	});
+});
+
+describe('paidSteps', () => {
+	it('stops at the first and the last month', () => {
+		expect(paidSteps('2026-11', '2026-01', '2026-12')).toEqual({
+			earlier: '2026-10',
+			later: '2026-12'
+		});
+		expect(paidSteps('2026-01', '2026-01', '2026-12')).toEqual({ later: '2026-02' });
+		expect(paidSteps('2026-12', '2026-01', '2026-12')).toEqual({ earlier: '2026-11' });
+		expect(paidSteps('2026-12', '2026-12', '2026-12')).toEqual({});
+	});
+
+	it('goes to the nearest one from a month outside them', () => {
+		expect(paidSteps('2030-01', '2026-01', '2026-12')).toEqual({ earlier: '2026-12' });
+		expect(paidSteps('2026-01', '2026-06', '2026-12')).toEqual({ later: '2026-06' });
 	});
 });
 
@@ -235,9 +241,7 @@ describe('totals', () => {
 		expect(overdueTotal([b])).toBe(6500);
 		expect(leftToPayThisMonth([b])).toBe(6500);
 		expect(otherCurrencies([b], 'leftThisMonthCents')).toBe('Plus 7 EUR');
-		expect(billRows([b]).current[0]).toMatchObject({ amountCents: 6500, currency: 'USD' });
-		const past = { ...b, past: true, next: undefined, lastPaidCents: 6400, lastCurrency: 'USD' };
-		expect(billRows([past]).past[0]).toMatchObject({ amountCents: 6400, currency: 'USD' });
+		expect(billRows([b])[0]).toMatchObject({ amountCents: 6500, currency: 'USD' });
 	});
 
 	it('is nothing without bills', () => {

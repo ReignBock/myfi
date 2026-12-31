@@ -137,6 +137,9 @@ type dueAccount struct {
 	createdAt time.Time
 }
 
+// dueFloor is the first day whose due dates of cards, loans and promotions are listed.
+func dueFloor(today time.Time) time.Time { return today.AddDate(0, -12, 0) }
+
 // dueDates returns the account's due dates the rules look at, oldest first.
 // They start at the later of the day the account was created and 12 months
 // before today. They run through the first due date on or after today, and on
@@ -148,7 +151,7 @@ type dueAccount struct {
 // today, or in a finance day on or before through. Extra dates never change
 // which due dates are listed.
 func dueDates(dueDay int, created, today, through time.Time, days financeday.Days, extra []time.Time) []time.Time {
-	floor := today.AddDate(0, -12, 0)
+	floor := dueFloor(today)
 	if c := months.DateOf(created); c.After(floor) {
 		floor = c
 	}

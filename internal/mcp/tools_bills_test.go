@@ -108,8 +108,8 @@ func TestBillTools(t *testing.T) {
 		t.Fatalf("made = %+v", made)
 	}
 	listed, ok := c.bills()["City Utilities"]
-	if !ok || listed.ID != made.ID || listed.Expected != "138.40" || listed.LastPaid != "140.00" || listed.LastCurrency != "USD" ||
-		listed.LastStatus != "paid" || listed.Next == nil || listed.Next.ScheduledOn != "2026-12-10" || listed.Next.Left != "138.40" ||
+	if !ok || listed.ID != made.ID || listed.Expected != "138.40" ||
+		listed.Next == nil || listed.Next.ScheduledOn != "2026-12-10" || listed.Next.Left != "138.40" ||
 		listed.Next.Status != "not_paid" || listed.Next.Currency != "USD" || listed.Dues != nil {
 		t.Fatalf("listed = %+v", listed)
 	}
@@ -120,6 +120,17 @@ func TestBillTools(t *testing.T) {
 	if len(b.Dues) != 2 || b.Dues[0].Actual != "140.00" || b.Dues[0].Status != "paid" || b.Dues[1].Expected != "138.40" {
 		t.Fatalf("dues = %+v", b.Dues)
 	}
+
+	var paid struct {
+		Bills []billOut
+		Paid  *paidMonthOut
+	}
+	decode(t, callTool(t, c.cs, "list_bills", map[string]any{"paid_month": "2026-11"}), &paid)
+	if paid.Bills != nil || paid.Paid == nil || len(paid.Paid.Bills) != 1 || paid.Paid.Bills[0].Paid != "140.00" || paid.Paid.Bills[0].Status != "paid" ||
+		paid.Paid.BillsPaid["USD"] != "140.00" || paid.Paid.CardPayments != nil {
+		t.Fatalf("paid = %+v", paid.Paid)
+	}
+	wantError(t, callTool(t, c.cs, "list_bills", map[string]any{"paid_month": "November"}), "paid_month: Enter a month as YYYY-MM.")
 
 	// What is left out of a change stays as it is.
 	b = *c.saveBill(map[string]any{"action": "change", "bill_id": b.ID, "revision": b.Revision, "name": "Utilities"}).Bill
@@ -191,7 +202,7 @@ func TestBillTools(t *testing.T) {
 	if out := c.saveBill(map[string]any{"action": "stop", "bill_id": b.ID}); !out.Stopped {
 		t.Errorf("stopped = %+v", out)
 	}
-	if got := c.bill(b.ID); got.StoppedOn != "2026-11-15" || !got.Past {
+	if got := c.bill(b.ID); got.StoppedOn != "2026-11-15" || !got.Finished {
 		t.Errorf("stopped bill = %+v", got)
 	}
 	gym := c.saveBill(map[string]any{"action": "add", "name": "Gym", "expected": "20", "first_on": "2026-11-20", "repeat": "never"}).Bill

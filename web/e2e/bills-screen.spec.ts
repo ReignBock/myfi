@@ -162,8 +162,105 @@ test('stop a bill that has a paid due date', async ({ page }, info) => {
 
 	await page.goto('/bills');
 	await expect(page.getByText('Every bill is paid or stopped.')).toBeVisible();
-	await page.getByRole('button', { name: 'Show 1' }).click();
-	await expect(billRow(page, 'Gym')).toContainText('Stopped');
+	await page.getByRole('button', { name: 'Bills menu' }).click();
+	await page.getByRole('button', { name: 'Stopped bills' }).click();
+	const stopped = page.getByRole('dialog', { name: 'Stopped bills' });
+	await expect(billRow(page, 'Gym')).toContainText(longDay(today));
+	await stopped.getByRole('link', { name: 'Gym' }).click();
+	await expect(page).toHaveURL(new RegExp(`/bills/${bill.id}$`));
+});
+
+/** The month a number of months from the one of a date, as "2026-11". */
+function monthFrom(date: string, months: number): string {
+	const t = new Date(`${date.slice(0, 7)}-01T00:00:00Z`);
+	t.setUTCMonth(t.getUTCMonth() + months);
+	return t.toISOString().slice(0, 7);
+}
+
+test('see what was paid, month by month', async ({ page }, info) => {
+	await signInNew(page, info, 'Paid reader');
+	const today = await todayOf(page.request);
+	const [older, empty, now] = [monthFrom(today, -2), monthFrom(today, -1), monthFrom(today, 0)];
+	const add = (name: string, firstOn: string, paid: object) =>
+		page.request
+			.post('/api/v1/bills', {
+				headers: origin,
+				data: { name, expectedCents: 7000, firstOn, repeat: 'never' }
+			})
+			.then((r) => ok<{ id: number }>(r))
+			.then((b) =>
+				page.request.patch(`/api/v1/bills/${b.id}/dues/${firstOn}`, { headers: origin, data: paid })
+			)
+			.then((r) => ok(r));
+	await add('Chimney', `${older}-20`, { handled: true });
+	await add('Dentist', `${older}-05`, { actualCents: 9450 });
+	const label = (m: string) => `${monthName(m)} ${m.slice(0, 4)}`;
+
+	await page.goto('/bills');
+	await expect(page.getByText('Every bill is paid or stopped.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Bills menu' })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Paid', exact: true }).click();
+	await expect(page.getByText(`No paid bills in ${label(now)}.`)).toBeVisible();
+	const months = page.getByRole('navigation', { name: 'Month' });
+	await expect(months.getByRole('link', { name: /^Later/ })).toHaveCount(0);
+
+	await months.getByRole('link', { name: `Earlier month, ${label(empty)}` }).click();
+	await expect(page.getByText(`No paid bills in ${label(empty)}.`)).toBeVisible();
+	await expect(months.getByRole('link', { name: /^Earlier/ })).toBeFocused();
+	await months.getByRole('link', { name: `Earlier month, ${label(older)}` }).click();
+	await expect(months.getByRole('link', { name: /^Earlier/ })).toHaveCount(0);
+	await expect(billRow(page, 'Chimney')).toContainText('Paid another way');
+	await expect(billRow(page, 'Chimney')).toContainText('$70');
+	await expect(billRow(page, 'Dentist')).toContainText('$94.50');
+	const total = page.getByRole('listitem').filter({ hasText: 'Bills paid' });
+	await expect(total).toContainText('$164.50');
+	await expect(page.getByText('Card payments')).toHaveCount(0);
+
+	// A reload and Back keep the month.
+	await page.reload();
+	await expect(total).toContainText('$164.50');
+	await billRow(page, 'Dentist').getByRole('cell', { name: '$94.50' }).click();
+	await expect(page).toHaveURL(new RegExp(`/bills/\\d+\\?due=${older}-05$`));
+	await page.goBack();
+	await expect(total).toContainText('$164.50');
+
+	// An address with a month from before those it has opens this month.
+	await page.goto('/bills?view=paid&month=2020-01');
+	await expect(page.getByText(`No paid bills in ${label(now)}.`)).toBeVisible();
+	await expect(page).toHaveURL(/view=paid$/);
+});
+
+test('a late answer for another month is dropped', async ({ page }, info) => {
+	await signInNew(page, info, 'Paid racer');
+	const today = await todayOf(page.request);
+	const older = monthFrom(today, -1);
+	const bill = await addOwn(page.request, 'Water', 4000, `${older}-10`);
+	await ok(
+		await page.request.patch(`/api/v1/bills/${bill.id}/dues/${older}-10`, {
+			headers: origin,
+			data: { actualCents: 4100 }
+		})
+	);
+	await page.goto('/bills?view=paid');
+	const months = page.getByRole('navigation', { name: 'Month' });
+	await expect(months.getByRole('link', { name: /^Earlier/ })).toBeVisible();
+	let release = () => {};
+	const held = new Promise<void>((done) => (release = done));
+	await page.context().route(`**/api/v1/bills/paid?month=${older}`, async (route) => {
+		const response = await route.fetch();
+		await held;
+		await route.fulfill({ response });
+	});
+	const late = page.waitForRequest(`**/api/v1/bills/paid?month=${older}`);
+	await months.getByRole('link', { name: /^Earlier/ }).click();
+	const request = await late;
+	await page.goBack();
+	const empty = page.getByText(/^No paid bills in /);
+	await expect(empty).toBeVisible();
+	release();
+	await request.response();
+	await expect(billRow(page, 'Water')).toHaveCount(0);
+	await expect(empty).toBeVisible();
 });
 
 test('mark a due date Paid another way and take it back', async ({ page }, info) => {
@@ -1772,7 +1869,7 @@ test('a half-filled due date form stays while other rows open', async ({ page },
 	await expect(below.getByRole('button', { name: 'Edit' })).toBeFocused();
 });
 
-test('the focus follows a split, and past bills say what was paid', async ({ page }, info) => {
+test('the focus follows a split', async ({ page }, info) => {
 	const name = await signInNew(page, info, 'Bill focus');
 	const today = await todayOf(page.request);
 	await ownGroup(page.request, name);
@@ -1801,29 +1898,6 @@ test('the focus follows a split, and past bills say what was paid', async ({ pag
 		.getByRole('button', { name: 'End split' })
 		.click();
 	await expect(page.getByRole('button', { name: 'Split this bill' })).toBeFocused();
-
-	for (const [bill, data] of [
-		['Chimney', { handled: true }],
-		['Dentist', { actualCents: 9450 }]
-	] as const) {
-		const made = await ok<{ id: number }>(
-			await page.request.post('/api/v1/bills', {
-				headers: origin,
-				data: { name: bill, expectedCents: 7000, firstOn: today, repeat: 'never' }
-			})
-		);
-		await ok(
-			await page.request.patch(`/api/v1/bills/${made.id}/dues/${today}`, {
-				headers: origin,
-				data
-			})
-		);
-	}
-	await page.goto('/bills');
-	await page.getByRole('button', { name: 'Show 2' }).click();
-	await expect(billRow(page, 'Chimney')).toContainText('Paid another way');
-	await expect(billRow(page, 'Chimney')).toContainText('$70');
-	await expect(billRow(page, 'Dentist')).toContainText('$94.50');
 });
 
 test('a late save of a split transaction leaves the next screen alone', async ({ page }, info) => {

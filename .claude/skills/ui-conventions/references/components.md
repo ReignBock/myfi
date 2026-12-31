@@ -8,6 +8,8 @@ All in `web/src/lib/components/` unless a path is given.
 - **`Figures`, `Figure`:** the key figures in one bordered row. A figure is a label, a value with cents, and optionally a tag, a note, a link or action, and `help`.
 - **`Prompt`:** one line for what waits on the person: its level's icon, what is wrong ("The Dec 20, 2026 payment is overdue"), and its button. The button opens the thing itself. It is greyed when the person is already there. A count at zero stays as a quiet prompt with its button greyed.
 - **`PageTabs`:** each tab sets `?tab=`. The first tab sets none. Back returns to the previous tab. A single tab is not shown.
+- **`ViewSwitch`:** two views of one screen, such as Personal and Shared, or Upcoming and Paid. It is first among the page's actions. Each view is a link, so the address keeps it.
+- **`StepArrow`:** an arrow to the earlier or later month or finance day. With nowhere to go it is greyed.
 - **`Section`:** an h2 and its content, with a divider before the next section. `actions` puts buttons at the right of the heading. `help` puts a "?" beside it.
 - **`Facts`:** quiet text with a thin rule between the parts. A part that names an account may link to it.
 - Overview's tables and Profile's sections go to two columns at 1600px and up. Help prose stops at 72 characters.
@@ -70,7 +72,7 @@ All in `web/src/lib/components/` unless a path is given.
 
 ## Finance day
 
-- `FinanceDayNav`: two arrow buttons left of the menu button. Back to current shows left of them, so the arrows keep their place. An arrow with nowhere to go is greyed. A Past, Current or Upcoming tag sits under the title.
+- `FinanceDayNav`: two `StepArrow`s left of the menu button. Back to current shows left of them, so the arrows keep their place. A Past, Current or Upcoming tag sits under the title.
 - One tab per panel, with its accounts under the tabs.
 - The menu button opens Panel settings and History for the open panel.
 - Balance at each finance day is a button at the right of the Look-ahead heading. It opens a table.

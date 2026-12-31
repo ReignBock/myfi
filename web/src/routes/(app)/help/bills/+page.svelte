@@ -6,8 +6,12 @@
 <HelpTopic title="Bills">
 	<p>
 		Bills lists what you pay: the bills you add, and the payments of your cards, loans, and 0%
-		promotions. Overdue ones come first. Tap a bill to open it.
+		promotions. Tap a bill to open it.
 	</p>
+	<ul>
+		<li>Upcoming has every bill you still pay, with overdue ones first.</li>
+		<li>Paid has what was paid, one month at a time. See What was paid below.</li>
+	</ul>
 
 	<h2>Add a bill</h2>
 	<ol>
@@ -57,6 +61,23 @@
 	</p>
 	<p>When a group shares the due date and its month is settled, reopen the month first.</p>
 
+	<h2>What was paid</h2>
+	<p>
+		On Bills, tap Paid. The arrows go to an earlier or later month. A bill is in the month it was
+		due, even when you paid it later.
+	</p>
+	<ul>
+		<li>Bills paid is the total of the month, with loan and promotion payments.</li>
+		<li>
+			Card payments is the total paid to your cards. It can include bills charged to a card, so the
+			two are not added together.
+		</li>
+	</ul>
+	<p>
+		Paid has about the last 12 months. For an older payment of a bill that repeats, open the bill
+		from Upcoming, or from Stopped bills.
+	</p>
+
 	<h2>When the amount differs</h2>
 	<p>
 		When you paid more or less than expected on a bill that repeats, myFi asks what it should expect
@@ -90,7 +111,7 @@
 		</li>
 		<li>Delete removes a bill with nothing paid.</li>
 	</ul>
-	<p>Stopped bills, and paid ones that do not repeat, are under Past bills.</p>
+	<p>To find a stopped bill, open the menu on Bills and tap Stopped bills.</p>
 
 	<h2>Who changed what</h2>
 	<p>

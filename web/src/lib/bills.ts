@@ -5,7 +5,7 @@
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
 import { centsToInput, formatSplit, parseDollars } from './money.ts';
-import { monthName } from './months.ts';
+import { monthName, nextMonth, previousMonth } from './months.ts';
 import { formatMoney } from './overview.ts';
 import {
 	activeTypes,
@@ -26,6 +26,7 @@ export type BillSummary = Schemas['BillSummary'];
 export type BillDetail = Schemas['BillDetail'];
 export type BillDue = Schemas['BillDue'];
 export type BillSplit = Schemas['BillSplit'];
+export type PaidMonth = Schemas['PaidMonth'];
 export type BillStatus = BillDue['status'];
 type BillInput = Schemas['BillInput'];
 type BillSplitInput = Schemas['BillSplitInput'];
@@ -38,9 +39,9 @@ type Account = Schemas['Account'];
 export type BillRow = {
 	id: number;
 	name: string;
-	/** Null when nothing is due. A past bill has the day it was due or stopped. */
+	/** Null when nothing is due. */
 	dueOn: string | null;
-	/** What it expects. A past bill has what was paid last, when that is known. */
+	/** What the due date expects, else what the bill does. */
 	amountCents: number | null;
 	currency: string;
 	/** myFi predicts the amount. */
@@ -52,8 +53,6 @@ export type BillRow = {
 	/** What was paid of an unpaid due date. */
 	paidCents: number;
 	overdueCount: number;
-	/** A past bill that was stopped, not paid. */
-	stopped: boolean;
 };
 
 /** What was paid of a due date that is not paid in full. */
@@ -63,45 +62,58 @@ export function partPaid(d: Pick<BillDue, 'status' | 'expectedCents' | 'leftCent
 }
 
 function rowOf(b: BillSummary): BillRow {
-	const stopped = b.past && b.stoppedOn != null;
 	return {
 		id: b.id,
 		name: b.name,
-		dueOn: b.next?.dueOn ?? (b.past ? (b.stoppedOn ?? b.firstOn ?? null) : null),
-		amountCents: (b.past ? b.lastPaidCents : b.next?.expectedCents) ?? b.expectedCents ?? null,
-		currency: (b.past ? b.lastCurrency : b.next?.currency) ?? b.currency,
+		dueOn: b.next?.dueOn ?? null,
+		amountCents: b.next?.expectedCents ?? b.expectedCents ?? null,
+		currency: b.next?.currency ?? b.currency,
 		predicted: b.next?.predicted ?? false,
 		paidFrom: b.paidFromName ?? '',
 		split: b.split ? splitText(b.split) : '',
-		status: b.next?.status ?? (b.past && !stopped ? (b.lastStatus ?? null) : null),
+		status: b.next?.status ?? null,
 		paidCents: b.next ? partPaid(b.next) : 0,
-		overdueCount: b.overdueCount,
-		stopped
+		overdueCount: b.overdueCount
 	};
 }
 
-function byName(a: BillRow, b: BillRow): number {
-	return a.name.localeCompare(b.name) || a.id - b.id;
-}
-
 /**
- * The list's rows. Current bills: overdue first, then by date, then by name,
- * and those with nothing due last. Past ones: the newest first.
+ * The rows of Upcoming, without the bills that have nothing left to pay for good: overdue
+ * first, then by date, then by name, and those with nothing due last.
  */
-export function billRows(list: BillSummary[]): { current: BillRow[]; past: BillRow[] } {
+export function billRows(list: BillSummary[]): BillRow[] {
 	const late = (r: BillRow) => (r.overdueCount > 0 ? 0 : 1);
-	const current = list
-		.filter((b) => !b.past)
+	return list
+		.filter((b) => !b.finished)
 		.map(rowOf)
 		.sort(
 			(a, b) =>
-				late(a) - late(b) || (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999') || byName(a, b)
+				late(a) - late(b) ||
+				(a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999') ||
+				a.name.localeCompare(b.name) ||
+				a.id - b.id
 		);
-	const past = list
-		.filter((b) => b.past)
-		.map(rowOf)
-		.sort((a, b) => (b.dueOn ?? '').localeCompare(a.dueOn ?? '') || byName(a, b));
-	return { current, past };
+}
+
+/** The stopped bills with the day each stopped, the newest first. */
+export function stoppedBills(list: BillSummary[]): { id: number; name: string; on: string }[] {
+	return list
+		.flatMap((b) => (b.stoppedOn ? [{ id: b.id, name: b.name, on: b.stoppedOn }] : []))
+		.sort((a, b) => b.on.localeCompare(a.on) || a.name.localeCompare(b.name) || a.id - b.id);
+}
+
+/** What the Paid view's arrows open from month: each the nearest month in first to last. */
+export function paidSteps(
+	month: string,
+	first: string,
+	last: string
+): { earlier?: string; later?: string } {
+	const before = previousMonth(month);
+	const after = nextMonth(month);
+	return {
+		earlier: month > first ? (before > last ? last : before) : undefined,
+		later: month < last ? (after < first ? first : after) : undefined
+	};
 }
 
 /** Whether the list's totals count the bill's own amounts: only US dollars are added up. */
@@ -135,10 +147,19 @@ export function otherCurrencies(
 	const sums: Record<string, number> = {};
 	for (const b of list)
 		if (!counts(b) && b[what] > 0) sums[b.currency] = (sums[b.currency] ?? 0) + b[what];
-	const parts = Object.keys(sums)
-		.sort()
-		.map((c) => formatMoney(sums[c]!, c));
-	return parts.length > 0 ? `Plus ${parts.join(', ')}` : undefined;
+	return plusCurrencies(
+		Object.keys(sums)
+			.sort()
+			.map((currency) => ({ currency, totalCents: sums[currency]! }))
+	);
+}
+
+/** What a total in dollars leaves out: "Plus 90 EUR". Undefined when it is nothing. */
+export function plusCurrencies(
+	totals: { currency: string; totalCents: number }[]
+): string | undefined {
+	if (totals.length === 0) return undefined;
+	return `Plus ${totals.map((t) => formatMoney(t.totalCents, t.currency)).join(', ')}`;
 }
 
 /** "Household 50/50" */

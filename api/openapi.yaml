@@ -2807,6 +2807,47 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /bills/paid:
+    get:
+      operationId: listPaidBills
+      summary: List what was paid in a month
+      description: >-
+        Returns the due dates of one month that are paid or Paid another way, of
+        every bill the caller can see, by date. A due date is in the month it was
+        due, also when it was paid later, and shows what `readBill` shows the
+        caller of it. One paid in part is not here. A transaction split alone is
+        no bill. Months go back 12 months, or 11 when part of the oldest one is
+        more than 12 months ago: older payments are on each bill.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - name: month
+          in: query
+          description: The month, written YYYY-MM. Without it, this month.
+          schema:
+            type: string
+            example: "2026-11"
+      responses:
+        "200":
+          description: What was paid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaidMonth"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /bills/{billId}:
     parameters:
       - $ref: "#/components/parameters/BillId"
@@ -5708,6 +5749,162 @@ components:
             Left out for every other due date.
         can:
           $ref: "#/components/schemas/BillDueCan"
+    PaidMonth:
+      type: object
+      description: The due dates of one month that are paid, with what they came to.
+      required:
+        - month
+        - firstMonth
+        - lastMonth
+        - billsPaid
+        - bills
+      properties:
+        month:
+          type: string
+          description: The month, written YYYY-MM.
+          example: "2026-11"
+        firstMonth:
+          type: string
+          description: The first month with something paid, and at most this month.
+          example: "2026-01"
+        lastMonth:
+          type: string
+          description: The last month with something paid, and at least this month.
+          example: "2026-12"
+        billsPaid:
+          allOf:
+            - $ref: "#/components/schemas/PaidTotal"
+          description: What the month's bills came to, loans and promotions included, and cards not.
+        cardPayments:
+          allOf:
+            - $ref: "#/components/schemas/PaidTotal"
+          description: >-
+            What the month's card payments came to. Do not add it to
+            `billsPaid`: a card payment can hold bills charged to that card. Left
+            out when no card payment is in the month.
+        bills:
+          type: array
+          description: The due dates, by date and then by name.
+          items:
+            $ref: "#/components/schemas/PaidBill"
+    PaidTotal:
+      type: object
+      description: A total of paid amounts.
+      required:
+        - totalCents
+        - otherCurrencies
+      properties:
+        totalCents:
+          type: integer
+          format: int64
+          description: The amounts in US dollars.
+          example: 218450
+        otherCurrencies:
+          type: array
+          description: The amounts in each other currency, by its code.
+          items:
+            $ref: "#/components/schemas/PaidCurrency"
+    PaidCurrency:
+      type: object
+      description: The paid amounts in one currency.
+      required:
+        - currency
+        - totalCents
+      properties:
+        currency:
+          type: string
+          example: EUR
+        totalCents:
+          type: integer
+          format: int64
+          example: 9000
+    PaidBill:
+      type: object
+      description: One paid due date of a bill.
+      required:
+        - billId
+        - kind
+        - name
+        - nameHidden
+        - scheduledOn
+        - dueOn
+        - status
+        - currency
+      properties:
+        billId:
+          type: integer
+          format: int64
+          example: 7
+        kind:
+          type: string
+          enum:
+            - bill
+            - loan
+            - card
+            - promotion
+          description: As in `BillSummary`. card counts in `cardPayments`, every other in `billsPaid`.
+          example: bill
+        name:
+          type: string
+          example: City Utilities
+        nameHidden:
+          type: boolean
+          description: As in `BillSummary`.
+        scheduledOn:
+          type: string
+          format: date
+          description: It names the due date within its bill.
+          example: "2026-11-21"
+        dueOn:
+          type: string
+          format: date
+          description: The day it was due.
+          example: "2026-11-21"
+        status:
+          type: string
+          enum:
+            - paid
+            - handled
+          description: "`handled` is Paid another way."
+          example: paid
+        currency:
+          type: string
+          example: USD
+        paidCents:
+          type: integer
+          format: int64
+          description: >-
+            What was paid. For one Paid another way with no amount of its own, the
+            amount that was due. Left out when nothing says how much.
+          example: 13840
+        predicted:
+          type: boolean
+          description: True when `paidCents` is an amount due that myFi predicts. Left out for every other.
+        payoff:
+          type: boolean
+          description: True for a promotion's payoff. Left out for every other.
+        promotionName:
+          type: string
+          description: The promotion inside the card whose payoff it is.
+          example: Sofa
+        split:
+          allOf:
+            - $ref: "#/components/schemas/PaidSplit"
+          description: How a group split it. Left out when none did, and when the caller may not see it.
+    PaidSplit:
+      type: object
+      description: How a group split a paid due date.
+      required:
+        - groupName
+        - portions
+      properties:
+        groupName:
+          type: string
+          example: Household
+        portions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Portion"
     BillSummary:
       type: object
       description: A bill as the caller sees it.
@@ -5719,7 +5916,7 @@ components:
         - nameHidden
         - currency
         - dueCurrencies
-        - past
+        - finished
         - overdueCount
         - overdueCents
         - leftThisMonthCents
@@ -5771,11 +5968,11 @@ components:
             one, and a transaction links only to a due date in its own currency.
           example:
             - USD
-        past:
+        finished:
           type: boolean
           description: >-
             True for a bill that is stopped, or due once, with nothing left to
-            pay. A stopped bill with an overdue due date is not past.
+            pay. A stopped bill with an overdue due date is not finished.
         expectedCents:
           type: integer
           format: int64
@@ -5835,26 +6032,6 @@ components:
           allOf:
             - $ref: "#/components/schemas/BillDue"
           description: The oldest due date not paid yet. Left out when there is none.
-        lastStatus:
-          type: string
-          enum:
-            - paid
-            - handled
-          description: >-
-            How the newest paid due date was paid. `handled` is Paid another
-            way. Left out when none is paid.
-          example: paid
-        lastPaidCents:
-          type: integer
-          format: int64
-          description: >-
-            What was paid on that due date. Left out when nothing says how much,
-            as for one Paid another way.
-          example: 13840
-        lastCurrency:
-          type: string
-          description: The currency of that due date. Left out when none is paid.
-          example: USD
         overdueCount:
           type: integer
           description: How many due dates are overdue.

@@ -1,44 +1,95 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import type { HelpPart } from '#lib/account.ts';
-	import { api, call } from '#lib/api/client.ts';
+	import { api, ApiError, call } from '#lib/api/client.ts';
 	import {
 		billRows,
 		leftToPayThisMonth,
 		otherCurrencies,
 		overdueTotal,
+		paidSteps,
+		plusCurrencies,
+		splitText,
 		statusText,
+		statusWords,
+		stoppedBills,
 		type BillRow,
-		type BillSummary
+		type BillSummary,
+		type PaidMonth
 	} from '#lib/bills.ts';
 	import BillsTabs from '#lib/components/BillsTabs.svelte';
-	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import Figures from '#lib/components/Figures.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
-	import Section from '#lib/components/Section.svelte';
+	import Popup from '#lib/components/Popup.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import StepArrow from '#lib/components/StepArrow.svelte';
+	import ViewSwitch from '#lib/components/ViewSwitch.svelte';
 	import WordTag from '#lib/components/WordTag.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { isMonth, monthLabel } from '#lib/months.ts';
 	import { formatMoney } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 
-	// Every bill the person can see, one row each, on its oldest unpaid due date.
+	// Upcoming has every bill the person can see, one row each, on its oldest unpaid due
+	// date. Paid (?view=paid) has the paid due dates of one month (&month=).
 	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: unknown } } =
 		$props();
 
 	let bills = $state.raw<BillSummary[] | null>(null);
 	let hasAccounts = $state(true);
 	let failure = $state<unknown>(null);
-	let showPast = $state(false);
+
+	const view = $derived(page.url.searchParams.get('view') === 'paid' ? 'paid' : 'upcoming');
+	const askedMonth = $derived.by(() => {
+		const month = page.url.searchParams.get('month');
+		return isMonth(month) ? month : null;
+	});
+	let paid = $state.raw<PaidMonth | null>(null);
+	let paidFailure = $state<unknown>(null);
+	/** The first and last month to step to, known once a month has loaded. */
+	let span = $state.raw<{ first: string; last: string } | null>(null);
+	const month = $derived(askedMonth ?? paid?.month ?? null);
+	const steps = $derived(month && span ? paidSteps(month, span.first, span.last) : {});
 
 	$effect(() => {
 		void load();
 	});
+
+	$effect(() => {
+		if (view === 'paid') void loadPaid(askedMonth);
+		// An answer for a month left meanwhile is dropped.
+		return () => paidSeq++;
+	});
+
+	let paidSeq = 0;
+	async function loadPaid(asked: string | null) {
+		const s = ++paidSeq;
+		paid = null;
+		paidFailure = null;
+		try {
+			const answer = await call(
+				api.GET('/bills/paid', { params: { query: asked ? { month: asked } : {} } })
+			);
+			if (s !== paidSeq) return;
+			paid = answer;
+			span = { first: answer.firstMonth, last: answer.lastMonth };
+		} catch (e) {
+			if (s !== paidSeq) return;
+			// An address can name a month from before those the Paid view has.
+			if (asked && e instanceof ApiError && e.status === 422) {
+				void goto(resolve('/(app)/bills?view=paid'), { replace: true, reset: false });
+				return;
+			}
+			paidFailure = e ?? new Error('The paid bills could not be loaded');
+		}
+	}
 
 	async function load() {
 		failure = null;
@@ -57,6 +108,7 @@
 	}
 
 	const rows = $derived(billRows(bills ?? []));
+	const stopped = $derived(stoppedBills(bills ?? []));
 	const leftElsewhere = $derived(otherCurrencies(bills ?? [], 'leftThisMonthCents'));
 	const overdueElsewhere = $derived(otherCurrencies(bills ?? [], 'overdueCents'));
 
@@ -69,21 +121,43 @@
 		{ text: 'What is left to pay of the due dates that have passed.' }
 	];
 
+	const paidHelp: HelpPart[] = [
+		{
+			text: 'What the bills due in this month came to, with loan and promotion payments. A split bill counts in full.'
+		}
+	];
+	const cardHelp: HelpPart[] = [
+		{ text: 'Not part of Bills paid, because it can include bills charged to the card.' }
+	];
+
+	let popup = $state<Popup>();
+	let menuButton = $state<HTMLButtonElement>();
+	let panel = $state<'menu' | 'stopped'>('menu');
+
+	async function openPanel(p: 'menu' | 'stopped') {
+		panel = p;
+		await tick();
+		if (menuButton) popup?.open(menuButton);
+	}
+
+	const monthHref = (m: string | undefined) => m && resolve(`/(app)/bills?view=paid&month=${m}`);
+	const billHref = (id: number) => resolve('/(app)/bills/[id]', { id: String(id) });
+
 	// A click anywhere on a row opens its bill, as its name does.
-	function rowClick(e: MouseEvent, r: BillRow) {
+	function rowClick(e: MouseEvent, href: string) {
 		if ((e.target as Element).closest('a, button')) return;
 		if (window.getSelection()?.toString()) return;
-		void goto(resolve('/(app)/bills/[id]', { id: String(r.id) }));
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves href
+		void goto(href);
 	}
 
 	function status(r: BillRow): string {
-		if (r.stopped) return 'Stopped';
 		if (r.status === null) return 'Nothing due';
 		return statusText(r.status, r.paidCents, r.currency);
 	}
 </script>
 
-{#snippet table(list: BillRow[], past: boolean)}
+{#snippet upcomingTable(list: BillRow[])}
 	{const sources = $derived(list.some((r) => r.paidFrom))}
 	{const amounts = $derived(list.some((r) => r.amountCents != null))}
 	<table class="data">
@@ -92,9 +166,7 @@
 				<th scope="col">Bill</th>
 				<th scope="col" class="wide">Due</th>
 				{#if amounts}<th scope="col" class="amt">
-						<span class="wide">{past ? 'Amount' : 'Expected'}</span><span class="phone">
-							Amount
-						</span>
+						<span class="wide">Expected</span><span class="phone"> Amount </span>
 					</th>{/if}
 				{#if sources}<th scope="col" class="wide">Paid from</th>{/if}
 				<th scope="col" class="wide">Split</th>
@@ -106,9 +178,9 @@
 				{const stands = $derived(status(r))}
 				{const late = $derived(r.status === 'overdue')}
 				{const many = $derived(r.overdueCount > 1 ? `${r.overdueCount} due dates` : '')}
-				<tr onclick={(e) => rowClick(e, r)}>
+				<tr onclick={(e) => rowClick(e, billHref(r.id))}>
 					<td class="desc">
-						<a href={resolve('/(app)/bills/[id]', { id: String(r.id) })}>{r.name}</a>
+						<a href={billHref(r.id)}>{r.name}</a>
 						<span class="phone lines">
 							<span>
 								{#if r.dueOn}{formatDate(r.dueOn)},{/if}
@@ -137,19 +209,91 @@
 	</table>
 {/snippet}
 
+{#snippet paidTable(list: PaidMonth['bills'])}
+	<table class="data">
+		<thead>
+			<tr>
+				<th scope="col" class="wide">Due</th>
+				<th scope="col">Bill</th>
+				<th scope="col" class="amt">Paid</th>
+				<th scope="col" class="wide">Split</th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each list as d, i (i)}
+				{const href = $derived(`${billHref(d.billId)}?due=${d.scheduledOn}`)}
+				{const split = $derived(d.split ? splitText(d.split) : '')}
+				<tr onclick={(e) => rowClick(e, href)}>
+					<td class="date wide">{formatDate(d.dueOn)}</td>
+					<td class="desc">
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
+						<a {href}>{d.name}</a>
+						{#if d.payoff}<span class="note">
+								Payoff{d.promotionName ? ` of ${d.promotionName}` : ''}
+							</span>{/if}
+						{#if d.status === 'handled'}<span class="note">{statusWords.handled}</span>{/if}
+						<span class="phone lines">
+							<span>{formatDate(d.dueOn)}</span>
+							{#if split}<span>{split}</span>{/if}
+						</span>
+					</td>
+					<td class="amt">
+						{#if d.paidCents != null}
+							{#if d.predicted}<WordTag tag="Estimate" before />{/if}{formatMoney(
+								d.paidCents,
+								d.currency
+							)}
+						{/if}
+					</td>
+					<td class="wide">{split}</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+{/snippet}
+
 {#snippet add()}
 	<ButtonLink href={resolve('/(app)/add')}>Add bill</ButtonLink>
 {/snippet}
 
+{#snippet actions()}
+	<ViewSwitch
+		current={view}
+		views={[
+			{ id: 'upcoming', label: 'Upcoming', href: resolve('/(app)/bills') },
+			{ id: 'paid', label: 'Paid', href: resolve('/(app)/bills?view=paid') }
+		]}
+	/>
+	{@render add()}
+	{#if stopped.length > 0}
+		<button
+			type="button"
+			class="menu-button"
+			bind:this={menuButton}
+			aria-label="Bills menu"
+			aria-haspopup="dialog"
+			onclick={() => void openPanel('menu')}
+		>
+			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+				<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+			</svg>
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet loading()}
+	<div class="stack" role="status" aria-label="Loading">
+		<Skeleton class="figures" />
+		{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
+	</div>
+{/snippet}
+
 <BillsTabs current="bills" />
-<Page title="Bills" actions={bills && bills.length > 0 ? add : undefined}>
+<Page title="Bills" actions={bills && bills.length > 0 ? actions : undefined}>
 	{#if failure != null}
 		<LoadFailed text="The bills could not be loaded." error={failure} onretry={load} />
 	{:else if bills === null}
-		<div class="stack" role="status" aria-label="Loading">
-			<Skeleton class="figures" />
-			{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
-		</div>
+		{@render loading()}
 	{:else if bills.length === 0}
 		<div class="empty">
 			{#if hasAccounts}
@@ -171,6 +315,51 @@
 				</div>
 			{/if}
 		</div>
+	{:else if view === 'paid'}
+		<nav class="months" aria-label="Month" data-sveltekit-reset="false">
+			<StepArrow
+				to="earlier"
+				href={monthHref(steps.earlier)}
+				label="Earlier month, {monthLabel(steps.earlier ?? '')}"
+				title={monthLabel(steps.earlier ?? '')}
+			/>
+			<h2 aria-live="polite">{month ? monthLabel(month) : ''}</h2>
+			<StepArrow
+				to="later"
+				href={monthHref(steps.later)}
+				label="Later month, {monthLabel(steps.later ?? '')}"
+				title={monthLabel(steps.later ?? '')}
+			/>
+		</nav>
+		{#if paidFailure != null}
+			<LoadFailed
+				text="The paid bills could not be loaded."
+				error={paidFailure}
+				onretry={() => loadPaid(askedMonth)}
+			/>
+		{:else if paid === null}
+			{@render loading()}
+		{:else if paid.bills.length === 0}
+			<p class="muted">No paid bills in {monthLabel(paid.month)}.</p>
+		{:else}
+			<Figures>
+				<Figure
+					label="Bills paid"
+					value={formatCents(paid.billsPaid.totalCents)}
+					note={plusCurrencies(paid.billsPaid.otherCurrencies)}
+					help={paidHelp}
+				/>
+				{#if paid.cardPayments}
+					<Figure
+						label="Card payments"
+						value={formatCents(paid.cardPayments.totalCents)}
+						note={plusCurrencies(paid.cardPayments.otherCurrencies)}
+						help={cardHelp}
+					/>
+				{/if}
+			</Figures>
+			<div class="list">{@render paidTable(paid.bills)}</div>
+		{/if}
 	{:else}
 		<Figures>
 			<Figure
@@ -187,22 +376,42 @@
 				help={overdueHelp}
 			/>
 		</Figures>
-		{#if rows.current.length > 0}
-			<div class="list">{@render table(rows.current, false)}</div>
+		{#if rows.length > 0}
+			<div class="list">{@render upcomingTable(rows)}</div>
 		{:else}
 			<p class="muted">Every bill is paid or stopped.</p>
 		{/if}
-		{#if rows.past.length > 0}
-			<Section title="Past bills" id="past-title">
-				{#snippet actions()}
-					<Button variant="secondary" expanded={showPast} onclick={() => (showPast = !showPast)}>
-						{showPast ? 'Hide' : `Show ${rows.past.length}`}
-					</Button>
-				{/snippet}
-				{#if showPast}{@render table(rows.past, true)}{/if}
-			</Section>
-		{/if}
 	{/if}
+	<Popup
+		bind:this={popup}
+		label={panel === 'menu' ? 'Bills menu' : 'Stopped bills'}
+		heading={panel === 'menu' ? 'Bills' : undefined}
+	>
+		{#if panel === 'menu'}
+			<ul class="menu-list">
+				<li>
+					<button type="button" onclick={() => void openPanel('stopped')}>Stopped bills</button>
+				</li>
+			</ul>
+		{:else}
+			<div class="menu-body">
+				<h2 class="popup-title">Stopped bills</h2>
+				<table class="data">
+					<thead>
+						<tr><th scope="col">Bill</th><th scope="col">Stopped</th></tr>
+					</thead>
+					<tbody>
+						{#each stopped as b (b.id)}
+							<tr onclick={(e) => rowClick(e, billHref(b.id))}>
+								<td class="desc"><a href={billHref(b.id)}>{b.name}</a></td>
+								<td class="date">{formatDate(b.on)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</Popup>
 </Page>
 
 <style>
@@ -231,6 +440,25 @@
 	}
 	.list {
 		padding: var(--space-3) 0;
+	}
+	.months {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		margin-bottom: var(--space-3);
+	}
+	/* As wide as the longest month, so the arrows keep their place. */
+	.months h2 {
+		min-width: 10.5rem;
+		font-size: var(--text-lg);
+		font-weight: 600;
+		text-align: center;
+	}
+	table.data td.desc .note {
+		display: block;
+		margin-left: 0;
+		color: var(--muted);
+		font-size: var(--text-xs);
 	}
 	.muted {
 		padding: var(--space-4) 0;

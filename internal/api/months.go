@@ -93,7 +93,7 @@ func (s *Server) ListMonths(ctx context.Context, req gen.ListMonthsRequestObject
 	return out, nil
 }
 
-// parseMonth reads a path month. One that is not YYYY-MM becomes the zero
+// parseMonth reads a month of a request. One that is not YYYY-MM becomes the zero
 // month, which the service rejects after its membership check, so a
 // non-member still gets 404.
 func parseMonth(s string) months.Month {

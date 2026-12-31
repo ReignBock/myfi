@@ -123,14 +123,15 @@ type BillActions struct {
 // name Split bill, and its due dates have only their dates, amounts and status.
 type BillView struct {
 	bills.Bill
-	Kind         string // "bill", "loan", "card", "promotion"
-	Currency     string
-	Past         bool
+	Kind     string // "bill", "loan", "card", "promotion"
+	Currency string
+	// Finished says that nothing is left to pay of it for good: it is stopped, or due once.
+	Finished     bool
 	PaidFromName string
 	Split        *splits.Split
 	GroupName    string
 	OwnerName    string
-	Next, Last   *BillDue
+	Next         *BillDue
 	OverdueCount int
 	Overdue      money.Cents
 	// LeftThisMonth includes Overdue.
@@ -157,40 +158,12 @@ func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillVi
 		if err := requirePerson(ctx, tx, actor); err != nil {
 			return err
 		}
-		var ids []int64
-		err := collect(ctx, tx, `select b.id from bills b
-			left join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
-			left join accounts a on a.id = case when sp.id is null then b.paid_from_account_id else sp.paid_from_account_id end
-			where b.owner_id = $1 or a.owner_id = $1
-			  or exists (select 1 from group_members m where m.group_id = sp.group_id and m.person_id = $1)
-			  or exists (select 1 from account_shares s where s.account_id in (a.id, b.account_id) and s.person_id = $1)
-			order by b.id`, int64(actor), func(r pgx.Rows) error {
-			var id int64
-			err := r.Scan(&id)
-			ids = append(ids, id)
-			return err
+		return s.visibleBills(ctx, tx, actor, func(b bills.Bill, v BillView, dues []BillDue) error {
+			if b.Schedule.Repeat != bills.Never || len(dues) > 0 {
+				out = append(out, v)
+			}
+			return nil
 		})
-		if err != nil {
-			return fmt.Errorf("list bills: %w", err)
-		}
-		for _, id := range ids {
-			b, sp, r, err := s.readBill(ctx, tx, actor, id)
-			if err != nil {
-				return err
-			}
-			if !r.See {
-				continue
-			}
-			v, dues, err := s.billView(ctx, tx, actor, b, sp, r)
-			if err != nil {
-				return err
-			}
-			if b.Schedule.Repeat == bills.Never && len(dues) == 0 {
-				continue
-			}
-			out = append(out, v)
-		}
-		return nil
 	})
 	if err != nil {
 		return nil, fromBills(err)
@@ -210,6 +183,43 @@ func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillVi
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
 	return out, nil
+}
+
+// visibleBills calls fn with every bill that the actor can see, by ID: the bill b, and
+// the view and the due dates that GetBill returns, without the accounts it can move to.
+func (s *Service) visibleBills(ctx context.Context, tx pgx.Tx, actor money.PersonID, fn func(b bills.Bill, v BillView, dues []BillDue) error) error {
+	var ids []int64
+	if err := collect(ctx, tx, `select b.id from bills b
+		left join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+		left join accounts a on a.id = case when sp.id is null then b.paid_from_account_id else sp.paid_from_account_id end
+		where b.owner_id = $1 or a.owner_id = $1
+		  or exists (select 1 from group_members m where m.group_id = sp.group_id and m.person_id = $1)
+		  or exists (select 1 from account_shares s where s.account_id in (a.id, b.account_id) and s.person_id = $1)
+		order by b.id`, int64(actor), func(r pgx.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		ids = append(ids, id)
+		return err
+	}); err != nil {
+		return fmt.Errorf("list bills: %w", err)
+	}
+	for _, id := range ids {
+		b, sp, r, err := s.readBill(ctx, tx, actor, id)
+		if err != nil {
+			return err
+		}
+		if !r.See {
+			continue
+		}
+		v, dues, err := s.billView(ctx, tx, actor, b, sp, r)
+		if err != nil {
+			return err
+		}
+		if err := fn(b, v, dues); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GetBill returns a bill the actor can see and its due dates, oldest first:
@@ -661,7 +671,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		x.Left = x.left()
 		if r.Anonymous {
 			_, made := entries[d.ID]
-			out = append(out, BillDue{Status: x.Status, Left: x.Left, Currency: dueCurrency(d, made || sp.Covers(d), v.Currency),
+			out = append(out, BillDue{Status: x.Status, Left: x.Left, moved: x.moved, Currency: dueCurrency(d, made || sp.Covers(d), v.Currency),
 				Due: bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}})
 			continue
 		}
@@ -717,12 +727,9 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		if v.Next == nil && (out[i].Status == BillOverdue || out[i].Status == BillNotPaid) {
 			v.Next = &out[i]
 		}
-		if out[i].Status == BillPaid || out[i].Status == BillClosed {
-			v.Last = &out[i]
-		}
 	}
 	slices.Sort(v.DueCurrencies)
-	v.Past = v.Next == nil && (b.Schedule.StoppedOn != nil || b.Schedule.Repeat == bills.Never)
+	v.Finished = v.Next == nil && (b.Schedule.StoppedOn != nil || b.Schedule.Repeat == bills.Never)
 	v.People, err = peopleOf(ctx, q, v, out)
 	return v, out, err
 }

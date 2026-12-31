@@ -49,22 +49,20 @@ type entryBody struct {
 }
 
 type oneBillBody struct {
-	OwnerName     string  `json:"ownerName"`
-	LastStatus    string  `json:"lastStatus"`
-	LastPaidCents *int64  `json:"lastPaidCents"`
-	ID            int64   `json:"id"`
-	Revision      int64   `json:"revision"`
-	Kind          string  `json:"kind"`
-	Name          string  `json:"name"`
-	NameHidden    bool    `json:"nameHidden"`
-	Expected      *int64  `json:"expectedCents"`
-	Repeat        *string `json:"repeat"`
-	FirstOn       *string `json:"firstOn"`
-	StoppedOn     *string `json:"stoppedOn"`
-	AccountID     *int64  `json:"accountId"`
-	PaidFrom      *int64  `json:"paidFromAccountId"`
-	PaidFromName  *string `json:"paidFromName"`
-	Split         *struct {
+	OwnerName    string  `json:"ownerName"`
+	ID           int64   `json:"id"`
+	Revision     int64   `json:"revision"`
+	Kind         string  `json:"kind"`
+	Name         string  `json:"name"`
+	NameHidden   bool    `json:"nameHidden"`
+	Expected     *int64  `json:"expectedCents"`
+	Repeat       *string `json:"repeat"`
+	FirstOn      *string `json:"firstOn"`
+	StoppedOn    *string `json:"stoppedOn"`
+	AccountID    *int64  `json:"accountId"`
+	PaidFrom     *int64  `json:"paidFromAccountId"`
+	PaidFromName *string `json:"paidFromName"`
+	Split        *struct {
 		GroupID   int64  `json:"groupId"`
 		GroupName string `json:"groupName"`
 		PayerID   int64  `json:"payerId"`
@@ -72,7 +70,7 @@ type oneBillBody struct {
 	} `json:"split"`
 	Currency      string          `json:"currency"`
 	DueCurrencies []string        `json:"dueCurrencies"`
-	Past          bool            `json:"past"`
+	Finished      bool            `json:"finished"`
 	Next          *billDueBody    `json:"next"`
 	OverdueCount  int             `json:"overdueCount"`
 	Overdue       int64           `json:"overdueCents"`
@@ -946,9 +944,9 @@ func TestAccountBillPayoff(t *testing.T) {
 	}
 }
 
-// TestBillCurrencyAndPast: a bill says which currency its amounts are in, and
+// TestBillCurrencyAndFinished: a bill says which currency its amounts are in, and
 // whether nothing is left to pay of it for good.
-func TestBillCurrencyAndPast(t *testing.T) {
+func TestBillCurrencyAndFinished(t *testing.T) {
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, loan)
@@ -964,21 +962,43 @@ func TestBillCurrencyAndPast(t *testing.T) {
 	s.e.As(s.jordan).Do("GET", at("/bills"), nil).Decode(&list)
 	got := map[int64]string{}
 	for _, b := range list {
-		got[b.ID] = fmt.Sprint(b.Currency, " ", b.Past)
-	}
-	i := slices.IndexFunc(list, func(b oneBillBody) bool { return b.ID == once.ID })
-	if b := list[i]; b.LastStatus != "paid" || b.LastPaidCents == nil || *b.LastPaidCents != 6500 {
-		t.Errorf("a paid bill was last %s, %v", b.LastStatus, b.LastPaidCents)
-	}
-	var whole oneBillBody
-	s.e.As(s.jordan).Do("GET", at("/bills/%d", once.ID), nil).Decode(&whole)
-	if whole.LastStatus != "paid" || whole.LastPaidCents == nil || *whole.LastPaidCents != 6500 {
-		t.Errorf("alone it was last %s, %v", whole.LastStatus, whole.LastPaidCents)
+		got[b.ID] = fmt.Sprint(b.Currency, " ", b.Finished)
 	}
 	delete(got, s.bill.ID)
 	want := map[int64]string{s.billOf(t, loan): "EUR false", due.ID: "USD false", late.ID: "USD false", stopped.ID: "USD true", once.ID: "USD true", open.ID: "USD false"}
 	if !maps.Equal(got, want) {
 		t.Fatalf("list = %v, want %v", got, want)
+	}
+}
+
+// TestListPaidBills: what was paid in a month, with its two totals.
+func TestListPaidBills(t *testing.T) {
+	s := newLinkSetup(t)
+	id := s.addBill(t, s.jordan, map[string]any{"name": "Phone", "repeat": "never", "firstOn": "2026-11-10", "actualCents": 6500}).ID
+	var month struct {
+		Month, FirstMonth, LastMonth string
+		BillsPaid                    struct {
+			TotalCents      int64
+			OtherCurrencies []any
+		}
+		CardPayments *struct{}
+		Bills        []map[string]any
+	}
+	r := s.e.As(s.jordan).Do("GET", at("/bills/paid?month=2026-11"), nil)
+	wantStatus(t, r, 200)
+	r.Decode(&month)
+	if month.Month != "2026-11" || month.FirstMonth != "2026-11" || month.LastMonth < month.Month || month.CardPayments != nil ||
+		month.BillsPaid.TotalCents != 16500 || month.BillsPaid.OtherCurrencies == nil || len(month.Bills) != 2 { // with the bill of the setup
+		t.Fatalf("month = %+v", month)
+	}
+	want := map[string]any{"billId": float64(id), "kind": "bill", "name": "Phone", "nameHidden": false, "scheduledOn": "2026-11-10",
+		"dueOn": "2026-11-10", "status": "paid", "currency": "USD", "paidCents": float64(6500)}
+	if !maps.Equal(month.Bills[0], want) {
+		t.Errorf("row = %v, want %v", month.Bills[0], want)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("GET", at("/bills/paid"), nil), 200)
+	for _, bad := range []string{"2020-01", "November"} {
+		wantStatus(t, s.e.As(s.jordan).Do("GET", at("/bills/paid?month=%s", bad), nil), 422)
 	}
 }
 

@@ -1555,8 +1555,8 @@ func TestKeptDueInDollars(t *testing.T) {
 	}
 	f.must(f.update(f.jordan, bill, f.paidFrom(phone("2026-11-10"), f.inEuros())))
 	v, dues := f.readBill(f.jordan, bill)
-	if v.Currency != "EUR" || dues[0].Currency != "USD" || v.Last == nil || v.Last.Currency != "USD" {
-		t.Errorf("bill in %s, paid due date in %s, last %+v", v.Currency, dues[0].Currency, v.Last)
+	if v.Currency != "EUR" || dues[0].Currency != "USD" {
+		t.Errorf("bill in %s, paid due date in %s", v.Currency, dues[0].Currency)
 	}
 	if v.Next == nil || v.Next.Currency != "EUR" {
 		t.Errorf("next = %+v", v.Next)

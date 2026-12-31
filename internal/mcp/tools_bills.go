@@ -32,16 +32,13 @@ type billOut struct {
 	FirstOn           string          `json:"first_on,omitempty" jsonschema:"the first due date you see, YYYY-MM-DD"`
 	DueDay            int             `json:"due_day,omitempty" jsonschema:"the day of the month a bill that repeats is due on; a shorter month has it on its last day"`
 	StoppedOn         string          `json:"stopped_on,omitempty" jsonschema:"the day it stopped, YYYY-MM-DD; nothing is due from then on"`
-	Past              bool            `json:"past,omitempty" jsonschema:"true for a bill that is stopped, or due once, with nothing left to pay"`
+	Finished          bool            `json:"finished,omitempty" jsonschema:"true for a bill that is stopped, or due once, with nothing left to pay"`
 	AccountID         *int64          `json:"account_id,omitempty" jsonschema:"the loan, card or promotion whose payment it is, when you can see it"`
 	PaidFromAccountID *int64          `json:"paid_from_account_id,omitempty" jsonschema:"the account it is paid from, when you can see it"`
 	PaidFromName      string          `json:"paid_from_name,omitempty"`
 	OwnerName         string          `json:"owner_name,omitempty" jsonschema:"whose bill it is, when it is not yours and you may choose its account; without one it is paid from this person's default account"`
 	Split             *billSplitOut   `json:"split,omitempty" jsonschema:"how a group splits it now; missing when none does or you are not in the group"`
 	Next              *billDueOut     `json:"next,omitempty" jsonschema:"the oldest due date not paid yet"`
-	LastStatus        string          `json:"last_status,omitempty" jsonschema:"how the newest paid due date was paid: paid, or handled (paid another way)"`
-	LastPaid          string          `json:"last_paid,omitempty" jsonschema:"what was paid on it, in last_currency; missing when not known"`
-	LastCurrency      string          `json:"last_currency,omitempty"`
 	OverdueCount      int             `json:"overdue_count" jsonschema:"how many due dates are overdue"`
 	Overdue           string          `json:"overdue" jsonschema:"what is left to pay of those, in currency"`
 	LeftThisMonth     string          `json:"left_this_month" jsonschema:"what is left to pay by the end of this month, overdue included, in currency"`
@@ -150,7 +147,7 @@ func toBillDueOut(d accounts.BillDue, n names) billDueOut {
 func toBillOut(v accounts.BillView) *billOut {
 	n := namesOf(v.People)
 	out := &billOut{ID: v.ID, Revision: v.Revision, Kind: v.Kind, Name: v.Name, NameHidden: v.Rights.Anonymous, Currency: v.Currency,
-		Expected: dollarsOf(v.Expected), Past: v.Past, AccountID: v.AccountID, PaidFromAccountID: v.PaidFrom, PaidFromName: v.PaidFromName,
+		Expected: dollarsOf(v.Expected), Finished: v.Finished, AccountID: v.AccountID, PaidFromAccountID: v.PaidFrom, PaidFromName: v.PaidFromName,
 		OwnerName: v.OwnerName, OverdueCount: v.OverdueCount, Overdue: money.FormatDollars(v.Overdue), LeftThisMonth: money.FormatDollars(v.LeftThisMonth),
 		Can: allowed([]string{"change", "pick_paid_from", "stop", "delete", "split", "end_split", "move_to_account", "auto_confirm", "history"},
 			v.Can.Change, v.Can.PickPaidFrom, v.Can.Stop, v.Can.Delete, v.Can.Split, v.Can.EndSplit, v.Can.MoveToAccount, v.Can.AutoConfirm, v.Can.History)}
@@ -168,9 +165,6 @@ func toBillOut(v accounts.BillView) *billOut {
 		next := toBillDueOut(*v.Next, n)
 		out.Next = &next
 	}
-	if v.Last != nil {
-		out.LastStatus, out.LastPaid, out.LastCurrency = billStatus(v.Last.Status), dollarsOf(v.Last.PaidAmount()), v.Last.Currency
-	}
 	if v.SharedOverdue != 0 {
 		out.SharedOverdue = money.FormatDollars(v.SharedOverdue)
 	}
@@ -183,31 +177,104 @@ func toBillOut(v accounts.BillView) *billOut {
 	return out
 }
 
-type listBillsOut struct {
-	Bills []billOut `json:"bills" jsonschema:"by the date of next, then those with nothing left to pay, by name"`
+type listBillsIn struct {
+	PaidMonth string `json:"paid_month,omitempty" jsonschema:"a month, YYYY-MM: to list what was paid in it instead"`
 }
 
-var listBillsTool = Tool{Name: "list_bills", Ops: []string{"listBills"}, Register: registerListBills}
+type listBillsOut struct {
+	Bills []billOut     `json:"bills,omitzero" jsonschema:"by the date of next, then those with nothing left to pay, by name"`
+	Paid  *paidMonthOut `json:"paid,omitempty" jsonschema:"with paid_month: what was paid"`
+}
+
+// paidMonthOut is what was paid of the due dates of a month.
+type paidMonthOut struct {
+	Month        string            `json:"month"`
+	FirstMonth   string            `json:"first_month" jsonschema:"the first month with something paid, and at most this month"`
+	LastMonth    string            `json:"last_month" jsonschema:"the last month with something paid, and at least this month"`
+	BillsPaid    map[string]string `json:"bills_paid" jsonschema:"what the bills came to, loans and promotions included, by currency"`
+	CardPayments map[string]string `json:"card_payments,omitempty" jsonschema:"what the rows of kind card came to, by currency; do not add it to bills_paid: a card payment can hold bills charged to that card"`
+	Bills        []paidBillOut     `json:"bills" jsonschema:"the paid due dates, by date and then by name"`
+}
+
+type paidBillOut struct {
+	BillID        int64        `json:"bill_id"`
+	Kind          string       `json:"kind" jsonschema:"bill, loan, card or promotion"`
+	Name          string       `json:"name"`
+	NameHidden    bool         `json:"name_hidden,omitempty" jsonschema:"as in list_bills"`
+	ScheduledOn   string       `json:"scheduled_on" jsonschema:"with bill_id it names the due date, YYYY-MM-DD"`
+	DueOn         string       `json:"due_on" jsonschema:"the day it was due, YYYY-MM-DD"`
+	Status        string       `json:"status" jsonschema:"paid, or handled (paid another way)"`
+	Paid          string       `json:"paid,omitempty" jsonschema:"what was paid; for handled without an amount of its own, what was due; missing when not known"`
+	Currency      string       `json:"currency"`
+	Predicted     bool         `json:"predicted,omitempty" jsonschema:"true when paid is an amount due that myFi estimates"`
+	Payoff        bool         `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff"`
+	PromotionName string       `json:"promotion_name,omitempty" jsonschema:"the promotion inside the card whose payoff it is"`
+	GroupName     string       `json:"group_name,omitempty" jsonschema:"the group that split it"`
+	Portions      []portionOut `json:"portions,omitempty" jsonschema:"how that group split it"`
+}
+
+func toPaidMonthOut(v accounts.PaidMonth) *paidMonthOut {
+	totals := func(t accounts.PaidTotal) map[string]string {
+		out := map[string]string{}
+		for currency, c := range t {
+			out[currency] = money.FormatDollars(c)
+		}
+		return out
+	}
+	out := &paidMonthOut{Month: v.Month.String(), FirstMonth: v.First.String(), LastMonth: v.Last.String(),
+		BillsPaid: totals(v.BillsPaid), CardPayments: totals(v.CardPayments), Bills: make([]paidBillOut, 0, len(v.Bills))}
+	for _, p := range v.Bills {
+		amount, predicted := p.Amount()
+		row := paidBillOut{BillID: p.Bill.ID, Kind: p.Bill.Kind, Name: p.Bill.Name, NameHidden: p.Bill.Rights.Anonymous,
+			ScheduledOn: p.Due.ScheduledOn.Format(dateOnly), DueOn: p.Due.On.Format(dateOnly), Status: billStatus(p.Due.Status),
+			Paid: dollarsOf(amount), Currency: p.Due.Currency, Predicted: predicted, Payoff: p.Due.Payoff, GroupName: p.GroupName}
+		if a := p.Due.AmountDue; a != nil {
+			row.PromotionName = a.PromotionName
+		}
+		if len(p.Portions) > 0 {
+			row.Portions = portionsOut(p.Portions, namesOf(p.Bill.People))
+		}
+		out.Bills = append(out.Bills, row)
+	}
+	return out
+}
+
+var listBillsTool = Tool{Name: "list_bills", Ops: []string{"listBills", "listPaidBills"}, Register: registerListBills}
 
 func registerListBills(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Bills",
 		Description: "Lists every bill you can see: your own, those paid from an account you can see, those a group of yours " +
 			"splits, and the payment of each card, loan and 0% promotion account you can see. Each gives its bill_id (id), its " +
-			"oldest unpaid due date (next), what is overdue, who splits it, and what you may do (can). Amounts are positive " +
+			"oldest unpaid due date (next), what is overdue, who splits it, and what you may do (can). Give paid_month to list " +
+			"instead the due dates of that month that are paid, for about the last 12 months. Its two totals, bills_paid and " +
+			"card_payments, must not be added up. Amounts are positive " +
 			"text such as \"138.40\", in the bill's currency: add up only those in one currency. " +
 			"get_bill shows all due dates of one.",
-	}, func(ctx context.Context, _ struct{}) (listBillsOut, error) {
-		list, err := e.d.Accounts.ListBills(ctx, e.p.PersonID)
+	}, e.listBills)
+}
+
+func (e env) listBills(ctx context.Context, in listBillsIn) (listBillsOut, error) {
+	if in.PaidMonth != "" {
+		month, err := monthArg("paid_month", in.PaidMonth)
 		if err != nil {
 			return listBillsOut{}, err
 		}
-		out := listBillsOut{Bills: make([]billOut, 0, len(list))}
-		for _, v := range list {
-			out.Bills = append(out.Bills, *toBillOut(v))
+		v, err := e.d.Accounts.PaidBills(ctx, e.p.PersonID, &month)
+		if err != nil {
+			return listBillsOut{}, err
 		}
-		return out, nil
-	})
+		return listBillsOut{Paid: toPaidMonthOut(v)}, nil
+	}
+	list, err := e.d.Accounts.ListBills(ctx, e.p.PersonID)
+	if err != nil {
+		return listBillsOut{}, err
+	}
+	out := listBillsOut{Bills: make([]billOut, 0, len(list))}
+	for _, v := range list {
+		out.Bills = append(out.Bills, *toBillOut(v))
+	}
+	return out, nil
 }
 
 type getBillIn struct {

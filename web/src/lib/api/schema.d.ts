@@ -1237,6 +1237,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bills/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what was paid in a month
+         * @description Returns the due dates of one month that are paid or Paid another way, of every bill the caller can see, by date. A due date is in the month it was due, also when it was paid later, and shows what `readBill` shows the caller of it. One paid in part is not here. A transaction split alone is no bill. Months go back 12 months, or 11 when part of the oldest one is more than 12 months ago: older payments are on each bill.
+         */
+        get: operations["listPaidBills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bills/{billId}": {
         parameters: {
             query?: never;
@@ -2629,6 +2649,112 @@ export interface components {
             predicted?: boolean;
             can: components["schemas"]["BillDueCan"];
         };
+        /** @description The due dates of one month that are paid, with what they came to. */
+        PaidMonth: {
+            /**
+             * @description The month, written YYYY-MM.
+             * @example 2026-11
+             */
+            month: string;
+            /**
+             * @description The first month with something paid, and at most this month.
+             * @example 2026-01
+             */
+            firstMonth: string;
+            /**
+             * @description The last month with something paid, and at least this month.
+             * @example 2026-12
+             */
+            lastMonth: string;
+            /** @description What the month's bills came to, loans and promotions included, and cards not. */
+            billsPaid: components["schemas"]["PaidTotal"];
+            /** @description What the month's card payments came to. Do not add it to `billsPaid`: a card payment can hold bills charged to that card. Left out when no card payment is in the month. */
+            cardPayments?: components["schemas"]["PaidTotal"];
+            /** @description The due dates, by date and then by name. */
+            bills: components["schemas"]["PaidBill"][];
+        };
+        /** @description A total of paid amounts. */
+        PaidTotal: {
+            /**
+             * Format: int64
+             * @description The amounts in US dollars.
+             * @example 218450
+             */
+            totalCents: number;
+            /** @description The amounts in each other currency, by its code. */
+            otherCurrencies: components["schemas"]["PaidCurrency"][];
+        };
+        /** @description The paid amounts in one currency. */
+        PaidCurrency: {
+            /** @example EUR */
+            currency: string;
+            /**
+             * Format: int64
+             * @example 9000
+             */
+            totalCents: number;
+        };
+        /** @description One paid due date of a bill. */
+        PaidBill: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            billId: number;
+            /**
+             * @description As in `BillSummary`. card counts in `cardPayments`, every other in `billsPaid`.
+             * @example bill
+             * @enum {string}
+             */
+            kind: "bill" | "loan" | "card" | "promotion";
+            /** @example City Utilities */
+            name: string;
+            /** @description As in `BillSummary`. */
+            nameHidden: boolean;
+            /**
+             * Format: date
+             * @description It names the due date within its bill.
+             * @example 2026-11-21
+             */
+            scheduledOn: string;
+            /**
+             * Format: date
+             * @description The day it was due.
+             * @example 2026-11-21
+             */
+            dueOn: string;
+            /**
+             * @description `handled` is Paid another way.
+             * @example paid
+             * @enum {string}
+             */
+            status: "paid" | "handled";
+            /** @example USD */
+            currency: string;
+            /**
+             * Format: int64
+             * @description What was paid. For one Paid another way with no amount of its own, the amount that was due. Left out when nothing says how much.
+             * @example 13840
+             */
+            paidCents?: number;
+            /** @description True when `paidCents` is an amount due that myFi predicts. Left out for every other. */
+            predicted?: boolean;
+            /** @description True for a promotion's payoff. Left out for every other. */
+            payoff?: boolean;
+            /**
+             * @description The promotion inside the card whose payoff it is.
+             * @example Sofa
+             */
+            promotionName?: string;
+            /** @description How a group split it. Left out when none did, and when the caller may not see it. */
+            split?: components["schemas"]["PaidSplit"];
+        };
+        /** @description How a group split a paid due date. */
+        PaidSplit: {
+            /** @example Household */
+            groupName: string;
+            portions: components["schemas"]["Portion"][];
+        };
         /** @description A bill as the caller sees it. */
         BillSummary: {
             /**
@@ -2664,8 +2790,8 @@ export interface components {
              *     ]
              */
             dueCurrencies: string[];
-            /** @description True for a bill that is stopped, or due once, with nothing left to pay. A stopped bill with an overdue due date is not past. */
-            past: boolean;
+            /** @description True for a bill that is stopped, or due once, with nothing left to pay. A stopped bill with an overdue due date is not finished. */
+            finished: boolean;
             /**
              * Format: int64
              * @example 13840
@@ -2713,23 +2839,6 @@ export interface components {
             split?: components["schemas"]["BillSplit"];
             /** @description The oldest due date not paid yet. Left out when there is none. */
             next?: components["schemas"]["BillDue"];
-            /**
-             * @description How the newest paid due date was paid. `handled` is Paid another way. Left out when none is paid.
-             * @example paid
-             * @enum {string}
-             */
-            lastStatus?: "paid" | "handled";
-            /**
-             * Format: int64
-             * @description What was paid on that due date. Left out when nothing says how much, as for one Paid another way.
-             * @example 13840
-             */
-            lastPaidCents?: number;
-            /**
-             * @description The currency of that due date. Left out when none is paid.
-             * @example USD
-             */
-            lastCurrency?: string;
             /**
              * @description How many due dates are overdue.
              * @example 0
@@ -7839,6 +7948,34 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPaidBills: {
+        parameters: {
+            query?: {
+                /** @description The month, written YYYY-MM. Without it, this month. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was paid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaidMonth"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

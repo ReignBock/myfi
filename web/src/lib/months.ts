@@ -47,3 +47,12 @@ export function nextMonth(m: string): string {
 	const n = parseInt(match[2]!, 10);
 	return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`;
 }
+
+/** The month before m: "2027-01" becomes "2026-12". */
+export function previousMonth(m: string): string {
+	const match = monthPattern.exec(m);
+	if (!match) return m;
+	const y = parseInt(match[1]!, 10);
+	const n = parseInt(match[2]!, 10);
+	return n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, '0')}`;
+}

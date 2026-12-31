@@ -34,6 +34,9 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Linked to | Matched | What a transaction belongs to. |
 | Undo link, Unlink | Unmatch | Undo link takes back a link myFi made, and any link to an expected deposit or pay. Unlink removes one a person made. |
 | Bill | Recurring bill, Expected bill | What a person pays, once or on a schedule. A card, loan or promotion's payment is a bill too. |
+| Upcoming, Paid | | The two views of Bills: what is still to pay, and what was paid, by the month it was due. |
+| Bills paid, Card payments | | The two totals of Paid. They are never added up. |
+| Stopped bills | | The item in the menu of Bills that lists them. |
 | Due date | Occurrence, Instance | One date that a bill is due. |
 | Split | Share, Shared bill | How a group divides a bill, one due date, or one transaction. |
 | Make a bill | New bill, Create bill | Making a bill whose first payment is the transaction. |

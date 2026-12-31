@@ -165,12 +165,11 @@ describe('the bills a transaction can pay', () => {
 
 	it('lists a bill in another currency that kept a due date in this one', () => {
 		const list = [
-			// Neither its next due date nor its last paid one is in dollars.
+			// Its next due date is not in dollars.
 			bill(1, 'Once in dollars', {
 				currency: 'EUR',
 				dueCurrencies: ['EUR', 'USD'],
-				next: { currency: 'EUR' },
-				lastCurrency: 'EUR'
+				next: { currency: 'EUR' }
 			}),
 			bill(2, 'Euros', { currency: 'EUR', dueCurrencies: ['EUR'] }),
 			bill(3, 'Dollars only', { currency: 'EUR', dueCurrencies: ['USD'] })

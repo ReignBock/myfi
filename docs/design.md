@@ -71,6 +71,15 @@ Success means the family uses it. When a family member wants a change, the owner
 - A person can type an actual amount when no transaction will arrive.
 - Stop ends the due dates from today on and keeps the rest. Only a bill with nothing paid can be deleted.
 
+**The Bills screen**
+
+- Upcoming lists each bill once, on its oldest unpaid due date. A bill that is stopped or due once leaves it when nothing is left to pay.
+- Paid lists the paid due dates of one month: those that are paid or Paid another way on the bill's own page, with the same amounts and for the same people. A due date is in the month it was due, also when it was paid later. One Paid another way without an amount of its own counts at the amount that was due.
+- Paid has two totals, Bills paid and Card payments. They are never added up, because a card payment can hold bills charged to that card. Loans and promotions count in Bills paid.
+- A month that stays on an entered bill after This is a loan payment is there once: the loan's row shows only to someone who does not see the bill's.
+- Paid goes back 12 months, whole months only, because the due dates of cards, loans and promotions do.
+- Stopped bills are in the screen's menu, each with the day it stopped.
+
 **Who sees and changes a bill**
 
 - A bill that is not split belongs to its owner. People who can see its Paid from account see it, and people who can edit that account can change it.

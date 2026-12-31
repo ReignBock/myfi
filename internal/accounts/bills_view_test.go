@@ -170,43 +170,6 @@ func TestBillTotals(t *testing.T) {
 	}
 }
 
-// TestBillLast: how the newest paid due date of a bill was paid, and how much.
-func TestBillLast(t *testing.T) {
-	t.Parallel()
-	f := newLinkFixture(t)
-	check := func(who money.PersonID, id int64, want string) {
-		t.Helper()
-		v, _ := f.readBill(who, id)
-		got := "none"
-		if v.Last != nil {
-			got = string(v.Last.Status)
-			if c := v.Last.PaidAmount(); c != nil {
-				got += fmt.Sprintf(" %d", *c)
-			}
-		}
-		if got != want {
-			t.Errorf("%s was last %s, want %s", v.Name, got, want)
-		}
-	}
-	monthly := f.addBill(f.jordan, phone("2026-09-20")).ID
-	check(f.jordan, monthly, "none")
-	f.must(f.changeDue(f.jordan, monthly, "2026-09-20", accounts.DueInput{Actual: ptr[money.Cents](6100)}))
-	check(f.jordan, monthly, "paid 6100")
-	f.must(f.changeDue(f.jordan, monthly, "2026-10-20", accounts.DueInput{Closed: ptr(true)}))
-	check(f.jordan, monthly, "closed")
-
-	once := f.addBill(f.jordan, plumber("2026-11-10")).ID
-	f.must(f.changeDue(f.jordan, once, "2026-11-10", accounts.DueInput{Closed: ptr(true)}))
-	check(f.jordan, once, "closed")
-
-	in := f.shared(f.paidFrom(phone("2026-11-10"), f.everyday))
-	in.Actual = ptr[money.Cents](6500)
-	shared := f.addBill(f.jordan, in).ID
-	check(f.casey, shared, "paid 6500")
-	f.share(f.everyday, f.riley, accounts.RightsView)
-	check(f.riley, shared, "paid 6500")
-}
-
 // TestBillOwnerName: whose default paying account a bill falls back to, for
 // someone else who can pick its account.
 func TestBillOwnerName(t *testing.T) {

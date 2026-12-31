@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -71,7 +74,7 @@ func toBillDue(d accounts.BillDue) gen.BillDue {
 
 func toBillSummary(v accounts.BillView) gen.BillSummary {
 	out := gen.BillSummary{Id: v.ID, Revision: v.Revision, Kind: gen.BillSummaryKind(v.Kind), Name: v.Name, NameHidden: v.Rights.Anonymous,
-		Currency: v.Currency, DueCurrencies: append([]string{}, v.DueCurrencies...), Past: v.Past, ExpectedCents: centsPtr(v.Expected), AccountId: v.AccountID, PaidFromAccountId: v.PaidFrom, PaidFromName: textPtr(v.PaidFromName),
+		Currency: v.Currency, DueCurrencies: append([]string{}, v.DueCurrencies...), Finished: v.Finished, ExpectedCents: centsPtr(v.Expected), AccountId: v.AccountID, PaidFromAccountId: v.PaidFrom, PaidFromName: textPtr(v.PaidFromName),
 		OwnerName:    textPtr(v.OwnerName),
 		OverdueCount: v.OverdueCount, OverdueCents: int64(v.Overdue), LeftThisMonthCents: int64(v.LeftThisMonth),
 		Can: gen.BillCan{Change: v.Can.Change, PickPaidFrom: v.Can.PickPaidFrom, Stop: v.Can.Stop, Remove: v.Can.Delete, Split: v.Can.Split,
@@ -91,10 +94,6 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 		next := toBillDue(*v.Next)
 		out.Next = &next
 	}
-	if v.Last != nil {
-		status := gen.BillSummaryLastStatus(toBillDueStatus(v.Last.Status))
-		out.LastStatus, out.LastPaidCents, out.LastCurrency = &status, centsPtr(v.Last.PaidAmount()), &v.Last.Currency
-	}
 	if v.SharedOverdue != 0 {
 		out.SharedOverdueCents = centsPtr(&v.SharedOverdue)
 	}
@@ -107,18 +106,14 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 func toBillDetail(v accounts.BillView, dues []accounts.BillDue) gen.BillDetail {
 	b := toBillSummary(v)
 	out := gen.BillDetail{Id: b.Id, Revision: b.Revision, Kind: gen.BillDetailKind(b.Kind), Name: b.Name, NameHidden: b.NameHidden,
-		Currency: b.Currency, DueCurrencies: b.DueCurrencies, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, DueDay: b.DueDay, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
-		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next, LastPaidCents: b.LastPaidCents, LastCurrency: b.LastCurrency,
+		Currency: b.Currency, DueCurrencies: b.DueCurrencies, Finished: b.Finished, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, DueDay: b.DueDay, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
+		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next,
 		SharedOverdueCents: b.SharedOverdueCents, SharedLeftThisMonthCents: b.SharedLeftThisMonthCents, OverdueCount: b.OverdueCount,
 		OverdueCents: b.OverdueCents, LeftThisMonthCents: b.LeftThisMonthCents, Can: b.Can,
 		Dues: make([]gen.BillDue, 0, len(dues)), People: toPeople(v.People),
 		MoveTo: make([]gen.BillAccountChoice, 0, len(v.MoveTo))}
 	for _, a := range v.MoveTo {
 		out.MoveTo = append(out.MoveTo, gen.BillAccountChoice{Id: a.ID, ShownName: a.ShownName()})
-	}
-	if b.LastStatus != nil {
-		status := gen.BillDetailLastStatus(*b.LastStatus)
-		out.LastStatus = &status
 	}
 	for _, d := range dues {
 		out.Dues = append(out.Dues, toBillDue(d))
@@ -163,6 +158,63 @@ func (s *Server) ListBills(ctx context.Context, _ gen.ListBillsRequestObject) (g
 	out := make(gen.ListBills200JSONResponse, 0, len(list))
 	for _, v := range list {
 		out = append(out, toBillSummary(v))
+	}
+	return out, nil
+}
+
+func toPaidTotal(t accounts.PaidTotal) gen.PaidTotal {
+	out := gen.PaidTotal{TotalCents: int64(t["USD"]), OtherCurrencies: []gen.PaidCurrency{}}
+	for _, currency := range slices.Sorted(maps.Keys(t)) {
+		if currency != "USD" {
+			out.OtherCurrencies = append(out.OtherCurrencies, gen.PaidCurrency{Currency: currency, TotalCents: int64(t[currency])})
+		}
+	}
+	return out
+}
+
+func toPaidBill(p accounts.PaidBill) gen.PaidBill {
+	amount, predicted := p.Amount()
+	out := gen.PaidBill{BillId: p.Bill.ID, Kind: gen.PaidBillKind(p.Bill.Kind), Name: p.Bill.Name, NameHidden: p.Bill.Rights.Anonymous,
+		ScheduledOn: date(p.Due.ScheduledOn), DueOn: date(p.Due.On), Status: gen.PaidBillStatus(toBillDueStatus(p.Due.Status)),
+		Currency: p.Due.Currency, PaidCents: centsPtr(amount)}
+	if predicted {
+		out.Predicted = &predicted
+	}
+	if p.Due.Payoff {
+		out.Payoff = &p.Due.Payoff
+	}
+	if a := p.Due.AmountDue; a != nil {
+		out.PromotionName = textPtr(a.PromotionName)
+	}
+	if len(p.Portions) > 0 {
+		out.Split = &gen.PaidSplit{GroupName: p.GroupName, Portions: toPortions(p.Portions)}
+	}
+	return out
+}
+
+// ListPaidBills lists the due dates of a month that are paid.
+func (s *Server) ListPaidBills(ctx context.Context, req gen.ListPaidBillsRequestObject) (gen.ListPaidBillsResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var month *months.Month
+	if req.Params.Month != nil {
+		m := parseMonth(*req.Params.Month)
+		month = &m
+	}
+	v, err := s.Accounts.PaidBills(ctx, me, month)
+	if err != nil {
+		return nil, err
+	}
+	out := gen.ListPaidBills200JSONResponse{Month: v.Month.String(), FirstMonth: v.First.String(), LastMonth: v.Last.String(),
+		BillsPaid: toPaidTotal(v.BillsPaid), Bills: make([]gen.PaidBill, 0, len(v.Bills))}
+	if v.CardPayments != nil {
+		total := toPaidTotal(v.CardPayments)
+		out.CardPayments = &total
+	}
+	for _, p := range v.Bills {
+		out.Bills = append(out.Bills, toPaidBill(p))
 	}
 	return out, nil
 }
