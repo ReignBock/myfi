@@ -159,7 +159,9 @@ func (o *paidOrder) change(name string, terms accounts.Details) {
 		}
 		return nil
 	}
-	pays := false // the change alone makes a due date paid, and that stays
+	// The change alone makes a due date paid, or lists one that was marked before, such as
+	// one of a promotion whose payment was $0. That stays when the change is taken back.
+	pays := false
 	if !o.split {
 		for _, d := range after {
 			b := find(before, d)
@@ -169,7 +171,7 @@ func (o *paidOrder) change(name string, terms accounts.Details) {
 			if !d.Payoff && !d.OnFinanceDay && d.DueOn.Before(o.today) && !o.seen[months.Of(d.DueOn)] {
 				o.fail("%s lists %s, which nobody owed, before\n    %s\nafter\n    %s", name, d.DueOn.Format(time.DateOnly), state, o.state())
 			}
-			pays = pays || d.Covered && !d.OnFinanceDay && (b == nil || !settledDue(*b))
+			pays = pays || d.Covered && !d.OnFinanceDay && (b == nil || !settledDue(*b)) || d.Handled && b == nil
 		}
 		for _, b := range before {
 			d := find(after, b)
