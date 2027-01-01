@@ -553,12 +553,9 @@ func (p accountPlan) privateLeft() []money.Cents {
 // when they could take left before it, and how much of the payment they take.
 func (p accountPlan) privateTakes(left []money.Cents, l paymentLink) (rest []money.Cents, total money.Cents) {
 	rest = slices.Clone(left)
-	for _, i := range byOrder(p.private) {
-		if p.privateWindows[i].has(l.on) {
-			takes := min(l.amount-total, rest[i])
-			rest[i] -= takes
-			total += takes
-		}
-	}
+	payOldest(p.private, p.privateWindows, left, []paymentLink{l}, func(i, _ int, part money.Cents) {
+		rest[i] -= part
+		total += part
+	})
 	return rest, total
 }

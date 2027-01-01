@@ -159,18 +159,15 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			free = append(free, l)
 		}
 	}
-	for _, i := range byOrder(items) {
-		d := &items[i]
-		for k := range free {
-			if d.shared || d.Handled || d.Paid == d.Amount {
-				break
-			}
-			if free[k].amount > 0 && counts[i].has(free[k].on) {
-				take := min(free[k].amount, d.Amount-d.Paid)
-				d.count(free[k], take)
-				free[k].amount -= take
-			}
+	room := make([]money.Cents, len(items))
+	for i, d := range items {
+		if !d.shared && !d.Handled {
+			room[i] = d.Amount - d.Paid
 		}
+	}
+	payOldest(items, counts, room, free, func(i, k int, part money.Cents) { items[i].count(free[k], part) })
+	for i := range items {
+		d := &items[i]
 		d.Covered = d.Paid >= d.Amount
 		d.Overdue = d.DueOn.Before(today) && !d.Covered && !d.Handled
 	}

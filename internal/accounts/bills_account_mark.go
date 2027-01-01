@@ -504,28 +504,19 @@ func movable(items []Due, counts []payWindow, links []paymentLink, undone map[ha
 // frees reports whether the other items get more of the payments links once items[i] is
 // marked. counts are the days whose payments count toward each item.
 func frees(items []Due, counts []payWindow, links []paymentLink, i int) bool {
+	free := slices.DeleteFunc(slices.Clone(links), func(l paymentLink) bool { return l.dueID != 0 })
 	others := func(marked bool) (sum money.Cents) {
-		left, items := slices.Clone(links), slices.Clone(items)
-		for j := range items {
-			d := &items[j]
-			d.Paid, d.counted = 0, nil
-		}
-		for _, j := range byOrder(items) {
-			d := items[j]
-			if d.shared || d.Handled || marked && j == i {
-				continue
-			}
-			for k := range left {
-				if left[k].dueID == 0 && left[k].amount > 0 && d.Amount > 0 && counts[j].has(left[k].on) {
-					take := min(left[k].amount, d.Amount)
-					d.Amount -= take
-					left[k].amount -= take
-					if j != i {
-						sum += take
-					}
-				}
+		room := make([]money.Cents, len(items))
+		for j, d := range items {
+			if !d.shared && !d.Handled && (!marked || j != i) {
+				room[j] = d.Amount
 			}
 		}
+		payOldest(items, counts, room, free, func(j, _ int, part money.Cents) {
+			if j != i {
+				sum += part
+			}
+		})
 		return sum
 	}
 	return others(true) > others(false)

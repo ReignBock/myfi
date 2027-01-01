@@ -643,6 +643,31 @@ func byOrder(items []Due) []int {
 	return out
 }
 
+// payOldest gives payments to the amounts due items, each cent once: the first in byOrder
+// takes the payments of its days windows first, in the order of pays, up to its room. take
+// gets each part: the index of the amount due, that of the payment, and how much. room and
+// pays stay as they are.
+func payOldest(items []Due, windows []payWindow, room []money.Cents, pays []paymentLink, take func(item, pay int, part money.Cents)) {
+	left := make([]money.Cents, len(pays))
+	for k, payment := range pays {
+		left[k] = payment.amount
+	}
+	for _, i := range byOrder(items) {
+		need := room[i]
+		for k := range pays {
+			if need <= 0 {
+				break
+			}
+			if left[k] > 0 && windows[i].has(pays[k].on) {
+				part := min(left[k], need)
+				left[k] -= part
+				need -= part
+				take(i, k, part)
+			}
+		}
+	}
+}
+
 // payWindow are the days whose payments count toward an amount due: from from on, and
 // through until when that is set.
 type payWindow struct{ from, until time.Time }
