@@ -520,3 +520,16 @@ func TestAnotherTransferIntoTheCardIsNotThePayment(t *testing.T) {
 		t.Errorf("left %d, want 100000 of %+v", left, f.cardRows(visa))
 	}
 }
+
+// A pending transaction of the card is not in its balance: the bank takes it in when it posts.
+func TestPendingCardPaymentIsNotInTheBalance(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.days(f.jordan)
+	f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+	f.balance(visa, "2026-12-10", -300000)
+	f.exec(`update transactions set pending = true where id = $1`, f.tx(visa, "2026-12-10", 300000, "PAYMENT RECEIVED"))
+	f.today("2026-12-11")
+	f.payCard(visa, "2026-12-10", 300000)
+	f.wantCard(visa, cardRow{On: "2026-12-10", Amount: 300000, Paid: 300000, Status: "covered"})
+}

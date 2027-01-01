@@ -198,7 +198,7 @@ func creditPayments(ctx context.Context, q querier, a dueAccount, links []paymen
 		from transactions t
 		left join transfer_pairs p on p.in_transaction_id = t.id
 		left join payment_links l on l.transaction_id = p.out_transaction_id and l.target_account_id = t.account_id
-		where t.account_id = $1 and t.source = 'synced' and t.amount_cents > 0
+		where t.account_id = $1 and t.source = 'synced' and not t.pending and t.amount_cents > 0
 		order by t.posted_on, t.id`, a.id, func(r pgx.Rows) error {
 		var c cardCredit
 		var stored time.Time

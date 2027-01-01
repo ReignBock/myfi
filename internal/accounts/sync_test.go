@@ -269,6 +269,11 @@ func TestSyncOverlapIsIdempotent(t *testing.T) {
 	if n := f.scalar(`select count(*) from transactions`); n != 3 {
 		t.Fatalf("transactions = %d, want 3", n)
 	}
+	// Each is stored at the time of the sync that brought it first, as its balance is.
+	if n := f.scalar(`select count(*) from transactions t where exists (select 1 from account_balances b
+		where b.account_id = t.account_id and b.day = (t.created_at at time zone 'UTC')::date)`); n != 3 {
+		t.Fatalf("transactions stored on the day of a balance = %d, want 3", n)
+	}
 	ws := f.rec.all()
 	if len(ws) != 3 {
 		t.Fatalf("requests = %d", len(ws))
