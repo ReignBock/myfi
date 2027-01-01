@@ -81,13 +81,15 @@ type getSavingsOut struct {
 	YearTotal *string             `json:"year_total,omitempty" jsonschema:"dollars of interest earned in year"`
 	Years     *[]int              `json:"years,omitempty" jsonschema:"every year with interest, newest first, always with this year"`
 	Check     *rateCheckOut       `json:"check,omitempty" jsonschema:"the check of the newest interest payment against the typed rate"`
+	Deposit   *savingsDepositOut  `json:"deposit,omitempty" jsonschema:"the savings deposit; missing without one"`
 	Coverage  *coverageOut        `json:"coverage,omitempty" jsonschema:"with coverage true: whether each savings account covers the 0% promotions it pays off"`
 }
 
-func toGetSavingsOut(s accounts.Savings) getSavingsOut {
+func toGetSavingsOut(me money.PersonID, s accounts.Savings) getSavingsOut {
 	id, manual, year, yearTotal := s.AccountID, s.Manual, s.Year, money.FormatDollars(s.YearTotal)
 	rates, months, years := make([]savingsRateOut, 0, len(s.Rates)), make([]interestMonthOut, 0, len(s.Months)), append([]int{}, s.Years...)
-	out := getSavingsOut{AccountID: &id, Manual: &manual, Year: &year, YearTotal: &yearTotal, Rates: &rates, Months: &months, Years: &years}
+	out := getSavingsOut{AccountID: &id, Manual: &manual, Year: &year, YearTotal: &yearTotal, Rates: &rates, Months: &months, Years: &years,
+		Deposit: toSavingsDepositOut(me, s.Deposit)}
 	for _, r := range s.Rates {
 		rates = append(rates, savingsRateOut{FromOn: r.FromOn.Format(dateOnly), Rate: money.FormatPercent(r.RateBP)})
 	}
@@ -192,19 +194,21 @@ var getSavingsTool = Tool{
 
 func registerGetSavings(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
-		Title: "Savings rate and interest",
-		Description: "Shows a savings account's rate and interest (account_id from overview). rate is the current " +
+		Title: "Savings rate, deposit and interest",
+		Description: "Shows a savings account's rate, savings deposit and interest (account_id from overview). rate is the current " +
 			"rate, an APY in percent such as \"4.10\", and rates lists every rate row, newest first. pick is the " +
 			"interest payment the person picked on a synced account: transactions with the same words in the same " +
 			"order count as interest. months gives the interest earned each month of year (this year when left " +
 			"out), with year_total and the years that have interest. check compares the newest interest payment " +
 			"with the typed rate: implied_rate is myFi's estimate, and reason says why the check did not run. " +
+			"deposit is the account's savings deposit: whose it is, how much, and what is left of it for now. " +
+			"set_savings_deposit changes it. myFi never moves money. " +
 			"coverage true adds coverage, whether each savings account you see covers the 0% promotions it pays off. " +
 			"The check starts from the balance and adds the savings deposits still to come. It takes out the amounts due, bills " +
 			"and expected money out paid from the account, then each payoff in date order. covered says the account " +
 			"holds it and short what it lacks. A payoff with an unknown amount takes nothing, and result_predicted " +
 			"flags a result that rests on a predicted figure. Promotions and bills you cannot see count too: such a " +
-			"promotion is anonymous. pick lists the promotions that need a payoff account. With coverage true, " +
+			"promotion is anonymous. pick lists the promotions that need a payoff account, which set_payoff_account chooses. With coverage true, " +
 			"account_id may be left out: only coverage comes back then, and the account fields are missing. " +
 			"Amounts are dollar strings such as \"62.10\".",
 	}, func(ctx context.Context, in getSavingsIn) (getSavingsOut, error) {
@@ -223,7 +227,7 @@ func registerGetSavings(s *sdk.Server, e env, t Tool) {
 		if err != nil {
 			return getSavingsOut{}, err
 		}
-		out := toGetSavingsOut(v)
+		out := toGetSavingsOut(e.p.PersonID, v)
 		out.Coverage = cov
 		return out, nil
 	})

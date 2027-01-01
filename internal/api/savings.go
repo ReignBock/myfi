@@ -8,6 +8,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
+	"github.com/ReignBock/myfi/internal/money"
 )
 
 func toSavingsRate(r accounts.SavingsRate) gen.SavingsRate {
@@ -39,10 +40,11 @@ func toRateCheck(c accounts.RateCheck) gen.RateCheck {
 	return out
 }
 
-func toSavings(s accounts.Savings) gen.Savings {
+func toSavings(me money.PersonID, s accounts.Savings) gen.Savings {
 	out := gen.Savings{AccountId: s.AccountID, Manual: s.Manual, Year: s.Year, YearTotalCents: int64(s.YearTotal),
 		Rates: make([]gen.SavingsRate, 0, len(s.Rates)), Months: make([]gen.InterestMonth, 0, len(s.Months)),
-		Years: append([]int{}, s.Years...), Check: toRateCheck(s.Check)}
+		Years: append([]int{}, s.Years...), Check: toRateCheck(s.Check),
+		Deposit: toSavingsDeposit(me, s.Deposit)}
 	for _, r := range s.Rates {
 		out.Rates = append(out.Rates, toSavingsRate(r))
 	}
@@ -72,7 +74,7 @@ func toSavingsChoices(cs []accounts.SavingsChoice) []gen.SavingsChoice {
 	return out
 }
 
-// GetSavings shows a savings account's rate, interest and rate check.
+// GetSavings shows a savings account's rate, deposit, interest and rate check.
 func (s *Server) GetSavings(ctx context.Context, req gen.GetSavingsRequestObject) (gen.GetSavingsResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
@@ -86,7 +88,7 @@ func (s *Server) GetSavings(ctx context.Context, req gen.GetSavingsRequestObject
 	if err != nil {
 		return nil, err
 	}
-	return gen.GetSavings200JSONResponse(toSavings(v)), nil
+	return gen.GetSavings200JSONResponse(toSavings(me, v)), nil
 }
 
 // SetSavingsRate sets a savings account's rate from a date.
@@ -220,4 +222,79 @@ func (s *Server) DismissShortfallWarning(ctx context.Context, _ gen.DismissShort
 		return nil, err
 	}
 	return gen.DismissShortfallWarning204Response{}, nil
+}
+
+func toSavingsDeposit(me money.PersonID, d *accounts.DepositDetails) *gen.SavingsDeposit {
+	if d == nil {
+		return nil
+	}
+	out := &gen.SavingsDeposit{AmountCents: int64(d.Amount), FromAccountId: d.FromAccountID, Person: gen.Person{Id: int64(d.Person), Name: d.PersonName},
+		Mine: d.Person == me, Counts: d.Reason == ""}
+	if d.FromAccountID != nil {
+		out.FromAccountName = &d.FromName
+	}
+	if !out.Counts {
+		reason := gen.SavingsDepositReason(d.Reason)
+		out.Reason = &reason
+		return out
+	}
+	out.Period = &gen.SavingsDepositPeriod{ArrivedCents: int64(d.Arrived), LeftCents: int64(d.Left), Done: d.Done, Ticked: d.Ticked}
+	return out
+}
+
+func toDepositSteps(ds []accounts.DepositStep) []gen.DepositStep {
+	out := make([]gen.DepositStep, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, gen.DepositStep{AccountId: d.AccountID, AccountName: d.AccountName, FromAccountId: d.FromAccountID, FromAccountName: d.FromName,
+			AmountCents: int64(d.Amount), LeftCents: int64(d.Left), Done: d.Done, Ticked: d.Ticked})
+	}
+	return out
+}
+
+// SetSavingsDeposit sets what goes into a savings account on each of the caller's finance days.
+func (s *Server) SetSavingsDeposit(ctx context.Context, req gen.SetSavingsDepositRequestObject) (gen.SetSavingsDepositResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.SetSavingsDeposit(ctx, me, req.AccountId, money.Cents(req.Body.AmountCents), req.Body.FromAccountId); err != nil {
+		return nil, err
+	}
+	return gen.SetSavingsDeposit204Response{}, nil
+}
+
+// RemoveSavingsDeposit removes the deposit into a savings account.
+func (s *Server) RemoveSavingsDeposit(ctx context.Context, req gen.RemoveSavingsDepositRequestObject) (gen.RemoveSavingsDepositResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.RemoveSavingsDeposit(ctx, me, req.AccountId); err != nil {
+		return nil, err
+	}
+	return gen.RemoveSavingsDeposit204Response{}, nil
+}
+
+// TickSavingsDeposit marks the caller's deposit done for the current period, or takes that back.
+func (s *Server) TickSavingsDeposit(ctx context.Context, req gen.TickSavingsDepositRequestObject) (gen.TickSavingsDepositResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.TickSavingsDeposit(ctx, me, req.AccountId, req.Body.Done); err != nil {
+		return nil, err
+	}
+	return gen.TickSavingsDeposit204Response{}, nil
+}
+
+// DismissDepositSuggestion hides a suggestion to change a deposit from the caller.
+func (s *Server) DismissDepositSuggestion(ctx context.Context, req gen.DismissDepositSuggestionRequestObject) (gen.DismissDepositSuggestionResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.DismissDepositSuggestion(ctx, me, req.AccountId, accounts.DepositSuggestionKind(string(req.Body.Kind))); err != nil {
+		return nil, err
+	}
+	return gen.DismissDepositSuggestion204Response{}, nil
 }

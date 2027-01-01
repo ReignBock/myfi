@@ -158,6 +158,13 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 		case accounts.KindAttentionPredictions:
 			count := a.Count
 			g.Count = &count
+		case accounts.KindAttentionDepositRaise, accounts.KindAttentionDepositCorrect:
+			amount, count, predicted := int64(a.Amount), a.Count, a.Predicted
+			g.AmountCents, g.Count, g.Predicted, g.FromAccountId = &amount, &count, &predicted, a.FromAccountID
+			if a.Expected > 0 { // 0 without a deposit
+				expected := int64(a.Expected)
+				g.ExpectedCents = &expected
+			}
 		}
 		out = append(out, g)
 	}

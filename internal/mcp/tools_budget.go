@@ -160,10 +160,10 @@ func toPayItemOut(it accounts.PayItem) payItemOut {
 // changeOut is the look-ahead items of one kind for one thing between two
 // points, added up.
 type changeOut struct {
-	Kind      string   `json:"kind" jsonschema:"pay, spending, expected, due, bill (a whole bill), or share (a share of a split one)"`
+	Kind      string   `json:"kind" jsonschema:"pay, spending, expected, due, bill (a whole bill), share (a share of a split one), or deposit (your savings deposit, out of one account or into the other)"`
 	Label     string   `json:"label"`
 	AccountID int64    `json:"account_id" jsonschema:"the account line it moves; 0 when the panel has no checking or savings account"`
-	RefID     int64    `json:"ref_id,omitempty" jsonschema:"the pay source, expected transaction, or account due"`
+	RefID     int64    `json:"ref_id,omitempty" jsonschema:"the pay source, expected transaction, account due, or savings account of a deposit"`
 	GroupID   int64    `json:"group_id,omitempty" jsonschema:"bill and share: the group that splits it, with entry_id"`
 	EntryID   int64    `json:"entry_id,omitempty" jsonschema:"bill and share: the payment in the group's month, which get_month takes"`
 	BillID    int64    `json:"bill_id,omitempty" jsonschema:"the bill it is a due date of; missing for a transaction split alone, for a Split bill of a group you are not in, and for a bill you cannot see"`
@@ -292,7 +292,7 @@ type latePayOut struct {
 // upcomingOut is what a panel expects on the upcoming finance day.
 type upcomingOut struct {
 	Balance      pointOut    `json:"balance" jsonschema:"the expected balance that day, with everything due before it taken off"`
-	ToPay        string      `json:"to_pay" jsonschema:"dollars left to pay of the to_pay items with known amounts, positive"`
+	ToPay        string      `json:"to_pay" jsonschema:"dollars left to pay of the to_pay items with known amounts, and of deposits, positive"`
 	UnknownCount int         `json:"unknown_count" jsonschema:"to_pay items with no amount yet, not in to_pay"`
 	Pay          string      `json:"pay" jsonschema:"dollars of pay still expected dated after the current finance day, up to and including this one; pay that arrived is in summary.in instead"`
 	PayItems     []changeOut `json:"pay_items" jsonschema:"the pay dates behind pay"`
@@ -314,6 +314,7 @@ type panelOut struct {
 	PossibleTransfers    []transferPairOut `json:"possible_transfers" jsonschema:"step 2: money out and in that may be one transfer; link with link_transaction"`
 	PossibleBillPayments []billPaymentOut  `json:"possible_bill_payments" jsonschema:"step 2: money out that may pay a split bill; link with link_transaction"`
 	ToPay                []payItemOut      `json:"to_pay" jsonschema:"step 3: what falls due from this finance day to the next, overdue first"`
+	Deposits             []depositStepOut  `json:"deposits" jsonschema:"step 3: your own savings deposits from the panel's accounts; empty on a past finance day, and each still whole on the upcoming one"`
 	LookAhead            *lookAheadOut     `json:"look_ahead,omitempty" jsonschema:"step 4, on the current finance day only"`
 	Upcoming             *upcomingOut      `json:"upcoming,omitempty" jsonschema:"on the upcoming finance day only: its expected balance and total to pay"`
 }
@@ -326,7 +327,8 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 		Confirm:              make([]confirmOut, 0, len(p.Confirm)),
 		PossibleTransfers:    make([]transferPairOut, 0, len(p.PossibleTransfers)),
 		PossibleBillPayments: make([]billPaymentOut, 0, len(p.PossibleBillPayments)),
-		ToPay:                make([]payItemOut, 0, len(p.ToPay))}
+		ToPay:                make([]payItemOut, 0, len(p.ToPay)),
+		Deposits:             toDepositStepsOut(p.Deposits)}
 	for i, m := range p.Members {
 		out.Members = append(out.Members, personOut{ID: int64(m), Name: p.MemberNames[i]})
 	}
@@ -405,7 +407,8 @@ func registerGetFinanceDay(s *sdk.Server, e env, t Tool) {
 		Description: "Shows your finance day as budget panels: your own accounts, and each set of accounts shared " +
 			"among the same people. Each panel has step 1, predicted balances to confirm; step 2, money in, out, " +
 			"spending and bills in the period since the finance day before, with the transactions behind each " +
-			"total; step 3, what to pay before the next finance day, with charges that pay a bill or match an expected transaction; " +
+			"total; step 3, what to pay before the next finance day, with charges that pay a bill or match an expected transaction, " +
+			"and the savings deposits for you to move, because myFi never moves money; " +
 			"and step 4, on the current finance day only, " +
 			"the look-ahead: the panel's expected cash today and on each finance day for a year, what changes it " +
 			"between them, and its lowest point with the cause. Give on (YYYY-MM-DD) for a past finance day or the upcoming one, which reviews the current period so far. " +

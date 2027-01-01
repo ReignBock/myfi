@@ -59,6 +59,8 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 // the estimate on the purchase amount, nil without one. Ended means EndOn is
 // before today. PayoffPaid is true when a card promotion's payoff item is
 // marked handled (plansOf). PurchaseOn is zero when a promotion account has none.
+// PayoffAccount and PickPayoffAccount are what the actor of PromotionPlans may know of the
+// payoff account (payoffAccountFor). No other read sets them.
 type PromoPlan struct {
 	AccountID          int64
 	PromotionID        *int64
@@ -78,6 +80,8 @@ type PromoPlan struct {
 	Ended              bool
 	BackInterest       *money.Cents
 	WarnFrom           time.Time
+	PayoffAccount      *PayoffAccount
+	PickPayoffAccount  bool
 
 	leftPredicted bool
 }
@@ -453,7 +457,7 @@ func readPlanned(ctx context.Context, q querier, a dueAccount, days financeday.D
 // toward the next due date, as in DueFor.
 func (s *Service) PromotionPlans(ctx context.Context, actor money.PersonID, accountID int64) ([]PromoPlan, error) {
 	var out []PromoPlan
-	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
+	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, have Rights) error {
 		a, err := s.readDueAccount(ctx, tx, accountID)
 		if err != nil {
 			return err
@@ -462,8 +466,16 @@ func (s *Service) PromotionPlans(ctx context.Context, actor money.PersonID, acco
 		if err != nil {
 			return err
 		}
-		out, err = readPlans(ctx, tx, a, days, s.today())
-		return err
+		if out, err = readPlans(ctx, tx, a, days, s.today()); err != nil {
+			return err
+		}
+		for i := range out {
+			p := &out[i]
+			if p.PayoffAccount, p.PickPayoffAccount, err = payoffAccountFor(ctx, tx, actor, have, accountID, p.PromotionID); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

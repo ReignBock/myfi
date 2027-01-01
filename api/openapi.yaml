@@ -1525,7 +1525,7 @@ paths:
       summary: Show a savings account's rate and interest
       description: >-
         Returns a savings account's rate rows, newest first, and the current
-        rate; its interest pick; the interest earned each month of `year`
+        rate; its Savings deposit; its interest pick; the interest earned each month of `year`
         (the current year when left out) and in that year; every year with
         interest; and the rate check of the newest interest payment. View
         rights are enough. Any other kind of account answers 409. A year
@@ -1735,6 +1735,199 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/savings-deposit:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    put:
+      operationId: setSavingsDeposit
+      summary: Set a savings account's deposit
+      description: >-
+        Sets the Savings deposit: what the caller moves into the savings
+        account on each of their own finance days, and the checking account it
+        comes from. myFi never moves money. It needs edit rights, and the
+        deposit becomes the caller's, whoever set it before. A change takes
+        back what was marked done. An account that is not a savings account in
+        US dollars answers 409. An amount out of range answers 422 on
+        `amountCents`. A From account that is not a checking account in US
+        dollars, is hidden, or that the caller cannot see answers 422 on
+        `fromAccountId`. The change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavingsDepositInput"
+      responses:
+        "204":
+          description: The deposit is set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeSavingsDeposit
+      summary: Remove a savings account's deposit
+      description: >-
+        Removes the Savings deposit. It needs edit rights. Without a deposit it
+        answers 404. The change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The deposit is removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/savings-deposit/done:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    put:
+      operationId: tickSavingsDeposit
+      summary: Mark this period's savings deposit done
+      description: >-
+        Marks the Savings deposit done for the period that holds today, before
+        the money arrives, or takes that back. Only the deposit's person can:
+        anyone else who sees the account gets 403. Without a deposit it answers
+        404. A deposit that counts nothing answers 409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavingsDepositDone"
+      responses:
+        "204":
+          description: The period is marked.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/savings-deposit/dismiss:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    post:
+      operationId: dismissDepositSuggestion
+      summary: Dismiss a savings deposit suggestion
+      description: >-
+        Hides a suggestion to change the Savings deposit from the caller only.
+        View rights are enough. `raise` shows again when the promotions it
+        covers are more short, or another one is. `correct` shows again when the
+        amount that goes in changes. A suggestion that does not show answers
+        409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DepositSuggestionDismissal"
+      responses:
+        "204":
+          description: The suggestion is dismissed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/payoff-account:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    put:
+      operationId: setPayoffAccount
+      summary: Choose the payoff account of a promotion
+      description: >-
+        Chooses the Payoff account: the savings account that pays off a 0%
+        promotion. Give `promotionId` for a promotion inside a card; leave it out
+        for a promotion account. Null takes the choice back. myFi never moves
+        money. It needs edit rights on the promotion's account. An account that
+        is not a savings account in US dollars, is hidden, or that the caller or
+        the promotion's owner cannot see answers 422 on `payoffAccountId`. A
+        promotion in another currency or without details answers 409. The change
+        is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayoffAccountInput"
+      responses:
+        "204":
+          description: The payoff account is chosen.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -7728,6 +7921,197 @@ components:
         future:
           type: boolean
           description: True for a month after the current one.
+    SavingsDepositInput:
+      type: object
+      required:
+        - amountCents
+        - fromAccountId
+      properties:
+        amountCents:
+          type: integer
+          format: int64
+          description: What goes in on each finance day, 1 to 99999999999 cents.
+          example: 20000
+        fromAccountId:
+          type: integer
+          format: int64
+          description: The checking account the money comes from.
+    SavingsDepositDone:
+      type: object
+      required:
+        - done
+      properties:
+        done:
+          type: boolean
+          description: True marks the period done; false takes that back.
+    DepositSuggestionDismissal:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - raise
+            - correct
+          description: "The suggestion: raise for kind depositRaise, correct for kind depositCorrect. Any other value answers 422."
+    PayoffAccountInput:
+      type: object
+      required:
+        - payoffAccountId
+      properties:
+        promotionId:
+          type: integer
+          format: int64
+          description: The promotion inside a card. Left out for a promotion account.
+        payoffAccountId:
+          type: integer
+          format: int64
+          nullable: true
+          x-go-type: present.Int64
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: github.com/ReignBock/myfi/internal/api/present
+          description: >-
+            The savings account that pays it off. Null takes the choice back.
+            Leaving it out answers 400.
+    PayoffAccount:
+      type: object
+      description: The savings account that pays off a 0% promotion.
+      required:
+        - accountId
+        - name
+        - chosen
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          example: Rainy Day Savings
+        chosen:
+          type: boolean
+          description: >-
+            False for the only savings account the promotion's owner can use,
+            which nobody had to choose.
+    SavingsDeposit:
+      type: object
+      description: >-
+        The Savings deposit: what a person moves into the savings account on
+        each of their finance days. myFi never moves money.
+      required:
+        - amountCents
+        - person
+        - mine
+        - counts
+      properties:
+        amountCents:
+          type: integer
+          format: int64
+          description: What goes in on each finance day, positive cents.
+          example: 20000
+        fromAccountId:
+          type: integer
+          format: int64
+          description: The checking account it comes from. Left out when the caller cannot see that account.
+        fromAccountName:
+          type: string
+          description: The name of `fromAccountId`, left out with it.
+          example: Everyday
+        person:
+          allOf:
+            - $ref: "#/components/schemas/Person"
+          description: Who makes the deposit. Their finance days count.
+        mine:
+          type: boolean
+          description: True when the caller is `person`.
+        counts:
+          type: boolean
+          description: False when the deposit counts nothing for now. `reason` says why.
+        reason:
+          type: string
+          enum:
+            - no-finance-days
+            - other-currency
+            - no-access
+          description: >-
+            Why it counts nothing. no-finance-days: `person` has no finance
+            days. other-currency: one of the two accounts is not in US dollars
+            any more. no-access: `person` lost access to myFi. Left out when it
+            counts.
+        period:
+          $ref: "#/components/schemas/SavingsDepositPeriod"
+    SavingsDepositPeriod:
+      type: object
+      description: >-
+        The Savings deposit in the period that holds today, from one of its
+        person's finance days to the day before the next. Left out when the
+        deposit does not count.
+      required:
+        - arrivedCents
+        - leftCents
+        - done
+        - ticked
+      properties:
+        arrivedCents:
+          type: integer
+          format: int64
+          description: The money in that counts toward it, positive cents. It can be more than the deposit.
+          example: 5000
+        leftCents:
+          type: integer
+          format: int64
+          description: What is still to set aside, positive cents. 0 when `done`.
+          example: 15000
+        done:
+          type: boolean
+          description: True when the money arrived or is on its way, or `ticked`.
+        ticked:
+          type: boolean
+          description: True when its person marked the period done with `tickSavingsDeposit`.
+    DepositStep:
+      type: object
+      description: One of the caller's own Savings deposits on a finance day.
+      required:
+        - accountId
+        - accountName
+        - fromAccountId
+        - fromAccountName
+        - amountCents
+        - leftCents
+        - done
+        - ticked
+      properties:
+        accountId:
+          type: integer
+          format: int64
+          description: The savings account.
+        accountName:
+          type: string
+          example: Rainy Day Savings
+        fromAccountId:
+          type: integer
+          format: int64
+          description: The checking account it comes from.
+        fromAccountName:
+          type: string
+          example: Everyday
+        amountCents:
+          type: integer
+          format: int64
+          description: The whole deposit, positive cents.
+          example: 20000
+        leftCents:
+          type: integer
+          format: int64
+          description: What is still to set aside, positive cents. 0 when `done`.
+          example: 15000
+        done:
+          type: boolean
+          description: True when the money arrived or is on its way, or `ticked`.
+        ticked:
+          type: boolean
+          description: True when the caller marked the period done with `tickSavingsDeposit`.
     CoveragePayoff:
       type: object
       description: One 0% promotion payoff in the cover check.
@@ -7996,6 +8380,8 @@ components:
           $ref: "#/components/schemas/SavingsRate"
         pick:
           $ref: "#/components/schemas/InterestPick"
+        deposit:
+          $ref: "#/components/schemas/SavingsDeposit"
         year:
           type: integer
           example: 2026
@@ -8134,6 +8520,17 @@ components:
           format: date
           description: The day the warning starts, 30 days before the payoff date or the end date.
           example: "2027-10-02"
+        payoffAccount:
+          allOf:
+            - $ref: "#/components/schemas/PayoffAccount"
+          description: The Payoff account. Left out without one, and when the caller cannot see it.
+        pickPayoffAccount:
+          type: boolean
+          description: >-
+            True when the promotion waits for a choice of Payoff account: the
+            caller can edit it and sees two or more savings accounts to choose
+            from. Left out otherwise, also when it has a Payoff account that the
+            caller cannot see.
     Promotion:
       type: object
       required:
@@ -8801,7 +9198,8 @@ components:
           description: >-
             What changed, for example account.renamed, account.loginlink, details.set,
             transaction.added, link, unlink, payment.changed, balance.confirmed, share.set,
-            autoconfirm.set, comment.added, suggestion.rejected, financedays.set
+            autoconfirm.set, comment.added, suggestion.rejected, promotion.payoffaccount,
+            deposit.set, deposit.removed, financedays.set
             or aiaccess.set; for a budget panel budget.amount, budget.default,
             pay.added, pay.updated, pay.removed or recurring.paidfrom; and
             expected.handled; and for a bill the actions of `listBillHistory`.
@@ -8810,7 +9208,12 @@ components:
             has `on`. A `financedays.set` record has `days`. An `aiaccess.set`
             record has `access` and `changes`. A `details.set` record has
             `paidFromHidden` in place of `paidFromAccountId` when the caller
-            cannot see the paying account. A `payment.changed` record is a
+            cannot see the paying account. A `promotion.payoffaccount` record has
+            `payoffAccountId`, null for none, and the `id` and `name` of a
+            promotion inside a card. A `deposit.set` or `deposit.removed` record
+            has `amountCents`, `fromAccountId` and `personId`, whose deposit it
+            is. When the caller cannot see that account, `payoffAccountHidden` or
+            `fromAccountHidden` is true in place of its ID. A `payment.changed` record is a
             linked payment, or a transfer with `kind` transfer, whose amount or
             currency the bank changed. A
             payment's record has `arrivedCents` and `arrivedCurrency`, what
@@ -9366,6 +9769,8 @@ components:
             - latePay
             - link
             - bill
+            - depositRaise
+            - depositCorrect
           description: >-
             error: SimpleFIN or myFi could not sync. kind: confirm a synced
             account's guessed kind. disconnected: a disconnected connection
@@ -9381,7 +9786,12 @@ components:
             balances to confirm. details: a card, loan or promotion has no
             details. latePay: pay has not arrived. link: a transaction may be
             a transfer or pay a bill, and has no suggestion. bill: a due date
-            of a bill has passed and it is not paid.
+            of a bill has passed and it is not paid. depositRaise: a larger
+            Savings deposit covers the promotions of a savings account.
+            depositCorrect: the same amount went into a savings account in
+            each of the last finance-day periods, and it is not the Savings
+            deposit. Accept either with `setSavingsDeposit`, or hide it with
+            `dismissDepositSuggestion`.
         level:
           type: string
           enum:
@@ -9408,14 +9818,28 @@ components:
         expectedCents:
           type: integer
           format: int64
-          description: Kind difference only. The expected amount, positive cents.
+          description: >-
+            Kind difference: the expected amount, positive cents. Kinds
+            depositRaise and depositCorrect: the Savings deposit as it is now,
+            left out without one.
           example: 120000
         payoff:
           type: boolean
           description: Kind due only. True for a 0% promotion's payoff.
         count:
           type: integer
-          description: Kind predictions only. How many balances wait on the account.
+          description: >-
+            Kind predictions: how many balances wait on the account. Kind
+            depositRaise: how many promotions the larger deposit covers. Kind
+            depositCorrect: always 0.
+        fromAccountId:
+          type: integer
+          format: int64
+          description: >-
+            Kinds depositRaise and depositCorrect only. The checking account the
+            Savings deposit comes from. Without a deposit, the one that the money
+            came from, when it is the same each time and the caller sees it. Left
+            out otherwise.
         panel:
           type: string
           description: >-
@@ -9486,7 +9910,8 @@ components:
             payoff date. Kind shortfall: what the payoff account lacks for its first
             short payoff, positive cents. Kinds due and bill: what is left to
             pay. Kinds difference, latePay and link: the amount, positive
-            cents.
+            cents. Kinds depositRaise and depositCorrect: the Savings deposit
+            to set, positive cents.
           example: 130000
         overdueCents:
           type: integer
@@ -9518,7 +9943,8 @@ components:
           description: >-
             Kinds promotion and due: true when `amountCents` is an estimate. Kind
             shortfall: true when the first short payoff's result rests on a
-            predicted figure.
+            predicted figure. Kinds depositRaise and depositCorrect: true when
+            `amountCents` rests on one, or on an amount not known.
         payoffOn:
           type: string
           format: date
@@ -9621,6 +10047,7 @@ components:
       required:
         - cashCents
         - due
+        - deposits
         - leftAfterCents
         - leftAfterPredicted
         - criticalDebt
@@ -9639,10 +10066,19 @@ components:
           description: Overdue items first, then by due date.
           items:
             $ref: "#/components/schemas/Due"
+        deposits:
+          type: array
+          description: >-
+            The caller's own Savings deposits from an account in the view, by the
+            name of the savings account. Empty without finance days.
+          items:
+            $ref: "#/components/schemas/DepositStep"
         leftAfterCents:
           type: integer
           format: int64
-          description: Cash minus what is still unpaid on the items in `due` that are not covered.
+          description: >-
+            Cash minus what is still unpaid on the items in `due` that are not
+            covered, and what is left of the `deposits`.
           example: 473400
         leftAfterPredicted:
           type: boolean
@@ -10122,6 +10558,7 @@ components:
         - possibleTransfers
         - possibleBillPayments
         - toPay
+        - deposits
       properties:
         members:
           type: array
@@ -10188,6 +10625,14 @@ components:
           description: Step 3, overdue items first, then by date.
           items:
             $ref: "#/components/schemas/PayItem"
+        deposits:
+          type: array
+          description: >-
+            Step 3, the caller's own Savings deposits from the panel's accounts,
+            by the name of the savings account. Empty on a past finance day. On
+            the upcoming one each is still whole.
+          items:
+            $ref: "#/components/schemas/DepositStep"
         lookAhead:
           $ref: "#/components/schemas/LookAhead"
         upcoming:
@@ -10213,8 +10658,8 @@ components:
           type: integer
           format: int64
           description: >-
-            What is left to pay of the `toPay` items whose amounts are known,
-            positive cents.
+            What is left to pay of the `toPay` items whose amounts are known
+            and of the `deposits`, positive cents.
           example: 71500
         unknownCount:
           type: integer
@@ -10497,6 +10942,8 @@ components:
         due: an amount due or loan payment. bill: a whole bill the panel
         pays. share: the caller's share of a bill paid elsewhere. expected:
         an expected transaction. pay: pay. spending: the Spending Budget.
+        deposit: a Savings deposit of the caller, out of its From account or
+        into the savings account.
       enum:
         - due
         - bill
@@ -10504,13 +10951,15 @@ components:
         - expected
         - pay
         - spending
+        - deposit
     LookAhead:
       type: object
       description: >-
         Step 4: the panel's cash from today for a year. The balance starts
         at today's checking and savings balances, adds pay, and takes off
         what is due, bills, expected transactions, and the Spending
-        Budget on each finance day. Today takes off only what is left of the
+        Budget on each finance day. A Savings deposit of the caller moves
+        from its From account to the savings account on each finance day. Today takes off only what is left of the
         current period's Spending Budget, plus the period's card charges
         that no amount due holds yet. `points` holds today and each of the
         caller's later finance days. `accounts` holds the same for each
@@ -10540,7 +10989,8 @@ components:
     AfterFinanceDay:
       type: object
       description: >-
-        The panel's cash once everything `toPay` lists is paid: the first
+        The panel's cash once everything `toPay` lists is paid and the
+        `deposits` are set aside: the first
         point's balance less each later item before the next finance day. Pay
         still to come is not in it. `expected` and `predicted` mark a balance
         that includes an expected or predicted item.
@@ -10642,7 +11092,8 @@ components:
           format: int64
           description: >-
             The account of an amount due, the payment in a group's month, the expected
-            transaction, or the pay source. Left out for the Spending Budget,
+            transaction, the pay source, or the savings account of a Savings
+            deposit. Left out for the Spending Budget,
             a bill not made yet, a bill that no group splits, and a Split
             bill.
         billId:

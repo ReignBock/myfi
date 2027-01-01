@@ -91,7 +91,7 @@ type connectionOut struct {
 
 // attentionOut is one item that needs the person's attention.
 type attentionOut struct {
-	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), rate (the newest interest payment on a synced savings account suggests its rate changed), or shortfall (a savings account does not hold every 0% promotion it pays off; it names the first short payoff in promotion_name, amount and payoff_on; dismiss it with save_savings dismiss_shortfall_warning), due (a past amount due is not covered), difference (a matched charge differs from its expected amount and has no answer), predictions (estimated balances to confirm), details (a card, loan or promotion has no details), latePay (pay has not arrived), link (a transaction may be a transfer or pay a bill, and has no suggestion), or bill (a due date of a bill passed and it is not paid; for a split bill only its payer gets it). Links with a suggestion are not here"`
+	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), rate (the newest interest payment on a synced savings account suggests its rate changed), or shortfall (a savings account does not hold every 0% promotion it pays off; it names the first short payoff in promotion_name, amount and payoff_on; dismiss it with save_savings dismiss_shortfall_warning), due (a past amount due is not covered), difference (a matched charge differs from its expected amount and has no answer), predictions (estimated balances to confirm), details (a card, loan or promotion has no details), latePay (pay has not arrived), link (a transaction may be a transfer or pay a bill, and has no suggestion), or bill (a due date of a bill passed and it is not paid; for a split bill only its payer gets it), depositRaise (a larger savings deposit covers the promotions of a savings account) or depositCorrect (the same amount went into a savings account in each of the last finance-day periods, and it is not the savings deposit); for these two, set amount with set_savings_deposit, or hide it with its action dismiss. Links with a suggestion are not here"`
 	Level        string    `json:"level" jsonschema:"alert: something went wrong or a date passed; warning: anything else that waits on the person"`
 	ConnectionID *int64    `json:"connection_id,omitempty"`
 	AccountID    *int64    `json:"account_id,omitempty"`
@@ -102,12 +102,12 @@ type attentionOut struct {
 
 	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion's name"`
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion inside a card; missing for a promotion account"`
-	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars left to pay, the payoff and the overdue payments or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the payoff account lacks for its first short payoff"`
+	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars left to pay, the payoff and the overdue payments or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the payoff account lacks for its first short payoff. depositRaise and depositCorrect: dollars of the savings deposit to set"`
 	Overdue       string `json:"overdue,omitempty" jsonschema:"promotion: dollars of amount in overdue payments; missing when none are"`
 	OverdueSince  string `json:"overdue_since,omitempty" jsonschema:"due: the oldest due date this item holds, YYYY-MM-DD: the open past ones of a card whose full balance goes out are one item, the newest, with what is left of them all"`
 	Currency      string `json:"currency,omitempty" jsonschema:"due, difference, latePay, link and bill: the currency of amount and expected; they are dollars only when it is USD"`
 	AmountUnknown bool   `json:"amount_unknown,omitempty" jsonschema:"promotion: true when the promotion has neither a balance nor a purchase amount, so amount is not known"`
-	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate. shortfall: true when the first short payoff's result rests on a predicted figure"`
+	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate. shortfall: true when the first short payoff's result rests on a predicted figure. depositRaise and depositCorrect: true when amount rests on one, or on an amount not known"`
 	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"promotion: the payoff date, YYYY-MM-DD. shortfall: the first short payoff's payoff date, else its end date"`
 	EndOn         string `json:"end_on,omitempty" jsonschema:"promotion: the day the 0% rate ends, YYYY-MM-DD"`
 	BackInterest  string `json:"back_interest,omitempty" jsonschema:"promotion: dollars of interest charged back to the purchase date if a balance is left at the end"`
@@ -129,15 +129,16 @@ type attentionOut struct {
 	SavingsChecked      bool   `json:"savings_checked,omitempty" jsonschema:"promotion: true when you see the payoff account and the payoff's amount is known; savings_short then says what that account lacks for it"`
 	SavingsShort        string `json:"savings_short,omitempty" jsonschema:"promotion, with savings_checked: dollars the payoff account lacks for this payoff; 0.00 when it covers it"`
 
-	Name        string `json:"name,omitempty" jsonschema:"due (a payoff inside a card), difference, latePay, link and bill: what it is about"`
-	On          string `json:"on,omitempty" jsonschema:"due, latePay and bill: when it was due; difference and link: when the transaction posted, YYYY-MM-DD"`
-	Expected    string `json:"expected,omitempty" jsonschema:"difference: the amount expected, in currency; amount is what the charge was"`
-	Payoff      bool   `json:"payoff,omitempty" jsonschema:"due: true for a 0% promotion's payoff"`
-	Count       int    `json:"count,omitempty" jsonschema:"predictions: how many balances to confirm"`
-	BillID      *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
-	ScheduledOn string `json:"scheduled_on,omitempty" jsonschema:"bill: the due date's date on the bill's schedule, YYYY-MM-DD, which link_transaction takes"`
-	GroupID     *int64 `json:"group_id,omitempty" jsonschema:"bill: the group that splits it, missing when none does"`
-	EntryID     *int64 `json:"entry_id,omitempty" jsonschema:"bill: the split of this due date in its group, which get_month takes; missing when no group splits it or it is not made yet"`
+	Name          string `json:"name,omitempty" jsonschema:"due (a payoff inside a card), difference, latePay, link and bill: what it is about"`
+	On            string `json:"on,omitempty" jsonschema:"due, latePay and bill: when it was due; difference and link: when the transaction posted, YYYY-MM-DD"`
+	Expected      string `json:"expected,omitempty" jsonschema:"difference: the amount expected, in currency; amount is what the charge was. depositRaise and depositCorrect: dollars of the savings deposit as it is now; missing without one"`
+	FromAccountID *int64 `json:"from_account_id,omitempty" jsonschema:"depositRaise and depositCorrect: the checking account the savings deposit comes from, or without a deposit the one the money came from; missing when that is not known"`
+	Payoff        bool   `json:"payoff,omitempty" jsonschema:"due: true for a 0% promotion's payoff"`
+	Count         int    `json:"count,omitempty" jsonschema:"predictions: how many balances to confirm. depositRaise: how many promotions the larger deposit covers"`
+	BillID        *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
+	ScheduledOn   string `json:"scheduled_on,omitempty" jsonschema:"bill: the due date's date on the bill's schedule, YYYY-MM-DD, which link_transaction takes"`
+	GroupID       *int64 `json:"group_id,omitempty" jsonschema:"bill: the group that splits it, missing when none does"`
+	EntryID       *int64 `json:"entry_id,omitempty" jsonschema:"bill: the split of this due date in its group, which get_month takes; missing when no group splits it or it is not made yet"`
 }
 
 func toAttentionOut(a accounts.Attention) attentionOut {
@@ -156,6 +157,12 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 		return out
 	case accounts.KindAttentionPredictions:
 		out.Count = a.Count
+		return out
+	case accounts.KindAttentionDepositRaise, accounts.KindAttentionDepositCorrect:
+		out.Amount, out.Count, out.Predicted, out.FromAccountID = money.FormatDollars(a.Amount), a.Count, a.Predicted, a.FromAccountID
+		if a.Expected > 0 { // 0 without a deposit
+			out.Expected = money.FormatDollars(a.Expected)
+		}
 		return out
 	}
 	if a.Kind == accounts.KindAttentionRate {
@@ -197,21 +204,22 @@ type overviewIn struct {
 }
 
 type overviewOut struct {
-	You                personOut       `json:"you"`
-	Today              string          `json:"today" jsonschema:"today in myFi's time zone, YYYY-MM-DD"`
-	TimeZone           string          `json:"time_zone"`
-	People             []personOut     `json:"people" jsonschema:"everyone who can be added to a split group"`
-	View               string          `json:"view"`
-	Cash               string          `json:"cash" jsonschema:"dollars in checking and savings, US dollar accounts only"`
-	Due                []dueOut        `json:"due" jsonschema:"what is due by the current finance day, and everything overdue"`
-	LeftAfterDue       string          `json:"left_after_due" jsonschema:"dollars of cash left after paying what is due and not covered"`
-	LeftAfterPredicted bool            `json:"left_after_due_predicted" jsonschema:"true when a predicted amount is part of left_after_due"`
-	CriticalDebt       debtGroupOut    `json:"critical_debt" jsonschema:"cards, and 0% promotions (accounts or inside a card) that end within 3 months or have ended"`
-	LongTermDebt       debtGroupOut    `json:"long_term_debt" jsonschema:"loans, and 0% promotions that end more than 3 months from today or have no end date"`
-	Accounts           []accountOut    `json:"accounts"`
-	FinanceDays        []int           `json:"finance_days" jsonschema:"days of the month the person sits down and does their finances, not paydays; empty when not set"`
-	Connections        []connectionOut `json:"connections" jsonschema:"your own bank connections"`
-	NeedsAttention     []attentionOut  `json:"needs_attention"`
+	You                personOut        `json:"you"`
+	Today              string           `json:"today" jsonschema:"today in myFi's time zone, YYYY-MM-DD"`
+	TimeZone           string           `json:"time_zone"`
+	People             []personOut      `json:"people" jsonschema:"everyone who can be added to a split group"`
+	View               string           `json:"view"`
+	Cash               string           `json:"cash" jsonschema:"dollars in checking and savings, US dollar accounts only"`
+	Due                []dueOut         `json:"due" jsonschema:"what is due by the current finance day, and everything overdue"`
+	Deposits           []depositStepOut `json:"deposits" jsonschema:"your own savings deposits on the current finance day, from an account in the view; empty without finance days"`
+	LeftAfterDue       string           `json:"left_after_due" jsonschema:"dollars of cash left after paying what is due and not covered, and setting aside what is left of deposits"`
+	LeftAfterPredicted bool             `json:"left_after_due_predicted" jsonschema:"true when a predicted amount is part of left_after_due"`
+	CriticalDebt       debtGroupOut     `json:"critical_debt" jsonschema:"cards, and 0% promotions (accounts or inside a card) that end within 3 months or have ended"`
+	LongTermDebt       debtGroupOut     `json:"long_term_debt" jsonschema:"loans, and 0% promotions that end more than 3 months from today or have no end date"`
+	Accounts           []accountOut     `json:"accounts"`
+	FinanceDays        []int            `json:"finance_days" jsonschema:"days of the month the person sits down and does their finances, not paydays; empty when not set"`
+	Connections        []connectionOut  `json:"connections" jsonschema:"your own bank connections"`
+	NeedsAttention     []attentionOut   `json:"needs_attention"`
 }
 
 type debtGroupOut struct {
@@ -260,7 +268,7 @@ func registerOverview(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Overview",
 		Description: "Start here. Shows who you are, today's date, the people in the family, cash on hand, " +
-			"what is due by the current finance day, critical and long term debt, every account you can see with its ID and balance, " +
+			"what is due by the current finance day, your savings deposits to set aside, critical and long term debt, every account you can see with its ID and balance, " +
 			"your finance days, your bank connections, and what needs attention. " +
 			"Amounts are dollar strings such as \"1234.56\". Balances keep the bank's sign: " +
 			"positive is money in the account, negative is owed on a card or loan. Due amounts are positive.",
@@ -309,6 +317,7 @@ func (e env) overview(ctx context.Context, in overviewIn) (overviewOut, error) {
 		View:               string(view),
 		Cash:               money.FormatDollars(o.Cash),
 		Due:                make([]dueOut, 0, len(o.Due)),
+		Deposits:           toDepositStepsOut(o.Deposits),
 		LeftAfterDue:       money.FormatDollars(o.LeftAfter),
 		LeftAfterPredicted: o.LeftAfterPredicted,
 		CriticalDebt:       toDebtGroupOut(o.CriticalDebt),
@@ -1518,24 +1527,32 @@ func percentString(i int64) (string, bool) {
 
 // promoPlanOut is a 0% promotion's payoff plan.
 type promoPlanOut struct {
-	AccountID          int64  `json:"account_id"`
-	PromotionID        *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
-	Name               string `json:"name"`
-	PurchaseOn         string `json:"purchase_on,omitempty" jsonschema:"YYYY-MM-DD; missing when a promotion account has none"`
-	EndOn              string `json:"end_on" jsonschema:"the day the 0% rate ends, YYYY-MM-DD"`
-	PayoffOn           string `json:"payoff_on,omitempty" jsonschema:"the end date less payoff_days, YYYY-MM-DD; missing to pay it off by the end date"`
-	PayoffDays         *int   `json:"payoff_days,omitempty"`
-	Remaining          string `json:"remaining" jsonschema:"dollars owed today, positive"`
-	PayoffAmount       string `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the amounts due before it, which on a promotion account include overdue ones, positive"`
-	Overdue            string `json:"overdue" jsonschema:"dollars of remaining in overdue payments; 0.00 for a promotion inside a card"`
-	AmountUnknown      bool   `json:"amount_unknown" jsonschema:"true when the promotion has neither a balance nor a purchase amount: remaining and payoff_amount are 0 and not known"`
-	RemainingPredicted bool   `json:"remaining_predicted" jsonschema:"true when remaining is an estimate: from a predicted balance, or the purchase less the payments since"`
-	PayoffPredicted    bool   `json:"payoff_predicted" jsonschema:"true when payoff_amount is an estimate: scheduled payments were taken off, or remaining is an estimate"`
-	NeedsPayoff        bool   `json:"needs_payoff" jsonschema:"true when payoff_on is set and a payoff is left after the regular payments, or the amount is not known"`
-	PayoffPaid         bool   `json:"payoff_paid" jsonschema:"true when a promotion inside a card has its payoff item marked paid another way (linked payments that cover it do not count): payoff_amount is 0, and from the payoff date remaining is 0 until a balance confirmed on or after it says otherwise"`
-	Ended              bool   `json:"ended" jsonschema:"true when the end date has passed"`
-	BackInterest       string `json:"back_interest,omitempty" jsonschema:"dollars of interest charged back to the purchase date if a balance is left at the end; missing without a purchase amount"`
-	WarnFrom           string `json:"warn_from" jsonschema:"the day the warning under needs_attention starts, YYYY-MM-DD"`
+	AccountID          int64             `json:"account_id"`
+	PromotionID        *int64            `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
+	Name               string            `json:"name"`
+	PurchaseOn         string            `json:"purchase_on,omitempty" jsonschema:"YYYY-MM-DD; missing when a promotion account has none"`
+	EndOn              string            `json:"end_on" jsonschema:"the day the 0% rate ends, YYYY-MM-DD"`
+	PayoffOn           string            `json:"payoff_on,omitempty" jsonschema:"the end date less payoff_days, YYYY-MM-DD; missing to pay it off by the end date"`
+	PayoffDays         *int              `json:"payoff_days,omitempty"`
+	Remaining          string            `json:"remaining" jsonschema:"dollars owed today, positive"`
+	PayoffAmount       string            `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the amounts due before it, which on a promotion account include overdue ones, positive"`
+	Overdue            string            `json:"overdue" jsonschema:"dollars of remaining in overdue payments; 0.00 for a promotion inside a card"`
+	AmountUnknown      bool              `json:"amount_unknown" jsonschema:"true when the promotion has neither a balance nor a purchase amount: remaining and payoff_amount are 0 and not known"`
+	RemainingPredicted bool              `json:"remaining_predicted" jsonschema:"true when remaining is an estimate: from a predicted balance, or the purchase less the payments since"`
+	PayoffPredicted    bool              `json:"payoff_predicted" jsonschema:"true when payoff_amount is an estimate: scheduled payments were taken off, or remaining is an estimate"`
+	NeedsPayoff        bool              `json:"needs_payoff" jsonschema:"true when payoff_on is set and a payoff is left after the regular payments, or the amount is not known"`
+	PayoffPaid         bool              `json:"payoff_paid" jsonschema:"true when a promotion inside a card has its payoff item marked paid another way (linked payments that cover it do not count): payoff_amount is 0, and from the payoff date remaining is 0 until a balance confirmed on or after it says otherwise"`
+	Ended              bool              `json:"ended" jsonschema:"true when the end date has passed"`
+	BackInterest       string            `json:"back_interest,omitempty" jsonschema:"dollars of interest charged back to the purchase date if a balance is left at the end; missing without a purchase amount"`
+	WarnFrom           string            `json:"warn_from" jsonschema:"the day the warning under needs_attention starts, YYYY-MM-DD"`
+	PayoffAccount      *payoffAccountOut `json:"payoff_account,omitempty" jsonschema:"the payoff account: the savings account that pays it off; missing without one, and when you cannot see it"`
+	PickPayoffAccount  bool              `json:"pick_payoff_account,omitempty" jsonschema:"true when it waits for a choice of payoff account that you can make with set_payoff_account"`
+}
+
+type payoffAccountOut struct {
+	AccountID int64  `json:"account_id"`
+	Name      string `json:"name"`
+	Chosen    bool   `json:"chosen" jsonschema:"false for the only savings account there is to use, which nobody had to choose"`
 }
 
 func toPromoPlanOut(p accounts.PromoPlan) promoPlanOut {
@@ -1543,7 +1560,10 @@ func toPromoPlanOut(p accounts.PromoPlan) promoPlanOut {
 		PayoffOn: dateOf(p.PayoffOn), PayoffDays: p.PayoffDays, Remaining: money.FormatDollars(p.Remaining),
 		PayoffAmount: money.FormatDollars(p.PayoffAmount), Overdue: money.FormatDollars(p.Overdue), AmountUnknown: p.AmountUnknown, RemainingPredicted: p.RemainingPredicted, PayoffPredicted: p.PayoffPredicted,
 		NeedsPayoff: p.NeedsPayoff, PayoffPaid: p.PayoffPaid, Ended: p.Ended, BackInterest: dollarsOf(p.BackInterest),
-		WarnFrom: p.WarnFrom.Format(dateOnly)}
+		WarnFrom: p.WarnFrom.Format(dateOnly), PickPayoffAccount: p.PickPayoffAccount}
+	if a := p.PayoffAccount; a != nil {
+		out.PayoffAccount = &payoffAccountOut{AccountID: a.ID, Name: a.Name, Chosen: a.Chosen}
+	}
 	if !p.PurchaseOn.IsZero() {
 		out.PurchaseOn = p.PurchaseOn.Format(dateOnly)
 	}
@@ -1669,7 +1689,7 @@ func registerGetLoan(s *sdk.Server, e env, t Tool) {
 			"saving the extra. For a " +
 			"promotion account or a card with promotions, promotion_plans gives each payoff plan: the payoff date, " +
 			"what is owed today, what is left to pay off on the payoff date after the regular payments, and the " +
-			"back-interest charged if a balance is left at the end. Amounts are dollar strings such as \"1250.00\". " +
+			"back-interest charged if a balance is left at the end, and the payoff account, the savings account that pays it off. Amounts are dollar strings such as \"1250.00\". " +
 			"A value marked estimated or predicted is myFi's estimate; back_interest is always myFi's estimate.",
 	}, e.getLoan)
 }

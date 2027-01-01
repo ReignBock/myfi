@@ -234,7 +234,8 @@ type InterestMonth struct {
 // its rate rows (newest first) and the current one, the interest pick (nil
 // on a manual account and before a pick), the interest earned each month
 // (12 months, January first) and in the year, and every year with
-// interest, newest first, always with the current year.
+// interest, newest first, always with the current year. Deposit is its savings
+// deposit, nil without one.
 type Savings struct {
 	AccountID int64
 	Manual    bool
@@ -246,6 +247,7 @@ type Savings struct {
 	YearTotal money.Cents
 	Years     []int
 	Check     RateCheck
+	Deposit   *DepositDetails
 }
 
 // pickedRecord is an interest pick as the interest.picked and
@@ -588,6 +590,9 @@ func (s *Service) SavingsFor(ctx context.Context, actor money.PersonID, accountI
 		}
 		payments, err := interestPayments(ctx, tx, accountID, manual)
 		if err != nil {
+			return err
+		}
+		if out.Deposit, err = depositDetails(ctx, tx, actor, accountID, today); err != nil {
 			return err
 		}
 		if out.Check, err = rateCheckOf(ctx, tx, accountID, manual, payments); err != nil {

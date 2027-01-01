@@ -26,6 +26,17 @@ const (
 	KindAttentionDepositCorrect = "depositCorrect"
 )
 
+// DepositSuggestionKind returns the Attention kind of the suggestion raise or correct, as
+// the API and MCP name them, or "" for another name.
+func DepositSuggestionKind(name string) string {
+	for kind, stored := range storedKind {
+		if stored == name {
+			return kind
+		}
+	}
+	return ""
+}
+
 // storedKind is each kind as deposit_dismissals has it.
 var storedKind = map[string]string{KindAttentionDepositRaise: "raise", KindAttentionDepositCorrect: "correct"}
 
@@ -264,10 +275,14 @@ func readDepositDismissals(ctx context.Context, q querier, person money.PersonID
 // from the actor only. kind is its Attention kind. A raise shows again when its promotions
 // are more short or another one is, and a correction when the amount that goes in changes.
 // Either also does when it comes back after a read without it. It is a ConflictError when
-// there is none, and ErrNotFound when the actor does not see the account.
+// there is none, a ValidationError for another kind, and ErrNotFound when the actor does
+// not see the account.
 func (s *Service) DismissDepositSuggestion(ctx context.Context, actor money.PersonID, savingsID int64, kind string) error {
 	var all []depositSuggestion
 	if err := s.readAccount(ctx, actor, savingsID, RightsView, func(tx pgx.Tx, _ Rights) error {
+		if storedKind[kind] == "" {
+			return &ValidationError{Field: "kind", Message: "Choose raise or correct."}
+		}
 		c, err := s.coverageIn(ctx, tx, actor, s.newPlanReads())
 		if err != nil {
 			return err

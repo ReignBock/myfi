@@ -21,13 +21,28 @@ import (
 // depositState is a deposit in the current period of its person's finance days.
 // Arrived is the money in that counts. OnWay is a typed transfer that the bank has yet to
 // report. Ticked means the person marked the period Done. Without Days the deposit counts
-// nothing: its person has no finance days, or depositStopped gives the reason.
+// nothing, and stopped has the reason.
 type depositState struct {
 	SavingsDeposit
 	Days           financeday.Days
 	Period         budget.Period
 	Arrived, OnWay money.Cents
 	Ticked         bool
+	stopped        string
+}
+
+// Why a savings deposit counts nothing for now.
+const (
+	DepositNoFinanceDays = "no-finance-days" // its person has no finance days
+	DepositOtherCurrency = "other-currency"  // one of its accounts is not in US dollars
+	DepositNoAccess      = "no-access"       // its person lost access to myFi
+)
+
+// stoppedMessage says each reason to the person who ticks the deposit.
+var stoppedMessage = map[string]string{
+	DepositNoFinanceDays: "Set your finance days first.",
+	DepositOtherCurrency: "A savings deposit counts only while both accounts are in US dollars.",
+	DepositNoAccess:      "A savings deposit counts only while its person has access.",
 }
 
 // toCome is what the savings account still gets in this period. A tick does not change
@@ -56,9 +71,10 @@ func depositStateOf(ctx context.Context, q querier, accountID int64, today time.
 		return nil, err
 	}
 	out := &depositState{SavingsDeposit: *d}
-	if stopped, err := depositStopped(ctx, q, *d); err != nil {
+	if out.stopped, err = depositStopped(ctx, q, *d); err != nil {
 		return nil, err
-	} else if stopped != "" {
+	}
+	if out.stopped != "" {
 		return out, nil
 	}
 	if out.Days, err = financeDaysOf(ctx, q, d.Person); err != nil {
@@ -66,6 +82,7 @@ func depositStateOf(ctx context.Context, q querier, accountID int64, today time.
 	}
 	period, ok := budget.PeriodOf(today, out.Days)
 	if !ok {
+		out.stopped = DepositNoFinanceDays
 		return out, nil
 	}
 	out.Period = period
@@ -212,7 +229,7 @@ func depositsOf(ctx context.Context, q querier, person money.PersonID, today tim
 	return out, nil
 }
 
-// depositStopped says why a stored deposit counts nothing for now, whatever the finance
+// depositStopped returns why a stored deposit counts nothing for now, whatever the finance
 // days are, or "" when it counts.
 func depositStopped(ctx context.Context, q querier, d SavingsDeposit) (string, error) {
 	var dollars, access bool
@@ -223,9 +240,9 @@ func depositStopped(ctx context.Context, q querier, d SavingsDeposit) (string, e
 	}
 	switch {
 	case !access:
-		return "A savings deposit counts only while its person has access.", nil
+		return DepositNoAccess, nil
 	case !dollars:
-		return "A savings deposit counts only while both accounts are in US dollars.", nil
+		return DepositOtherCurrency, nil
 	}
 	return "", nil
 }
@@ -422,7 +439,7 @@ func (s *Service) TickSavingsDeposit(ctx context.Context, actor money.PersonID, 
 			if stopped, err := depositStopped(ctx, tx, *d); err != nil {
 				return err
 			} else if stopped != "" {
-				return &ConflictError{Reason: stopped}
+				return &ConflictError{Reason: stoppedMessage[stopped]}
 			}
 			days, err := financeDaysOf(ctx, tx, actor)
 			if err != nil {
@@ -431,7 +448,7 @@ func (s *Service) TickSavingsDeposit(ctx context.Context, actor money.PersonID, 
 			today := s.today()
 			p, ok := budget.PeriodOf(today, days)
 			if !ok {
-				return &ConflictError{Reason: "Set your finance days first."}
+				return &ConflictError{Reason: stoppedMessage[DepositNoFinanceDays]}
 			}
 			// The day of the tick stays in the period that holds today, whatever finance
 			// days the person sets next. The first day of the period would not.
