@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -404,6 +405,36 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 	}
 }
 
+// The unpaid months of a card paid in full are one item, which says since when, wherever it
+// is listed.
+func TestOverdueCardSaysSinceWhen(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	card := syncedAccount(t, e, jordan, "Visa", "card", -50000)
+	scalar(t, e, `update accounts set created_at = '2026-09-01T00:00:00Z' where id = $1 returning 0`, card)
+	for _, on := range []string{"2026-08-10", "2026-09-10", "2026-10-10", "2026-11-10"} {
+		scalar(t, e, `insert into account_balances (account_id, day, balance_cents) values ($1, $2, -50000) on conflict (account_id, day) do update set balance_cents = -50000 returning 0`, card, on)
+	}
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card), map[string]any{"dueDay": 10, "rateBp": 2499, "minPaymentCents": 3500}), 204)
+
+	type item struct {
+		Kind, DueOn, On, OverdueSince string
+		Overdue                       bool
+		AmountCents                   int64
+	}
+	var due, attention []item
+	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
+	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&attention)
+	due = slices.DeleteFunc(due, func(d item) bool { return !d.Overdue })
+	attention = slices.DeleteFunc(attention, func(d item) bool { return d.Kind != "due" })
+	if len(due) != 1 || due[0].DueOn != "2026-11-10" || due[0].OverdueSince != "2026-09-10" || due[0].AmountCents != 50000 {
+		t.Errorf("amounts due = %+v", due)
+	}
+	if len(attention) != 1 || attention[0].On != "2026-11-10" || attention[0].OverdueSince != "2026-09-10" || attention[0].AmountCents != 50000 {
+		t.Errorf("attention = %+v", attention)
+	}
+}
+
 func TestDetailsDueAndPlannedPayments(t *testing.T) {
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
@@ -441,14 +472,15 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 		t.Fatalf("no item on %s in %+v", on, due)
 		return dueBody{}
 	}
-	if d := find("2026-12-10"); d.Amount != 40000 || d.Predicted == nil || *d.Predicted || d.FinanceDay != "" || d.Covered ||
+	// November's $300 is overdue, and December has the rest of the $400.
+	if d := find("2026-12-10"); d.Amount != 10000 || d.Predicted == nil || *d.Predicted || d.FinanceDay != "" || d.Covered ||
 		d.SinceOn != "2026-11-10" || d.Planned != nil {
 		t.Fatalf("Dec 10 item = %+v", d)
 	}
 
-	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-10", card), map[string]any{"amountCents": 30000}), 204)
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-10", card), map[string]any{"amountCents": 7000}), 204)
 	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
-	if d := find("2026-12-10"); d.Amount != 30000 || *d.Predicted || d.Planned == nil || *d.Planned != 30000 {
+	if d := find("2026-12-10"); d.Amount != 7000 || *d.Predicted || d.Planned == nil || *d.Planned != 7000 {
 		t.Fatalf("planned item = %+v", d)
 	}
 	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-11", card), map[string]any{"amountCents": 1}), 422); p.Field != "dueOn" {
@@ -456,7 +488,7 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 	}
 	wantStatus(t, e.As(jordan).Do("DELETE", at("/accounts/%d/planned-payments/2026-12-10", card), nil), 204)
 	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
-	if d := find("2026-12-10"); d.Amount != 40000 {
+	if d := find("2026-12-10"); d.Amount != 10000 {
 		t.Fatalf("after removing the plan = %+v", d)
 	}
 

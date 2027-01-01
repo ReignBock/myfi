@@ -75,6 +75,7 @@ type billDueOut struct {
 	Actual        string        `json:"actual,omitempty" jsonschema:"what was paid"`
 	Left          string        `json:"left" jsonschema:"what is left to pay; 0.00 once it is paid"`
 	Status        string        `json:"status" jsonschema:"not_paid, overdue, paid, or handled (paid another way)"`
+	OverdueSince  string        `json:"overdue_since,omitempty" jsonschema:"the oldest due date this item holds, YYYY-MM-DD: the open past ones of a card whose full balance goes out are one item, the newest, with what is left of them all"`
 	Comment       string        `json:"comment,omitempty"`
 	Transactions  []billLinkOut `json:"transactions" jsonschema:"the transactions that pay it, oldest first"`
 	Entry         *dueEntryOut  `json:"entry,omitempty" jsonschema:"its payment in the group's month; missing when no group splits it"`
@@ -140,7 +141,7 @@ func toBillDueOut(d accounts.BillDue, n names) billDueOut {
 			BillTypeName: e.BillTypeName, PayerID: int64(e.Payer), PayerName: n[e.Payer], Portions: portionsOut(e.Portions, n)}
 	}
 	if a := d.AmountDue; a != nil {
-		out.Predicted, out.PromotionID, out.PromotionName = a.Predicted, a.PromotionID, a.PromotionName
+		out.Predicted, out.PromotionID, out.PromotionName, out.OverdueSince = a.Predicted, a.PromotionID, a.PromotionName, dateOf(a.OverdueSince)
 	}
 	return out
 }

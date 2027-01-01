@@ -573,6 +573,8 @@ test.describe(() => {
 		const due = addDays(today, -3);
 		let handled = false;
 		let settled = false;
+		// The oldest due date, when the overdue one holds earlier ones.
+		let since = '';
 		// The payments that an undo moves, which pay the due date then.
 		let moves: { postedOn: string; amountCents: number; yours: boolean; countsFor: string[] }[] =
 			[];
@@ -595,6 +597,7 @@ test.describe(() => {
 						covered: !handled && moves.length > 0,
 						overdue: !handled && moves.length === 0,
 						handled,
+						...(since ? { overdueSince: since } : {}),
 						...(!handled && moves.length ? { movable: true } : {}),
 						...(settled ? { settled } : {}),
 						predicted: false,
@@ -679,6 +682,17 @@ test.describe(() => {
 		await page.reload();
 		await expect(row).toContainText('Paid another way');
 		await expect(row.getByRole('button')).toHaveCount(0);
+
+		// One that holds earlier months says since when, everywhere.
+		handled = settled = false;
+		moves = [];
+		since = addDays(today, -95);
+		await page.reload();
+		await expect(
+			page.locator('.prompt', { hasText: `Payments are overdue since ${longDay(since)}` })
+		).toBeVisible();
+		await expect(next).toContainText(`Overdue since ${longDay(since)}`);
+		await expect(row.getByRole('cell').nth(2)).toHaveText(`Overdue since ${longDay(since)}`);
 	});
 });
 

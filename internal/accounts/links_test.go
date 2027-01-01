@@ -52,8 +52,8 @@ func newLinkFixture(t *testing.T) *linkFixture {
 // tx stores a synced transaction. amount keeps the bank's sign.
 func (f *linkFixture) tx(acct int64, on string, amount money.Cents, desc string) int64 {
 	f.t.Helper()
-	return f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
-		values ($1, 'sf' || nextval('transactions_id_seq'), $2, $3, $4, 'synced') returning id`, acct, day(on), int64(amount), desc)
+	return f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source, created_at)
+		values ($1, 'sf' || nextval('transactions_id_seq'), $2, $3, $4, 'synced', $2::date + interval '12 hours') returning id`, acct, day(on), int64(amount), desc)
 }
 
 // Bills and links as tests name them: by the split entry.

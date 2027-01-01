@@ -304,6 +304,9 @@ describe('duePromptText', () => {
 	it('says an overdue payment or payoff is overdue', () => {
 		expect(duePromptText(d)).toBe('The Dec 20, 2026 payment is overdue');
 		expect(duePromptText({ ...d, payoff: true })).toBe('The Dec 20, 2026 payoff is overdue');
+		expect(duePromptText({ ...d, overdueSince: '2026-09-20' })).toBe(
+			'Payments are overdue since Sep 20, 2026'
+		);
 	});
 
 	it("says a covered payoff's date has passed", () => {

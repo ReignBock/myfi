@@ -20,7 +20,7 @@
 	import { lateAnswers } from '#lib/late.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { note } from '#lib/notice.svelte.ts';
-	import { cashAccounts } from '#lib/overview.ts';
+	import { cashAccounts, overdueText } from '#lib/overview.ts';
 	import { dueWhen } from '#lib/promoPlan.ts';
 	import BudgetForm from './BudgetForm.svelte';
 	import Button from './Button.svelte';
@@ -614,7 +614,9 @@
 									/>
 								</span>
 							</td>
-							<td class={{ warn: item.overdue }}>{status ?? ''}</td>
+							<td class={{ warn: item.overdue }}>
+								{status === 'Overdue' ? overdueText(item.due?.overdueSince) : (status ?? '')}
+							</td>
 							<td class="amt">
 								{#each flags(item) as f (f)}<WordTag
 										tag={f}

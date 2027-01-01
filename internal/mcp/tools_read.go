@@ -72,6 +72,7 @@ type dueOut struct {
 	Settled       bool   `json:"settled,omitempty" jsonschema:"true when a group shares it and has settled its month: unmark_handled is refused until the month is reopened"`
 	Moved         bool   `json:"moved,omitempty" jsonschema:"true when handled came with a bill that moved to this account and such a bill still has this month: unmark_handled is refused"`
 	Movable       bool   `json:"movable,omitempty" jsonschema:"get_account: true when it is past and paid, and mark_handled takes its payment off it, so that the payment can count for another due date"`
+	OverdueSince  string `json:"overdue_since,omitempty" jsonschema:"the oldest due date this item holds, YYYY-MM-DD: the open past ones of a card whose full balance goes out are one item, the newest, with what is left of them all"`
 	SinceOn       string `json:"since_on" jsonschema:"where the item's transactions start: the newest linked payment on or before due_on, else the due date before it, YYYY-MM-DD"`
 	Predicted     bool   `json:"predicted" jsonschema:"true when the amount is a prediction"`
 	Payoff        bool   `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff: due_on is its payoff date and amount what is left to pay off then"`
@@ -103,6 +104,7 @@ type attentionOut struct {
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion inside a card; missing for a promotion account"`
 	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars left to pay, the payoff and the overdue payments or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
 	Overdue       string `json:"overdue,omitempty" jsonschema:"promotion: dollars of amount in overdue payments; missing when none are"`
+	OverdueSince  string `json:"overdue_since,omitempty" jsonschema:"due: the oldest due date this item holds, YYYY-MM-DD: the open past ones of a card whose full balance goes out are one item, the newest, with what is left of them all"`
 	Currency      string `json:"currency,omitempty" jsonschema:"due, difference, latePay, link and bill: the currency of amount and expected; they are dollars only when it is USD"`
 	AmountUnknown bool   `json:"amount_unknown,omitempty" jsonschema:"promotion: true when the promotion has neither a balance nor a purchase amount, so amount is not known"`
 	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate. shortfall: true when the first short payoff's result rests on a predicted figure"`
@@ -146,6 +148,7 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 		out.Name, out.On, out.Amount, out.Currency = a.Name, dateOf(a.On), money.FormatDollars(a.Amount), a.Currency
 		out.TransactionID, out.PromotionID, out.Payoff, out.Predicted = a.TransactionID, a.PromotionID, a.Payoff, a.Predicted
 		out.BillID, out.ScheduledOn, out.GroupID, out.EntryID = a.BillID, dateOf(a.ScheduledOn), a.GroupID, a.EntryID
+		out.OverdueSince = dateOf(a.OverdueSince)
 		if a.Kind == accounts.KindAttentionDifference {
 			out.Expected = money.FormatDollars(a.Expected)
 		}
@@ -365,7 +368,7 @@ func toAccountOut(a accounts.Account) accountOut {
 func toDueOut(d accounts.Due) dueOut {
 	out := dueOut{AccountID: d.AccountID, AccountName: d.AccountName, Kind: d.Kind, DueOn: d.DueOn.Format(dateOnly),
 		Amount: money.FormatDollars(d.Amount), Paid: money.FormatDollars(d.Paid), Covered: d.Covered,
-		Overdue: d.Overdue, Handled: d.Handled, Settled: d.Settled, Moved: d.Moved, Movable: d.Movable, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly),
+		Overdue: d.Overdue, Handled: d.Handled, Settled: d.Settled, Moved: d.Moved, Movable: d.Movable, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly), OverdueSince: dateOf(d.OverdueSince),
 		Payoff: d.Payoff, PromotionID: d.PromotionID, PromotionName: d.PromotionName, OnFinanceDay: d.OnFinanceDay}
 	if d.HasFinanceDay {
 		out.FinanceDay = d.FinanceDay.Format(dateOnly)

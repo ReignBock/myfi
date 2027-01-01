@@ -311,6 +311,9 @@ describe('words', () => {
 
 	it('says what was paid of an unpaid due date', () => {
 		expect(statusText('overdue', 0, 'USD')).toBe('Overdue');
+		expect(statusText('overdue', 5000, 'USD', '2026-09-10')).toBe(
+			'Overdue since Sep 10, 2026, $50 paid'
+		);
 		expect(statusText('notPaid', 5000, 'USD')).toBe('Not paid yet, $50 paid');
 		expect(statusText('handled', 0, 'USD')).toBe('Paid another way');
 	});

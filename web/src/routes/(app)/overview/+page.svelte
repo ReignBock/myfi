@@ -28,6 +28,7 @@
 		dueGroups,
 		dueKey,
 		dueStatus,
+		overdueText,
 		hiddenAccounts,
 		showViews,
 		type View
@@ -285,7 +286,9 @@
 												})}{sinceQuery(d.sinceOn)}"
 											>
 												{d.accountName}
-											</a><span class="note">{dueWhen(d)}</span>
+											</a><span class="note">
+												{d.overdueSince ? overdueText(d.overdueSince) : dueWhen(d)}
+											</span>
 										</td>
 										<td>
 											<WordTag tag={status.word} text={status.text} before />{#if status.paid}<span

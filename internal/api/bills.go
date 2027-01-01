@@ -70,7 +70,7 @@ func toBillDue(d accounts.BillDue) gen.BillDue {
 		if a.Predicted {
 			out.Predicted = &a.Predicted
 		}
-		out.PromotionId, out.PromotionName = a.PromotionID, textPtr(a.PromotionName)
+		out.PromotionId, out.PromotionName, out.OverdueSince = a.PromotionID, textPtr(a.PromotionName), datePtr(a.OverdueSince)
 	}
 	return out
 }

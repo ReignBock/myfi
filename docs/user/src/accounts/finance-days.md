@@ -52,11 +52,13 @@ Each item shows its due date, its amount, and where it stands:
 
 Covered items stay in the list. Overdue items stay at the top until they are covered or marked paid another way.
 
+A card paid in full has one overdue item, however many months you missed. Its amount is never more than the card owed on your current finance day. It shows since when it is overdue, and Paid another way closes all of it. A card paid a set amount, a loan and a 0% promotion have an item for each due date.
+
 Until you set finance days, Overview lists amounts due by due date, under Due by date.
 
 ## The amount due
 
-- A card: its balance on the finance day. Charges after that day belong to the next one.
+- A card: its balance on the finance day. Charges after that day belong to the next one, and so does what an earlier amount due still has to pay.
 - A loan or 0% promotion: the payment amount from its details.
 - A card with promotions inside it: its balance outside the promotions, plus each promotion's payment.
 

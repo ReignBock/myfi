@@ -6,7 +6,7 @@ import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
 import { centsToInput, formatSplit, parseDollars } from './money.ts';
 import { monthName, nextMonth, previousMonth } from './months.ts';
-import { formatMoney } from './overview.ts';
+import { formatMoney, overdueText } from './overview.ts';
 import {
 	activeTypes,
 	entrySplit,
@@ -50,6 +50,8 @@ export type BillRow = {
 	split: string;
 	/** Null when nothing is due. */
 	status: BillStatus | null;
+	/** The oldest due date that a card's overdue one holds. */
+	overdueSince?: string;
 	/** What was paid of an unpaid due date. */
 	paidCents: number;
 	overdueCount: number;
@@ -72,6 +74,7 @@ function rowOf(b: BillSummary): BillRow {
 		paidFrom: b.paidFromName ?? '',
 		split: b.split ? splitText(b.split) : '',
 		status: b.next?.status ?? null,
+		overdueSince: b.next?.overdueSince,
 		paidCents: b.next ? partPaid(b.next) : 0,
 		overdueCount: b.overdueCount
 	};
@@ -205,8 +208,13 @@ export const statusWords: Record<BillStatus, string> = {
 };
 
 /** A due date's status, with what was paid of it: "Overdue, $50 paid". */
-export function statusText(status: BillStatus, paidCents: number, currency: string): string {
-	const word = statusWords[status];
+export function statusText(
+	status: BillStatus,
+	paidCents: number,
+	currency: string,
+	overdueSince?: string
+): string {
+	const word = status === 'overdue' ? overdueText(overdueSince) : statusWords[status];
 	return paidCents > 0 ? `${word}, ${formatMoney(paidCents, currency)} paid` : word;
 }
 

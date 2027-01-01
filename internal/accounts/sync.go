@@ -168,9 +168,11 @@ type Attention struct {
 	SavingsChecked      bool
 	SavingsShort        money.Cents
 
-	Name     string
-	On       *time.Time
-	Expected money.Cents
+	Name string
+	On   *time.Time
+	// OverdueSince is that of an amount due (Due.OverdueSince).
+	OverdueSince *time.Time
+	Expected     money.Cents
 	// Currency is that of Amount, Expected and BackInterest, for the kinds about a
 	// promotion, an amount due, a bill, pay or a transaction.
 	Currency string
@@ -916,9 +918,9 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 					if !w.pending {
 						continue
 					}
-					tag, err := tx.Exec(ctx, `insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, pending, source)
-						values ($1, $2, $3, $4, $5, true, 'synced') on conflict (account_id, simplefin_id) do nothing`,
-						k.id, t.ID, today, int64(t.Amount), t.Description)
+					tag, err := tx.Exec(ctx, `insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, pending, source, created_at)
+						values ($1, $2, $3, $4, $5, true, 'synced', $6) on conflict (account_id, simplefin_id) do nothing`,
+						k.id, t.ID, today, int64(t.Amount), t.Description, now)
 					if err != nil {
 						return fmt.Errorf("store pending transaction: %w", err)
 					}
@@ -928,14 +930,17 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 					continue
 				}
 				var inserted bool
-				err := tx.QueryRow(ctx, `insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, pending, source)
-					values ($1, $2, $3, $4, $5, false, 'synced')
+				// created_at is of the same day as the balance stored above: creditPayments
+				// compares them.
+				err := tx.QueryRow(ctx, `insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, pending, source, created_at)
+					values ($1, $2, $3, $4, $5, false, 'synced', $6)
 					on conflict (account_id, simplefin_id) do update
 						set posted_on = excluded.posted_on, amount_cents = excluded.amount_cents,
-							description = excluded.description, pending = false
+							description = excluded.description, pending = false,
+							created_at = case when transactions.pending then excluded.created_at else transactions.created_at end
 						where (transactions.posted_on, transactions.amount_cents, transactions.description, transactions.pending)
 							is distinct from (excluded.posted_on, excluded.amount_cents, excluded.description, false)
-					returning xmax = 0`, k.id, t.ID, s.postedDay(t.Posted), int64(t.Amount), t.Description).Scan(&inserted)
+					returning xmax = 0`, k.id, t.ID, s.postedDay(t.Posted), int64(t.Amount), t.Description, now).Scan(&inserted)
 				switch {
 				case errors.Is(err, pgx.ErrNoRows): // unchanged
 				case err != nil:

@@ -675,7 +675,7 @@ func TestPaymentNeedsAmountOrName(t *testing.T) {
 	card := f.card(f.jordan, "Sapphire", 1)
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
 	f.balance(card, "2026-10-01", -50000)
-	f.balance(card, "2026-11-01", -50000)
+	f.balance(card, "2026-11-01", -100000)
 	// A different amount, two days before the due date: range and date alone.
 	plain := f.tx(f.everyday, "2026-11-29", -1234, "GROCERY OUTLET")
 	named := f.tx(f.everyday, "2026-11-29", -1234, "SAPPHIRE AUTOPAY")
@@ -896,7 +896,7 @@ func TestSuggestionDescribesPayment(t *testing.T) {
 	card := f.card(f.jordan, "Sapphire", 1)
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
 	f.balance(card, "2026-10-01", -50000)
-	f.balance(card, "2026-11-01", -50000)
+	f.balance(card, "2026-11-01", -100000)
 	named := f.tx(f.everyday, "2026-11-29", -1234, "SAPPHIRE AUTOPAY")
 	f.suggestRun(f.jordan)
 
@@ -998,7 +998,7 @@ func TestSuggestionPaymentPartlyPaid(t *testing.T) {
 	card := f.card(f.jordan, "Sapphire", 1)
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
 	f.balance(card, "2026-10-01", -50000)
-	f.balance(card, "2026-11-01", -50000)
+	f.balance(card, "2026-11-01", -100000)
 	// One payment covers November and $10 of December.
 	first := f.tx(f.everyday, "2026-11-20", -51000, "SAPPHIRE PART")
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card, nil))

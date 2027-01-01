@@ -219,10 +219,11 @@ func TestPromotionInsideCardPredicted(t *testing.T) {
 		t.Fatalf("account = %+v", a)
 	}
 	// The Jan 10 item reads the promotion on Dec 10: 15000 left, so 35000
-	// outside plus its 10000 payment.
+	// outside. December left all of that unpaid, so January has its 10000 payment.
+	f.today("2027-01-05")
 	items := f.dueFor(jordan, card)
-	if d := f.dueOn(items, "2027-01-10"); !d.Predicted || d.Amount != 45000 {
-		t.Fatalf("Jan 10 item = %+v, want predicted 45000", d)
+	if d := f.dueOn(items, "2027-01-10"); !d.Predicted || d.Amount != 10000 {
+		t.Fatalf("Jan 10 item = %+v, want predicted 10000", d)
 	}
 	// The Dec 10 item's balance day is Nov 10, before the promotion's first
 	// confirmed balance, so it uses that balance, which is not a prediction.

@@ -42,6 +42,7 @@ export function attentionWords(a: Attention): { text: string; facts?: string[] }
 			const text = duePromptText({
 				dueOn: a.on ?? '',
 				overdue: a.level === 'alert',
+				overdueSince: a.overdueSince,
 				payoff: !!a.payoff
 			});
 			return { text, facts: [...(a.name ? [a.name] : []), `${amount} left to pay`] };

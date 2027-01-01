@@ -2626,6 +2626,12 @@ export interface components {
              */
             status: "notPaid" | "overdue" | "paid" | "handled";
             /**
+             * Format: date
+             * @description On a card paid in full, the oldest of the unpaid due dates that this one holds. Left out when it holds no earlier one.
+             * @example 2026-09-10
+             */
+            overdueSince?: string;
+            /**
              * @description Empty when there is none, and when the caller may not read it.
              * @example Cold month
              */
@@ -4298,6 +4304,12 @@ export interface components {
             covered: boolean;
             /** @description The due date has passed and the item is neither covered nor marked paid another way. */
             overdue: boolean;
+            /**
+             * Format: date
+             * @description A card paid in full has one item for its unpaid past due dates: the newest, with what is left of them all. This is the oldest of them. Left out when the item stands for its own due date alone.
+             * @example 2026-09-10
+             */
+            overdueSince?: string;
             /** @description Someone marked this past item paid another way. A payoff's mark is apart from the regular payment's on the same day. */
             handled: boolean;
             /** @description True when a group shares it and has settled its month: `handled` cannot be taken back until the month is reopened. Left out otherwise. */
@@ -5082,6 +5094,12 @@ export interface components {
              * @example 5000
              */
             overdueCents?: number;
+            /**
+             * Format: date
+             * @description Kind due only. The oldest of the unpaid due dates of a card that the item at `on` holds. Left out when it holds no earlier one.
+             * @example 2026-09-10
+             */
+            overdueSince?: string;
             /**
              * @description Kinds promotion, due, bill, difference, latePay and link. The currency of every amount here.
              * @example USD
