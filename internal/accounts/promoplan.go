@@ -703,12 +703,14 @@ func promotionWarningsOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, p
 	return out, nil
 }
 
-// planReads reads the plans of accounts, each once for the same finance days: the warnings
-// and the cover check of one request need the same ones. It works in one transaction.
+// planReads reads the plans of accounts, each once for the same finance days, and the
+// finance days of people, each once: the warnings and the cover check of one request need the
+// same ones. It works in one transaction.
 type planReads struct {
 	s     *Service
 	today time.Time
 	read  map[string]planRead
+	days  map[money.PersonID]financeday.Days
 }
 
 // planRead is one account with its plans, and for a promotion account the dates of its
@@ -720,7 +722,20 @@ type planRead struct {
 }
 
 func (s *Service) newPlanReads() *planReads {
-	return &planReads{s: s, today: s.today(), read: map[string]planRead{}}
+	return &planReads{s: s, today: s.today(), read: map[string]planRead{}, days: map[money.PersonID]financeday.Days{}}
+}
+
+// daysOf reads the finance days of a person.
+func (r *planReads) daysOf(ctx context.Context, q querier, person money.PersonID) (financeday.Days, error) {
+	if days, ok := r.days[person]; ok {
+		return days, nil
+	}
+	days, err := financeDaysOf(ctx, q, person)
+	if err != nil {
+		return nil, err
+	}
+	r.days[person] = days
+	return days, nil
 }
 
 // of reads the plans of an account, and logs a failure.

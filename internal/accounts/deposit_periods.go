@@ -230,32 +230,43 @@ func depositStopped(ctx context.Context, q querier, d SavingsDeposit) (string, e
 	return "", nil
 }
 
-// depositTotals adds the money in of each of the last n finished periods, newest first.
-// It needs no deposit, and finds nothing without finance days.
-func depositTotals(ctx context.Context, q querier, accountID int64, days financeday.Days, today time.Time, n int) ([]money.Cents, []budget.Period, error) {
+// finishedPeriods returns the last n periods that ended before today, newest first, or
+// nothing without finance days.
+func finishedPeriods(days financeday.Days, today time.Time, n int) []budget.Period {
 	p, ok := budget.PeriodOf(today, days)
 	if !ok || n < 1 {
-		return nil, nil, nil
+		return nil
 	}
 	periods := make([]budget.Period, n)
 	for i := range periods {
 		p, _ = budget.PeriodOf(p.Start.AddDate(0, 0, -1), days)
 		periods[i] = p
 	}
+	return periods
+}
+
+// depositTotals adds the money in of each of the periods, which follow one another, newest
+// first. It needs no deposit. ids are the transactions that it added. Whether a viewer may see
+// them, and the currency, are for the caller to check.
+func depositTotals(ctx context.Context, q querier, accountID int64, periods []budget.Period, today time.Time) (totals []money.Cents, ids []int64, err error) {
+	if len(periods) == 0 {
+		return nil, nil, nil
+	}
 	interest, err := interestOf(ctx, q, accountID)
 	if err != nil {
 		return nil, nil, err
 	}
-	in, err := moneyInto(ctx, q, accountID, interest, budget.Period{Start: periods[n-1].Start, End: periods[0].End}, today)
+	in, err := moneyInto(ctx, q, accountID, interest, budget.Period{Start: periods[len(periods)-1].Start, End: periods[0].End}, today)
 	if err != nil {
 		return nil, nil, err
 	}
-	totals := make([]money.Cents, n)
+	totals = make([]money.Cents, len(periods))
 	for _, a := range in {
 		i := slices.IndexFunc(periods, func(p budget.Period) bool { return !a.on.Before(p.Start) })
 		totals[i] += a.amount
+		ids = append(ids, a.id)
 	}
-	return totals, periods, nil
+	return totals, ids, nil
 }
 
 // interestOf returns the IDs of a savings account's interest payments.
@@ -275,8 +286,9 @@ func interestOf(ctx context.Context, q querier, accountID int64) (map[int64]bool
 	return out, nil
 }
 
-// arrival is money in that counts toward a deposit.
+// arrival is money in that counts toward a deposit. id is its transaction.
 type arrival struct {
+	id     int64
 	on     time.Time
 	amount money.Cents
 }
@@ -304,7 +316,7 @@ func moneyInto(ctx context.Context, q querier, accountID int64, interest map[int
 	var on time.Time
 	if _, err := pgx.ForEachRow(rows, []any{&id, &on, &amount}, func() error {
 		if !interest[id] {
-			out = append(out, arrival{on, money.Cents(amount)})
+			out = append(out, arrival{id, on, money.Cents(amount)})
 		}
 		return nil
 	}); err != nil {

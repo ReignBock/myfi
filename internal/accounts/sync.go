@@ -97,7 +97,8 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // SimpleFIN or myFi error, with Code and Message), "kind" (a synced account
 // whose kind is not confirmed), "disconnected" (a disconnected connection
 // that still has accounts), "promotion" (a 0% promotion's warning),
-// "shortfall" (a payoff account short of its 0% payoffs), or "rate" (a savings
+// "shortfall" (a payoff account short of its 0% payoffs), "depositRaise" or
+// "depositCorrect" (a suggestion to change a savings deposit), or "rate" (a savings
 // account's rate warning).
 //
 // A promotion warning has AccountID and AccountName of the account, PromotionID
@@ -118,7 +119,14 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // predicted. TotalShort adds the shorts of all ShortCount short payoffs;
 // TotalShortPredicted is true when any of those results is predicted.
 // SavingsAccountID and SavingsAccountName are the payoff account of the one it names.
-// Promotions that the actor cannot see are not counted.
+// Promotions that the actor cannot see are not counted, nor those that a raise for the
+// actor stands for, shown or dismissed.
+//
+// A deposit suggestion has AccountID and AccountName of the savings account, Amount the
+// deposit it suggests, and Expected the deposit now, 0 for none. FromAccountID is the account
+// the deposit comes from, nil when it is not known. Only the person whose deposit it is gets
+// one, and without a deposit each person who can edit the account and has finance days. A
+// raise covers Count promotions, those the actor cannot see among them. At is today.
 //
 // A rate warning has AccountID and AccountName of the savings account,
 // TransactionID and InterestOn of the newest interest payment, the implied and
@@ -167,6 +175,7 @@ type Attention struct {
 	SavingsAccountName  string
 	SavingsChecked      bool
 	SavingsShort        money.Cents
+	FromAccountID       *int64
 
 	Name string
 	On   *time.Time
@@ -766,20 +775,20 @@ func upsertError(ctx context.Context, tx pgx.Tx, connID int64, accountID *int64,
 // NeedsAttention lists what the actor should look at. First come the
 // warnings (topWarnings): those of the 0% promotions on every account the
 // actor can see, soonest payoff date (else end date) first, then the
-// shortfall warning, then the rate warnings of the savings accounts they
-// can see, newest interest payment first. Then, newest first: open errors
+// shortfall warning, then the suggestions to change a savings deposit, then the
+// rate warnings of the savings accounts they can see, newest interest payment first. Then, newest first: open errors
 // of their open connections, their synced accounts whose kind is not
 // confirmed, and their disconnected connections that still have accounts.
 // Only the actor's own connections and accounts appear there. Removed
-// accounts never do. With nothing short it clears the actor's shortfall
-// dismissal (clearStaleDismissal). Last comes what waits for an answer on
+// accounts never do. It clears the actor's dismissals of a shortfall and of deposit
+// suggestions that are no longer there (clearStale). Last comes what waits for an answer on
 // an account or the finance day (answers, dayAnswers).
 func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
 	}
 	var warnings, waiting []Attention
-	var stale *time.Time
+	var stale staleDismissals
 	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
 		if warnings, stale, err = s.topWarnings(ctx, tx, actor); err != nil {
 			return err
@@ -789,7 +798,7 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 	}); err != nil {
 		return nil, err
 	}
-	if err := s.clearStaleDismissal(ctx, actor, stale); err != nil {
+	if err := s.clearStale(ctx, actor, stale); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Query(ctx, `select kind, connection_id, account_id, account_name, code, message, at from (

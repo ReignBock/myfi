@@ -51,4 +51,4 @@ comment on column savings_deposit_ticks.person_id is 'The person who ticked it.'
 comment on column expected_matches.other_side_id is 'transactions.other_side_id of the expected transaction: what a person typed in another account, which makes this money a transfer. It stays when that one is removed, so it is no foreign key.';
 comment on table deposit_dismissals is 'The suggestions to change a savings deposit that a person dismissed.';
 comment on column deposit_dismissals.kind is 'raise is a deposit that does not cover the promotions of the account. correct is one that differs from the deposits made.';
-comment on column deposit_dismissals.amount_cents is 'The deposit that the dismissed suggestion gave.';
+comment on column deposit_dismissals.amount_cents is 'What a raise was for: the total that its promotions were short. For correct, the deposit that the suggestion gave.';

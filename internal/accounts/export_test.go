@@ -104,13 +104,15 @@ func (s *Service) DepositState(ctx context.Context, accountID int64) (*DepositFi
 	return &DepositFigures{d.Arrived, d.OnWay, d.toCome(), d.allocated(), d.Ticked}, nil
 }
 
-// DepositTotals is depositTotals today on the finance days of a person, for tests.
+// DepositTotals is depositTotals of the last n finished periods of a person, for tests.
 func (s *Service) DepositTotals(ctx context.Context, accountID int64, person money.PersonID, n int) ([]money.Cents, []budget.Period, error) {
 	days, err := financeDaysOf(ctx, s.db, person)
 	if err != nil {
 		return nil, nil, err
 	}
-	return depositTotals(ctx, s.db, accountID, days, s.today(), n)
+	periods := finishedPeriods(days, s.today(), n)
+	totals, _, err := depositTotals(ctx, s.db, accountID, periods, s.today())
+	return totals, periods, err
 }
 
 // OutflowsOf is outflowsOf from today through end, for tests: each as its date and

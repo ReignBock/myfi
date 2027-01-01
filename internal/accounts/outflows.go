@@ -248,7 +248,7 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		if err != nil {
 			return nil, err
 		}
-		days, err := financeDaysOf(ctx, tx, p.owner)
+		days, err := reads.daysOf(ctx, tx, p.owner)
 		if err != nil {
 			return nil, err
 		}
