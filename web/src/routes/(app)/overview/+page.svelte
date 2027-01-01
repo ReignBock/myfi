@@ -471,7 +471,7 @@
 			white-space: nowrap;
 		}
 		.tables .desc {
-			min-width: 5.5rem;
+			min-width: 5.25rem;
 			overflow-wrap: anywhere;
 		}
 	}

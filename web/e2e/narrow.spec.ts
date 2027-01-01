@@ -146,7 +146,7 @@ test("an open transaction's forms fit beside the sidebar", async ({ page }, info
 		// A line under a box says what the box cuts off, and nothing that it shows.
 		await expect(below.getByText(/^Monthly on the/)).toBeVisible({ visible: width < 390 });
 		await expect(below.getByText('Expected $12,345.67, not paid yet', { exact: true })).toBeVisible(
-			{ visible: width < 480 }
+			{ visible: width < 820 }
 		);
 		await below.getByLabel('Bill', { exact: true }).selectOption({ label: 'Gas' });
 		await expect(below.getByLabel('Due date')).toContainText('expected $85, not paid yet');

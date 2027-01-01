@@ -1348,7 +1348,7 @@
 			justify-content: flex-end;
 		}
 		.transactions .desc {
-			min-width: 5.5rem;
+			min-width: 5.25rem;
 			overflow-wrap: anywhere;
 		}
 	}
