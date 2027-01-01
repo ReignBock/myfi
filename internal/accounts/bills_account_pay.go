@@ -222,55 +222,27 @@ func (s *Service) sharedPaid(ctx context.Context, q querier, accountID int64, pa
 // When one goes to a due date that needs only a part of it, all are given out by date.
 func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) error {
 	spills := false
-	if err := s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
+	if err := s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (accountPlan, placed, error) {
 		pays, err := accountPayments(ctx, tx, *b.AccountID, sp.GroupID)
 		if err != nil {
-			return nil, err
+			return p, nil, err
 		}
 		pays = slices.DeleteFunc(pays, func(l accountPayment) bool { return l.dueID != 0 })
-		out := map[int64]int{}
-		p.giveMore(pays, out, true)
-		spills = p.spills()
-		return out, nil
+		board, out := p.giveMore(pays, true)
+		spills = board.spills()
+		return board, out, nil
 	}); err != nil || !spills {
 		return err
 	}
 	return s.givePayments(ctx, tx, &actor, b, sp, change{})
 }
 
-// spills reports whether a due date has more than it takes while another one is open.
-func (p accountPlan) spills() bool {
-	return slices.ContainsFunc(p.dues, func(d splitDue) bool { return d.takes() && d.Expected != nil && d.paid > d.own() }) &&
-		slices.ContainsFunc(p.dues, func(d splitDue) bool { return d.covered && d.open() })
-}
-
-// giveMore gives each of the payments without a due date to the shared one it would go to,
-// in at, when that takes more of it than the amounts due nobody shares. strict is as in
-// target. Without it, as in a split that runs, a payment that counts for at least half stays.
-func (p accountPlan) giveMore(pays []accountPayment, at map[int64]int, strict bool) {
-	left := p.privateLeft()
-	p.pays = p.sinceFirst(pays)
-	for _, l := range pays {
-		takes, total := p.privateTakes(left, l.paymentLink)
-		// What the account owes today can leave a due date less than its payment, or nothing.
-		i, _ := p.target(l, strict)
-		if i >= 0 && l.payer != unknownPayer && min(l.amount, p.raisedBy(i, l)-p.dues[i].paid) > total && (strict || 2*total < l.amount) {
-			p.take(i, l)
-			at[l.id] = i
-			continue
-		}
-		for i := range left {
-			left[i] -= takes[i]
-		}
-	}
-}
-
 // placePayments gives payments to the due dates of the running split sp, and
-// brings the entries in line. choose returns the index of the due date in the plan
-// of each payment that changes, -1 for none. A payment that the group cannot take is a
+// brings the entries in line. choose returns the plan with the payments on its
+// due dates, and where each payment that changes went. A payment that the group cannot take is a
 // ConflictError: see splits.LinkedToDue.
 func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split,
-	choose func(accountPlan) (map[int64]int, error)) error {
+	choose func(accountPlan) (accountPlan, placed, error)) error {
 	if s.splits == nil {
 		return errNoSplits
 	}
@@ -282,7 +254,7 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 	if err != nil {
 		return err
 	}
-	chosen, err := choose(plan)
+	plan, chosen, err := choose(plan)
 	if err != nil {
 		return err
 	}

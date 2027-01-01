@@ -166,7 +166,7 @@ func (p accountPlan) off(i int, pays []accountPayment) []int64 {
 	pays = slices.Clone(pays)
 	var free []int64
 	for k := range pays {
-		if l := &pays[k]; l.dueID == d.ID && l.inGroup && (full || l.named().how != gotLinked) {
+		if l := &pays[k]; l.dueID == d.ID && l.inGroup && (full || l.currentDue().how != gotLinked) {
 			free = append(free, l.id)
 			l.dueID = 0
 		}
@@ -179,10 +179,9 @@ func (p accountPlan) off(i int, pays []accountPayment) []int64 {
 	_, before := p.privatePays(slices.DeleteFunc(slices.Clone(pays), isFree))
 	takers, after := p.privatePays(pays)
 	out := slices.DeleteFunc(slices.Clone(free), func(id int64) bool { return !slices.Contains(takers, id) })
-	pays = p.release(pays, 0, nil)
-	start := slices.Clone(p.dues)
-	at, err := p.giveOut(slices.Clone(pays), change{})
-	if err != nil || full && after <= before && !p.gains(start, pays, at) {
+	released, pays := p.release(pays, 0, nil)
+	_, at, err := released.giveOut(pays, change{})
+	if err != nil || full && after <= before && !(giveOut{start: released, pays: pays}).gains(at) {
 		return nil
 	}
 	for _, id := range free {
@@ -201,10 +200,8 @@ func (p accountPlan) privatePays(pays []accountPayment) (ids []int64, sum money.
 		if l.dueID != 0 {
 			continue
 		}
-		takes, total := p.privateTakes(left, l.paymentLink)
-		for k := range left {
-			left[k] -= takes[k]
-		}
+		var total money.Cents
+		left, total = p.privateTakes(left, l.paymentLink)
 		if sum += total; total > 0 {
 			ids = append(ids, l.id)
 		}
@@ -213,22 +210,20 @@ func (p accountPlan) privatePays(pays []accountPayment) (ids []int64, sum money.
 }
 
 // gains reports whether the payments pay more of the amounts due once those in at move
-// there. start are the due dates without them.
-func (p accountPlan) gains(start []splitDue, pays []accountPayment, at placed) bool {
-	was := placed{}
-	for _, l := range pays {
-		was[l.id] = slices.IndexFunc(start, func(d splitDue) bool { return l.dueID != 0 && d.ID == l.dueID })
+// there.
+func (g giveOut) gains(at placed) bool {
+	before := g.named()
+	after := maps.Clone(before)
+	maps.Copy(after, at)
+	return g.score(after).total() > g.score(before).total()
+}
+
+// total returns what the payments of all people pay.
+func (s score) total() (sum money.Cents) {
+	for _, credit := range s.credit {
+		sum += credit
 	}
-	now := maps.Clone(was)
-	maps.Copy(now, at)
-	sum := func(to placed) (n money.Cents) {
-		for _, c := range p.credits(start, pays, to) {
-			n += c
-		}
-		return n
-	}
-	before := sum(was)
-	return sum(now) > before
+	return sum
 }
 
 // noteMark remembers what the payments of an account's locked bill pay before the due date
@@ -606,7 +601,7 @@ func (p accountPlan) movableDues(pays []accountPayment, undone map[handledKey]bo
 		// Most are paid on time: no other due date can take their payments.
 		late := (was || overdue) && slices.ContainsFunc(pays, func(l accountPayment) bool {
 			return l.dueID == d.ID && slices.ContainsFunc(p.dues, func(o splitDue) bool {
-				return o.takes() && o.ID != d.ID && (!l.on.Before(o.start) || slices.ContainsFunc(l.had, func(h hadDue) bool { return h.due == o.ID }))
+				return o.takes() && o.ID != d.ID && (!l.on.Before(o.start) || slices.ContainsFunc(l.pastDues, func(h pastDue) bool { return h.due == o.ID }))
 			})
 		})
 		if late && len(p.off(i, pays)) > 0 {

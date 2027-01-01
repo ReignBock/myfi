@@ -16,12 +16,12 @@ import (
 )
 
 // accountPayment is a payment of an account whose bill a group splits. Its dueID is
-// the stored due date it names, 0 for none, and had those it has named so far, the
+// the stored due date it names, 0 for none, and pastDues those it has named so far, the
 // latest first.
 type accountPayment struct {
-	payer   int64 // the owner of the account it is from, or unknownPayer
-	inGroup bool  // the payer is known and in the group
-	had     []hadDue
+	payer    int64 // the owner of the account it is from, or unknownPayer
+	inGroup  bool  // the payer is known and in the group
+	pastDues []pastDue
 	paymentLink
 }
 
@@ -37,26 +37,26 @@ const (
 	unlinked  = "unlinked" // a person unlinked it from this one
 )
 
-// hadDue is a due date that a payment names or has named.
-type hadDue struct {
+// pastDue is a due date that a payment names or has named.
+type pastDue struct {
 	due int64
 	seq int64  // when it got it or was unlinked from it, higher for later
 	how string // gotLinked, gotFree, gotMoved or unlinked
 }
 
-// named returns when the payment got the due date it names, and how.
-func (l accountPayment) named() hadDue {
-	for _, h := range l.had {
+// currentDue returns when the payment got the due date it names, and how.
+func (l accountPayment) currentDue() pastDue {
+	for _, h := range l.pastDues {
 		if h.due == l.dueID {
 			return h
 		}
 	}
-	return hadDue{due: l.dueID, how: gotLinked}
+	return pastDue{due: l.dueID, how: gotLinked}
 }
 
 // accountPayments returns the payments of an account by date, and those of one date
 // by transaction. group is the one that splits its bill. One that counts for 0, since
-// nobody knows what arrived, pays no due date and is left out. A payment's had are the
+// nobody knows what arrived, pays no due date and is left out. A payment's pastDues are the
 // due dates of this account's bill only: what it paid of another bill stays there.
 func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]accountPayment, error) {
 	rows, err := q.Query(ctx, `select l.id, coalesce(l.payer_id, $3),
@@ -79,7 +79,7 @@ func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]
 		var how []string
 		err := r.Scan(&l.id, &l.payer, &l.inGroup, &l.on, &l.amount, &l.dueID, &dues, &seqs, &how)
 		for i, due := range dues {
-			l.had = append(l.had, hadDue{due: due, seq: seqs[i], how: how[i]})
+			l.pastDues = append(l.pastDues, pastDue{due: due, seq: seqs[i], how: how[i]})
 		}
 		return l, err
 	})
@@ -165,7 +165,7 @@ func (c change) how(l accountPayment) string {
 	if slices.Contains(c.off, l.id) {
 		l.dueID = c.marked
 	}
-	if l.dueID == 0 || l.named().how == gotFree {
+	if l.dueID == 0 || l.currentDue().how == gotFree {
 		return gotFree
 	}
 	return gotMoved
@@ -390,12 +390,12 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 		return err
 	}
 	free, moved := []int64{}, []int64{}
-	if err := s.placePayments(ctx, tx, actor, b, sp, func(p accountPlan) (map[int64]int, error) {
+	if err := s.placePayments(ctx, tx, actor, b, sp, func(p accountPlan) (accountPlan, placed, error) {
 		pays, err := accountPayments(ctx, tx, *b.AccountID, sp.GroupID)
 		if err != nil {
-			return nil, err
+			return p, nil, err
 		}
-		out, err := p.giveAll(pays, why)
+		board, out, err := p.giveAll(pays, why)
 		for _, l := range pays {
 			switch i, ok := out[l.id]; {
 			case !ok || i < 0 || l.id == why.added:
@@ -405,7 +405,7 @@ func (s *Service) givePayments(ctx context.Context, tx pgx.Tx, actor *money.Pers
 				moved = append(moved, l.id)
 			}
 		}
-		return out, err
+		return board, out, err
 	}); err != nil {
 		return err
 	}
