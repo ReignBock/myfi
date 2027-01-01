@@ -47,6 +47,7 @@ const (
 	reasonNotDollars   = "Only a payment in US dollars can be split."
 	reasonPayAccount   = "Link this as a payment to the account instead."
 	reasonAccountSplit = "This account's payment is already split. End that split first."
+	reasonOwnerSplits  = "Only the owner of the account can split its payment."
 	reasonMonthSplit   = "A group already splits a month of this bill with the loan it became."
 	loanOnly           = "Choose a loan or promotion with its details filled in."
 )
@@ -1271,7 +1272,8 @@ func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills
 // months that stay on the entered bill. A group that splits the account's payment
 // already shares those as paid. In any other month the account's stays as it is.
 //
-// It needs edit rights on both, and membership of the group for a split bill. An
+// It needs edit rights on both, and for a split bill membership of the group and an account
+// of the actor's own. An
 // account that is no loan or promotion with details is a ValidationError on
 // accountId. For a split bill, one whose payment is split already or is in another
 // currency is a ConflictError. It returns the account's bill.
@@ -1326,7 +1328,7 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 		if err := lockForEdit(ctx, tx, actor, accountID); err != nil {
 			return err
 		}
-		if err := checkMoveTo(ctx, tx, accountID, cur, sp != nil); err != nil {
+		if err := checkMoveTo(ctx, tx, actor, accountID, cur, sp != nil); err != nil {
 			return err
 		}
 		a, err := s.readDueAccount(ctx, tx, accountID)
@@ -1390,8 +1392,9 @@ func checkMove(b bills.Bill, sp *splits.Split, r BillRights) error {
 
 // checkMoveTo checks that an account the actor can edit, whose payment has the
 // running split cur, can take a bill: a loan or promotion with its details filled
-// in, and for a split bill one whose payment a group can split and none does.
-func checkMoveTo(ctx context.Context, q querier, accountID int64, cur *splits.Split, split bool) error {
+// in, and for a split bill one of the actor's own whose payment a group can split and none
+// does.
+func checkMoveTo(ctx context.Context, q querier, actor money.PersonID, accountID int64, cur *splits.Split, split bool) error {
 	a, err := readLinkAccount(ctx, q, accountID)
 	if err != nil {
 		return err
@@ -1407,6 +1410,11 @@ func checkMoveTo(ctx context.Context, q querier, accountID int64, cur *splits.Sp
 		return nil
 	case cur != nil:
 		return &ConflictError{Reason: reasonAccountSplit}
+	}
+	if have, err := rightsOn(ctx, q, actor, accountID); err != nil {
+		return err
+	} else if have != RightsOwner {
+		return &ConflictError{Reason: reasonOwnerSplits}
 	}
 	return checkSplitAccount(ctx, q, accountID)
 }
@@ -1427,7 +1435,7 @@ func (s *Service) moveTargets(ctx context.Context, q querier, actor money.Person
 		if err != nil {
 			return nil, err
 		}
-		if err := checkMoveTo(ctx, q, a.ID, cur, split); refused(err) {
+		if err := checkMoveTo(ctx, q, actor, a.ID, cur, split); refused(err) {
 			continue
 		} else if err != nil {
 			return nil, err

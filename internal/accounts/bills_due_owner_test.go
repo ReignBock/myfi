@@ -185,18 +185,6 @@ func TestNewSplitTakesARemovedEntry(t *testing.T) {
 	if on := v.Split.FromOn.Format(time.DateOnly); on != "2026-10-10" || f.entryAt(bill, "2026-10-10") == nil {
 		t.Fatalf("the split starts on %s, entry %v", on, f.entryAt(bill, "2026-10-10"))
 	}
-
-	f = newLinkFixture(t)
-	bill, entry = f.endedPhone()
-	f.check(f.svc.RemoveEntry(f.ctx, f.casey, f.group, entry))
-	f.split(f.jordan, bill, f.halves("2026-11-10"))
-	cabin := f.cabin("2026-11-10", f.jordan, f.casey)
-	f.exec(`update bill_splits set from_on = '2026-10-10' where ended_on is null`)
-	cabin.FromOn = day("2026-10-10")
-	v = f.split(f.casey, bill, cabin)
-	if on := v.Split.FromOn.Format(time.DateOnly); on != "2026-11-10" || f.entryAt(bill, "2026-10-10") != nil {
-		t.Fatalf("a member's split starts on %s, entry %v", on, f.entryAt(bill, "2026-10-10"))
-	}
 }
 
 // TestUnsharedDueSurvivesANewDay: it stays marked when the bill's day changes.

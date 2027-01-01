@@ -91,6 +91,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 **Splits**
 
+- Only the owner of a bill splits it, or moves its split to another group. So the owner is in the group when a split starts. The members can then change the rest of the split, or end it. A split bill becomes the payment of a loan only for the owner of that loan.
 - A split group has up to 4 people with equal rights. Its creator is the first member. A person can be in several.
 - A bill type has a default percentage per member, which add up to 100%. A split takes them, or has its own.
 - A split makes one entry for each due date it covers, through the current month. The entry copies the payer and the percentages. Later changes to the split, the type or the members never change an entry already made (open).

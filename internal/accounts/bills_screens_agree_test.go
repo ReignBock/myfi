@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -230,4 +231,34 @@ func TestMovedBillSharesNoMonthTwice(t *testing.T) {
 		f.wantEntries(water, "2027-01-25 13840/13840 Jordan")
 		f.wantEntries(loanBill, "2026-12-15 185000/- Jordan", "2027-02-15 185000/- Jordan")
 	})
+}
+
+// TestOnlyOwnerPicksTheGroup: a member of the group that splits a bill changes the split,
+// and only the owner moves it to another group, or to a loan of their own.
+func TestOnlyOwnerPicksTheGroup(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	water, loan, loanBill := f.waterAndLoan()
+	f.share(loan, f.casey, accounts.RightsEdit)
+	cabin := f.cabin("2026-12-15", f.casey, f.riley)
+	for _, bill := range []int64{water, loanBill} {
+		in := f.halves("2026-12-15")
+		f.split(f.jordan, bill, in)
+		in.Payer, in.FromOn = f.casey, time.Time{}
+		f.split(f.casey, bill, in)
+		if _, err := f.svc.SplitBill(f.ctx, f.casey, bill, cabin); !errors.Is(err, accounts.ErrBillForbidden) {
+			t.Errorf("Casey moves the split of bill %d: %v, want ErrBillForbidden", bill, err)
+		}
+		if v, _ := f.readBill(f.jordan, bill); v.Split == nil || v.Split.GroupID != f.group {
+			t.Errorf("bill %d is split by %+v", bill, v.Split)
+		}
+	}
+	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, loanBill))
+	if v, _ := f.readBill(f.casey, water); len(v.MoveTo) != 0 {
+		t.Errorf("Casey is offered %+v", v.MoveTo)
+	}
+	if _, err := f.svc.MoveBillToAccount(f.ctx, f.casey, water, loan); conflictReason(err) != "Only the owner of the account can split its payment." {
+		t.Errorf("Casey moves the split to Jordan's loan: %v", err)
+	}
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, water, loan))
 }

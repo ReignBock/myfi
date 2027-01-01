@@ -1353,7 +1353,7 @@ export interface paths {
         get?: never;
         /**
          * Split a bill
-         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, except the one of a bill that does not repeat: it takes the new payer, bill type and percentages while it is unpaid. Once it is paid or its month is settled, those answer 409. A split with another group ends the one before it. A card's payment cannot be split, nor can a split with another group start on a bill in another currency than US dollars: 409. The answer has no due dates: read the bill for those.
+         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill, or moves its split to another group: 403 for anyone else. Any member of the group can change the rest. The caller must be a member of the group in the body. Months already split stay as they are, except the one of a bill that does not repeat: it takes the new payer, bill type and percentages while it is unpaid. Once it is paid or its month is settled, those answer 409. A split with another group ends the one before it. A card's payment cannot be split, nor can a split with another group start on a bill in another currency than US dollars: 409. The answer has no due dates: read the bill for those.
          */
         put: operations["splitBill"];
         post?: never;

@@ -859,5 +859,8 @@ func TestMoveBillRefusals(t *testing.T) {
 	}
 	f.share(loan, f.casey, accounts.RightsEdit)
 	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, f.billOf(loan)))
-	f.must(f.svc.MoveBillToAccount(f.ctx, f.casey, bill, loan))
+	if _, err := f.svc.MoveBillToAccount(f.ctx, f.casey, bill, loan); conflictReason(err) == "" {
+		t.Errorf("a split bill to a loan of Jordan's: %v", err)
+	}
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan))
 }

@@ -981,9 +981,9 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 
 // SplitBill splits a bill with a group from in.FromOn on, or changes its running
 // split: the group, bill type, payer, percentages and start. The bill itself
-// stays as it is. Only its owner splits a bill that no group splits, and then
-// any member of the group may change the split. The actor must be a member of
-// in.GroupID. The rules of splits.SetSplit apply.
+// stays as it is. Only its owner splits a bill, or moves its split to another group:
+// ErrBillForbidden for anyone else. Any member of the group may change the rest of the
+// split. The actor must be a member of in.GroupID. The rules of splits.SetSplit apply.
 //
 // Entries already made stay as they are, except the one of a bill that does not
 // repeat: changeOnly. A split with another group ends the one with the first, as
@@ -1004,6 +1004,9 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 		in := in.Over(sp)
 		if err := checkGroup(in.GroupID); err != nil {
 			return err
+		}
+		if sp != nil && sp.GroupID != in.GroupID && actor != b.Owner {
+			return ErrBillForbidden
 		}
 		if b.AccountID != nil {
 			if err := s.splitAccount(ctx, tx, actor, b, sp, in); err != nil {
@@ -1052,10 +1055,8 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 				}
 			}
 		}
-		// A new split takes the due dates that the owner alone has, when the owner
-		// starts it.
-		again := starts && actor == b.Owner
-		on, ok, err := s.splits.FirstToShare(ctx, tx, b, in.GroupID, in.FromOn, again)
+		// A new split, which the owner starts, takes the due dates that the owner alone has.
+		on, ok, err := s.splits.FirstToShare(ctx, tx, b, in.GroupID, in.FromOn, starts)
 		if err != nil {
 			return err
 		}
@@ -1063,7 +1064,7 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 			return &ValidationError{Field: "fromOn", Message: splits.MessageNoDueDate}
 		}
 		in.FromOn = on
-		if again {
+		if starts {
 			if err := bills.ShareFrom(ctx, tx, b.ID, on); err != nil {
 				return err
 			}
@@ -1187,7 +1188,8 @@ func inDollars(ctx context.Context, q querier, accountID int64) (bool, error) {
 
 // canSplit reports whether SplitBill can split the bill b, whose running split is
 // sp, or change its split, for an actor with the right to. It needs a due date from
-// the split's start on that a group of theirs can cover, or one that they make.
+// the split's start on that a group can cover: that of the split, or for the owner any of
+// theirs or one that they make.
 func (s *Service) canSplit(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) (bool, error) {
 	var refused *ConflictError
 	var group int64
@@ -1200,7 +1202,9 @@ func (s *Service) canSplit(ctx context.Context, q querier, actor money.PersonID,
 		return false, err
 	}
 	groups := []int64{0} // no group's ID: a due date that has no entry
-	if err := collect(ctx, q, `select group_id from group_members where person_id = $1 order by group_id`, int64(actor), func(r pgx.Rows) error {
+	if actor != b.Owner {
+		groups = []int64{group}
+	} else if err := collect(ctx, q, `select group_id from group_members where person_id = $1 order by group_id`, int64(actor), func(r pgx.Rows) error {
 		var id int64
 		err := r.Scan(&id)
 		groups = append(groups, id)
@@ -1221,7 +1225,7 @@ func (s *Service) canSplit(ctx context.Context, q querier, actor money.PersonID,
 		if b.AccountID != nil {
 			_, ok, err = s.firstToSplit(ctx, q, b, in)
 		} else {
-			_, ok, err = s.splits.FirstToShare(ctx, q, b, in.GroupID, in.FromOn, actor == b.Owner && in.GroupID != group)
+			_, ok, err = s.splits.FirstToShare(ctx, q, b, in.GroupID, in.FromOn, in.GroupID != group)
 		}
 		if err != nil || ok {
 			return ok, err

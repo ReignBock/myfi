@@ -1463,6 +1463,8 @@ func (w *billWalk) splitStep(who money.PersonID, v *walkView) *walkStep {
 	w.r.Shuffle(len(starts), func(a, b int) { starts[a], starts[b] = starts[b], starts[a] })
 	s := &walkStep{text: text, offered: page.view.Can.Split && g.has(who)}
 	if running != nil && running.GroupID != g.id {
+		// Only the owner moves a split to another group (section 4).
+		s.offered = s.offered && who == page.view.Owner
 		// Only US dollars can be split (section 4), and a stopped bill can have nothing left
 		// to share. The split that runs can still be changed then.
 		from := w.scalar(`select coalesce(paid_from_account_id, 0) from bills where id = $1`, id)
