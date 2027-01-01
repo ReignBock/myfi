@@ -385,3 +385,58 @@ func TestPartPaidPayoffInsideALateCard(t *testing.T) {
 		t.Fatalf("left to pay %d, want 70000 of %+v", left, f.cardRows(visa))
 	}
 }
+
+// What is left of a part-paid card on and after the finance day, when the bank, the card and
+// its balances do not say the same day.
+func TestPartPaidLateCardOwesItsBalance(t *testing.T) {
+	t.Parallel()
+	type entry struct {
+		on     string
+		amount money.Cents
+	}
+	for _, tc := range []struct {
+		name                  string
+		paid, credited, owing []entry
+		want                  money.Cents
+	}{
+		{"two payments, charges beside the first", []entry{{"2026-12-30", 100000}, {"2027-01-02", 100000}}, nil,
+			[]entry{{"2026-12-29", 300000}, {"2026-12-30", 230000}, {"2027-01-02", 130000}}, 130000},
+		{"a small payment under its day's charges", []entry{{"2026-12-30", 20000}, {"2027-01-02", 200000}}, nil,
+			[]entry{{"2026-12-29", 300000}, {"2026-12-30", 305000}, {"2027-01-02", 105000}}, 105000},
+		{"two payments in one drop", []entry{{"2026-12-30", 100000}, {"2026-12-30", 100000}}, nil,
+			[]entry{{"2026-12-29", 300000}, {"2026-12-31", 100000}}, 100000},
+		// The $600 of charges since Jan 1 are February's.
+		{"credited later, under that day's charges", []entry{{"2026-12-31", 100000}}, []entry{{"2027-01-02", 100000}},
+			[]entry{{"2026-12-29", 300000}, {"2027-01-02", 260000}}, 200000},
+		{"days without a balance", []entry{{"2026-12-31", 100000}}, nil,
+			[]entry{{"2026-12-28", 300000}, {"2027-01-07", 200000}}, 200000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+			f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+			for _, b := range tc.owing {
+				f.balance(visa, b.on, -b.amount)
+			}
+			for _, c := range tc.credited {
+				f.tx(visa, c.on, c.amount, "PAYMENT RECEIVED")
+			}
+			f.today("2027-01-08")
+			for _, p := range tc.paid {
+				f.payCard(visa, p.on, p.amount)
+			}
+			for _, today := range []string{"2027-01-08", "2027-01-12"} {
+				f.today(today)
+				var left money.Cents
+				for _, d := range f.cardRows(visa) {
+					if d.On <= "2027-01-10" {
+						left += d.Amount - d.Paid
+					}
+				}
+				if left != tc.want {
+					t.Errorf("on %s: left %d, want %d of %+v", today, left, tc.want, f.cardRows(visa))
+				}
+			}
+		})
+	}
+}

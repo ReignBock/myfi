@@ -365,13 +365,17 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
 			return nil, nil, err
 		}
-		var balances []balanceDrop
-		if !a.manual { // a manual card's balance has what was paid through its day
-			if balances, err = readDrops(ctx, q, a.id); err != nil {
+		if a.manual { // its balance has what was paid through its day
+			for i := range links {
+				links[i].credited = links[i].on
+			}
+		} else {
+			balances, credits, err := readCardDays(ctx, q, a.id)
+			if err != nil {
 				return nil, nil, err
 			}
+			creditLinks(links, balances, credits)
 		}
-		creditLinks(links, balances)
 	}
 	var escrow []Escrow
 	if a.kind == KindLoan {

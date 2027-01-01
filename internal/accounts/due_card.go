@@ -44,49 +44,125 @@ func (d Due) leftOn(day time.Time) money.Cents {
 // creditedDays is how many days apart the bank and a card can date one payment.
 const creditedDays = 5
 
-// balanceDrop is how much less an account owed on a day than on the one before it that has a
-// balance.
-type balanceDrop struct {
+// cardDay is a day a synced card has a balance: what it owed less than on the one before it.
+type cardDay struct {
 	on   time.Time
 	drop money.Cents
 }
 
-// creditLinks sets the day a card credited each payment: of the days near the payment's own
-// on which the card came to owe less by at least half of it, the one that fits its amount best,
-// then the nearest. Without one it is the payment's own day.
-func creditLinks(links []paymentLink, balances []balanceDrop) {
+// cardCredit is money into a card, as the card itself dates it. pairOf is the link of the
+// payment it is paired with, 0 for none.
+type cardCredit struct {
+	on     time.Time
+	amount money.Cents
+	pairOf int64
+}
+
+// notYet is later than every balance.
+var notYet = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// creditLinks sets the first balance day of a synced card that has each payment. Days are at
+// most creditedDays from the payment's own, and each credit and drop counts once:
+//
+//  1. The card's transaction that the payment is paired with, whatever its day, else the
+//     nearest one of the same amount, says on which day the card had it.
+//  2. Else a day on which the card came to owe less by at least half of the payment does:
+//     the one that fits its amount best, then the nearest.
+//  3. Else the payment's own day does.
+//
+// The balance of a day that has none is an earlier one, so the first balance from then on has
+// the payment.
+func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit) {
 	apart := func(a, b time.Time) time.Duration { return a.Sub(b).Abs() }
+	near := func(a, b time.Time) bool { return apart(a, b) <= creditedDays*24*time.Hour }
+	balances, credits = slices.Clone(balances), slices.Clone(credits)
+	// from sets the link's day to the first balance on or after day, and uses up its drop.
+	from := func(l *paymentLink, day time.Time) {
+		l.credited = notYet
+		if i := slices.IndexFunc(balances, func(b cardDay) bool { return !b.on.Before(day) }); i >= 0 {
+			l.credited = balances[i].on
+			balances[i].drop -= l.amount
+		}
+	}
 	for i := range links {
-		l := &links[i]
-		var best *balanceDrop
-		for j := range balances {
-			b := &balances[j]
-			if apart(b.on, l.on) > creditedDays*24*time.Hour || b.drop <= 0 || b.drop < l.amount/2 {
-				continue
-			}
-			if best == nil || cmp.Or(cmp.Compare(abs(b.drop-l.amount), abs(best.drop-l.amount)), cmp.Compare(apart(b.on, l.on), apart(best.on, l.on))) < 0 {
-				best = b
+		for j, c := range credits {
+			if c.pairOf != 0 && c.pairOf == links[i].id && !links[i].onWay {
+				from(&links[i], c.on)
+				credits[j].amount = 0
 			}
 		}
-		if l.credited = l.on; best != nil {
-			l.credited = best.on
+	}
+	// best gives each link still open the candidate that fits it best, the best fit of all
+	// first, until none is left.
+	best := func(n int, fit func(l paymentLink, j int) (on time.Time, off money.Cents, ok bool), use func(j int)) {
+		for {
+			var link *paymentLink
+			var at int
+			var day time.Time
+			var least money.Cents
+			for i := range links {
+				if !links[i].credited.IsZero() {
+					continue
+				}
+				for j := range n {
+					on, off, ok := fit(links[i], j)
+					if !ok || !near(on, links[i].on) {
+						continue
+					}
+					if link == nil || cmp.Or(cmp.Compare(off, least), cmp.Compare(apart(on, links[i].on), apart(day, link.on))) < 0 {
+						link, at, day, least = &links[i], j, on, off
+					}
+				}
+			}
+			if link == nil {
+				return
+			}
+			use(at)
+			from(link, day)
+		}
+	}
+	best(len(credits), func(l paymentLink, j int) (time.Time, money.Cents, bool) {
+		return credits[j].on, 0, credits[j].pairOf == 0 && credits[j].amount == l.amount && l.amount > 0
+	}, func(j int) { credits[j].amount = 0 })
+	best(len(balances), func(l paymentLink, j int) (time.Time, money.Cents, bool) {
+		b := balances[j]
+		return b.on, abs(b.drop - l.amount), b.drop > 0 && b.drop >= l.amount/2
+	}, func(int) {})
+	for i := range links {
+		if links[i].credited.IsZero() {
+			from(&links[i], links[i].on)
 		}
 	}
 }
 
-// readDrops returns how a synced account's balance changed on each day it has one, oldest first.
-func readDrops(ctx context.Context, q querier, accountID int64) ([]balanceDrop, error) {
-	var out []balanceDrop
+// readCardDays returns the days a synced card has a balance, and the money into it, oldest
+// first.
+func readCardDays(ctx context.Context, q querier, accountID int64) ([]cardDay, []cardCredit, error) {
+	var balances []cardDay
 	if err := collect(ctx, q, `select day, coalesce(balance_cents - lag(balance_cents) over (order by day), 0)
 		from account_balances where account_id = $1 order by day`, accountID, func(r pgx.Rows) error {
-		var b balanceDrop
+		var b cardDay
 		err := r.Scan(&b.on, &b.drop)
-		out = append(out, b)
+		balances = append(balances, b)
 		return err
 	}); err != nil {
-		return nil, fmt.Errorf("read the balances of account %d: %w", accountID, err)
+		return nil, nil, fmt.Errorf("read the balances of account %d: %w", accountID, err)
 	}
-	return out, nil
+	var credits []cardCredit
+	if err := collect(ctx, q, `select t.posted_on, t.amount_cents, coalesce(l.id, 0)
+		from transactions t
+		left join transfer_pairs p on p.in_transaction_id = t.id
+		left join payment_links l on l.transaction_id = p.out_transaction_id and l.target_account_id = t.account_id
+		where t.account_id = $1 and t.source = 'synced' and t.amount_cents > 0
+		order by t.posted_on, t.id`, accountID, func(r pgx.Rows) error {
+		var c cardCredit
+		err := r.Scan(&c.on, &c.amount, &c.pairOf)
+		credits = append(credits, c)
+		return err
+	}); err != nil {
+		return nil, nil, fmt.Errorf("read the credits of account %d: %w", accountID, err)
+	}
+	return balances, credits, nil
 }
 
 // setAmount sets the amount of d, and what follows from it.
