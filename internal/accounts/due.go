@@ -155,6 +155,22 @@ func keyOf(on time.Time, item DueItem) handledKey {
 	return k
 }
 
+// readHandled returns the handled marks of an account, each with whether it came with a
+// bill that moved there: see keptMonth.
+func readHandled(ctx context.Context, q querier, accountID int64) (map[handledKey]bool, error) {
+	out := map[handledKey]bool{}
+	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), `+keptMonth+` from due_handled h where account_id = $1`, accountID, func(r pgx.Rows) error {
+		var k handledKey
+		var moved bool
+		err := r.Scan(&k.on, &k.payoff, &k.promotion, &moved)
+		out[k] = moved
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("read handled dues: %w", err)
+	}
+	return out, nil
+}
+
 // dueAccount is what the amount due rules read about an account.
 type dueAccount struct {
 	id        int64
@@ -337,7 +353,6 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 	}
 
 	planned := map[time.Time]money.Cents{}
-	handled := map[handledKey]bool{} // with keptMonth
 	if err := collect(ctx, q, `select due_on, amount_cents from planned_payments where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var on time.Time
 		var amount int64
@@ -347,14 +362,9 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 	}); err != nil {
 		return nil, nil, fmt.Errorf("read planned payments: %w", err)
 	}
-	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), `+keptMonth+` from due_handled h where account_id = $1`, a.id, func(r pgx.Rows) error {
-		var k handledKey
-		var moved bool
-		err := r.Scan(&k.on, &k.payoff, &k.promotion, &moved)
-		handled[k] = moved
-		return err
-	}); err != nil {
-		return nil, nil, fmt.Errorf("read handled dues: %w", err)
+	handled, err := readHandled(ctx, q, a.id)
+	if err != nil {
+		return nil, nil, err
 	}
 	links, err := countingPayments(ctx, q, a.id)
 	if err != nil {

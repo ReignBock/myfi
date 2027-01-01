@@ -181,8 +181,9 @@ func readPicks(ctx context.Context, q querier, sql string, ids []int64) (map[int
 // without names; the rest are in bills.
 //
 // private are the open due dates of private bills. The payer is the owner, and
-// the pick is the bill's own Paid from, on any kind of account in the panels (load
-// reads no others).
+// the pick is the bill's own Paid from, on any kind of account in the panels. While a
+// group splits the bill its amounts are US dollars, and a pick in another currency is read
+// as none.
 func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill, private []privateDue) error {
 	type unmade struct {
 		bill int64
@@ -319,7 +320,8 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 				}
 			}
 		case pl.paidFrom != nil:
-			acct, ok = *pl.paidFrom, true
+			acct = *pl.paidFrom
+			_, ok = b.panelOf[acct]
 		}
 		if !ok {
 			acct, ok = defaults[pl.Payer]

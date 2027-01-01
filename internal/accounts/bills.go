@@ -308,10 +308,11 @@ func hasPrivatePart(ctx context.Context, q querier, actor money.PersonID, b bill
 
 // keptDues returns the stored due dates of the bill that a change by the actor
 // leaves as they are: those they do not see, and those with an entry of a group
-// they are not in, once its split ended or its month is settled.
+// they are not in, once its split ended or its month is settled. Of an account's bill,
+// whose split alone can change, they are only the latter: see dueToChange.
 func keptDues(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) ([]int64, error) {
 	kept, err := splits.ClosedDues(ctx, tx, actor, b.ID, sp)
-	if err != nil || !seesPart(actor, b, sp) {
+	if err != nil || !seesPart(actor, b, sp) || b.AccountID != nil {
 		return kept, err
 	}
 	rows, err := tx.Query(ctx, `select id from bill_dues where bill_id = $1 and scheduled_on < $2 order by id`, b.ID, sp.FromOn)
@@ -1642,7 +1643,13 @@ func (s *Service) dueToChange(ctx context.Context, tx pgx.Tx, actor money.Person
 		return s.storeDue(ctx, tx, b, scheduledOn)
 	}
 	if scheduledOn.Before(sp.FromOn) {
-		return bills.Due{}, ErrNotFound
+		if b.AccountID == nil {
+			return bills.Due{}, ErrNotFound
+		}
+		// Someone who sees the account sees these on its bill.
+		if _, err := rightsOn(ctx, tx, actor, *b.AccountID); err != nil {
+			return bills.Due{}, err
+		}
 	}
 	d, err := s.storeDue(ctx, tx, b, scheduledOn)
 	if err != nil {

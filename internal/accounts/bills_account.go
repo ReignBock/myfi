@@ -134,6 +134,18 @@ func (s *Service) ensureAccountBill(ctx context.Context, tx pgx.Tx, accountID in
 // every day.
 func dayInJanuary(year, day int) time.Time { return financeday.OnDate(day, year, time.January) }
 
+// moveDueDay gives an account's locked bill the due day of the account's details.
+func moveDueDay(ctx context.Context, tx pgx.Tx, b bills.Bill, day int) (bills.Bill, error) {
+	if day == b.Schedule.DueDay() {
+		return b, nil
+	}
+	b.Schedule.First, b.Schedule.Day = dayInJanuary(b.Schedule.First.Year(), day), day
+	if _, err := tx.Exec(ctx, `update bills set first_on = $2, due_day = $3 where id = $1`, b.ID, b.Schedule.First, day); err != nil {
+		return b, fmt.Errorf("move the due day of bill %d: %w", b.ID, err)
+	}
+	return b, nil
+}
+
 // followAccount brings the bill of an account's payment in line after the
 // account's details, kind or name changed. The caller has locked the bill with
 // lockAccountBills and then the account. change is what it does to the amounts a
@@ -152,6 +164,9 @@ func (s *Service) followAccount(ctx context.Context, tx pgx.Tx, actor money.Pers
 	}
 	b, err := s.ensureAccountBill(ctx, tx, accountID)
 	if err != nil {
+		return err
+	}
+	if b, err = moveDueDay(ctx, tx, b, det.DueDay); err != nil {
 		return err
 	}
 	sp, err := splits.SplitOf(ctx, tx, b.ID)
@@ -583,8 +598,14 @@ func (s *Service) paymentsThrough(ctx context.Context, q querier, owner money.Pe
 			owed -= toLoan(d.Amount-d.Paid, escrowOn(escrow, d.DueOn))
 		}
 	}
+	handled, err := readHandled(ctx, q, a.id)
+	if err != nil {
+		return nil, err
+	}
 	for _, l := range laterPayments(det, plans, escrow, left, last, through) {
-		items = append(items, Due{AccountID: a.id, AccountName: a.name, Kind: a.kind, DueOn: l.on, order: l.on, Amount: l.amount, Predicted: l.predicted, Payoff: l.payoff != ""})
+		d := Due{AccountID: a.id, AccountName: a.name, Kind: a.kind, DueOn: l.on, order: l.on, Amount: l.amount, Predicted: l.predicted, Payoff: l.payoff != ""}
+		d.Moved, d.Handled = handled[keyOf(d.DueOn, DueItem{Payoff: d.Payoff})]
+		items = append(items, d)
 	}
 	slices.SortStableFunc(items, func(a, b Due) int { return a.DueOn.Compare(b.DueOn) })
 	return items, nil
@@ -722,12 +743,6 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 			return err
 		}
 		*sp = now
-	}
-	if p.det != nil && p.det.DueDay != b.Schedule.DueDay() {
-		if _, err := tx.Exec(ctx, `update bills set first_on = $2, due_day = $3 where id = $1`, b.ID,
-			dayInJanuary(b.Schedule.First.Year(), p.det.DueDay), p.det.DueDay); err != nil {
-			return fmt.Errorf("move the due day of bill %d: %w", b.ID, err)
-		}
 	}
 	return nil
 }
