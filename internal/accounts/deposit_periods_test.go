@@ -445,3 +445,112 @@ func TestDepositTotals(t *testing.T) {
 		t.Errorf("without finance days = %v, %v, %v", totals, periods, err)
 	}
 }
+
+// TestUndoneMatchOfATypedTransfer: Casey, who does not see Wallet, accepts a record of
+// $195.00 as the other side of Jordan's typed $200.00, and undoes it. What comes back waits
+// for the typed transfer as it is now.
+func TestUndoneMatchOfATypedTransfer(t *testing.T) {
+	t.Parallel()
+	accepted := func(t *testing.T) (f *depositFixture, out accounts.Transaction, accept, undo func()) {
+		f = newDepositFixture(t)
+		out = f.typed("2027-01-15")
+		tx := f.arrives("2027-01-16", 19500)
+		accept = func() { f.t.Helper(); f.check(f.svc.Accept(f.ctx, f.casey, f.only(f.casey, tx).ID)) }
+		undo = func() { f.t.Helper(); f.check(f.svc.Unlink(f.ctx, f.casey, tx)) }
+		return f, out, accept, undo
+	}
+	// expects checks the one expected transaction. half is 0 when it is of no typed transfer.
+	expects := func(f *depositFixture, on string, amount money.Cents, by money.PersonID, half int64) {
+		f.t.Helper()
+		if n := f.count(`transactions where source = 'expected'`); n != 1 {
+			f.t.Fatalf("%d expected transactions, want 1", n)
+		}
+		if n := f.count(`transactions where source = 'expected' and account_id = $1 and posted_on = $2 and amount_cents = $3
+			and created_by = $4 and coalesce(other_side_id, 0) = $5`, f.savings, day(on), int64(amount), int64(by), half); n != 1 {
+			f.t.Fatalf("the expected transaction is not %s, %d, of person %d and of %d", on, amount, by, half)
+		}
+	}
+	monthly := func(f *depositFixture) {
+		f.t.Helper()
+		id := f.scalar(`select id from transactions where source = 'expected'`)
+		f.must(f.svc.UpdateEntry(f.ctx, f.casey, id, accounts.EntryInput{PostedOn: day("2027-01-15"), Amount: 20000, Description: "To savings", Repeat: accounts.RepeatMonthly}))
+	}
+
+	t.Run("the record of the typed amount still pairs", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		accept()
+		undo()
+		expects(f, "2027-01-15", 20000, f.jordan, out.ID)
+		tx := f.arrives("2027-01-16", 20000)
+		if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, out.ID, tx); n != 1 {
+			t.Fatal("the two sides are not one transfer")
+		}
+		f.wantState("both records", 395, 0, 0, 0)
+	})
+	t.Run("the typed side changed", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		accept()
+		f.must(f.svc.UpdateEntry(f.ctx, f.jordan, out.ID, accounts.EntryInput{PostedOn: day("2027-01-16"), Amount: -40000, Description: "More"}))
+		undo()
+		expects(f, "2027-01-16", 40000, f.jordan, out.ID)
+		if n := f.count(`transactions where source = 'expected' and description = 'More'`); n != 1 {
+			t.Error("the expected side has the old description")
+		}
+		f.wantState("another transfer", 195, 400, 5, 0)
+	})
+	t.Run("the typed side deleted", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		accept()
+		f.check(f.svc.DeleteEntry(f.ctx, f.jordan, out.ID))
+		undo()
+		expects(f, "2027-01-15", 20000, f.casey, 0)
+		f.wantState("undone", 195, 0, 5, 5)
+	})
+	t.Run("the typed side linked to another record", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		accept()
+		other := f.syncedAccount(f.jordan, accounts.KindSavings, "Other")
+		f.check(f.svc.LinkTransfer(f.ctx, f.jordan, out.ID, f.tx(other, "2027-01-16", 20000, "TRANSFER")))
+		undo()
+		expects(f, "2027-01-15", 20000, f.casey, 0)
+		f.wantState("undone", 195, 0, 5, 5)
+	})
+	t.Run("one that repeats", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		monthly(f)
+		accept()
+		expects(f, "2027-02-15", 20000, f.jordan, 0)
+		f.wantState("accepted", 195, 0, 5, 5)
+		undo()
+		expects(f, "2027-01-15", 20000, f.jordan, out.ID)
+		f.wantState("undone", 195, 0, 5, 5)
+		accept()
+		f.wantState("accepted again", 195, 0, 5, 5)
+		f.must(f.svc.UpdateEntry(f.ctx, f.jordan, out.ID, accounts.EntryInput{PostedOn: day("2027-01-16"), Amount: -40000, Description: "More"}))
+		undo()
+		expects(f, "2027-01-16", 40000, f.jordan, out.ID)
+	})
+	t.Run("one that repeats, the typed side deleted", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		monthly(f)
+		accept()
+		f.check(f.svc.DeleteEntry(f.ctx, f.jordan, out.ID))
+		undo()
+		expects(f, "2027-01-15", 20000, f.jordan, 0)
+	})
+	t.Run("one that repeats, deleted since", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		monthly(f)
+		accept()
+		f.check(f.svc.DeleteEntry(f.ctx, f.casey, f.scalar(`select id from transactions where source = 'expected'`)))
+		undo()
+		expects(f, "2027-01-15", 20000, f.jordan, out.ID)
+	})
+}

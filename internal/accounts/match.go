@@ -222,15 +222,19 @@ func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 }
 
 // undoMatch removes txID's match, if it has one, and brings its expected
-// transaction back: a one-off one is added again from the match, as the other side of the
-// manually added transaction it was of while that one is in no link; a repeating
+// transaction back: a one-off one is added again from the match; a repeating
 // one that still exists moves back to the matched date, keeping its current
 // amount. Only the newest match of a repeating expected transaction can be
 // undone. A repeating one deleted since is added again from the match, unless
 // an earlier undo of another of its matches already did: that copy moves back
-// to the matched date when it is later, so there is only ever one. The caller
-// holds the account's lock and has checked edit rights. It reports whether
-// there was a match.
+// to the matched date when it is later, so there is only ever one.
+//
+// One that was the other side of a manually added transaction is so again, one-off or
+// repeating, with the day, the amount and the person that this one has now (freeHalf).
+// When that one is gone or in a link, it comes back as any other.
+//
+// The caller holds the locks of lockForUnlink and has checked edit rights. It reports
+// whether there was a match.
 func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) (bool, error) {
 	var expectedID, otherSide *int64
 	var desc, repeat string
@@ -258,6 +262,12 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 	if later {
 		return false, &ConflictError{Reason: reasonLaterMatch}
 	}
+	var half *typedHalf
+	if otherSide != nil {
+		if half, err = freeHalf(ctx, tx, *otherSide); err != nil {
+			return false, err
+		}
+	}
 	// moveTo is the date the expected transaction moves back to: the matched
 	// date, or for a copy an earlier undo brought back, the earlier of the
 	// two.
@@ -279,13 +289,27 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 		if _, err := tx.Exec(ctx, `update transactions set posted_on = `+moveTo+` where id = $1`, *expectedID, on); err != nil {
 			return false, fmt.Errorf("move expected transaction back: %w", err)
 		}
+		if half != nil {
+			if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, amount_cents = $3, created_by = $4, other_side_id = $5 where id = $1`,
+				*expectedID, half.on, -half.cents, half.by, half.id); err != nil {
+				return false, fmt.Errorf("make expected transaction the other side again: %w", err)
+			}
+		}
 	} else {
 		if repeat == RepeatNone {
 			anchor = nil
 		}
+		by := int64(actor)
+		var side *int64
+		if half != nil {
+			on, cents, by, side = half.on, -half.cents, half.by, &half.id
+			if repeat == RepeatNone {
+				desc = half.description
+			}
+		}
 		if _, err := tx.Exec(ctx, `insert into transactions (account_id, posted_on, amount_cents, description, source, created_by, repeat, repeat_anchor, other_side_id)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, (select t.id from transactions t where t.id = $9 and `+noLinks+`))`,
-			acct, on, cents, desc, SourceExpected, int64(actor), repeat, anchor, otherSide); err != nil {
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			acct, on, cents, desc, SourceExpected, by, repeat, anchor, side); err != nil {
 			return false, fmt.Errorf("add the expected transaction back: %w", err)
 		}
 	}
@@ -296,6 +320,29 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 		return false, fmt.Errorf("clear the budget bill: %w", err)
 	}
 	return true, record(ctx, tx, acct, &actor, ActionUnlink, linkRecord{Kind: linkExpected, TransactionID: txID, Automatic: automatic}, nil)
+}
+
+// typedHalf is a manually added transaction whose other side is expected. by is the person
+// who added it.
+type typedHalf struct {
+	id, cents, by int64
+	on            time.Time
+	description   string
+}
+
+// freeHalf returns the manually added transaction id, or nil when it is gone or in a
+// link. The caller holds its account's lock.
+func freeHalf(ctx context.Context, q querier, id int64) (*typedHalf, error) {
+	h := typedHalf{id: id}
+	err := q.QueryRow(ctx, `select t.amount_cents, t.created_by, t.posted_on, t.description from transactions t
+		where t.id = $1 and t.created_by is not null and `+noLinks, id).Scan(&h.cents, &h.by, &h.on, &h.description)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the manually added side: %w", err)
+	}
+	return &h, nil
 }
 
 // The answers to the amount offer.

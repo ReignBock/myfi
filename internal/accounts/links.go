@@ -937,8 +937,9 @@ func pairedPaymentSource(ctx context.Context, q querier, txID, acct int64) (int6
 }
 
 // lockForUnlink locks, in ID order, every account that unlinking the transaction of acct
-// writes on: acct, the other side of its transfer pair, and the accounts that its
-// payment, or the one paired with it, goes from and to. The actor needs edit rights on
+// writes on or follows: acct, the other side of its transfer pair, the accounts that its
+// payment, or the one paired with it, goes from and to, and that of the manually added
+// transaction that its match names. The actor needs edit rights on
 // acct as lockForEdit checks, and on the account of a paired payment
 // (pairedPaymentSource), whose payment link the unlink removes too: without them it is
 // ErrForbidden.
@@ -948,7 +949,8 @@ func lockForUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 			union select out_transaction_id from transfer_pairs where in_transaction_id = $1
 			union select in_transaction_id from transfer_pairs where out_transaction_id = $1)
 		select t.account_id from sides join transactions t on t.id = sides.id
-		union select l.target_account_id from sides join payment_links l on l.transaction_id = sides.id`, txID)
+		union select l.target_account_id from sides join payment_links l on l.transaction_id = sides.id
+		union select t.account_id from expected_matches m join transactions t on t.id = m.other_side_id where m.transaction_id = $1`, txID)
 	if err != nil {
 		return fmt.Errorf("read the accounts of a link: %w", err)
 	}
