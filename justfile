@@ -60,11 +60,12 @@ e2e: web-deps
     scripts/check-playwright.sh
     cd web && npm exec --no -- playwright test
 
-# Known vulnerabilities: Go modules and the pages' shipped npm packages.
+# Known vulnerabilities: Go modules and the pages' shipped npm packages (a CI
+# check step).
 audit: audit-web
     govulncheck ./...
 
-# Known vulnerabilities in the pages' shipped npm packages (a CI check step).
+# Known vulnerabilities in the pages' shipped npm packages.
 audit-web: web-deps
     cd web && npm audit --omit=dev --audit-level=high
 

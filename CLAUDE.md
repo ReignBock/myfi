@@ -11,7 +11,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `docs/design.md` describes the app as it is, with the owner's decisions. It is the source of truth.
 - `docs/superpowers/specs` and `docs/superpowers/plans` hold only approved work that is not built yet. When it is built, move what holds into `docs/design.md` and delete the files.
 - Approved, not built: savings deposits, `docs/superpowers/specs/2026-12-23-myfi-savings-deposits-design.md`, with no plan yet.
-- CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
+- CI runs `just audit` (govulncheck on the source and the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image).
 
 ## Commands
 
