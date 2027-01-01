@@ -11,6 +11,7 @@ import (
 // TestEscrowOn: the latest entry on or before the day, else the earliest entry,
 // else 0.
 func TestEscrowOn(t *testing.T) {
+	t.Parallel()
 	list := []accounts.Escrow{{FromOn: day("2026-01-01"), Amount: 60071}, {FromOn: day("2025-01-01"), Amount: 58000}}
 	for on, want := range map[string]money.Cents{
 		"2024-06-01": 58000,
@@ -38,6 +39,7 @@ func (f *dueFixture) escrow(who money.PersonID, acct int64) []accounts.Escrow {
 }
 
 func TestSetAndRemoveEscrow(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	loan := f.loan(jordan, "Mortgage", 1, 214000)
@@ -104,6 +106,7 @@ func TestSetAndRemoveEscrow(t *testing.T) {
 // TestManualLoanPredictionTakesEscrowOff: only the payment minus escrow lowers
 // a manual loan's balance.
 func TestManualLoanPredictionTakesEscrowOff(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.manualOf(jordan, accounts.KindLoan, "Mortgage", -23791240, "2026-11-01")
@@ -129,6 +132,7 @@ func TestManualLoanPredictionTakesEscrowOff(t *testing.T) {
 // TestLoanDueCapIncludesEscrow: a loan's amount due is its payment, never more
 // than what it owes plus escrow.
 func TestLoanDueCapIncludesEscrow(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	loan := f.loan(jordan, "Mortgage", 10, 214000)
@@ -144,6 +148,7 @@ func TestLoanDueCapIncludesEscrow(t *testing.T) {
 // what is owed by the payment less escrow, so they run until the principal is
 // paid.
 func TestLookAheadLoanPaymentsTakeEscrowOff(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1)
@@ -170,6 +175,7 @@ func TestLookAheadLoanPaymentsTakeEscrowOff(t *testing.T) {
 }
 
 func TestRemoveAccountDeletesEscrow(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	loan := f.manualOf(jordan, accounts.KindLoan, "Mortgage", -23791240, "2026-11-01")
@@ -182,6 +188,7 @@ func TestRemoveAccountDeletesEscrow(t *testing.T) {
 }
 
 func TestKindChangeDropsEscrow(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	loan := f.loan(jordan, "Mortgage", 1, 214000)
@@ -200,6 +207,7 @@ func TestKindChangeDropsEscrow(t *testing.T) {
 // TestLoanStartDetails: a loan takes its original amount and first payment
 // date; other kinds refuse them.
 func TestLoanStartDetails(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	loan := f.loan(jordan, "Mortgage", 1, 214000)

@@ -82,8 +82,8 @@
 			ended. Tap one to see what is behind it.
 		</li>
 		<li>
-			Pay before the next finance day: amounts due, your shares of split bills, and expected
-			transactions. Each shows Covered, Not covered, or Overdue.
+			Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A
+			split bill also shows your share. Covered means that it is paid.
 		</li>
 		<li>Look-ahead: below.</li>
 	</ol>
@@ -94,8 +94,10 @@
 	<ul>
 		<li>A transfer between two accounts in the panel.</li>
 		<li>A card, loan, or 0% promotion payment.</li>
-		<li>A transaction linked to a split bill. Your share counts under Bills instead.</li>
-		<li>A payment linked to an expected transaction.</li>
+		<li>
+			A payment linked to a bill. It counts under Bills instead, and a split bill counts as your
+			share.
+		</li>
 	</ul>
 	<p>
 		Possible transfers and possible bill payments show above Since the last finance day. They count
@@ -119,65 +121,51 @@
 	</ul>
 	<p>To remove a link, tap the deposit on the account to open it, then tap Undo link.</p>
 
-	<h2>Expected transactions</h2>
-	<p>An expected transaction is a bill you know is coming, such as car insurance every August 2.</p>
-	<ol>
-		<li>Open the account it comes out of and tap + at the top right.</li>
-		<li>Enter the Description, the Amount, and the Date.</li>
-		<li>In Repeat, choose Never, Every month, or Every year.</li>
-		<li>
-			Tap Add expected transaction. On a manual account, tap Add transaction, with a date after
-			today or a Repeat other than Never.
-		</li>
-	</ol>
+	<h2>When a bill is paid</h2>
 	<p>
-		After each sync, a synced charge that fits an expected transaction links to it on its own. It
-		fits when it is on the same account, is money out, is within 7 days of the date, and is within
-		20% of the amount. A one-off expected transaction leaves the list. A repeating one moves to its
-		next date.
+		After each sync, a charge links to its bill on its own when that bill is the only fit. It fits
+		when it comes out of the bill's account, within 7 days of the due date and within 20% of the
+		amount.
 	</p>
 	<p>
-		These stay suggestions: a charge that also fits a split bill, a payment, or another expected
-		transaction; a charge when another unlinked transaction in the account fits the same expected
-		transaction; a money-in expected transaction; and a transaction you typed into a manual account.
-		Accept the suggestion to link it.
+		A split bill is suggested instead, until you turn on Auto-confirm. See <a
+			href={resolve('/(app)/help/linking')}
+		>
+			Link transactions and auto-confirm
+		</a>.
 	</p>
 	<p>
-		On the account, a linked charge shows the expected transaction's name. Tap it to open it. It
-		shows Linked to, the bank's own words under Actual description, then Expected, Paid, and the
-		Difference. An Automatic mark shows when myFi made the link.
-	</p>
-	<p>
-		A yellow triangle on a transaction means it waits for you: a suggestion to accept or reject, or
-		a charge more than 1% off that needs your answer.
-	</p>
-	<p>
-		A charge within 1% of the expected amount counts as paid. If it is more than 1% off, Pay before
-		the next finance day lists it with the difference.
+		A charge within 1% of the expected amount counts as paid. When it is further off, Pay before the
+		next finance day lists it with the difference:
 	</p>
 	<ul>
 		<li>
-			For a repeating expected transaction, myFi asks what to expect next time. Tap Expect, such as
-			Expect $1,284.00, to use the amount you paid. Tap Keep, such as Keep $1,200.00, to leave it.
+			For a bill that repeats, tap Expect, such as Expect $1,284.00, to expect what you paid from
+			now on. Tap Keep, such as Keep $1,200.00, to leave the amount.
 		</li>
-		<li>For a one-off expected transaction, tap Got it.</li>
+		<li>For a bill that does not repeat, tap Got it.</li>
 	</ul>
 	<p>
-		Expect, Keep, and Got it need edit rights on the account. They apply to everyone who sees the
-		account.
+		On the account, a linked charge shows the bill's name. Open it to see the bank's own words under
+		Actual description, then Expected, Paid, and the Difference. A yellow triangle means that it
+		waits for your answer.
 	</p>
-	<p>To say why the amounts differ, open the account, tap the charge, and add a comment.</p>
+	<p>To remove a link, open the charge on the account and tap Undo link.</p>
 	<p>
-		To remove a link, tap the charge on the account to open it, then tap Undo link. The expected
-		transaction comes back as it was, and the charge returns to the suggestions.
+		If no charge will arrive, see <a href={resolve('/(app)/help/bills')}>Bills</a>. An overdue bill
+		stays in the list and in the look-ahead until it is paid.
+	</p>
+	<h2>Expected transactions</h2>
+	<p>
+		An expected transaction is a deposit you know is coming, or a transfer the bank has not reported
+		yet. Money you have to pay is a bill.
 	</p>
 	<p>
-		If you paid it without a charge myFi can link, tap Paid another way on it. A one-off one leaves
-		the list. A repeating one moves to its next date.
-	</p>
-	<p>
-		An expected transaction whose date passes shows Overdue in Pay before the next finance day until
-		it is linked or marked paid another way. The look-ahead keeps counting it.
+		A deposit that fits an expected one is suggested. Accept the suggestion to link it. See <a
+			href={resolve('/(app)/help/manual')}
+		>
+			Manual accounts and predictions
+		</a> to add one.
 	</p>
 
 	<h2>Paid from</h2>
@@ -185,17 +173,22 @@
 	<ul>
 		<li>
 			A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and
-			Edit details. Choose Paid from, and tap Save details.
+			Edit details. Choose Paid from, and tap Save details. When a group splits the payment, the
+			person who pays it chooses instead: open its bill, tap the menu button, then Paid from.
 		</li>
 		<li>
-			A recurring bill you pay: open the group's settings, find Recurring bills, choose Paid from
-			under the bill, and tap Save.
+			A bill: open it, tap the menu button at the top right, then Edit. Choose Paid from, and tap
+			Save. For a split bill, only the person who pays it can choose.
 		</li>
 		<li>
-			Everything else, such as your share of a split bill: the panel's Default paying account.
+			Everything else, such as a bill with no account of its own: the panel's Default paying
+			account.
 		</li>
 	</ul>
-	<p>Paid from lists the checking and savings accounts you can edit.</p>
+	<p>
+		Paid from lists the checking and savings accounts you can edit. A bill you do not split can also
+		come out of a card.
+	</p>
 	<p>
 		When someone you share a card with picks an account you cannot see, it stays. As the card's
 		owner, choose None in Paid from, tick Also clear a paying account that only someone you share
@@ -209,7 +202,7 @@
 	</p>
 	<ul>
 		<li>Adds pay.</li>
-		<li>Takes away amounts due, split bills, and expected transactions.</li>
+		<li>Takes away amounts due, bills, and expected transactions.</li>
 		<li>
 			Takes away the Spending Budget on the first day of each period. For the current period it
 			takes away what is left of it, and card charges you have made but not paid yet.
@@ -224,7 +217,7 @@
 		them. Tap a finance day to see the items behind it.
 	</p>
 	<p>
-		Values that come from pay or expected transactions show Expected. Values from predictions show
-		Estimate.
+		Values that come from pay, bills, or expected transactions show Expected. Values from
+		predictions show Estimate.
 	</p>
 </HelpTopic>

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // PaySource is pay that arrives in a checking or savings account on a schedule.
@@ -20,8 +21,8 @@ import (
 // month for monthly and semimonthly pay and Day2 the second day of semimonthly
 // pay, Day1 before Day2; unused days are 0. StoppedOn, when set, is the first
 // day without pay. ClosedDay is what a pay date on a weekend or bank holiday
-// does: budget.ClosedBefore, ClosedAfter or ClosedKeep. Amount is positive. AskFrom is the first pay date myFi asks
-// about when no deposit arrives.
+// does: budget.ClosedBefore, ClosedAfter or ClosedKeep. Amount is positive. AskFrom is the
+// first pay date myFi asks about when no deposit arrives.
 type PaySource struct {
 	ID         int64
 	AccountID  int64
@@ -66,7 +67,7 @@ func (in PaySourceInput) validate() (PaySourceInput, error) {
 		return bad("name", "A name is 1 to 60 characters.")
 	}
 	if in.Amount < 1 || in.Amount > money.MaxBillCents {
-		return bad("amountCents", "Enter an amount from $0.01 to $999,999,999.99.")
+		return bad("amountCents", money.AmountRange)
 	}
 	validDay := func(d int) bool { return d >= 1 && d <= 31 }
 	switch in.Schedule {
@@ -98,7 +99,7 @@ func (in PaySourceInput) validate() (PaySourceInput, error) {
 	if in.StartOn.IsZero() {
 		return bad("startOn", "Enter the first pay date.")
 	}
-	in.StartOn = dateOf(in.StartOn)
+	in.StartOn = months.DateOf(in.StartOn)
 	if in.StartOn.Before(minPayStart) {
 		return bad("startOn", "Enter a first pay date in 2000 or later.")
 	}

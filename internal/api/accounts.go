@@ -120,6 +120,18 @@ func toDue(d accounts.Due) gen.Due {
 		n := d.PromotionName
 		out.PromotionName = &n
 	}
+	if d.Settled {
+		v := true
+		out.Settled = &v
+	}
+	if d.Moved {
+		v := true
+		out.Moved = &v
+	}
+	if d.Movable {
+		v := true
+		out.Movable = &v
+	}
 	if d.OnFinanceDay {
 		v := true
 		out.OnFinanceDay = &v
@@ -146,8 +158,8 @@ func toDues(ds []accounts.Due) []gen.Due {
 func toTransaction(t accounts.Transaction) gen.Transaction {
 	links := make([]gen.LinkSummary, 0, len(t.Links))
 	for _, l := range t.Links {
-		s := gen.LinkSummary{Kind: gen.LinkSummaryKind(l.Kind), Automatic: l.Automatic, GroupId: l.GroupID, BillId: l.BillID,
-			TargetAccountId: l.TargetAccountID}
+		s := gen.LinkSummary{Kind: gen.LinkSummaryKind(l.Kind), Automatic: l.Automatic, GroupId: l.GroupID, EntryId: l.EntryID, BillId: l.BillID, ScheduledOn: datePtr(l.ScheduledOn),
+			TargetAccountId: l.TargetAccountID, CanSplit: trueOrNil(l.CanSplit)}
 		if l.TargetName != "" {
 			name := l.TargetName
 			s.TargetName = &name
@@ -160,7 +172,8 @@ func toTransaction(t accounts.Transaction) gen.Transaction {
 	}
 	return gen.Transaction{Id: t.ID, AccountId: t.AccountID, PostedOn: date(t.PostedOn), AmountCents: int64(t.Amount),
 		Description: t.Description, Source: gen.TransactionSource(t.Source), Pending: t.Pending, Repeat: repeat, Links: links,
-		Match: toExpectedMatch(t.Match), Interest: t.Interest}
+		Match: toExpectedMatch(t.Match), Interest: t.Interest,
+		BillDue: trueOrNil(t.BillDue), BillId: t.BillID, ScheduledOn: datePtr(t.ScheduledOn)}
 }
 
 // fromEntry reads an entry. A repeat left out is empty: none when adding,
@@ -207,7 +220,7 @@ func DecodeCursor(s *string) (*accounts.TxCursor, error) {
 		return nil, errBadCursor
 	}
 	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil || n <= 0 {
+	if err != nil || n < 0 {
 		return nil, errBadCursor
 	}
 	return &accounts.TxCursor{PostedOn: on, ID: n}, nil
@@ -528,6 +541,40 @@ func (s *Server) MarkDueHandled(ctx context.Context, req gen.MarkDueHandledReque
 	return gen.MarkDueHandled204Response{}, nil
 }
 
+// PreviewUnmarkDueHandled lists the payments that UnmarkDueHandled would move.
+func (s *Server) PreviewUnmarkDueHandled(ctx context.Context, req gen.PreviewUnmarkDueHandledRequestObject) (gen.PreviewUnmarkDueHandledResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item := accounts.DueItem{Payoff: req.Params.Payoff != nil && *req.Params.Payoff, PromotionID: req.Params.PromotionId}
+	moves, err := s.Accounts.PreviewUnmark(ctx, me, req.AccountId, req.DueOn.Time, item)
+	if err != nil {
+		return nil, err
+	}
+	out := make(gen.PreviewUnmarkDueHandled200JSONResponse, len(moves))
+	for i, m := range moves {
+		out[i] = gen.PaymentMove{PostedOn: date(m.On), AmountCents: int64(m.Amount), Yours: m.Yours, CountsFor: []openapi_types.Date{}}
+		for _, on := range m.For {
+			out[i].CountsFor = append(out[i].CountsFor, date(on))
+		}
+	}
+	return out, nil
+}
+
+// UnmarkDueHandled takes back MarkDueHandled.
+func (s *Server) UnmarkDueHandled(ctx context.Context, req gen.UnmarkDueHandledRequestObject) (gen.UnmarkDueHandledResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item := accounts.DueItem{Payoff: req.Params.Payoff != nil && *req.Params.Payoff, PromotionID: req.Params.PromotionId}
+	if err := s.Accounts.UnmarkHandled(ctx, me, req.AccountId, req.DueOn.Time, item); err != nil {
+		return nil, err
+	}
+	return gen.UnmarkDueHandled204Response{}, nil
+}
+
 // ListTransactions lists a page of an account's transactions.
 func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsRequestObject) (gen.ListTransactionsResponseObject, error) {
 	me, err := actor(ctx)
@@ -575,7 +622,7 @@ func (s *Server) AddEntry(ctx context.Context, req gen.AddEntryRequestObject) (g
 	return gen.AddEntry201JSONResponse(toTransaction(t)), nil
 }
 
-// AddExpected adds an expected transaction.
+// AddExpected adds an expected transaction. Money out is refused: that is a bill.
 func (s *Server) AddExpected(ctx context.Context, req gen.AddExpectedRequestObject) (gen.AddExpectedResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {

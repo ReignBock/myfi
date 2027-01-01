@@ -3,6 +3,7 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { online } from '#lib/offline.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';
@@ -20,10 +21,13 @@
 	type Loaded = { shares: Share[]; people: Person[] };
 	let {
 		accountId,
+		about,
 		selfId,
 		preload
 	}: {
 		accountId: number;
+		/** The account's name, for what fails after the form is gone. */
+		about: string;
 		selfId: number | undefined;
 		preload?: Promise<Loaded>;
 	} = $props();
@@ -33,6 +37,7 @@
 	let failure = $state<unknown>(null);
 	let personId = $state('');
 	let rights = $state<Rights>('view');
+	const late = lateAnswers(() => about);
 	let busy = $state(false);
 	let message = $state('');
 	let error = $state('');
@@ -85,7 +90,8 @@
 			);
 			return true;
 		} catch (e) {
-			error = problemText(e, 'Sharing could not be changed. Try again.');
+			const unsaved = 'Sharing could not be changed. Try again.';
+			if (!late.lost(e, unsaved)) error = problemText(e, unsaved);
 			return false;
 		} finally {
 			busy = false;

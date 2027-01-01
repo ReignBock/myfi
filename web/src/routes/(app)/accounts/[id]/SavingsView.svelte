@@ -10,7 +10,7 @@
 	import Popup from '#lib/components/Popup.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
-	import { exactDollars } from '#lib/expectedMatch.ts';
+	import { exactMoney } from '#lib/expectedMatch.ts';
 	import { monthName } from '#lib/months.ts';
 	import { checkReasonText } from '#lib/savings.ts';
 
@@ -128,56 +128,61 @@
 </section>
 
 <Popup bind:this={ratePopup} label="Rate" onclose={() => (rateOpen = false)}>
-	<h2 class="popup-title">Rate</h2>
-	{#if rateOpen && savings}
-		<SavingsRate
-			view="form"
-			accountId={account.id}
-			rates={savings.rates}
-			{editable}
-			{today}
-			{initial}
-			{onsaved}
-			ondone={() => ratePopup?.close()}
-		/>
-	{/if}
+	<div class="menu-body">
+		<h2 class="popup-title">Rate</h2>
+		{#if rateOpen && savings}
+			<SavingsRate
+				about={account.shownName}
+				view="form"
+				accountId={account.id}
+				rates={savings.rates}
+				{editable}
+				{today}
+				{initial}
+				{onsaved}
+				ondone={() => ratePopup?.close()}
+			/>
+		{/if}
+	</div>
 </Popup>
 
 <Popup bind:this={chartPopup} label="Interest by month" wide>
-	<h2 class="popup-title">Interest by month</h2>
-	{#if savings}
-		<div class="chart">
-			{#if savings.years.length > 1}
-				<Field label="Year">
-					{#snippet input({ id })}
-						<select
-							{id}
-							value={savings!.year}
-							onchange={(e) => onyear(Number(e.currentTarget.value))}
-						>
-							{#each savings!.years as y (y)}
-								<option value={y}>{y}</option>
-							{/each}
-						</select>
-					{/snippet}
-				</Field>
-			{/if}
-			<p>
-				{savings.year}{today.startsWith(`${savings.year}-`) ? ' so far' : ''}:
-				<strong>{exactDollars(savings.yearTotalCents)}</strong>
-				{#if pending}
-					<span class="muted">
-						{monthName(`${savings.year}-${String(pending.month).padStart(2, '0')}`)} not posted yet
-					</span>
+	<div class="menu-body">
+		<h2 class="popup-title">Interest by month</h2>
+		{#if savings}
+			<div class="chart">
+				{#if savings.years.length > 1}
+					<Field label="Year">
+						{#snippet input({ id })}
+							<select
+								{id}
+								value={savings!.year}
+								onchange={(e) => onyear(Number(e.currentTarget.value))}
+							>
+								{#each savings!.years as y (y)}
+									<option value={y}>{y}</option>
+								{/each}
+							</select>
+						{/snippet}
+					</Field>
 				{/if}
-			</p>
-			{#if savings.yearTotalCents === 0 && !pending}
-				<p class="muted">No interest in {savings.year}.</p>
-			{:else}
-				<InterestChart months={savings.months} year={savings.year} />
-			{/if}
-		</div>
-	{/if}
+				<p>
+					{savings.year}{today.startsWith(`${savings.year}-`) ? ' so far' : ''}:
+					<strong>{exactMoney(savings.yearTotalCents, account.currency)}</strong>
+					{#if pending}
+						<span class="muted">
+							{monthName(`${savings.year}-${String(pending.month).padStart(2, '0')}`)} not posted yet
+						</span>
+					{/if}
+				</p>
+				{#if savings.yearTotalCents === 0 && !pending}
+					<p class="muted">No interest in {savings.year}.</p>
+				{:else}
+					<InterestChart months={savings.months} year={savings.year} currency={account.currency} />
+				{/if}
+			</div>
+		{/if}
+	</div>
 </Popup>
 
 <style>

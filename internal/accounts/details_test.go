@@ -11,6 +11,7 @@ import (
 )
 
 func TestSetDetailsByKind(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
@@ -83,6 +84,7 @@ func with(d accounts.Details, change func(*accounts.Details)) accounts.Details {
 }
 
 func TestSetDetailsRightsAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
@@ -112,6 +114,7 @@ func TestSetDetailsRightsAndHistory(t *testing.T) {
 // the new kind would refuse, and a card's promotions and planned payments when
 // it stops being a card. One history row records what went.
 func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -179,6 +182,7 @@ func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
 // TestCardDueNeverUsesPaymentCents: a stray payment amount on a card's details
 // never becomes its amount due.
 func TestCardDueNeverUsesPaymentCents(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -193,6 +197,7 @@ func TestCardDueNeverUsesPaymentCents(t *testing.T) {
 // kind takes one. The type reads back with the details and the account, and
 // a change is recorded in history.
 func TestSetDetailsLoanType(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	loan := f.syncedAccount(jordan, accounts.KindLoan, "Loan")
@@ -241,6 +246,7 @@ func TestSetDetailsLoanType(t *testing.T) {
 // TestLoanTypeChangeKeepsEscrow: escrow shows only on a mortgage, but a type
 // change keeps the escrow amounts and how they split each payment.
 func TestLoanTypeChangeKeepsEscrow(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.syncedAccount(jordan, accounts.KindLoan, "Home")

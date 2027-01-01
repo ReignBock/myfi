@@ -45,6 +45,7 @@ func dueSums(ds []accounts.Due) map[string]money.Cents {
 }
 
 func TestCardPaidEveryFinanceDay(t *testing.T) {
+	t.Parallel()
 	f, visa := cardPaid(t, accounts.CardPaymentFinanceDay, nil)
 	// Dec 15 has no due date of the card: it lists the $500 owed that day.
 	// The $60 since is the Jan 10 amount's.
@@ -75,7 +76,7 @@ func TestCardPaidEveryFinanceDay(t *testing.T) {
 
 	// Paid on Dec 22: both balances drop and nothing is asked for twice.
 	paid := f.tx(f.everyday, "2026-12-22", -50000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paid, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paid, visa, nil))
 	f.exec(`update account_balances set balance_cents = balance_cents - 50000 where account_id = $1 and day = '2026-12-22'`, f.everyday)
 	f.exec(`update account_balances set balance_cents = balance_cents + 50000 where account_id = $1 and day = '2026-12-22'`, visa)
 	p = f.mine()
@@ -91,6 +92,7 @@ func TestCardPaidEveryFinanceDay(t *testing.T) {
 }
 
 func TestCardPaidEveryFinanceDayLeavesPromotionsOut(t *testing.T) {
+	t.Parallel()
 	f, visa := cardPaid(t, accounts.CardPaymentFinanceDay, nil)
 	_, err := f.svc.AddPromotion(f.ctx, f.jordan, visa, accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-12-01"),
 		EndOn: day("2027-12-01"), PaymentCents: 2000, PostPromoRateBP: 2000, Balance: 40000, PurchaseCents: 45000})
@@ -104,6 +106,7 @@ func TestCardPaidEveryFinanceDayLeavesPromotionsOut(t *testing.T) {
 }
 
 func TestCardPaidASetAmount(t *testing.T) {
+	t.Parallel()
 	f, _ := cardPaid(t, accounts.CardPaymentAmount, ptr[money.Cents](20000))
 	p := f.mine()
 	if len(p.ToPay) != 0 || p.After.Balance != 300000 {
@@ -123,6 +126,7 @@ func TestCardPaidASetAmount(t *testing.T) {
 }
 
 func TestCardPaymentSetting(t *testing.T) {
+	t.Parallel()
 	f, visa := cardPaid(t, "", nil)
 	read := func() accounts.Details {
 		d, err := f.svc.Details(f.ctx, f.jordan, visa)

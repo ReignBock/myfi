@@ -2,7 +2,7 @@
 	import WordTag from './WordTag.svelte';
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { api, call, problemText } from '#lib/api/client.ts';
+	import { api, call, lateProblem, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, sinceQuery } from '#lib/account.ts';
 	import {
@@ -17,7 +17,9 @@
 		upcomingFigures
 	} from '#lib/financeDayScreen.ts';
 	import { balancesHelp, lookAheadHelp } from '#lib/help.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { note } from '#lib/notice.svelte.ts';
 	import { cashAccounts } from '#lib/overview.ts';
 	import { dueWhen } from '#lib/promoPlan.ts';
 	import BudgetForm from './BudgetForm.svelte';
@@ -42,19 +44,16 @@
 	type Prediction = components['schemas']['Prediction'];
 	type LatePay = components['schemas']['LatePay'];
 
-	// One budget panel on a finance day: its figures, prompts for balances
-	// to confirm and pay that has not arrived, the review since the last finance day, what to pay before
-	// the next one, and the look-ahead. Panel settings and History open
-	// from the panel's menu (openMenu). On any other finance day than the
-	// current one (current false) everything is read-only and there is no
-	// look-ahead. The upcoming one (panel.upcoming) has figures of its own and
-	// no prompts: they wait on the current one. Changing anything needs edit
-	// rights: the settings on the whole panel (canEdit), a confirmation or a
-	// link on the account it touches. onchanged reloads the finance day.
-	// accountNames names the caller's accounts outside the panel, such as the
-	// other half of a possible transfer. Pay before the next finance day shows
-	// a match in MatchRow.
-	// History loads when it is opened.
+	// One budget panel on a finance day: its figures, prompts for balances to confirm and pay
+	// that has not arrived, the review since the last finance day, what to pay before the next
+	// one, and the look-ahead. Panel settings and History open from the panel's menu
+	// (openMenu). On any other finance day than the current one (current false) everything is
+	// read-only and there is no look-ahead. The upcoming one (panel.upcoming) has figures of
+	// its own and no prompts: they wait on the current one. Changing anything needs edit
+	// rights: the settings on the whole panel (canEdit), a confirmation or a link on the
+	// account it touches. onchanged reloads the finance day. accountNames names the caller's
+	// accounts outside the panel, such as the other half of a possible transfer. Pay before the
+	// next finance day shows a match in MatchRow. History loads when it is opened.
 	let {
 		panel,
 		period,
@@ -85,6 +84,9 @@
 		return names.get(id) ?? accountNames.get(id) ?? 'another account';
 	}
 
+	const billHref = (id: number, due?: string) =>
+		`${resolve('/(app)/bills/[id]', { id: String(id) })}${due ? `?due=${due}` : ''}`;
+
 	const accountHref = (id: number) => resolve('/(app)/accounts/[id]', { id: String(id) });
 
 	function canChange(accountId: number): boolean {
@@ -100,9 +102,14 @@
 		return current && ok(outId) && ok(inId);
 	}
 
-	// A bill not made yet cannot be linked; the server does not offer one,
-	// and the page leaves out any that comes.
-	const billPayments = $derived(panel.possibleBillPayments.filter((pb) => pb.bill.id != null));
+	// Only a due date of a bill that the person can open can be linked.
+	const billPayments = $derived(
+		panel.possibleBillPayments.flatMap(({ transaction, bill }) =>
+			bill.billId != null && bill.scheduledOn != null
+				? [{ transaction, bill, due: { billId: bill.billId, scheduledOn: bill.scheduledOn } }]
+				: []
+		)
+	);
 
 	// One popup holds the menu and whatever it, a prompt or a review row opens.
 	type View =
@@ -148,6 +155,7 @@
 	async function confirmed() {
 		await onchanged();
 		await tick();
+		if (view !== 'confirm') return;
 		if (panel.confirm.length === 0) popup?.close();
 		else popup?.focus();
 	}
@@ -159,12 +167,13 @@
 		p.promotionId == null ? accountName(p.accountId) : `${accountName(p.accountId)}, promotion`;
 
 	// Links from the prompts: a possible transfer or bill payment, one at a time.
+	const late = lateAnswers();
 	let linkBusy = $state<string | null>(null);
 	let linkError = $state<{ key: string; text: string } | null>(null);
 
 	async function link(
 		key: string,
-		transactionId: number,
+		transaction: Transaction,
 		body: components['schemas']['LinkInput']
 	) {
 		if (linkBusy) return;
@@ -173,13 +182,15 @@
 		try {
 			await call(
 				api.POST('/transactions/{transactionId}/links', {
-					params: { path: { transactionId } },
+					params: { path: { transactionId: transaction.id } },
 					body
 				})
 			);
 			await onchanged();
 		} catch (e) {
-			linkError = { key, text: problemText(e, 'The transaction could not be linked. Try again.') };
+			const unlinked = 'The transaction could not be linked. Try again.';
+			if (!late.lost(e, unlinked, transaction.description))
+				linkError = { key, text: problemText(e, unlinked) };
 		} finally {
 			linkBusy = null;
 		}
@@ -187,7 +198,7 @@
 
 	// Late pay: the person picks its deposit, or says it is not coming.
 	const lateKey = (l: LatePay) => `${l.paySourceId} ${l.on}`;
-	let late = $state<LatePay | null>(null);
+	let latePay = $state.raw<LatePay | null>(null);
 	let missedDialog = $state<ConfirmDialog>();
 	let answering = $state<number | null>(null);
 	let answerError = $state('');
@@ -205,21 +216,25 @@
 		if (answering !== null) return;
 		answering = transactionId;
 		answerError = '';
+		const shows = () => view === 'deposit' && latePay === l;
 		try {
 			await answer(l, transactionId);
-			popup?.close();
+			if (shows()) popup?.close();
 			await onchanged();
 		} catch (e) {
-			answerError = problemText(e, 'The deposit could not be linked. Try again.');
+			const unlinked = 'The deposit could not be linked. Try again.';
+			if (late.lost(e, unlinked, l.name)) return;
+			if (shows()) answerError = problemText(e, unlinked);
+			else note(`${l.name}: ${lateProblem(e, unlinked)}`);
 		} finally {
 			answering = null;
 		}
 	}
 
 	async function notComing(): Promise<string | void> {
-		if (!late) return;
+		if (!latePay) return;
 		try {
-			await answer(late);
+			await answer(latePay);
 		} catch (e) {
 			return problemText(e, 'The answer could not be saved. Try again.');
 		}
@@ -252,7 +267,6 @@
 	}
 
 	async function saved() {
-		editing = null;
 		historyVersion++;
 		await onchanged();
 	}
@@ -292,7 +306,7 @@
 									variant="secondary"
 									popup
 									onclick={(e) => {
-										late = l;
+										latePay = l;
 										answerError = '';
 										openView('deposit', e.currentTarget as HTMLElement);
 									}}
@@ -304,7 +318,7 @@
 								variant="secondary"
 								needsConnection
 								onclick={(e) => {
-									late = l;
+									latePay = l;
 									missedDialog?.show(e.currentTarget as HTMLElement);
 								}}
 							>
@@ -332,8 +346,7 @@
 								variant="secondary"
 								needsConnection
 								disabled={linkBusy !== null}
-								onclick={() =>
-									link(key, pt.out.id, { kind: 'transfer', inTransactionId: pt.in.id })}
+								onclick={() => link(key, pt.out, { kind: 'transfer', inTransactionId: pt.in.id })}
 							>
 								{linkBusy === key ? 'Linking' : 'Link as a transfer'}
 							</Button>
@@ -341,9 +354,8 @@
 					{/snippet}
 				</Prompt>
 			{/each}
-			{#each billPayments as pb (`${pb.transaction.id} ${pb.bill.id}`)}
-				{const key = $derived(`b ${pb.transaction.id} ${pb.bill.id}`)}
-				{const billId = $derived(pb.bill.id)}
+			{#each billPayments as pb (`${pb.transaction.id} ${pb.due.billId} ${pb.due.scheduledOn}`)}
+				{const key = $derived(`b ${pb.transaction.id} ${pb.due.billId} ${pb.due.scheduledOn}`)}
 				<Prompt>
 					{#snippet body()}
 						<p>
@@ -358,20 +370,22 @@
 									text: accountName(pb.transaction.accountId),
 									href: accountHref(pb.transaction.accountId)
 								},
-								`${pb.bill.payee} bill of ${formatDate(pb.bill.date)}`
+								{
+									text: `${pb.bill.payee} bill of ${formatDate(pb.bill.date)}`,
+									href: billHref(pb.due.billId, pb.due.scheduledOn)
+								}
 							]}
 							block
 						/>
 						{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
 					{/snippet}
 					{#snippet actions()}
-						{#if canChange(pb.transaction.accountId) && billId != null}
+						{#if canChange(pb.transaction.accountId)}
 							<Button
 								variant="secondary"
 								needsConnection
 								disabled={linkBusy !== null}
-								onclick={() =>
-									link(key, pb.transaction.id, { kind: 'bill', groupId: pb.bill.groupId, billId })}
+								onclick={() => link(key, pb.transaction, { kind: 'bill', ...pb.due })}
 							>
 								{linkBusy === key ? 'Linking' : 'Link to the bill'}
 							</Button>
@@ -494,7 +508,12 @@
 					{#each s.bills as b, i (i)}
 						<tr>
 							<td class="date">{formatDate(b.bill.date)}</td>
-							<td class="desc">{b.bill.payee}<span class="note">{b.bill.billTypeName}</span></td>
+							<td class="desc">
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
+								{#if b.bill.billId != null}<a href={billHref(b.bill.billId, b.bill.scheduledOn)}>
+										{b.bill.payee}
+									</a>{:else}{b.bill.payee}{/if}<span class="note">{b.bill.billTypeName}</span>
+							</td>
 							<td class="amt">
 								{#each flags(b.bill) as f (f)}<WordTag tag={f} before />{/each}{formatCents(
 									b.shareCents
@@ -523,7 +542,7 @@
 			</thead>
 			<tbody>
 				{#each panel.toPay as item, i (i)}
-					{#if item.kind === 'matched' && item.match && item.transaction}
+					{#if item.match && item.transaction}
 						{const t = $derived(item.transaction)}
 						<tr>
 							<td class="desc">
@@ -538,6 +557,7 @@
 									MatchRow, with none of another one's state. -->
 								{#key t.id}
 									<MatchRow
+										currency="USD"
 										transactionId={t.id}
 										name={item.name}
 										charge={t.description}
@@ -562,10 +582,13 @@
 									>
 										{item.name}
 									</a>
-								{:else if item.kind === 'expected' && item.transaction}
+								{:else if item.kind === 'bill' && item.billId != null}
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
+									<a href={billHref(item.billId, item.scheduledOn)}>{item.name}</a>
+								{:else if item.accountId != null || item.transaction}
 									<a
 										href={resolve('/(app)/accounts/[id]', {
-											id: String(item.transaction.accountId)
+											id: String(item.accountId ?? item.transaction?.accountId)
 										})}
 									>
 										{item.name}
@@ -638,13 +661,14 @@
 				{:else}
 					<PredictionList
 						predictions={panel.confirm}
+						currency="USD"
 						name={predictionName}
 						editable={(p) => canChange(p.accountId)}
 						onchanged={confirmed}
 					/>
 				{/if}
-			{:else if view === 'deposit' && late}
-				{const l = $derived(late)}
+			{:else if view === 'deposit' && latePay}
+				{const l = $derived(latePay)}
 				<p class="period">
 					{l.name} of {formatDate(l.on)}
 					<Facts facts={latePayFacts(l, accountName(l.accountId))} block />
@@ -731,6 +755,7 @@
 			defaultAccountId={panel.defaultAccountId}
 			{cash}
 			onsaved={saved}
+			ondone={() => (editing = null)}
 			oncancel={() => (editing = null)}
 		/>
 	{:else}
@@ -762,15 +787,16 @@
 
 <ConfirmDialog
 	bind:this={missedDialog}
-	title="{late?.name ?? 'Pay'} is not coming?"
+	title="{latePay?.name ?? 'Pay'} is not coming?"
 	confirmLabel="Not coming"
 	busyLabel="Saving"
+	about={latePay?.name}
 	onconfirm={notComing}
 >
 	{#snippet body()}
 		<p>
-			The balances stop counting the pay of {late ? formatDate(late.on) : ''}. If it arrives after
-			all, myFi suggests the link.
+			The balances stop counting the pay of {latePay ? formatDate(latePay.on) : ''}. If it arrives
+			after all, myFi suggests the link.
 		</p>
 	{/snippet}
 </ConfirmDialog>
@@ -837,5 +863,16 @@
 	}
 	p {
 		margin: 0;
+	}
+	/* On a phone, or a small screen beside the sidebar, a long name breaks and a tag
+	   goes above its amount, so the amount stays on the screen. */
+	@media (max-width: 1023px) {
+		.desc {
+			min-width: 6rem;
+			overflow-wrap: anywhere;
+		}
+		table .amt {
+			white-space: normal;
+		}
 	}
 </style>

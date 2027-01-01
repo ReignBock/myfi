@@ -5,12 +5,12 @@
 // Anything unexpected in a record reads as a generic change and never throws.
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
-import { exactDollars } from './expectedMatch.ts';
+import { exactMoney } from './expectedMatch.ts';
 import { panelTitle } from './financeDayScreen.ts';
 import { closedDayLabels, scheduleText } from './income.ts';
-import { formatBp, formatCents } from './money.ts';
+import { formatBp } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
-import { balanceText, kindLabel } from './overview.ts';
+import { formatMoney, kindLabel } from './overview.ts';
 import { formatApy } from './savings.ts';
 
 type Schemas = components['schemas'];
@@ -76,7 +76,8 @@ export type HistoryNames = {
 };
 
 type Rec = Record<string, unknown>;
-type Read = (v: unknown) => string | null;
+/** Reads a value of a record, which also says what its amounts are in. */
+type Read = (v: unknown, r: Rec) => string | null;
 
 function isRec(v: unknown): v is Rec {
 	return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -94,8 +95,19 @@ function count(v: unknown): string | null {
 	return isInt(v) ? String(v) : null;
 }
 
-function money(v: unknown): string | null {
-	return isInt(v) ? formatCents(v) : null;
+/**
+ * An amount in the currency its record names. An older record can be without one: the
+ * account or bill may have had another then, so the text says that it is not known.
+ */
+function money(v: unknown, r: Rec): string | null {
+	return isInt(v) ? inCurrency(v, r, formatMoney) : null;
+}
+
+function inCurrency(c: number, r: Rec, format: (c: number, currency: string) => string): string {
+	const currency = text(r.currency);
+	return currency
+		? format(c, currency)
+		: `${format(c, 'USD').replace('$', '')} (currency not known)`;
 }
 
 function rate(v: unknown): string | null {
@@ -183,17 +195,28 @@ function same(key: string, a: unknown, b: unknown): boolean {
 // the words for it, and how its value reads.
 type Fields = [key: string, field: string, read: Read][];
 
-/** Each field that differs between two records. */
+/**
+ * Each field that differs between two records. The same number in another currency does,
+ * when both records name theirs.
+ */
 function diff(fields: Fields, before: Rec, after: Rec): FieldChange[] {
+	const [was, is] = [before.currency, after.currency];
+	const moved = !!was && !!is && was !== is;
+	const changed = (key: string) =>
+		!same(key, before[key], after[key]) || (moved && key.endsWith('Cents') && isInt(after[key]));
 	return fields
-		.filter(([key]) => !same(key, before[key], after[key]))
-		.map(([key, field, read]) => ({ field, from: read(before[key]), to: read(after[key]) }));
+		.filter(([key]) => changed(key))
+		.map(([key, field, read]) => ({
+			field,
+			from: read(before[key], before),
+			to: read(after[key], after)
+		}));
 }
 
 /** Each field a record has a value for. */
 function values(fields: Fields, r: Rec): FieldChange[] {
 	return fields.flatMap(([key, field, read]) => {
-		const to = read(r[key]);
+		const to = read(r[key], r);
 		return to === null ? [] : [{ field, from: null, to }];
 	});
 }
@@ -238,6 +261,7 @@ function billFields(names: HistoryNames): Fields {
 	];
 }
 
+/** The fields of the recurring.* rows, which are from before a bill could be private. */
 function recurringFields(names: HistoryNames): Fields {
 	return [
 		['payee', 'Payee', text],
@@ -248,6 +272,104 @@ function recurringFields(names: HistoryNames): Fields {
 	];
 }
 
+function yesNo(v: unknown): string | null {
+	return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : null;
+}
+
+const repeats: Record<string, string> = { never: 'Never', monthly: 'Monthly', yearly: 'Yearly' };
+
+/** A bill's record with the fields of its split beside its own. */
+function withSplit(r: Rec, names: HistoryNames): Rec {
+	const { split: s, ...rest } = r;
+	if (!isRec(s))
+		return { ...rest, billType: isInt(r.billTypeId) ? names.types?.get(r.billTypeId) : null };
+	return {
+		...rest,
+		// The server leaves out the name of a group that the reader has left.
+		group: text(s.groupName) ?? 'a group',
+		billType: text(s.billTypeName),
+		payerId: s.payerId,
+		portions: s.portions,
+		splitFrom: s.firstOn
+	};
+}
+
+/** The change of a bill or of one of its due dates, or null when the record is malformed. */
+function billTold(
+	action: string,
+	before: Rec | null,
+	after: Rec | null,
+	names: HistoryNames
+): Told | null {
+	const what = text(after?.name) ?? text(before?.name);
+	if (!what) return null;
+	const from = before && withSplit(before, names);
+	const to = after && withSplit(after, names);
+	if (action === 'bill.due' || action === 'bill.dueremoved') {
+		const on = dateText(before?.dueOn ?? after?.dueOn);
+		if (!from || !on) return null;
+		const due: Fields = [
+			['dueOn', 'Due date', dateText],
+			['expectedCents', 'Expected amount', money],
+			['actualCents', 'Actual amount', money],
+			['closed', 'Paid another way', yesNo],
+			['comment', 'Comment', text],
+			['billType', 'Bill type', text],
+			['payerId', 'Paid by', person(names)],
+			['portions', 'Percentages', split(names)]
+		];
+		if (action === 'bill.dueremoved') {
+			const kept = due.filter(([key]) => key !== 'dueOn' && key !== 'closed');
+			const changes = values(kept, from);
+			return { action: 'Removed', what, kind: `Due ${on}`, changes, values: true };
+		}
+		return to && { action: 'Changed', what, kind: `Due ${on}`, changes: diff(due, from, to) };
+	}
+	const fields: Fields = [
+		['name', 'Name', text],
+		['expectedCents', 'Expected amount', money],
+		['firstOn', 'First due date', dateText],
+		['repeat', 'Repeat', (v) => repeats[String(v)] ?? null],
+		['paidFromAccountId', 'Paid from', account(names)],
+		['group', 'Split with', text],
+		['billType', 'Bill type', text],
+		['payerId', 'Paid by', person(names)],
+		['portions', 'Percentages', split(names)],
+		['splitFrom', 'Split from', dateText]
+	];
+	if (action === 'bill.changed') {
+		if (!from || !to) return null;
+		return { action: 'Changed', what, kind: 'Bill', changes: diff(fields, from, to) };
+	}
+	if (action === 'bill.stopped') {
+		const repeat = repeats[String(before?.repeat)] ?? null;
+		return {
+			action: 'Changed',
+			what,
+			kind: 'Bill',
+			changes: [{ field: 'Repeat', from: repeat, to: 'Stopped' }]
+		};
+	}
+	const r = action === 'bill.added' ? to : action === 'bill.removed' ? (from ?? to) : null;
+	if (!r) return null;
+	return {
+		action: action === 'bill.added' ? 'Added' : 'Removed',
+		what,
+		kind: 'Bill',
+		changes: values(fields.slice(1), r),
+		values: true
+	};
+}
+
+const billActions = new Set([
+	'bill.added',
+	'bill.changed',
+	'bill.stopped',
+	'bill.removed',
+	'bill.due',
+	'bill.dueremoved'
+]);
+
 /** The change of a group's record, or null when the record is malformed. */
 function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names: HistoryNames) {
 	const told = (t: Told): Told => t;
@@ -257,15 +379,17 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 
 	switch (e.action) {
 		case 'bill.created':
+		case 'bill.paid':
 		case 'bill.deleted': {
-			const r = e.action === 'bill.created' ? after : before;
+			const r = e.action === 'bill.deleted' ? before : after;
 			if (!r || !text(r.payee)) return null;
 			// An expected amount says nothing more once the actual one is known.
 			const fields = billFields(names).filter(
 				([key]) => key !== 'payee' && !(key === 'expectedCents' && isInt(r.actualCents))
 			);
 			return told({
-				action: e.action === 'bill.created' ? 'Added' : 'Removed',
+				action:
+					e.action === 'bill.deleted' ? 'Removed' : e.action === 'bill.paid' ? 'Paid' : 'Added',
 				what: r.payee as string,
 				kind: 'Bill',
 				changes: values(fields, r),
@@ -276,7 +400,8 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 			if (!before || !after || !text(after.payee)) return null;
 			const fields = billFields(names);
 			const changes = diff(fields, before, after);
-			if (differsElsewhere(fields, ['id', 'recurringBillId'], before, after)) {
+			// Older rows have recurringBillId, the bill that made the payment.
+			if (differsElsewhere(fields, ['id', 'recurringBillId', 'currency'], before, after)) {
 				changes.push({ field: 'Other details', from: null, to: null });
 			}
 			return told({ action: 'Changed', what: after.payee as string, kind: 'Bill', changes });
@@ -285,7 +410,11 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 			const list = Array.isArray(after?.transfers) ? after.transfers.filter(isRec) : [];
 			const who = person(names);
 			const changes = list.flatMap((t) => {
-				const [from, to, amount] = [who(t.fromPersonId), who(t.toPersonId), money(t.cents)];
+				const [from, to, amount] = [
+					who(t.fromPersonId, t),
+					who(t.toPersonId, t),
+					money(t.cents, after!)
+				];
 				return from && to && amount
 					? [{ field: `${from} paid ${to}`, from: null, to: amount }]
 					: [];
@@ -349,12 +478,13 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 			});
 		case 'billtype.archived':
 			return name && told({ action: 'Removed', what: name, kind: 'Bill type', changes: [] });
+		// The recurring.* kinds are in older rows only.
 		case 'recurring.created':
 			if (!after || !text(after.payee)) return null;
 			return told({
 				action: 'Added',
 				what: after.payee as string,
-				kind: 'Recurring bill',
+				kind: 'Bill',
 				changes: values(recurringFields(names).slice(1), after),
 				values: true
 			});
@@ -363,7 +493,7 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 			return told({
 				action: 'Changed',
 				what: after.payee as string,
-				kind: 'Recurring bill',
+				kind: 'Bill',
 				changes: diff(recurringFields(names), before, after)
 			});
 		case 'recurring.stopped':
@@ -372,12 +502,12 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 				told({
 					action: 'Changed',
 					what: payee,
-					kind: 'Recurring bill',
+					kind: 'Bill',
 					changes: [{ field: 'Repeats', from: 'Every month', to: 'Stopped' }]
 				})
 			);
 		case 'autoconfirm.set':
-			return payee && autoConfirm(after, payee, 'Recurring bill');
+			return payee && autoConfirm(after, payee, 'Bill');
 		default:
 			return null;
 	}
@@ -416,7 +546,7 @@ function detailFields(names: HistoryNames): Fields {
 		['postPromoRateBp', 'Rate after the promotion', rate],
 		['payoffDays', 'Days to pay off before the end', count],
 		// The server names a paying account the reader cannot see only as hidden.
-		['paidFrom', 'Paid from', (v) => (v === 'hidden' ? 'another account' : account(names)(v))]
+		['paidFrom', 'Paid from', (v, r) => (v === 'hidden' ? 'another account' : account(names)(v, r))]
 	];
 }
 
@@ -472,13 +602,63 @@ const linkNames: Record<string, string> = {
 	pay: 'Pay'
 };
 
+/**
+ * What arrived of a payment, when that is in another currency than the payment or the
+ * payment is hidden.
+ */
+function arrived(v: unknown, r: Rec): string | null {
+	const currency = text(r.arrivedCurrency);
+	const own = isInt(r.amountCents) && currency === r.currency;
+	return isInt(v) && currency && !own ? formatMoney(v, currency) : null;
+}
+
+/**
+ * A linked payment or transfer whose bank changed its amount, or whose account changed its
+ * currency.
+ */
+function paymentTold(before: Rec, after: Rec, names: HistoryNames): Told {
+	const paid: Read = (v, r) => {
+		const amount = isInt(v) ? money(Math.abs(v), r) : null;
+		return amount && (v as number) > 0 ? `${amount} came back` : amount;
+	};
+	const what = text(after.description);
+	const link = after.kind === 'transfer' ? linkNames.transfer! : linkNames.payment!;
+	// In one currency what arrived is the amount, unless one of the two banks says otherwise.
+	const onlyArrived =
+		before.amountCents === after.amountCents && before.currency === after.currency;
+	const differs = [before, after].some(
+		(r) => isInt(r.amountCents) && isInt(r.arrivedCents) && r.arrivedCents !== -r.amountCents
+	);
+	const arrivedIn = text(before.arrivedCurrency) ?? text(after.arrivedCurrency);
+	const twoCurrencies = [before, after].some(
+		(r) => (text(r.arrivedCurrency) ?? arrivedIn) !== text(r.currency)
+	);
+	const [was, is] = [before, after].map((r) =>
+		(onlyArrived || twoCurrencies || differs) && isInt(r.arrivedCents) && text(r.arrivedCurrency)
+			? formatMoney(r.arrivedCents, r.arrivedCurrency as string)
+			: null
+	);
+	const pays = isInt(after.targetAccountId) ? names.accounts?.get(after.targetAccountId) : null;
+	return {
+		action: 'Changed',
+		what: what ?? link,
+		...(what || pays
+			? { kind: `${what ? link : ''}${what && pays ? ' to ' : ''}${pays ?? ''}` }
+			: {}),
+		changes: [
+			...diff([['amountCents', 'Amount', paid]], before, after),
+			...(was !== is ? [{ field: 'Amount that arrived', from: was ?? null, to: is ?? null }] : [])
+		]
+	};
+}
+
 /** A link made or undone. The server names the transaction and the bill the reader can see. */
 function linkTold(action: 'Linked' | 'Unlinked', r: Rec | null, names: HistoryNames): Told | null {
 	if (typeof r?.kind !== 'string' || !Object.hasOwn(linkNames, r.kind)) return null;
 	const link = linkNames[r.kind]!;
 	const what = text(r.description);
 	// How much moved: the name already says which way.
-	const amount = isInt(r.amountCents) ? money(Math.abs(r.amountCents)) : null;
+	const amount = isInt(r.amountCents) ? money(Math.abs(r.amountCents), r) : null;
 	const small = [
 		what && (amount ? `${link} of ${amount}` : link),
 		r.automatic === true && 'Automatic'
@@ -491,6 +671,7 @@ function linkTold(action: 'Linked' | 'Unlinked', r: Rec | null, names: HistoryNa
 		changes: values(
 			[
 				['payee', 'Bill', text],
+				['arrivedCents', 'Amount that arrived', arrived],
 				['targetAccountId', 'Pays', (v) => (isInt(v) ? (names.accounts?.get(v) ?? null) : null)]
 			],
 			r
@@ -560,15 +741,13 @@ function accountTold(
 	after: Rec | null,
 	names: HistoryNames
 ): Told | null {
-	const kind = e.account?.kind ?? 'checking';
-	const currency = e.account?.currency ?? 'USD';
-	const balance: Read = (v) => (isInt(v) ? balanceText({ kind, balanceCents: v, currency }) : null);
+	const read = (f: Read, key: string, r: Rec | null) => (r ? f(r[key], r) : null);
 	const description = text(after?.description) ?? text(before?.description);
 	const name = text(after?.name) ?? text(before?.name);
 
 	switch (e.action) {
 		case 'account.created': {
-			const start = balance(after?.startingBalanceCents);
+			const start = read(money, 'startingBalanceCents', after);
 			const on = dateText(after?.startingOn);
 			return {
 				action: 'Added',
@@ -622,7 +801,7 @@ function accountTold(
 		case 'share.set':
 		case 'share.removed': {
 			const r = after ?? before;
-			const who = person(names)(r?.personId);
+			const who = read(person(names), 'personId', r);
 			if (!r || !who) return null;
 			const removed = e.action === 'share.removed';
 			return {
@@ -649,13 +828,8 @@ function accountTold(
 				kind: '0% promotion',
 				changes: values(
 					[
-						[
-							'balanceCents',
-							'Balance',
-							(v) =>
-								isInt(v) ? balanceText({ kind: 'promotion', balanceCents: v, currency }) : null
-						],
-						['purchaseCents', 'Purchase amount', (v) => (v === 0 ? null : money(v))],
+						['balanceCents', 'Balance', money],
+						['purchaseCents', 'Purchase amount', (v, r) => (v === 0 ? null : money(v, r))],
 						['purchaseOn', 'Purchased', dateText],
 						['endOn', 'Ends', dateText],
 						['paymentCents', 'Payment', money],
@@ -690,8 +864,8 @@ function accountTold(
 			return amountOf(
 				e.action === 'escrow.removed',
 				{ what: 'Escrow', kind: `From ${from}` },
-				money(before?.amountCents),
-				money(after?.amountCents)
+				read(money, 'amountCents', before),
+				read(money, 'amountCents', after)
 			);
 		}
 		case 'planned.set':
@@ -701,8 +875,8 @@ function accountTold(
 			return amountOf(
 				e.action === 'planned.removed',
 				{ what: 'Planned payment', kind: `Due ${due}` },
-				money(before?.amountCents),
-				money(after?.amountCents)
+				read(money, 'amountCents', before),
+				read(money, 'amountCents', after)
 			);
 		}
 		case 'due.handled': {
@@ -715,8 +889,17 @@ function accountTold(
 				changes: []
 			};
 		}
+		case 'due.unhandled': {
+			const due = dateText(before?.dueOn);
+			if (!due) return null;
+			return {
+				action: 'Changed',
+				what: `${before?.payoff ? 'Payoff' : 'Payment'} due ${due}`,
+				changes: [{ field: 'Paid another way', from: 'Yes', to: 'No' }]
+			};
+		}
 		case 'balance.confirmed': {
-			const to = balance(after?.balanceCents);
+			const to = read(money, 'balanceCents', after);
 			const on = dateText(after?.onDay);
 			if (!to || !on) return null;
 			return {
@@ -762,12 +945,20 @@ function accountTold(
 		case 'match.acknowledged':
 			return { action: 'Confirmed', what: 'Different amount', kind: 'Link', changes: [] };
 		case 'match.amount': {
-			const to = money(after?.amountCents);
-			if (!to) return null;
-			if (after?.answer === 'changed') {
-				return setting('Expected amount', money(before?.amountCents), to);
+			const answer = after?.answer;
+			if (answer !== 'changed' && answer !== 'kept') return null;
+			const to = read(money, 'amountCents', after);
+			// The server leaves out the amount of a bill that the reader does not see.
+			if (!to) {
+				return {
+					action: answer === 'changed' ? 'Changed' : 'Confirmed',
+					what: 'Expected amount',
+					changes: []
+				};
 			}
-			if (after?.answer !== 'kept') return null;
+			if (answer === 'changed') {
+				return setting('Expected amount', read(money, 'amountCents', before), to);
+			}
 			return {
 				action: 'Confirmed',
 				what: 'Expected amount',
@@ -787,7 +978,7 @@ function accountTold(
 			const days: Read = (v) =>
 				Array.isArray(v) && v.length > 0 && v.every(isInt) ? v.join(', ') : null;
 			if (!Array.isArray(after?.days) || !after.days.every(isInt)) return null;
-			return setting('Finance days', days(before?.days), days(after.days));
+			return setting('Finance days', read(days, 'days', before), read(days, 'days', after));
 		}
 		case 'aiaccess.set': {
 			if (typeof after?.access !== 'boolean' || typeof after.changes !== 'boolean') return null;
@@ -806,6 +997,8 @@ function accountTold(
 			return e.action === 'link'
 				? linkTold('Linked', after, names)
 				: linkTold('Unlinked', before, names);
+		case 'payment.changed':
+			return before && after && paymentTold(before, after, names);
 		case 'rate.set':
 		case 'rate.removed': {
 			const removed = e.action === 'rate.removed';
@@ -837,18 +1030,18 @@ function accountTold(
 			return {
 				action: 'Changed',
 				what: description ?? 'Transaction',
-				kind: `${exactDollars(r.amountCents)}${on ? ` on ${on}` : ''}`,
+				kind: `${inCurrency(r.amountCents, r, exactMoney)}${on ? ` on ${on}` : ''}`,
 				changes: [
 					{ field: 'Counts as interest', from: yes(before?.interest), to: yes(after?.interest) }
 				]
 			};
 		}
 		case 'budget.amount': {
-			const to = money(after?.amountCents);
+			const to = read(money, 'amountCents', after);
 			if (!to) return null;
 			const from = dateText(after?.fromOn);
 			return {
-				...setting('Spending Budget', money(before?.amountCents), to),
+				...setting('Spending Budget', read(money, 'amountCents', before), to),
 				...(from ? { kind: `From ${from}` } : {})
 			};
 		}
@@ -856,21 +1049,21 @@ function accountTold(
 			if (!after || !('defaultAccountId' in after)) return null;
 			return setting(
 				'Default paying account',
-				account(names)(before?.defaultAccountId),
-				account(names)(after.defaultAccountId)
+				read(account(names), 'defaultAccountId', before),
+				read(account(names), 'defaultAccountId', after)
 			);
 		case 'pay.added':
 		case 'pay.updated':
 		case 'pay.removed':
 			return payTold(e.action, before, after, names);
 		case 'recurring.paidfrom': {
-			const from = account(names)(before?.accountId);
-			const to = account(names)(after?.accountId);
+			const from = read(account(names), 'accountId', before);
+			const to = read(account(names), 'accountId', after);
 			if (!from && !to) return null;
 			return {
 				action: 'Changed',
-				what: text((after ?? before)?.payee) ?? 'Recurring bill',
-				...(text((after ?? before)?.payee) ? { kind: 'Recurring bill' } : {}),
+				what: text((after ?? before)?.payee) ?? 'Bill',
+				...(text((after ?? before)?.payee) ? { kind: 'Bill' } : {}),
 				changes: [{ field: 'Paid from', from, to }]
 			};
 		}
@@ -919,6 +1112,8 @@ function placeOf(e: HistoryEntry, names: HistoryNames): string {
 			const mine = members.length === 1;
 			return `Finance day, ${panelTitle({ mine, members }, names.selfId)}`;
 		}
+		case 'bill':
+			return e.bill?.name ?? 'Bills';
 		default:
 			return 'Profile';
 	}
@@ -929,7 +1124,9 @@ export function historyRow(e: HistoryEntry, names: HistoryNames): HistoryRow {
 	const before = isRec(e.before) ? e.before : null;
 	const after = isRec(e.after) ? e.after : null;
 	const read = e.source === 'group' ? groupTold : accountTold;
-	const told: Told = read(e, before, after, names) || {
+	const told: Told = (billActions.has(e.action)
+		? billTold(e.action, before, after, names)
+		: read(e, before, after, names)) || {
 		action: 'Changed',
 		what: 'Other details',
 		changes: []
@@ -954,7 +1151,11 @@ export function historyRows(entries: HistoryEntry[], names: HistoryNames): Histo
 	const links = new Map<string, HistoryRow>();
 	for (const e of entries) {
 		const row = historyRow(e, names);
-		const r = e.action === 'link' ? e.after : e.action === 'unlink' ? e.before : null;
+		const r = ['link', 'payment.changed'].includes(e.action)
+			? e.after
+			: e.action === 'unlink'
+				? e.before
+				: null;
 		if (e.source === 'account' && isRec(r) && isInt(r.transactionId)) {
 			const id = `${e.at} ${e.action} ${String(r.kind)} ${r.transactionId}`;
 			const first = links.get(id);
@@ -969,10 +1170,10 @@ export function historyRows(entries: HistoryEntry[], names: HistoryNames): Histo
 	return out;
 }
 
-/** An account's, a panel's or a profile's own entry, as an entry of the whole history. */
+/** An account's, a panel's, a profile's or a bill's own entry, as an entry of the whole history. */
 export function withSource(
 	e: AccountHistoryEntry,
-	source: 'account' | 'panel' | 'profile',
+	source: 'account' | 'panel' | 'profile' | 'bill',
 	account?: HistoryEntry['account']
 ): HistoryEntry {
 	return { ...e, source, ...(account ? { account } : {}) };
@@ -996,39 +1197,79 @@ export function byDay(
 	return out;
 }
 
-function isBillChange(e: HistoryEntry): boolean {
-	return e.source === 'group' && e.action.startsWith('bill.') && e.action !== 'bill.deleted';
+function isEntryChange(e: HistoryEntry): boolean {
+	return ['bill.created', 'bill.paid', 'bill.updated'].includes(e.action);
 }
 
-/** The month a bill entry leaves its bill in, or null. */
+/** The month a split entry is in after a change, or null. */
 function entryMonth(e: HistoryEntry): string | null {
 	const recMonth = isRec(e.after) ? e.after.month : undefined;
 	const month = typeof recMonth === 'string' && isMonth(recMonth) ? recMonth : e.month;
 	return isMonth(month) ? month : null;
 }
 
-/** Where a bill entry's bill opens. */
-export type BillLink = { billId: number; groupId: number; month: string };
+/**
+ * What a line's name opens: a bill, at a due date when the line is about one, a split
+ * transaction, or one payment of a group's month.
+ */
+export type HistoryLink =
+	| { billId: number; due?: string }
+	| { accountId: number; transactionId: number }
+	| { entryId: number; groupId: number; month: string };
 
 /**
- * Where each entry's bill can be opened, by the entry's key. None for a month
- * change, a deleted bill, or a bill deleted later. A bill in a settled month
- * links too: its page shows it read-only. The month is the newest one seen
- * for the bill among entries, listed newest first: settling moves overdue
- * bills to a later month, so older entries name a month the bill has left.
+ * The bill that a line is about, or null. The server names it on a group's entry,
+ * and in the values of the account that a payer picked for it.
  */
-export function billLinks(entries: HistoryEntry[]): Map<string, BillLink> {
-	const out = new Map<string, BillLink>();
-	const deleted = new Set<number>();
+function billOf(e: HistoryEntry): number | null {
+	if (e.action === 'recurring.paidfrom') {
+		const pick = e.after ?? e.before;
+		return isRec(pick) && typeof pick.billId === 'number' ? pick.billId : null;
+	}
+	return e.bill?.id ?? e.billId ?? null;
+}
+
+/** The due date of its bill that a line is about, by the day it is scheduled on, or null. */
+function dueOf(e: HistoryEntry): string | null {
+	if (e.action !== 'bill.due' && e.action !== 'bill.dueremoved') return null;
+	const r = e.after ?? e.before;
+	return isRec(r) && typeof r.scheduledOn === 'string' ? r.scheduledOn : null;
+}
+
+/**
+ * What each line's name opens, by the entry's key. Nothing for a month change,
+ * or a bill or payment that is gone. A payment in a settled month links too: it
+ * shows read-only. The month is the newest one seen for the payment among
+ * entries, listed newest first: settling moves overdue ones to a later month, so
+ * older lines name a month it has left.
+ */
+export function historyLinks(entries: HistoryEntry[]): Map<string, HistoryLink> {
+	const out = new Map<string, HistoryLink>();
+	const gone = new Set<string>();
 	const latest = new Map<number, string>();
 	for (const e of entries) {
-		if (e.source !== 'group' || e.billId == null || !e.group) continue;
-		if (e.action === 'bill.deleted') deleted.add(e.billId);
-		if (!isBillChange(e) || deleted.has(e.billId)) continue;
-		const month = latest.get(e.billId) ?? entryMonth(e);
+		const key = `${e.source}-${e.id}`;
+		const bill = billOf(e);
+		if (bill != null) {
+			if (e.action === 'bill.removed') gone.add(`bill-${bill}`);
+			const due = dueOf(e);
+			if (e.action === 'bill.dueremoved') gone.add(`due-${bill}-${due}`);
+			if (gone.has(`bill-${bill}`)) continue;
+			const opens = due != null && !gone.has(`due-${bill}-${due}`);
+			out.set(key, opens ? { billId: bill, due } : { billId: bill });
+			continue;
+		}
+		if (e.source !== 'group' || e.entryId == null || !e.group) continue;
+		if (e.action === 'bill.deleted') gone.add(`entry-${e.entryId}`);
+		if (!isEntryChange(e) || gone.has(`entry-${e.entryId}`)) continue;
+		if (e.accountId != null && e.transactionId != null) {
+			out.set(key, { accountId: e.accountId, transactionId: e.transactionId });
+			continue;
+		}
+		const month = latest.get(e.entryId) ?? entryMonth(e);
 		if (!month) continue;
-		latest.set(e.billId, month);
-		out.set(`${e.source}-${e.id}`, { billId: e.billId, groupId: e.group.id, month });
+		latest.set(e.entryId, month);
+		out.set(key, { entryId: e.entryId, groupId: e.group.id, month });
 	}
 	return out;
 }

@@ -34,6 +34,7 @@ func feedActions(p accounts.FeedPage, src accounts.FeedSource) []string {
 // TestFeedHoldsEveryPlace: the feed has the changes to a person's groups,
 // accounts, panels and profile, newest first, each with its place.
 func TestFeedHoldsEveryPlace(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
@@ -52,7 +53,7 @@ func TestFeedHoldsEveryPlace(t *testing.T) {
 	if got := feedActions(p, accounts.FeedBudget); len(got) != 2 {
 		t.Errorf("panels = %v", got)
 	}
-	if got := feedActions(p, accounts.FeedGroup); !slices.Contains(got, "bill.created") {
+	if got := feedActions(p, accounts.FeedGroup); !slices.Contains(got, "bill.paid") {
 		t.Errorf("group = %v", got)
 	}
 	i := slices.IndexFunc(p.Entries, func(e accounts.FeedEntry) bool { return e.Action == accounts.ActionShareSet })
@@ -67,6 +68,7 @@ func TestFeedHoldsEveryPlace(t *testing.T) {
 // TestFeedIsPrivate: a person reads nothing from another's Personal panel,
 // profile, private or hidden accounts, or a group they are not in.
 func TestFeedIsPrivate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsView)
@@ -104,6 +106,7 @@ func TestFeedIsPrivate(t *testing.T) {
 // TestFeedPages: pages of one meet end to end, also between changes of one
 // instant.
 func TestFeedPages(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.bill(f.jordan, "2026-11-10", 10000)
 	f.check(f.svc.SetFinanceDays(f.ctx, f.jordan, []int{1}))

@@ -43,7 +43,7 @@ lint: web-deps
 
 # Go tests against the local PostgreSQL (run `just db` first), then the pages' unit tests.
 test: test-web
-    go test -race ./...
+    go test -race -timeout 20m ./...
 
 # The pages' unit tests (Vitest).
 test-web: web-deps
@@ -141,10 +141,7 @@ dev database="myfi_dev": db web-deps
         MYFI_LOG_LEVEL=debug \
         "$bin/myfi" &
     if [ -n "$fresh" ] && [ "{{ database }}" = myfi_demo ]; then
-        # Amounts due start on the day an account was added. Ten days earlier
-        # leaves the student loan's payment overdue.
-        ( (cd web && node demo/import.mjs) &&
-            psql -qd myfi_demo -c "update accounts set created_at = created_at - interval '10 days'" ||
+        ( (cd web && node demo/import.mjs "{{ database }}") ||
             echo "The demo import failed. Fix the cause, then run just demo-reset.") &
     fi
     cd web && npm exec --no -- vite dev

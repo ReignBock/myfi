@@ -132,15 +132,19 @@ func (s *Service) ListPeople(ctx context.Context) ([]PersonRow, error) {
 }
 
 // hasDataSQL is true when the person $1 is a split group member or is named
-// by any split or account data. Such a person cannot be deleted. It names
-// every table whose reference to people restricts a delete, and reads only
+// by any split or account data. Such a person cannot be deleted. It looks
+// at every column whose reference to people restricts a delete, and reads only
 // whether a row exists, never what it holds.
 const hasDataSQL = `
 	select exists (select 1 from group_members where person_id = $1)
 	    or exists (select 1 from bill_type_portions where person_id = $1)
-	    or exists (select 1 from recurring_bills where payer_id = $1)
-	    or exists (select 1 from bills where payer_id = $1)
-	    or exists (select 1 from bill_portions where person_id = $1)
+	    or exists (select 1 from bills where owner_id = $1)
+	    or exists (select 1 from bill_dues where closed_by = $1)
+	    or exists (select 1 from bill_splits where payer_id = $1)
+	    or exists (select 1 from bill_split_portions where person_id = $1)
+	    or exists (select 1 from bill_history where actor_id = $1)
+	    or exists (select 1 from split_entries where payer_id = $1)
+	    or exists (select 1 from split_entry_portions where person_id = $1)
 	    or exists (select 1 from settled_months where settled_by = $1)
 	    or exists (select 1 from history where actor_id = $1)
 	    or exists (select 1 from simplefin_connections where person_id = $1)
@@ -151,14 +155,13 @@ const hasDataSQL = `
 	    or exists (select 1 from finance_days where person_id = $1)
 	    or exists (select 1 from confirmed_balances where confirmed_by = $1)
 	    or exists (select 1 from due_handled where by_person = $1)
-	    or exists (select 1 from bill_links where linked_by = $1)
-	    or exists (select 1 from payment_links where linked_by = $1)
+	    or exists (select 1 from bill_links where linked_by = $1 or acknowledged_by = $1 or payer_id = $1)
+	    or exists (select 1 from payment_links where linked_by = $1 or payer_id = $1)
 	    or exists (select 1 from transfer_pairs where linked_by = $1)
 	    or exists (select 1 from suggestions where person_id = $1)
 	    or exists (select 1 from auto_confirm where person_id = $1)
 	    or exists (select 1 from account_history where actor_id = $1)
 	    or exists (select 1 from person_history where person_id = $1 or actor_id = $1)
-	    or exists (select 1 from recurring_paid_from where person_id = $1)
 	    or exists (select 1 from budget_history where actor_id = $1)
 	    or exists (select 1 from pay_missed where person_id = $1)
 	    or exists (select 1 from expected_matches where matched_by = $1 or acknowledged_by = $1)

@@ -224,6 +224,137 @@ test('overview totals', async ({ page, browser }, info) => {
 	await expect(loanRow).toBeVisible();
 });
 
+test('Overview fits a narrow phone', async ({ page }, info) => {
+	await signInNew(page, info, 'Overview narrow');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const loan = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Mortgage of the summerhouse',
+				kind: 'loan',
+				startingBalanceCents: -42500000,
+				startingOn: today
+			}
+		})
+	);
+	const details = await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+		headers: origin,
+		data: { dueDay: Number(today.slice(8)), rateBp: 650, paymentCents: 1234567, termMonths: 60 }
+	});
+	expect(details.ok(), await details.text()).toBe(true);
+	// The widest row there is: an estimate that nobody has paid yet.
+	await page.context().route(/\/api\/v1\/overview\b/, async (route) => {
+		const response = await route.fetch();
+		const json = (await response.json()) as { due: object[] };
+		for (const d of json.due) Object.assign(d, { predicted: true });
+		await route.fulfill({ response, json });
+	});
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto('/overview');
+	const due = page.locator('#due');
+	await expect(
+		due.getByRole('row').filter({ hasText: 'Mortgage of the summerhouse' })
+	).toBeVisible();
+	await expect(due.getByText('Not paid yet').first()).toBeVisible();
+	await expect(due.getByText('Estimate').first()).toBeVisible();
+	for (const table of await page.getByRole('table').all()) {
+		const box = (await table.boundingBox())!;
+		expect(box.x + box.width).toBeLessThanOrEqual(320 - 16);
+	}
+
+	// The "?" of a figure stays on the line of its label's last word.
+	for (const width of [320, 390]) {
+		await page.setViewportSize({ width, height: 800 });
+		const offsets = await page.locator('.figure .label').evaluateAll((labels) =>
+			labels.flatMap((l) => {
+				const mark = l.querySelector('.help-tip button')?.getBoundingClientRect();
+				const line = [...(l.querySelector('a, .words')?.getClientRects() ?? [])].at(-1);
+				if (!mark || !line) return [];
+				return [Math.abs((mark.top + mark.bottom) / 2 - (line.top + line.bottom) / 2)];
+			})
+		);
+		expect(offsets.length).toBeGreaterThan(0);
+		expect(Math.max(...offsets)).toBeLessThan(8);
+	}
+});
+
+test("an account's transactions fit every phone", async ({ page }, info) => {
+	await signInNew(page, info, 'Account narrow');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const add = async (path: string, data: object) =>
+		ok<{ id: number }>(await page.request.post(path, { headers: origin, data }));
+	// Each row is on an account of its own, and all are on one: a wide row can
+	// make room for another.
+	const bill = { name: 'Homeowners insurance', expectedCents: 1234567, repeat: 'yearly' };
+	const names = ['PAYPAL*STREAMCO', 'WWW.EXAMPLESHOP.COM'];
+	const paths: string[] = [];
+	const accounts: number[] = [];
+	for (const [i, rows] of [[], [names[0]!], [names[1]!], names].entries()) {
+		const account = await add('/api/v1/accounts', {
+			name: `Pantry cash ${i}`,
+			kind: 'checking',
+			startingBalanceCents: 1,
+			startingOn: today
+		});
+		if (i !== 2)
+			await add('/api/v1/bills', { ...bill, firstOn: today, paidFromAccountId: account.id });
+		for (const description of rows)
+			await add(`/api/v1/accounts/${account.id}/entries`, {
+				postedOn: today,
+				amountCents: -1234567,
+				description
+			});
+		paths.push(`/accounts/${account.id}`);
+		accounts.push(account.id);
+	}
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	for (const width of [320, 390, 430]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const path of paths) {
+			await page.goto(path);
+			await expect(transactions.getByText('-$12,345.67').first()).toBeVisible();
+			const box = (await transactions.getByRole('table').boundingBox())!;
+			expect.soft(box.x + box.width, `${path} at ${width}`).toBeLessThanOrEqual(width - 16);
+		}
+	}
+
+	// An open row with a match to a long name, and the form of the + button.
+	const long = await add('/api/v1/bills', {
+		...bill,
+		name: 'WWW.EXAMPLESUMMERHOUSE.COM insurance',
+		firstOn: today,
+		paidFromAccountId: accounts[2]
+	});
+	const rows = await ok<{ transactions: { id: number }[] }>(
+		await page.request.get(`/api/v1/accounts/${accounts[2]}/transactions`)
+	);
+	const link = await page.request.post(`/api/v1/transactions/${rows.transactions[0]!.id}/links`, {
+		headers: origin,
+		data: { kind: 'bill', billId: long.id, scheduledOn: today }
+	});
+	expect(link.ok(), await link.text()).toBe(true);
+	const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+	for (const width of [320, 390]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/accounts/${accounts[2]}`);
+		await openRow(transactions, 'WWW.EXAMPLESUMMERHOUSE.COM insurance');
+		await expect(transactions.getByText('Linked to', { exact: true })).toBeVisible();
+		expect.soft(await wide(), `an open row at ${width}`).toBeLessThanOrEqual(width);
+		await page.goto('/bills');
+		await expect(page.getByRole('link', { name: /EXAMPLESUMMERHOUSE/ })).toBeVisible();
+		expect.soft(await wide(), `Bills at ${width}`).toBeLessThanOrEqual(width);
+	}
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto(`/accounts/${accounts[0]}`);
+	await page.getByRole('button', { name: /^Add/ }).first().click();
+	const popup = page.locator('dialog[open]');
+	await expect(popup.getByLabel('Amount')).toBeVisible();
+	const amount = (await popup.getByLabel('Amount').boundingBox())!;
+	const around = (await popup.boundingBox())!;
+	expect.soft(amount.x + amount.width).toBeLessThanOrEqual(around.x + around.width);
+});
+
 test('hidden accounts, alerts and warnings', async ({ page }, info) => {
 	await signInNew(page, info, 'Hidden');
 	const conn = await connect(page, true);
@@ -440,6 +571,17 @@ test.describe(() => {
 		// A new account has no past due dates, so the page is given an overdue
 		// one.
 		const due = addDays(today, -3);
+		let handled = false;
+		let settled = false;
+		// The payments that an undo moves, which pay the due date then.
+		let moves: { postedOn: string; amountCents: number; yours: boolean; countsFor: string[] }[] =
+			[];
+		await page.route(/\/handled\//, async (route) => {
+			const method = route.request().method();
+			if (method === 'GET') return route.fulfill({ json: moves });
+			handled = method === 'POST';
+			await route.fulfill({ status: 204 });
+		});
 		await page.route(new RegExp(`/api/v1/accounts/${card.id}/due(\\?|$)`), (route) =>
 			route.fulfill({
 				json: [
@@ -449,10 +591,12 @@ test.describe(() => {
 						kind: 'card',
 						dueOn: due,
 						amountCents: 3500,
-						paidCents: 0,
-						covered: false,
-						overdue: true,
-						handled: false,
+						paidCents: !handled && moves.length ? 3500 : 0,
+						covered: !handled && moves.length > 0,
+						overdue: !handled && moves.length === 0,
+						handled,
+						...(!handled && moves.length ? { movable: true } : {}),
+						...(settled ? { settled } : {}),
 						predicted: false,
 						sinceOn: addDays(due, -30),
 						payoff: false
@@ -492,6 +636,49 @@ test.describe(() => {
 			.getByRole('link', { name: 'Transactions' })
 			.click();
 		await expect(review).toBeEnabled();
+
+		// Paid another way, then its undo.
+		await review.click();
+		await menu.getByRole('button', { name: 'Paid another way', exact: true }).click();
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Paid another way');
+		await expect(prompt).toHaveCount(0);
+		const undo = row.getByRole('button', { name: 'Undo Paid another way' });
+		await expect(undo).toBeFocused();
+		await undo.click();
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
+		await expect(row.getByRole('button', { name: /^Actions for/ })).toBeFocused();
+
+		// One that moves a payment asks first, and names it.
+		const paid = addDays(today, -1);
+		moves = [{ postedOn: paid, amountCents: 3500, yours: true, countsFor: [due] }];
+		handled = true;
+		await page.reload();
+		await undo.click();
+		const question = page.getByRole('dialog', { name: 'Undo Paid another way?' });
+		await expect(question).toContainText(
+			`Your ${longDay(paid)} payment then counts for ${longDay(due)}.`
+		);
+		await question.getByRole('button', { name: 'Cancel' }).click();
+		await expect(undo).toBeFocused();
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Paid another way');
+		await undo.click();
+		await question.getByRole('button', { name: 'Undo', exact: true }).click();
+		await expect(question).toHaveCount(0);
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Covered');
+		const actions = row.getByRole('button', { name: /^Actions for/ });
+		await expect(actions).toBeFocused();
+		// It is paid now, so no prompt asks about it. The row still offers the way back.
+		await expect(prompt).toHaveCount(0);
+		await actions.click();
+		await menu.getByRole('button', { name: 'Paid another way', exact: true }).click();
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Paid another way');
+
+		// Once a group has settled its month, there is no undo.
+		handled = true;
+		settled = true;
+		await page.reload();
+		await expect(row).toContainText('Paid another way');
+		await expect(row.getByRole('button')).toHaveCount(0);
 	});
 });
 
@@ -843,18 +1030,23 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 
 	// A synced account takes expected rows, not manually added ones.
 	await expect(page.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Add an expected transaction' }).click();
-	const add = page.getByRole('region', { name: 'Add an expected transaction' });
+	await page.getByRole('button', { name: 'Add a bill or an expected deposit' }).click();
+	const add = page.getByRole('region', { name: 'Add a bill or an expected deposit' });
 	await add.getByLabel('Description').fill('Rent');
 	await add.getByLabel('Amount').fill('1200');
 	await add.getByLabel('Direction').selectOption('out');
 	await add.getByLabel('Date').fill(addDays(today, 3));
-	await add.getByRole('button', { name: 'Add expected transaction' }).click();
+	// Money out that has not happened is a bill.
+	await add.getByRole('button', { name: 'Add bill' }).click();
 	// Adding closes the + menu.
 	await expect(add).toBeHidden();
-	const expected = transactionRow(list, 'Rent');
+	const expected = list.getByRole('row').filter({ hasText: 'Rent' });
 	// An expected row is dimmed, and its tag sits before the amount.
 	await expect(expected.getByRole('cell').nth(1)).toHaveCSS('color', await mutedColor(page));
+	await expect(expected.getByRole('link', { name: 'Rent' })).toHaveCSS(
+		'color',
+		await mutedColor(page)
+	);
 	const amountCell = expected.getByRole('cell').nth(2);
 	const tagBox = await amountCell.getByText('Expected', { exact: true }).boundingBox();
 	const amountBox = await amountCell.getByText('-$1,200', { exact: true }).boundingBox();
@@ -877,33 +1069,18 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await tag.click();
 	await expect(tip).toHaveText(means);
 	await expect(tag).toHaveAccessibleDescription(means);
-	// A tap on the tag shows the tip without opening the row.
-	await expect(expected.getByRole('button', { name: /^Details for Rent/ })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
 	await page.keyboard.press('Escape');
 	await expect(tip).toBeHidden();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
-	// An expected row can be changed, marked paid another way, and removed.
-	const expectedOpen = await openRow(list, 'Rent');
-	await expect(expectedOpen.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-	await expect(
-		expectedOpen.getByRole('button', { name: 'Paid another way', exact: true })
-	).toBeVisible();
-	// Its tip says when to use it.
-	if (info.project.name.startsWith('desktop')) {
-		await expectedOpen.getByRole('button', { name: 'Paid another way', exact: true }).hover();
-	} else {
-		await expectedOpen.getByRole('button', { name: 'About Paid another way' }).click();
-	}
-	await expect(tip).toHaveText(
-		'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track. A repeating one moves to its next date. A one-off one is removed.'
+	// It is a due date of a bill, which changes on the bill: the row does not open.
+	await expect(expected.getByRole('button', { name: /^Details for/ })).toHaveCount(0);
+	// The tag of a row that opens does not open it.
+	await pending.getByRole('button', { name: 'Pending', exact: true }).click();
+	await expect(tip).toBeVisible();
+	await expect(pending.getByRole('button', { name: /^Details for/ })).toHaveAttribute(
+		'aria-expanded',
+		'true'
 	);
-	await page.keyboard.press('Escape');
-	await expectedOpen.getByRole('button', { name: 'Delete', exact: true }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-	await expect(list.getByText('Rent', { exact: true })).toHaveCount(0);
 });
 
 test('a manual account lists when it was added to myFi, last', async ({ page }, info) => {
@@ -1095,12 +1272,13 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await expect(row.getByText('$40', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$290.00', { exact: true })).toBeVisible();
 
-	// The same form dated after today adds an expected transaction instead.
+	// The same form dated after today adds an expected deposit instead.
 	await page.getByRole('button', { name: 'Add a transaction' }).click();
 	await add.getByLabel('Description').fill('Book fair');
 	await add.getByLabel('Amount').fill('15');
+	await add.getByLabel('Direction').selectOption('in');
 	await add.getByLabel('Date').fill(addDays(today, 5));
-	await add.getByRole('button', { name: 'Add transaction' }).click();
+	await add.getByRole('button', { name: 'Add expected transaction' }).click();
 	const later = transactionRow(list, 'Book fair');
 	await expect(later.getByText('Expected', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$290.00', { exact: true })).toBeVisible();
@@ -1142,8 +1320,8 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
 	await page.getByRole('button', { name: 'Remove account' }).click();
-	const dialog = page.getByRole('dialog').filter({ hasText: 'linked to shared bills' });
-	await expect(dialog.getByText(/linked to shared bills stay on their bills/)).toBeVisible();
+	const dialog = page.getByRole('dialog').filter({ hasText: 'linked to split bills' });
+	await expect(dialog.getByText(/linked to split bills stay on their bills/)).toBeVisible();
 	await dialog.getByRole('button', { name: 'Remove' }).click();
 	await page.waitForURL((u) => u.pathname === '/overview');
 	await expect(

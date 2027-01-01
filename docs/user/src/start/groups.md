@@ -9,7 +9,7 @@ A group is the people who share bills, such as a household. A group can have up 
 3. Enter the Group name.
 4. Tap Create.
 
-You are the first member. Add the others, the bill types, and recurring bills next.
+You are the first member. Add the others and the bill types next. Then split a bill. See [Split bills](../bills/splitting.md).
 
 ## Add members
 

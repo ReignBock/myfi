@@ -22,12 +22,23 @@ const (
 // without a match.
 const ActionExpectedHandled = "expected.handled"
 
-// AddExpected adds an expected transaction to any account, synced or manual. It
-// needs edit rights. It shows in the account's list, marked by its Source, and
-// changes no total, amount due, coverage or prediction. UpdateEntry and
-// DeleteEntry change and remove it. A synced charge already in the account that
-// fits it may match it at once; a failure there is logged, never returned.
+// AddExpected adds money expected on any account, synced or manual. It needs edit
+// rights. It shows in the account's list, marked by its Source, and changes no
+// total, amount due, coverage or prediction. UpdateEntry and DeleteEntry change and remove it.
+//
+// Money out is a ValidationError: it is a bill (CreateBill). Only the other side of
+// a manually added transaction is expected money out (AddEntryBetween).
 func (s *Service) AddExpected(ctx context.Context, actor money.PersonID, accountID int64, in EntryInput) (Transaction, error) {
+	have, err := rightsOn(ctx, s.db, actor, accountID)
+	if err != nil {
+		return Transaction{}, err
+	}
+	if err := need(have, RightsEdit); err != nil {
+		return Transaction{}, err
+	}
+	if in.Amount < 0 {
+		return Transaction{}, &ValidationError{Field: "amountCents", Message: "Money out is a bill. Add a bill for it."}
+	}
 	t, err := s.addEntry(ctx, actor, accountID, in, SourceExpected)
 	if err != nil {
 		return Transaction{}, err
@@ -66,8 +77,12 @@ func (s *Service) MarkExpectedHandled(ctx context.Context, actor money.PersonID,
 
 // closeExpected removes the expected transaction e, or moves it to its next
 // date when it repeats, and returns that date. Suggestions that name it as
-// their target go: they were made for the date it leaves.
+// their target go: they were made for the date it leaves. A rejection of the other side of
+// a manually added payment stays, for that payment.
 func closeExpected(ctx context.Context, tx pgx.Tx, e Transaction) (*time.Time, error) {
+	if err := keepRejections(ctx, tx, e.ID); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `delete from suggestions where target_kind = $1 and target_id = $2`, TargetExpected, e.ID); err != nil {
 		return nil, fmt.Errorf("remove suggestions to the expected transaction: %w", err)
 	}
@@ -78,7 +93,7 @@ func closeExpected(ctx context.Context, tx pgx.Tx, e Transaction) (*time.Time, e
 		}
 		return nil, nil
 	}
-	if _, err := tx.Exec(ctx, `update transactions set posted_on = $2 where id = $1`, e.ID, next); err != nil {
+	if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, other_side_id = null where id = $1`, e.ID, next); err != nil {
 		return nil, fmt.Errorf("move expected transaction: %w", err)
 	}
 	return &next, nil

@@ -12,8 +12,10 @@
 	import Page from '#lib/components/Page.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import SuggestionQuestion from '#lib/components/SuggestionQuestion.svelte';
+	import { lateAnswers } from '#lib/late.ts';
 	import { byLevel } from '#lib/attention.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { formatMoney } from '#lib/overview.ts';
 	import { attentionKey } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 	import {
@@ -22,7 +24,6 @@
 		autoConfirmKey,
 		differenceText,
 		groupSuggestions,
-		questionParts,
 		targetText,
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
@@ -31,7 +32,6 @@
 
 	type Suggestion = components['schemas']['Suggestion'];
 	type Attention = components['schemas']['Attention'];
-	type Bill = components['schemas']['Bill'];
 
 	// Everything waiting for the person: the alerts, then the warnings, each
 	// with a button that opens where it is handled. The links waiting are the
@@ -45,7 +45,7 @@
 	type Offer = {
 		kind: 'offer';
 		key: string;
-		target: { kind: 'recurring' | 'account'; id: number };
+		target: { kind: 'bill' | 'account'; id: number };
 		name: string;
 		on: boolean;
 		busy: boolean;
@@ -59,13 +59,12 @@
 	let today = $state<string | undefined>(undefined);
 	let items = $state<Item[]>([]);
 	let failure = $state<unknown>(null);
-	// The bills accepted, for their recurring bills, by ID.
-	let bills = $state<Record<number, Bill>>({});
 	// The suggestion being accepted or rejected, and the last refusal.
 	let busy = $state<number | null>(null);
 	let rejecting = $state(false);
 	let error = $state<{ transactionId: number; text: string } | null>(null);
 
+	const late = lateAnswers();
 	let seq = 0;
 
 	$effect(() => {
@@ -114,18 +113,6 @@
 		}
 	}
 
-	async function getBill(s: Suggestion): Promise<Bill | undefined> {
-		if (s.targetKind !== 'bill' || s.groupId == null) return undefined;
-		if (bills[s.targetId]) return bills[s.targetId];
-		const b = await call(
-			api.GET('/groups/{groupId}/bills/{billId}', {
-				params: { path: { groupId: s.groupId, billId: s.targetId } }
-			})
-		);
-		bills[b.id] = b;
-		return b;
-	}
-
 	// The items after the list changed: each transaction keeps its place with
 	// what is left of its targets, the accepted one turns into its offer or
 	// goes, and offers stay.
@@ -149,8 +136,7 @@
 	// offered and still off. A failure to read it only skips the offer.
 	async function offerFor(s: Suggestion): Promise<Offer | null> {
 		try {
-			const bill = await getBill(s);
-			const target = autoConfirmKey(s, bill?.recurringBillId);
+			const target = autoConfirmKey(s);
 			if (!target) return null;
 			const sw = await call(
 				api.GET('/auto-confirm/{targetKind}/{targetId}', {
@@ -172,6 +158,12 @@
 		}
 	}
 
+	/** Says it under the transaction, or in the page's notice when the person has left. */
+	function failed(s: Suggestion, e: unknown, fallback: string) {
+		if (late.lost(e, fallback, s.description)) return;
+		error = { transactionId: s.transactionId, text: problemText(e, fallback) };
+	}
+
 	async function accept(s: Suggestion) {
 		if (busy !== null || !list) return;
 		busy = s.id;
@@ -184,10 +176,7 @@
 				})
 			);
 		} catch (e) {
-			error = {
-				transactionId: s.transactionId,
-				text: problemText(e, 'The suggestion could not be accepted. Try again.')
-			};
+			failed(s, e, 'The suggestion could not be accepted. Try again.');
 			busy = null;
 			return;
 		}
@@ -221,10 +210,7 @@
 			setWaiting(next);
 			void reloadAttention();
 		} catch (e) {
-			error = {
-				transactionId: s.transactionId,
-				text: problemText(e, 'The suggestion could not be rejected. Try again.')
-			};
+			failed(s, e, 'The suggestion could not be rejected. Try again.');
 		} finally {
 			busy = null;
 		}
@@ -243,7 +229,8 @@
 			);
 			o.on = true;
 		} catch (e) {
-			o.error = problemText(e, 'Auto-confirm could not be turned on. Try again.');
+			const unsaved = 'Auto-confirm could not be turned on. Try again.';
+			if (!late.lost(e, unsaved, o.name)) o.error = problemText(e, unsaved);
 		} finally {
 			o.busy = false;
 		}
@@ -283,12 +270,12 @@
 				s.targetKind === 'expected' && g.amountCents < 0
 					? -s.targetAmountCents
 					: s.targetAmountCents;
-			parts.push(`${amountLabel[s.targetKind]} ${formatCents(cents)}`);
+			parts.push(`${amountLabel[s.targetKind]} ${formatMoney(cents, s.currency)}`);
 			if (s.targetKind === 'payment' && (s.paidCents ?? 0) > 0) {
-				parts.push(`Paid so far ${formatCents(s.paidCents ?? 0)}`);
+				parts.push(`Paid so far ${formatMoney(s.paidCents ?? 0, s.currency)}`);
 			}
 			if (s.targetKind === 'bill' && s.shareCents != null) {
-				parts.push(`Your share ${formatCents(s.shareCents)}`);
+				parts.push(`Your share ${formatMoney(s.shareCents, s.currency)}`);
 			}
 		}
 		return parts.filter(Boolean);
@@ -379,7 +366,6 @@
 		<tbody>
 			{#each groups as g (g.transactionId)}
 				{#each g.targets as s (s.id)}
-					{const q = $derived(questionParts(s))}
 					<tr aria-labelledby="s{s.id}-title">
 						<td class="desc tx">
 							<LevelIcon level="warning" />
@@ -394,10 +380,10 @@
 								block
 							/>
 						</td>
-						<td class="amt">{formatCents(g.amountCents)}</td>
+						<td class="amt">{formatMoney(g.amountCents, g.currency)}</td>
 						<td class="desc question">
 							<span id="s{s.id}-title" class="name">
-								{q.before}<span class="target">{q.name}</span>{q.after}
+								<SuggestionQuestion suggestion={s} />
 							</span><Facts facts={targetFacts(s, g)} block />
 						</td>
 						<td class="diff">{differenceText(s)}</td>
@@ -447,11 +433,6 @@
 	strong:focus {
 		outline: none;
 	}
-	/* The bill's or account's name, so it never reads as part of the question. */
-	.target {
-		color: var(--accent);
-		font-weight: 600;
-	}
 	.name {
 		font-weight: 500;
 		overflow-wrap: anywhere;
@@ -495,7 +476,7 @@
 	}
 	/* On a phone a row stacks: the transaction and its amount on top, then
 	   the question, how far apart they are, and the buttons. */
-	@media (max-width: 767px) {
+	@media (max-width: 1023px) {
 		thead {
 			position: absolute;
 			width: 1px;

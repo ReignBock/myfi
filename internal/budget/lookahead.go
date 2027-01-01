@@ -4,10 +4,11 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Item is one change the look-ahead applies to an account on a date: pay, an
-// expected transaction, a payment due, a split bill, or the spending amount.
+// expected transaction, a payment due, a bill, or the spending amount.
 // Amount is signed: positive adds to the balance. The caller decides the items.
 type Item struct {
 	AccountID int64
@@ -23,18 +24,20 @@ type Item struct {
 	// none. LookAhead reads neither.
 	Kind  string
 	RefID int64
-	// RecurringBillID is the recurring bill a split bill comes from, 0 for
-	// none. A bill not made yet has RefID 0 and names its recurring bill
-	// here. LookAhead does not read it.
-	RecurringBillID int64
+	// BillID is the bill an item is a due date of, 0 for none. A bill with RefID
+	// 0 is named here. LookAhead does not read it.
+	BillID int64
+	// GroupID is the group whose split entry RefID is, 0 without one. LookAhead does
+	// not read it.
+	GroupID int64
 }
 
 // The kinds of Item.
 const (
 	ItemDue      = "due"      // an amount due or a loan payment; RefID is its account
-	ItemBill     = "bill"     // a whole split bill; RefID is the bill
-	ItemShare    = "share"    // a person's share of a split bill; RefID is the bill
-	ItemExpected = "expected" // an expected transaction; RefID is the transaction
+	ItemBill     = "bill"     // a whole bill; RefID is the split entry, 0 for none and a private bill
+	ItemShare    = "share"    // a share of a split bill; RefID is the split entry, 0 for none yet
+	ItemExpected = "expected" // an expected transaction, whose ID is RefID
 	ItemPay      = "pay"      // pay; RefID is the pay source
 	ItemSpending = "spending" // the spending amount; RefID is 0
 )
@@ -71,7 +74,7 @@ type Result struct {
 // cause is the largest subtraction that day; of two the same size, the first
 // in items.
 func LookAhead(start map[int64]money.Cents, items []Item, from time.Time, days int) Result {
-	from = day(from)
+	from = months.DateOf(from)
 	res := Result{ByAccount: map[int64][]Point{}, LowestByAccount: map[int64]Point{}}
 	if days <= 0 {
 		return res
@@ -84,7 +87,7 @@ func LookAhead(start map[int64]money.Cents, items []Item, from time.Time, days i
 		balance[id] = c
 	}
 	for i, it := range items {
-		n := max(daysBetween(from, day(it.On)), 0)
+		n := max(daysBetween(from, months.DateOf(it.On)), 0)
 		if n >= days {
 			continue
 		}

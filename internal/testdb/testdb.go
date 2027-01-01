@@ -100,11 +100,18 @@ func withDatabase(raw, name string) (string, error) {
 // quote quotes a database name as an SQL identifier.
 func quote(name string) string { return pgx.Identifier{name}.Sanitize() }
 
-// dropDatabase drops name, waiting at most 30 seconds.
-func dropDatabase(pool *pgxpool.Pool, name string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// dropDatabase drops name, waiting at most 2 minutes: the server first writes every open
+// file of the other test databases to disk, thousands when many tests run at once. It opens
+// a connection of its own, so a test that runs holds none to the admin database.
+func dropDatabase(admin, name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	_, err := pool.Exec(ctx, "drop database if exists "+quote(name)+" with (force)")
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	_, err = conn.Exec(ctx, "drop database if exists "+quote(name)+" with (force)")
 	return err
 }
 
@@ -117,8 +124,7 @@ func create(t testing.TB, fromTemplate bool) (*pgxpool.Pool, string) {
 	if err != nil {
 		t.Fatalf("connect admin: %v", err)
 	}
-	// The cleanup below runs first (LIFO) and needs this pool; close it last.
-	t.Cleanup(adminPool.Close)
+	defer adminPool.Close()
 
 	var buf [8]byte
 	if _, err := rand.Read(buf[:]); err != nil {
@@ -138,14 +144,14 @@ func create(t testing.TB, fromTemplate bool) (*pgxpool.Pool, string) {
 	// The database exists from here on, so every way out drops it.
 	pool, dbURL, err := open(ctx, admin, name)
 	if err != nil {
-		if dropErr := dropDatabase(adminPool, name); dropErr != nil {
+		if dropErr := dropDatabase(admin, name); dropErr != nil {
 			t.Errorf("drop test database %s: %v", name, dropErr)
 		}
 		t.Fatalf("connect test database: %v", err)
 	}
 	t.Cleanup(func() {
 		pool.Close()
-		if err := dropDatabase(adminPool, name); err != nil {
+		if err := dropDatabase(admin, name); err != nil {
 			t.Errorf("drop test database %s: %v", name, err)
 		}
 	})

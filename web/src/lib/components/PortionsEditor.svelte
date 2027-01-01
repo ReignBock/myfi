@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { portionsTotal, type PortionText } from '#lib/billForm.ts';
+	import { portionsTotal, type PortionText } from '#lib/portions.ts';
 	import { formatBp } from '#lib/money.ts';
 	import Field from './Field.svelte';
 
@@ -59,7 +59,7 @@
 	<p id="{uid}-total" class={['total', { off: total !== 10000 }]} aria-live="polite">
 		<span>Total {formatBp(total)}</span>
 		{#if message}
-			<span class="error">{message}</span>
+			<span class="error" data-problem tabindex="-1">{message}</span>
 		{/if}
 	</p>
 </fieldset>

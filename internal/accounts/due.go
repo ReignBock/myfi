@@ -11,6 +11,8 @@ import (
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // Due is one amount due on a card, loan or promotion account, as one person
@@ -27,7 +29,9 @@ import (
 // account's payment, never more than its owed balance on that day when one is
 // known. Paid: linked payments on or after that day, given to the oldest item
 // first, each cent once; a handled item takes none. Covered means Paid is
-// at least Amount. Handled means someone marked a past due date handled.
+// at least Amount. A payment that pays a due date a group shares counts for that
+// one alone, and every other payment for the due dates nobody shares
+// (countPayments). Handled means someone marked a past due date handled.
 // Overdue means the due date has passed, not covered and not handled.
 // Predicted is true when a predicted balance set the amount: a manual card's
 // balance or a promotion's inside a card, or a manual loan or promotion
@@ -40,16 +44,19 @@ import (
 //
 // Payoff marks a promotion's payoff: it is dated the payoff date, and its
 // Amount is what the promotion owes on the item's balance day less the payment
-// at each due date before the payoff date. PromotionID and PromotionName name
-// the promotion inside a card; they are nil and empty for a promotion account,
-// which has no payment due on or after its payoff date. A payoff has its own
-// handled mark, apart from a regular due date on the same day.
+// at each due date before the payoff date that the balance does not have yet.
+// PromotionID and PromotionName name the promotion inside a card; they are nil
+// and empty for a promotion account, which has no payment due on or after its
+// payoff date. A payoff has its own handled mark, apart from a regular due date
+// on the same day.
 //
 // OnFinanceDay marks the extra payment of a card paid in full every finance
 // day (CardPaymentFinanceDay), on a finance day none of its due dates belong
 // to. DueOn is then that finance day. Amount is what the card owes that day
 // outside its promotions. It is never overdue, planned or handled, and what
 // is unpaid of it is left out of the card's later amounts due.
+//
+// A change of the details leaves the past ones as they were: see terms.go.
 type Due struct {
 	AccountID     int64
 	AccountName   string
@@ -69,6 +76,45 @@ type Due struct {
 	PromotionName string
 	Payoff        bool
 	OnFinanceDay  bool
+	Settled       bool // the month of its split entry is settled, so its mark stays
+	Movable       bool // past and paid, and a mark takes its payment off it: see markMovable
+	Moved         bool // a bill that moved to this account has the month of Handled, so its mark stays
+
+	// shared marks a due date the running split of the payment covers, or one
+	// whose entry a split that ended has kept. The split bill stands for it on the
+	// finance day and in the alerts. dueID is its stored due date, 0 for none.
+	// share is the amount the group shares, nil when the account's balance does not
+	// set it.
+	shared bool
+	dueID  int64
+	share  *shareAmount
+	// counted are the parts of payments that Paid is made of. For a due date that a
+	// group shares it has only those on their way.
+	counted []countedPayment
+	// older is one from before dueFloor: it takes its payments, and is not listed. See window.
+	// order is the day that says which payments it takes: see payoffDue.
+	older bool
+	order time.Time
+	// owedOn is the day of the balance that is the Amount of a promotion account's payoff,
+	// until leavePayoffs takes the payments before it off. paidBy is the last day whose
+	// payments that balance has.
+	owedOn, paidBy time.Time
+}
+
+// countedPayment is the part of a payment that counts toward one amount due.
+type countedPayment struct {
+	paymentLink
+	amount money.Cents
+}
+
+// count counts amount of the payment l toward d.
+func (d *Due) count(l paymentLink, amount money.Cents) {
+	d.Paid += amount
+	if i := slices.IndexFunc(d.counted, func(c countedPayment) bool { return c.id == l.id && c.onWay == l.onWay }); i >= 0 {
+		d.counted[i].amount += amount
+		return
+	}
+	d.counted = append(d.counted, countedPayment{l, amount})
 }
 
 // DueItem names one amount due on a day: the regular payment when Payoff is
@@ -104,32 +150,32 @@ type dueAccount struct {
 	createdAt time.Time
 }
 
+// dueFloor is the first day whose due dates of cards, loans and promotions are listed.
+func dueFloor(today time.Time) time.Time { return today.AddDate(0, -12, 0) }
+
 // dueDates returns the account's due dates the rules look at, oldest first.
-// They start at the later of the day the account was created and 12 months
-// before today. They run through the first due date on or after today, and on
-// through every later one that belongs to a finance day on or before through,
-// so that finance day's items are all there. A zero through, without finance
-// days, adds none. extra are more dates, such
+// They start at the day the account was created. They run through the first due
+// date on or after today, and on through every later one that belongs to a
+// finance day on or before through, so that finance day's items are all there.
+// Without finance days a due date counts as its own. A zero through adds none. extra are more dates, such
 // as payoff dates, in any order. Each is listed once when it is on or after
 // that start and before today, on or before the first due date on or after
 // today, or in a finance day on or before through. Extra dates never change
 // which due dates are listed.
-func dueDates(dueDay int, created, today, through time.Time, days financeday.Days, extra []time.Time) []time.Time {
-	floor := today.AddDate(0, -12, 0)
-	if c := dateOf(created); c.After(floor) {
-		floor = c
-	}
+func dueDates(dates schedule, created, today, through time.Time, days financeday.Days, extra []time.Time) []time.Time {
+	added := months.DateOf(created)
 	listed := func(d time.Time) bool {
-		fd, _ := financeday.For(d, days)
+		fd, ok := financeday.For(d, days)
+		if !ok {
+			fd = d
+		}
 		return !through.IsZero() && !fd.After(through)
 	}
-	year, month := floor.Year(), floor.Month()
 	var out []time.Time
 	var firstFuture time.Time
-	for {
-		d := financeday.OnDate(dueDay, year, month)
-		year, month, _ = time.Date(year, month+1, 1, 0, 0, 0, 0, time.UTC).Date()
-		if d.Before(floor) {
+	for m := months.Of(added); ; m = m.Next() {
+		d, ok := dates.on(m)
+		if !ok || d.Before(added) {
 			continue
 		}
 		if !d.Before(today) {
@@ -143,7 +189,7 @@ func dueDates(dueDay int, created, today, through time.Time, days financeday.Day
 		out = append(out, d)
 	}
 	for _, e := range extra {
-		if e.Before(floor) || slices.ContainsFunc(out, e.Equal) {
+		if e.Before(added) || slices.ContainsFunc(out, e.Equal) {
 			continue
 		}
 		if e.Before(today) || !e.After(firstFuture) || listed(e) {
@@ -154,30 +200,16 @@ func dueDates(dueDay int, created, today, through time.Time, days financeday.Day
 	return out
 }
 
-// previousDueDate returns the due date in the month before due's month.
-func previousDueDate(dueDay int, due time.Time) time.Time {
-	p := time.Date(due.Year(), due.Month()-1, 1, 0, 0, 0, 0, time.UTC)
-	return financeday.OnDate(dueDay, p.Year(), p.Month())
-}
-
-// dueDateBefore returns the latest due date strictly before day.
-func dueDateBefore(dueDay int, day time.Time) time.Time {
-	if d := financeday.OnDate(dueDay, day.Year(), day.Month()); d.Before(day) {
-		return d
-	}
-	return previousDueDate(dueDay, day)
-}
-
-// isRegularDueDate reports whether on is a due date of due day dueDay.
-func isRegularDueDate(dueDay int, on time.Time) bool {
-	return financeday.OnDate(dueDay, on.Year(), on.Month()).Equal(on)
-}
-
 // paymentLink is a payment linked to an account: its date and its amount,
-// positive.
+// positive. dueID is the due date a group shares that it pays, 0 for none. onWay
+// says that the bank has yet to report its other side: id is then that of the
+// transaction on the account, else that of the link.
 type paymentLink struct {
+	id     int64
 	on     time.Time
 	amount money.Cents
+	dueID  int64
+	onWay  bool
 }
 
 // promotionBalance is one confirmed balance of a promotion inside a card.
@@ -199,17 +231,24 @@ func owedOn(ctx context.Context, q querier, a dueAccount, det *Details, promos [
 		mb, err := manualBalanceOn(ctx, q, a.id, a.kind, det, promos, day, today)
 		return owedOf(mb.balance), mb.known, mb.predicted, err
 	}
+	b, known, err := syncedBalanceOn(ctx, q, a.id, day)
+	return owedOf(b), known, false, err
+}
+
+// syncedBalanceOn returns a synced account's latest balance on or before day, with
+// the bank's sign. known is false when there is none.
+func syncedBalanceOn(ctx context.Context, q querier, accountID int64, day time.Time) (balance money.Cents, known bool, err error) {
 	sql := `select balance_cents from account_balances where account_id = $1 and day <= $2
 		order by day desc limit 1`
 	var b int64
-	err = q.QueryRow(ctx, sql, a.id, day).Scan(&b)
+	err = q.QueryRow(ctx, sql, accountID, day).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, false, nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, false, fmt.Errorf("read balance of account %d: %w", a.id, err)
+		return 0, false, fmt.Errorf("read balance of account %d: %w", accountID, err)
 	}
-	return owedOf(money.Cents(b)), true, false, nil
+	return money.Cents(b), true, nil
 }
 
 // dueItems returns the account's amounts due for a viewer with finance days
@@ -225,17 +264,65 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 // dueItemsThrough is dueItems with every item that belongs to a finance day
 // on or before through, which may come after today.
 func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financeday.Days, today, through time.Time) ([]Due, error) {
-	if a.kind != KindCard && a.kind != KindLoan && a.kind != KindPromotion {
-		return nil, nil
-	}
+	items, err := allDueItemsThrough(ctx, q, a, days, today, through)
+	return listedDues(items), err
+}
+
+// listedDues returns the amounts due without those from before dueFloor.
+func listedDues(items []Due) []Due {
+	return slices.DeleteFunc(items, func(d Due) bool { return d.older })
+}
+
+// allDueItems is dueItems with those from before dueFloor. Their payments count for no
+// other one.
+func allDueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days, today time.Time) ([]Due, error) {
+	current, _ := financeday.Current(today, days)
+	return allDueItemsThrough(ctx, q, a, days, today, current)
+}
+
+func allDueItemsThrough(ctx context.Context, q querier, a dueAccount, days financeday.Days, today, through time.Time) ([]Due, error) {
 	det, err := readDetails(ctx, q, a.id)
-	if err != nil || det == nil {
+	if err != nil {
 		return nil, err
+	}
+	items, _, err := countedDues(ctx, q, a, det, days, today, through)
+	return items, err
+}
+
+// countedDues returns what allDueItemsThrough does for an account with the details det, and
+// the account's payments.
+func countedDues(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time) ([]Due, []paymentLink, error) {
+	var shared sharedDues
+	var err error
+	if a.kind == KindLoan || a.kind == KindPromotion {
+		if shared, err = readShared(ctx, q, a.id); err != nil {
+			return nil, nil, err
+		}
+	}
+	items, links, err := amountsDue(ctx, q, a, det, days, today, through, shared)
+	if err != nil || len(items) == 0 || a.kind == KindCard {
+		return items, links, err
+	}
+	if err := countShared(ctx, q, a, det, items, links, shared, days, today); err != nil {
+		return nil, nil, err
+	}
+	return slices.DeleteFunc(items, func(d Due) bool {
+		// A past one that a split covers is stored, unless its payer's finance days leave it at 0.
+		return d.Amount == 0 || d.shared && d.dueID == 0 && d.DueOn.Before(today)
+	}), links, nil
+}
+
+// amountsDue is dueItemsThrough before the payments of a loan or promotion
+// account are counted, with its payments, oldest first. Those of a card are
+// counted: what is paid of one amount due sets the next. One of 0 is listed when
+// the running split covers it: countShared works out its amount.
+func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time, shared sharedDues) ([]Due, []paymentLink, error) {
+	if det == nil || a.kind != KindCard && a.kind != KindLoan && a.kind != KindPromotion {
+		return nil, nil, nil
 	}
 
 	planned := map[time.Time]money.Cents{}
-	handled := map[handledKey]bool{}
-	var links []paymentLink
+	handled := map[handledKey]bool{} // with keptMonth
 	if err := collect(ctx, q, `select due_on, amount_cents from planned_payments where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var on time.Time
 		var amount int64
@@ -243,99 +330,77 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 		planned[on] = money.Cents(amount)
 		return err
 	}); err != nil {
-		return nil, fmt.Errorf("read planned payments: %w", err)
+		return nil, nil, fmt.Errorf("read planned payments: %w", err)
 	}
-	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0) from due_handled where account_id = $1`, a.id, func(r pgx.Rows) error {
+	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), `+keptMonth+` from due_handled h where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var k handledKey
-		err := r.Scan(&k.on, &k.payoff, &k.promotion)
-		handled[k] = true
+		var moved bool
+		err := r.Scan(&k.on, &k.payoff, &k.promotion, &moved)
+		handled[k] = moved
 		return err
 	}); err != nil {
-		return nil, fmt.Errorf("read handled dues: %w", err)
+		return nil, nil, fmt.Errorf("read handled dues: %w", err)
 	}
-	// Each link counts once, by its size: the snapshot keeps the source's sign.
-	// A link from an expected transaction counts for nothing. A manually added
-	// payment whose other side the bank has yet to report counts as linked
-	// (otherside.go): that side is already among the expected transactions.
-	if err := collect(ctx, q, `select l.snap_posted_on, abs(l.snap_amount_cents), l.id from payment_links l
-		left join transactions t on t.id = l.transaction_id
-		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
-		union all
-		select h.posted_on, h.amount_cents, h.id from transactions h join transactions e on e.other_side_id = h.id
-		where h.account_id = $1 and h.amount_cents > 0
-		order by 1, 3`, a.id, func(r pgx.Rows) error {
-		var l paymentLink
-		var amount, id int64
-		err := r.Scan(&l.on, &amount, &id)
-		l.amount = money.Cents(amount)
-		links = append(links, l)
-		return err
-	}); err != nil {
-		return nil, fmt.Errorf("read payment links: %w", err)
+	links, err := countingPayments(ctx, q, a.id)
+	if err != nil {
+		return nil, nil, err
 	}
 	var promos []promoInfo
 	if a.kind == KindCard {
 		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	var escrow []Escrow
 	if a.kind == KindLoan {
 		if escrow, err = readEscrow(ctx, q, a.id); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
+	dates := det.dates()
 	payoffs := payoffsOf(a, det, promos)
 	var extra []time.Time
 	for _, p := range payoffs {
 		extra = append(extra, p.on)
 	}
-	dates := dueDates(det.DueDay, a.createdAt, today, through, days, extra)
-	// A promotion account pays nothing on or after its payoff date but the
-	// payoff.
-	var lastPayment *time.Time
-	if t, ok := accountTerms(a, det); ok {
-		lastPayment = t.payoffOn()
-	}
+	listed := dueDates(dates, a.createdAt, today, through, days, extra)
 
 	out := []Due{}
-	// newItem starts an item due on due and returns it with its day: its
-	// finance day, or without finance days the due date before it. Its
-	// balance is read on that day, and payments on or after it may count
-	// toward it.
-	newItem := func(due time.Time) (Due, time.Time) {
+	// newItem starts an item due on due and returns it with its window. Its
+	// balance is read on the first day of that: its finance day, or without
+	// finance days the due date before it.
+	newItem := func(due time.Time) (Due, payWindow) {
 		d := Due{AccountID: a.id, AccountName: a.name, Kind: a.kind, DueOn: due}
 		d.FinanceDay, d.HasFinanceDay = financeday.For(due, days)
-		start := d.FinanceDay
-		if !d.HasFinanceDay {
-			start = dueDateBefore(det.DueDay, due)
-		}
-		d.SinceOn = dueDateBefore(det.DueDay, due)
+		d.SinceOn, d.older, d.order = dates.before(due), due.Before(dueFloor(today)), due
 		for _, l := range links {
 			if l.on.After(due) {
 				break
 			}
 			d.SinceOn = l.on
 		}
-		return d, start
+		return d, d.window(days, det)
 	}
 	// unpaid is what is left to pay of the extra payments listed so far.
 	var unpaid money.Cents
-	// add applies the payments to d and lists it, unless its amount is 0.
-	add := func(d Due, start time.Time) {
-		if d.Amount <= 0 {
+	// add applies the payments to d and lists it, unless its amount is 0 and no
+	// group shares it.
+	add := func(d Due, window payWindow) {
+		if d.Amount <= 0 && (a.kind == KindCard || !shared.covers(d.DueOn)) {
 			return
 		}
-		d.Handled = !d.OnFinanceDay && handled[keyOf(d.DueOn, DueItem{Payoff: d.Payoff, PromotionID: d.PromotionID})]
+		if !d.OnFinanceDay {
+			d.Moved, d.Handled = handled[keyOf(d.DueOn, DueItem{Payoff: d.Payoff, PromotionID: d.PromotionID})]
+		}
 		// Payments go to the oldest item they fit, each cent once. A handled
 		// item takes none.
 		for i := range links {
-			if d.Handled || d.Paid == d.Amount {
+			if a.kind != KindCard || d.Handled || d.Paid == d.Amount { // others: countPayments
 				break
 			}
-			if links[i].amount > 0 && !links[i].on.Before(start) {
+			if links[i].amount > 0 && window.has(links[i].on) {
 				take := min(links[i].amount, d.Amount-d.Paid)
-				d.Paid += take
+				d.count(links[i], take)
 				links[i].amount -= take
 			}
 		}
@@ -348,7 +413,7 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 	}
 	// addExtra lists the extra payments of a card paid every finance day, on
 	// the finance days before before.
-	extras := extraPaymentDays(a.kind, det, days, dates, today, through)
+	extras := extraPaymentDays(a.kind, det, days, listed, today, through)
 	addExtra := func(before time.Time) error {
 		for len(extras) > 0 && extras[0].Before(before) {
 			on := extras[0]
@@ -362,76 +427,181 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 			}
 			d, _ := newItem(on)
 			d.FinanceDay, d.OnFinanceDay = on, true
-			next := financeday.OnDate(det.DueDay, on.Year(), on.Month())
-			if next.Before(on) {
-				next = financeday.OnDate(det.DueDay, on.Year(), on.Month()+1)
-			}
-			outside, _, inPromos := cardAmount(owed, promos, det.DueDay, on, next, today)
+			next := dates.next(on.AddDate(0, 0, -1))
+			outside, _, inPromos := cardAmount(owed, promosAt(promos, next), dates, on, next, today)
 			d.Amount, d.Predicted = outside-unpaid, predicted || inPromos
-			add(d, on)
+			add(d, d.window(days, det))
 		}
 		return nil
 	}
 
-	for _, due := range dates {
-		if isRegularDueDate(det.DueDay, due) && (lastPayment == nil || due.Before(*lastPayment)) {
-			d, start := newItem(due)
-			if err := addExtra(start); err != nil {
-				return nil, err
+	regular := func(due time.Time) error {
+		d, window := newItem(due)
+		start := window.from
+		if err := addExtra(start); err != nil {
+			return err
+		}
+		if plan, ok := planned[due]; ok && a.kind == KindCard {
+			d.Planned, d.Amount = &plan, plan
+			add(d, window)
+			return nil
+		}
+		under, held := det.at(due), promosAt(promos, due) // what it is due under
+		owed, known, predicted, err := owedOn(ctx, q, a, under, held, start, today)
+		if err != nil {
+			return err
+		}
+		for _, k := range det.kept { // the balance of that day still has what this payoff is for
+			if k.promotion == 0 && !k.on.Before(start) && k.on.Before(due) && !due.Before(k.kept) {
+				owed = max(0, owed-k.amount)
 			}
-			if a.kind == KindCard && planned[due] > 0 {
-				plan := planned[due]
-				d.Planned = &plan
-				d.Amount = planned[due]
-			} else {
-				owed, known, predicted, err := owedOn(ctx, q, a, det, promos, start, today)
-				if err != nil {
-					return nil, err
-				}
-				switch {
-				case a.kind == KindCard && known:
-					outside, payments, inPromos := cardAmount(owed, promos, det.DueDay, start, due, today)
-					d.Amount = max(0, outside-unpaid) + payments
-					d.Predicted = predicted || inPromos
-					// Predicted only when the prediction set the amount.
-					if det.CardPayment == CardPaymentAmount && det.PaymentCents != nil && *det.PaymentCents < d.Amount {
-						d.Amount, d.Predicted = *det.PaymentCents, false
-					}
-				case a.kind == KindCard:
-					// A card's amount comes from its balance only.
-				case det.PaymentCents != nil && known:
-					// A loan's payment also pays its escrow, so the cap is what
-					// it owes plus escrow. Nothing is due once it owes nothing.
-					limit := owed
-					if owed > 0 {
-						limit += escrowOn(escrow, due)
-					}
-					d.Amount = min(*det.PaymentCents, limit)
-					// Predicted only when the prediction set the amount.
-					d.Predicted = predicted && limit < *det.PaymentCents
-				case det.PaymentCents != nil:
-					d.Amount = *det.PaymentCents
-				}
+		}
+		switch {
+		case a.kind == KindCard && known:
+			outside, payments, inPromos := cardAmount(owed, held, dates, start, due, today)
+			d.Amount = max(0, outside-unpaid) + payments
+			d.Predicted = predicted || inPromos
+			// Predicted only when the prediction set the amount.
+			if under.CardPayment == CardPaymentAmount && under.PaymentCents != nil && *under.PaymentCents < d.Amount {
+				d.Amount, d.Predicted = *under.PaymentCents, false
 			}
-			add(d, start)
+		case a.kind == KindCard:
+			// A card's amount comes from its balance only.
+		case under.PaymentCents != nil && known:
+			// A loan's payment also pays its escrow, so the cap is what
+			// it owes plus escrow. Nothing is due once it owes nothing.
+			limit := owed
+			if owed > 0 {
+				limit += escrowOn(escrow, due)
+			}
+			d.Amount = min(*under.PaymentCents, limit)
+			// Predicted only when the prediction set the amount.
+			d.Predicted = predicted && limit < *under.PaymentCents
+		case under.PaymentCents != nil:
+			d.Amount = *under.PaymentCents
+		}
+		add(d, window)
+		return nil
+	}
+	payoff := func(p payoffDue) error {
+		d, window := newItem(p.on)
+		start := window.from
+		d.PromotionID, d.Payoff, d.order = p.terms.promotionID, true, p.order
+		if p.promo != nil {
+			d.PromotionName = p.promo.name
+		}
+		switch {
+		case p.kept > 0:
+			d.Amount = p.kept
+		case p.promo != nil:
+			d.Amount, d.Predicted = p.amount(det.dates(), start, today)
+		default:
+			if d.Amount, d.Predicted, _, d.paidBy, err = promoAccountOwed(ctx, q, a, det, start, today); err != nil {
+				return err
+			}
+			d.owedOn = earlier(start, today)
+		}
+		add(d, window)
+		return nil
+	}
+	type item struct {
+		order time.Time
+		add   func() error
+	}
+	var items []item
+	for _, due := range listed {
+		// A promotion account pays nothing on or after its payoff date but the payoff.
+		if t, _ := dates.at(months.Of(due)); dates.is(due) && (t.payoffOn == nil || due.Before(*t.payoffOn)) {
+			items = append(items, item{due, func() error { return regular(due) }})
 		}
 		for _, p := range payoffs {
-			if !p.on.Equal(due) {
-				continue
+			if p.on.Equal(due) {
+				items = append(items, item{p.order, func() error { return payoff(p) }})
 			}
-			d, start := newItem(due)
-			d.PromotionID, d.Payoff = p.terms.promotionID, true
-			if p.promo != nil {
-				d.PromotionName = p.promo.name
-			}
-			if d.Amount, d.Predicted, err = p.amount(ctx, q, a, det, days, start, today); err != nil {
-				return nil, err
-			}
-			add(d, start)
+		}
+	}
+	slices.SortStableFunc(items, func(a, b item) int { return a.order.Compare(b.order) })
+	for _, it := range items {
+		if err := it.add(); err != nil {
+			return nil, nil, err
 		}
 	}
 	if err := addExtra(through.AddDate(0, 0, 1)); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	slices.SortStableFunc(out, func(a, b Due) int { return a.DueOn.Compare(b.DueOn) })
+	return slices.DeleteFunc(out, func(d Due) bool { return d.older && shared.has(d.DueOn) }), links, nil
+}
+
+// byOrder returns the indexes of the amounts due in the order in which they take payments.
+func byOrder(items []Due) []int {
+	out := make([]int, len(items))
+	for i := range out {
+		out[i] = i
+	}
+	slices.SortStableFunc(out, func(a, b int) int { return items[a].order.Compare(items[b].order) })
+	return out
+}
+
+// payWindow are the days whose payments count toward an amount due: from from on, and
+// through until when that is set.
+type payWindow struct{ from, until time.Time }
+
+func (w payWindow) has(day time.Time) bool {
+	return !day.Before(w.from) && (w.until.IsZero() || !day.After(w.until))
+}
+
+// window returns the days whose payments count toward d, for a viewer with the finance days
+// days. Nobody sees an older one, so it takes no payment that can be for the next due date:
+// it takes those before that one's finance day, or without finance days those through its
+// own date.
+func (d Due) window(days financeday.Days, det *Details) payWindow {
+	if d.OnFinanceDay {
+		return payWindow{from: d.DueOn}
+	}
+	w := payWindow{from: startOf(d.DueOn, days, det)}
+	if d.older {
+		w.until = d.DueOn
+		if next, ok := financeday.For(det.dates().next(d.DueOn), days); ok {
+			w.until = next.AddDate(0, 0, -1)
+		}
+	}
+	return w
+}
+
+// windows returns the window of each of an account's amounts due.
+func windows(items []Due, days financeday.Days, det *Details) []payWindow {
+	out := make([]payWindow, len(items))
+	for i, d := range items {
+		out[i] = d.window(days, det)
+	}
+	return out
+}
+
+// countingPayments returns the payments linked to an account, oldest first. Those of one day
+// are in the order of accountPayments, whenever each was linked. Each link counts once, for
+// what arrived. One from an expected transaction counts for nothing. A manually added payment
+// whose other side the bank has yet to report counts as linked (otherside.go): that side is
+// already among the expected transactions.
+func countingPayments(ctx context.Context, q querier, accountID int64) ([]paymentLink, error) {
+	var out []paymentLink
+	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false, l.transaction_id
+		from payment_links l
+		left join transactions t on t.id = l.transaction_id
+		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
+		union all
+		select h.posted_on, h.amount_cents, h.id, 0, true, h.id from transactions h join transactions e on e.other_side_id = h.id
+		where h.account_id = $1 and h.amount_cents > 0 and not exists (select 1 from transfer_pairs p where p.in_transaction_id = h.id)
+		order by 1, 6, 3`, accountID, func(r pgx.Rows) error {
+		var l paymentLink
+		var amount int64
+		var transaction *int64
+		err := r.Scan(&l.on, &amount, &l.id, &l.dueID, &l.onWay, &transaction)
+		l.amount = money.Cents(amount)
+		out = append(out, l)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("read payment links: %w", err)
 	}
 	return out, nil
 }
@@ -442,14 +612,15 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 // or a viewer without finance days, has none.
 func extraPaymentDays(kind string, det *Details, days financeday.Days, dates []time.Time, today, through time.Time) []time.Time {
 	d, ok := financeday.Current(today, days)
-	if !ok || kind != KindCard || det.CardPayment != CardPaymentFinanceDay {
+	if !ok || kind != KindCard {
 		return nil
 	}
 	var out []time.Time
 	for ; !d.After(through); d = financeday.Next(d, days) {
-		if !slices.ContainsFunc(dates, func(due time.Time) bool {
+		next := det.dates().next(d.AddDate(0, 0, -1))
+		if det.at(next).CardPayment == CardPaymentFinanceDay && !slices.ContainsFunc(dates, func(due time.Time) bool {
 			fd, _ := financeday.For(due, days)
-			return isRegularDueDate(det.DueDay, due) && fd.Equal(d)
+			return det.dates().is(due) && fd.Equal(d)
 		}) {
 			out = append(out, d)
 		}
@@ -466,14 +637,14 @@ func extraPaymentDays(kind string, det *Details, days financeday.Days, dates []t
 // be predicted; predicted is then true. Its payment is never more than its
 // remaining balance, and is left out on and after its payoff date: the
 // payoff is its own item then.
-func cardAmount(owed money.Cents, promos []promoInfo, dueDay int, balanceDay, due, today time.Time) (outside, payments money.Cents, predicted bool) {
+func cardAmount(owed money.Cents, promos []promoInfo, dates schedule, balanceDay, due, today time.Time) (outside, payments money.Cents, predicted bool) {
 	outside = owed
 	for _, p := range promos {
 		payoff := p.payoffOn()
 		if p.purchase.After(balanceDay) || p.end.Before(due) || (payoff != nil && !balanceDay.Before(*payoff)) {
 			continue
 		}
-		left, guess, ok := p.remainingOn(dueDay, balanceDay, today)
+		left, guess, ok := p.remainingOn(dates, balanceDay, today)
 		if !ok {
 			continue
 		}
@@ -528,8 +699,14 @@ func (s *Service) DueFor(ctx context.Context, actor money.PersonID, accountID in
 		if err != nil {
 			return err
 		}
-		out, err = dueItems(ctx, tx, a, days, s.today())
-		return err
+		if out, err = allDueItems(ctx, tx, a, days, s.today()); err != nil {
+			return err
+		}
+		if err := s.markMovable(ctx, tx, a, out, days); err != nil {
+			return err
+		}
+		out = listedDues(out)
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -546,33 +723,7 @@ func isDueDate(ctx context.Context, tx pgx.Tx, accountID int64, on time.Time) (b
 	if err != nil || det == nil {
 		return false, err
 	}
-	return financeday.OnDate(det.DueDay, on.Year(), on.Month()).Equal(on), nil
-}
-
-// isPayoffDate reports whether on is the payoff date of the account, a
-// promotion account, when promotionID is nil, else of that promotion inside
-// it.
-func (s *Service) isPayoffDate(ctx context.Context, tx pgx.Tx, accountID int64, on time.Time, promotionID *int64) (bool, error) {
-	a, err := s.readDueAccount(ctx, tx, accountID)
-	if err != nil {
-		return false, err
-	}
-	det, err := readDetails(ctx, tx, accountID)
-	if err != nil || det == nil {
-		return false, err
-	}
-	var promos []promoInfo
-	if a.kind == KindCard {
-		if promos, err = readPromoInfos(ctx, tx, accountID); err != nil {
-			return false, err
-		}
-	}
-	for _, p := range payoffsOf(a, det, promos) {
-		if p.on.Equal(on) && sameID(p.terms.promotionID, promotionID) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return det.dates().is(on), nil
 }
 
 type plannedRecord struct {
@@ -582,7 +733,7 @@ type plannedRecord struct {
 
 // SetPlannedPayment sets the amount the person plans to pay on a card for one
 // due date, or removes it when amount is nil. It needs edit rights. dueOn
-// must be one of the card's due dates.
+// must be one of the card's due dates. One that has passed keeps its amount: a ConflictError.
 func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, amount *money.Cents) error {
 	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		var kind string
@@ -592,7 +743,7 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 		if kind != KindCard {
 			return &ConflictError{Reason: "Planned payments are for cards."}
 		}
-		on := dateOf(dueOn)
+		on := months.DateOf(dueOn)
 		ok, err := isDueDate(ctx, tx, accountID, on)
 		if err != nil {
 			return err
@@ -600,8 +751,11 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 		if !ok {
 			return &ValidationError{Field: "dueOn", Message: "Choose one of the card's due dates."}
 		}
+		if on.Before(s.today()) {
+			return &ConflictError{Reason: "This due date has passed, so a planned payment cannot change its amount."}
+		}
 		if amount != nil && (*amount < 1 || *amount > money.MaxBillCents) {
-			return &ValidationError{Field: "amountCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+			return &ValidationError{Field: "amountCents", Message: money.AmountRange}
 		}
 		var cur *int64
 		err = tx.QueryRow(ctx, `select amount_cents from planned_payments where account_id = $1 and due_on = $2`, accountID, on).Scan(&cur)
@@ -634,6 +788,15 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 	})
 }
 
+// reasonMovedMonth refuses to take back the mark of a month that a moved bill has.
+const reasonMovedMonth = "This month stays on the bill that moved to this account."
+
+// keptMonth is the SQL test that the mark h of due_handled came with a bill that moved to
+// the account, and that such a bill still has a due date in the month. Once none has, the
+// month is owed nowhere until a person takes the mark back.
+const keptMonth = `(h.moved and exists (select 1 from bill_dues d join bills b on b.id = d.bill_id
+	where b.moved_to_account_id = h.account_id and d.deleted_at is null and date_trunc('month', d.scheduled_on) = date_trunc('month', h.due_on)))`
+
 type handledRecord struct {
 	DueOn       string `json:"dueOn"`
 	Payoff      bool   `json:"payoff,omitempty"`
@@ -644,36 +807,176 @@ type handledRecord struct {
 // handled, so it is no longer overdue for anyone who sees the account: the
 // regular payment due on dueOn, or the payoff item names. A payoff's mark is
 // apart from the regular payment's on the same day. It needs edit rights.
-// Marking it again changes nothing.
+// Marking it again changes nothing. The due date of a group that splits the
+// payment is then Paid another way, and its payments count for the due dates that wait
+// for them. A mark that would change nothing is a ConflictError: the due
+// date is paid and its payments can count for no other one, or its month is settled.
+// After UnmarkHandled the same mark brings back what each payment paid.
 func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		on := dateOf(dueOn)
-		var ok bool
-		var err error
-		switch {
-		case item.Payoff:
-			ok, err = s.isPayoffDate(ctx, tx, accountID, on, item.PromotionID)
-		case item.PromotionID != nil:
-			return &ValidationError{Field: "promotionId", Message: "A promotion is named only for its payoff."}
-		default:
-			ok, err = isDueDate(ctx, tx, accountID, on)
-		}
-		if err != nil {
+	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		return s.mark(ctx, tx, actor, accountID, months.DateOf(dueOn), item)
+	})
+}
+
+// mark is MarkHandled on a locked account.
+func (s *Service) mark(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, on time.Time, item DueItem) error {
+	terms, err := s.readDueTerms(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	b, sp, ok, err := accountBill(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	var stored int64
+	if ok {
+		if on, stored, err = s.storedDate(ctx, tx, b, on, item); err != nil {
 			return err
 		}
-		if !ok || !on.Before(s.today()) {
-			return &ValidationError{Field: "dueOn", Message: "Choose a due date of this account that has passed."}
+	}
+	if err := terms.checkHandled(on, s.today(), item); err != nil && (stored == 0 || !on.Before(s.today())) {
+		return err
+	}
+	var marked bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from due_handled where account_id = $1 and due_on = $2 and payoff = $3 and promotion_id is not distinct from $4)`,
+		accountID, on, item.Payoff, item.PromotionID).Scan(&marked); err != nil {
+		return fmt.Errorf("read a handled mark: %w", err)
+	}
+	if marked {
+		return nil
+	}
+	if !item.Payoff && (sp == nil || stored == 0) { // markSplit checks one that the split shares
+		if err := s.checkFrees(ctx, tx, terms.account, actor, on); err != nil {
+			return err
 		}
-		tag, err := tx.Exec(ctx, `insert into due_handled (account_id, due_on, by_person, payoff, promotion_id) values ($1, $2, $3, $4, $5)
-			on conflict do nothing`, accountID, on, int64(actor), item.Payoff, item.PromotionID)
-		if err != nil {
-			return fmt.Errorf("mark handled: %w", err)
-		}
-		if tag.RowsAffected() == 0 {
-			return nil
-		}
-		return record(ctx, tx, accountID, &actor, ActionHandled, nil, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID})
+	}
+	if !ok || terms.account.kind == KindCard {
+		return handleDue(ctx, tx, actor, accountID, on, item)
+	}
+	return s.markSplit(ctx, tx, actor, b, sp, on, item)
+}
+
+// UnmarkHandled takes back MarkHandled: the item is due again. It needs edit rights.
+// Taking back a mark that is not there changes nothing. The due date of a group that
+// splits the payment is unpaid again, and takes the payments that passed it by. While
+// its month is settled it is a splits.ConflictError. So is a mark that came with a bill
+// that moved to the account, while such a bill has the month: it is owed once.
+func (s *Service) UnmarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
+	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		return s.unmark(ctx, tx, actor, accountID, months.DateOf(dueOn), item)
 	})
+}
+
+// unmark is UnmarkHandled on a locked account.
+func (s *Service) unmark(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, on time.Time, item DueItem) error {
+	b, sp, ok, err := accountBill(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	listed := on // with its mark there, or on the date of its stored due date
+	var dueID int64
+	if ok {
+		if on, dueID, err = s.storedDate(ctx, tx, b, on, item); err != nil {
+			return err
+		}
+	}
+	note := ok && item.PromotionID == nil // a payoff inside a card can always be marked again
+	var moved bool
+	err = tx.QueryRow(ctx, `delete from due_handled h where account_id = $1 and due_on = any($2) and payoff = $3 and promotion_id is not distinct from $4 returning `+keptMonth,
+		accountID, []time.Time{listed, on}, item.Payoff, item.PromotionID).Scan(&moved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("take back a handled mark: %w", err)
+	}
+	if moved {
+		return &ConflictError{Reason: reasonMovedMonth}
+	}
+	var was *beforeMark
+	if note {
+		if was, err = takeRemembered(ctx, tx, b, on, item); err != nil {
+			return err
+		}
+		if err := noteMark(ctx, tx, b, on, item); err != nil {
+			return err
+		}
+	}
+	if err := record(ctx, tx, accountID, &actor, ActionUnhandled, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID}, nil); err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	if was != nil && sp != nil {
+		if dueID != 0 {
+			if err := splits.CheckOpen(ctx, tx, dueID); err != nil {
+				return err
+			}
+		}
+		err = s.bringMarkBack(ctx, tx, actor, b, sp, *was)
+	} else {
+		err = s.reopenDue(ctx, tx, actor, b, sp, on)
+	}
+	if err != nil || !note {
+		return err
+	}
+	return noteAfter(ctx, tx, b, on, dueID, item)
+}
+
+// dueTerms are what says which due dates an account has.
+type dueTerms struct {
+	account dueAccount
+	details *Details
+	promos  []promoInfo
+}
+
+func (s *Service) readDueTerms(ctx context.Context, q querier, accountID int64) (dueTerms, error) {
+	var t dueTerms
+	var err error
+	if t.account, err = s.readDueAccount(ctx, q, accountID); err != nil {
+		return t, err
+	}
+	if t.details, err = readDetails(ctx, q, accountID); err != nil {
+		return t, err
+	}
+	if t.account.kind == KindCard {
+		t.promos, err = readPromoInfos(ctx, q, accountID)
+	}
+	return t, err
+}
+
+// checkHandled checks that the item due on on can be marked handled.
+func (t dueTerms) checkHandled(on, today time.Time, item DueItem) error {
+	ok := false
+	switch {
+	case item.Payoff:
+		ok = t.details != nil && slices.ContainsFunc(payoffsOf(t.account, t.details, t.promos), func(p payoffDue) bool {
+			return p.on.Equal(on) && sameID(p.terms.promotionID, item.PromotionID)
+		})
+	case item.PromotionID != nil:
+		return &ValidationError{Field: "promotionId", Message: "A promotion is named only for its payoff."}
+	default:
+		ok = t.details != nil && t.details.dates().is(on)
+	}
+	if !ok || !on.Before(today) {
+		return &ValidationError{Field: "dueOn", Message: "Choose a due date of this account that has passed."}
+	}
+	return nil
+}
+
+// handleDue marks a due date of a locked account handled, once, with its history
+// row.
+func handleDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, on time.Time, item DueItem) error {
+	tag, err := tx.Exec(ctx, `insert into due_handled (account_id, due_on, by_person, payoff, promotion_id) values ($1, $2, $3, $4, $5)
+		on conflict do nothing`, accountID, on, int64(actor), item.Payoff, item.PromotionID)
+	if err != nil {
+		return fmt.Errorf("mark handled: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	return record(ctx, tx, accountID, &actor, ActionHandled, nil, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID})
 }
 
 // dueAccountOf takes what the amount due rules need from a loaded account.

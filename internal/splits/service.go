@@ -1,5 +1,5 @@
-// Package splits holds bill splitting: groups, members, bill types, bills,
-// recurring bills, months, settling, and history. The service is the only
+// Package splits holds bill splitting: groups, members, bill types, the splits of
+// bills and their entries, months, settling, and history. The service is the only
 // code that reads or writes these tables. HTTP handlers only translate.
 //
 // Every method takes the acting person and first checks that they are a
@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 )
@@ -29,7 +30,9 @@ type Service struct {
 	// userGroups and adminGroups are the configured OIDC groups. Only a
 	// person in a user group and in no admin group can join a split group.
 	userGroups, adminGroups []string
-	// log receives what background work, such as making expected bills,
+	// accounts gives the due dates of the payments of accounts, nil for none.
+	accounts AccountBills
+	// log receives what background work, such as making split entries,
 	// cannot return to a caller.
 	log *slog.Logger
 }
@@ -40,6 +43,25 @@ type Service struct {
 func NewService(db *pgxpool.Pool, loc *time.Location, now func() time.Time) *Service {
 	return &Service{db: db, loc: loc, now: now, userGroups: []string{}, adminGroups: []string{}, log: slog.Default()}
 }
+
+// AccountBills gives the due dates of the payment of a loan or promotion account
+// that a group splits. The accounts service knows them: they are the account's
+// amounts due.
+type AccountBills interface {
+	// SplitDues returns the due dates that the running split sp of the bill b
+	// covers, through a day: the stored ones, and with ID 0 those to come.
+	SplitDues(ctx context.Context, tx pgx.Tx, b bills.Bill, sp Split, through time.Time) ([]bills.Due, error)
+	// MakeSplitDues stores the due dates of this month of every such bill, and
+	// makes their entries. It returns how many entries it made.
+	MakeSplitDues(ctx context.Context) (int, error)
+	// MonthReopened makes the entries of the group follow what the banks corrected
+	// while a month was settled. It logs a failure.
+	MonthReopened(ctx context.Context, groupID int64)
+}
+
+// SetAccountBills sets where the payments of accounts come from. Call it before
+// RunGenerator.
+func (s *Service) SetAccountBills(a AccountBills) { s.accounts = a }
 
 // WithLogger sets the logger for background work and returns s. Until then
 // the service logs to slog.Default().

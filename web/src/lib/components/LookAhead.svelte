@@ -281,8 +281,25 @@
 		padding: var(--space-1) 0;
 		font-size: var(--text-sm);
 	}
+	.items li > :first-child {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
 	.amount {
 		text-align: right;
 		white-space: nowrap;
+	}
+	/* On a phone a tag goes above its amount, and on a narrow one the year goes
+	   under the day. */
+	@media (max-width: 767px) {
+		table .amt,
+		.amount {
+			white-space: normal;
+		}
+	}
+	@media (max-width: 389px) {
+		table .date {
+			white-space: normal;
+		}
 	}
 </style>

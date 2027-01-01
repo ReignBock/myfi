@@ -19,11 +19,11 @@ const byWord: Record<string, string> = {
 	Promotion: 'This charge is a 0% promotional purchase. Its payoff plan is on the Promotions tab.',
 	Estimate: estimate,
 	Overdue:
-		'The due date has passed, and the payments linked to it do not add up to the amount. Link the payment, or choose Paid another way under Amounts due.',
+		'The due date has passed, and the payments linked to it do not add up to the amount. Link the payment, or choose Paid another way.',
 	'Not paid yet':
 		'No payment counts toward this amount. One counts once its transaction is linked.',
 	'Part paid': 'The payments linked so far. The rest of the amount is still to pay.',
-	Covered: 'The payments linked to this amount add up to all of it.',
+	Covered: 'This is paid in full, by linked payments or as marked on its bill.',
 	AI: 'An AI app connected to myFi made this change for the person named.',
 	'Access removed': 'This person is signed out and cannot sign in. Their bills and history stay.'
 };
@@ -49,15 +49,16 @@ export function tagHelp(tag: string): HelpPart[] | null {
 	return text ? [{ text }] : null;
 }
 
-// A link's kind tag on the transaction's line: Bill, Payment, Transfer, or
-// Planned for a charge linked to an expected transaction.
+// A link's kind tag on the transaction's line: Bill, Split, Payment, Transfer, or
+// Planned for a transaction linked to an expected transaction.
 const byLink: Record<components['schemas']['LinkSummary']['kind'], string> = {
-	bill: 'This transaction pays a shared bill. The bill takes its amount.',
+	bill: 'This transaction pays a bill. The bill takes its amount.',
+	split: 'A group splits this transaction. It counts in a month of the group.',
 	payment: 'This transaction pays a card, loan or promotion. It counts toward the amount due.',
 	transfer: 'This transaction and one on another account are the same money, moved between them.',
 	expected:
 		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.',
-	pay: 'This deposit is pay you set up on the finance day screen. It counts toward the finance day of its pay date.'
+	pay: 'This deposit is pay you set up on Income. It counts toward the finance day of its pay date.'
 };
 
 /** The tip for a link's kind tag. */

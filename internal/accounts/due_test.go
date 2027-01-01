@@ -66,12 +66,12 @@ func (f *dueFixture) balance(acct int64, on string, cents money.Cents) {
 	f.exec(`insert into account_balances (account_id, day, balance_cents) values ($1, $2, $3)`, acct, day(on), int64(cents))
 }
 
-// payment stores a payment link to target, as Task 10 will. amount keeps the
+// payment stores a payment link to target. amount keeps the
 // source sign: a payment out of checking is negative.
 func (f *dueFixture) payment(target int64, by money.PersonID, on string, amount money.Cents) {
 	f.t.Helper()
-	f.exec(`insert into payment_links (target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, $4, 'Payment', 'Checking')`, target, int64(by), day(on), int64(amount))
+	f.exec(`insert into payment_links (target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents, counted_currency)
+		values ($1, $2, $3, $4, 'Payment', 'Checking', abs($4::bigint), 'USD')`, target, int64(by), day(on), int64(amount))
 }
 
 func (f *dueFixture) days(who money.PersonID, d ...int) {
@@ -117,6 +117,7 @@ func (f *dueFixture) dueOn(items []accounts.Due, on string) accounts.Due {
 }
 
 func TestCardDueIsBalanceOnFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -140,6 +141,7 @@ func TestCardDueIsBalanceOnFinanceDay(t *testing.T) {
 }
 
 func TestCoveredBySumOfPayments(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -160,6 +162,7 @@ func TestCoveredBySumOfPayments(t *testing.T) {
 }
 
 func TestPlannedPaymentReplacesBalance(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.days(jordan, 1, 15)
@@ -195,6 +198,7 @@ func TestPlannedPaymentReplacesBalance(t *testing.T) {
 }
 
 func TestCardWithPromotion(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -233,6 +237,7 @@ func TestCardWithPromotion(t *testing.T) {
 }
 
 func TestPromotionPaymentCappedAtRemaining(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -248,6 +253,7 @@ func TestPromotionPaymentCappedAtRemaining(t *testing.T) {
 }
 
 func TestAddPromotionRules(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	card := f.card(jordan, "Card", 10)
@@ -293,6 +299,7 @@ func TestAddPromotionRules(t *testing.T) {
 }
 
 func TestLoanDueIsPaymentAmount(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -329,6 +336,7 @@ func TestLoanDueIsPaymentAmount(t *testing.T) {
 }
 
 func TestPaymentsCoverOldestFirst(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -353,6 +361,7 @@ func TestPaymentsCoverOldestFirst(t *testing.T) {
 }
 
 func TestDueDatesBeforeCreationNeverListed(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -364,6 +373,7 @@ func TestDueDatesBeforeCreationNeverListed(t *testing.T) {
 }
 
 func TestCurrentFinanceDayOnADueDay(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-10")
 	jordan := f.person("Jordan")
 	f.days(jordan, 10)
@@ -375,6 +385,7 @@ func TestCurrentFinanceDayOnADueDay(t *testing.T) {
 }
 
 func TestCurrentFinanceDayClampedOntoADueDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-02-28")
 	jordan := f.person("Jordan")
 	f.days(jordan, 30) // February 28 in 2027
@@ -388,6 +399,7 @@ func TestCurrentFinanceDayClampedOntoADueDate(t *testing.T) {
 }
 
 func TestOverdueCarriesForward(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -420,6 +432,7 @@ func TestOverdueCarriesForward(t *testing.T) {
 }
 
 func TestOverdueGoesBackTwelveMonths(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -437,6 +450,7 @@ func TestOverdueGoesBackTwelveMonths(t *testing.T) {
 }
 
 func TestMarkHandledClearsOverdue(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.days(jordan, 1, 15)
@@ -475,6 +489,7 @@ func TestMarkHandledClearsOverdue(t *testing.T) {
 }
 
 func TestDueOnFinanceDayBelongsToPrevious(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -492,6 +507,7 @@ func TestDueOnFinanceDayBelongsToPrevious(t *testing.T) {
 }
 
 func TestDueForPrivacy(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	card := f.card(jordan, "Card", 10)
@@ -521,6 +537,7 @@ func dueDates(items []accounts.Due) []string {
 }
 
 func TestHandledItemTakesNoPayments(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -538,6 +555,7 @@ func TestHandledItemTakesNoPayments(t *testing.T) {
 }
 
 func TestCardWithoutBalanceNotListed(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -554,6 +572,7 @@ func TestCardWithoutBalanceNotListed(t *testing.T) {
 }
 
 func TestDueSinceIsLastPaymentOnOrBeforeItsDueDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	loan := f.loan(jordan, "Loan", 5, 20000)
@@ -575,6 +594,7 @@ func TestDueSinceIsLastPaymentOnOrBeforeItsDueDate(t *testing.T) {
 }
 
 func TestDueCarriesItsPlannedPayment(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
@@ -618,6 +638,7 @@ func (f *linkFixture) lookAheadOf(acct int64) []budget.Item {
 // 10th. One payoff item on the 10th for the predicted balance, nothing on
 // the 15th, and the look-ahead takes the money off once.
 func TestPayoffReplacesThatMonthsPayment(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-01")
 	f.days(f.jordan, 1)
@@ -655,6 +676,7 @@ func TestPayoffReplacesThatMonthsPayment(t *testing.T) {
 // Review Focus 2: $900.00 left, $300.00 a month, three due dates before the
 // payoff date. No payoff item.
 func TestNoPayoffWhenPaymentsClearIt(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	tv := f.manualOf(jordan, accounts.KindPromotion, "TV", -90000, "2027-01-01")
@@ -680,6 +702,7 @@ func TestNoPayoffWhenPaymentsClearIt(t *testing.T) {
 // A card with a promotion: the card's item after the payoff date leaves the
 // promotion's payment out, and the payoff is its own item.
 func TestPayoffInsideACard(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -719,6 +742,7 @@ func TestPayoffInsideACard(t *testing.T) {
 // The look-ahead pays the promotion until its payoff date, then the payoff
 // once, then nothing.
 func TestLookAheadSubtractsPayoffOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-01")
 	f.days(f.jordan, 1)
@@ -755,8 +779,9 @@ func TestLookAheadSubtractsPayoffOnce(t *testing.T) {
 }
 
 // An installment linked before its due date is already in the balance, so
-// the payoff does not take it off again (review of Task 2, Critical 1).
+// the payoff does not take it off again.
 func TestPayoffCountsAnEarlyInstallmentOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-01")
 	f.days(f.jordan, 1)
@@ -775,6 +800,7 @@ func TestPayoffCountsAnEarlyInstallmentOnce(t *testing.T) {
 // The payoff item, read on its finance day, does not take off an
 // installment linked on that day before the installment's due date.
 func TestPayoffItemCountsAnEarlyInstallmentOnce(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-01")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -802,8 +828,9 @@ func TestPayoffItemCountsAnEarlyInstallmentOnce(t *testing.T) {
 }
 
 // A payoff date before a card's next due date does not push that due date
-// out of the list (review of Task 2, Important 1).
+// out of the list.
 func TestPayoffKeepsTheNextDueDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 10)
@@ -821,6 +848,7 @@ func TestPayoffKeepsTheNextDueDate(t *testing.T) {
 // A payoff on a card's due date has its own handled mark: marking the card's
 // payment handled leaves the payoff overdue, and the other way round.
 func TestPayoffHandledApartFromTheCardPayment(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)
@@ -870,6 +898,7 @@ func TestPayoffHandledApartFromTheCardPayment(t *testing.T) {
 
 // A payoff item names its promotion; a regular item names none.
 func TestPayoffItemNamesItsPromotion(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-04-03")
 	jordan := f.person("Jordan")
 	f.days(jordan, 1)

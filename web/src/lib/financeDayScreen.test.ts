@@ -129,6 +129,11 @@ describe('payStatus', () => {
 		expect(payStatus({ kind: 'bill', covered: true, overdue: false, bill: {} })).toBe('Covered');
 		expect(payStatus({ kind: 'bill', covered: false, overdue: false })).toBe(null);
 	});
+	it('gives one for a bill that no group splits', () => {
+		const bill = { kind: 'bill' as const, billId: 7, covered: false, overdue: false };
+		expect(payStatus(bill)).toBe('Not covered');
+		expect(payStatus({ ...bill, overdue: true })).toBe('Overdue');
+	});
 	it('gives a match as covered', () => {
 		expect(payStatus({ kind: 'matched', covered: true, overdue: false })).toBe('Covered');
 	});

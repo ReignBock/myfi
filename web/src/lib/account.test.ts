@@ -47,20 +47,17 @@ describe('sinceQuery', () => {
 });
 
 describe('dueNote', () => {
-	it('joins its parts with commas', () => {
-		expect(dueNote({ financeDay: '2026-12-10', handled: true })).toBe(
-			'Finance day Dec 10, 2026, Paid another way'
-		);
-		expect(dueNote({ financeDay: '2026-12-10', handled: false })).toBe('Finance day Dec 10, 2026');
-		expect(dueNote({ handled: true })).toBe('Paid another way');
-		expect(dueNote({ handled: false })).toBe('');
+	it('names the finance day', () => {
+		expect(dueNote({ financeDay: '2026-12-10' }, 'USD')).toBe('Finance day Dec 10, 2026');
+		expect(dueNote({}, 'USD')).toBe('');
 	});
 
 	it('names a planned payment', () => {
-		expect(dueNote({ handled: false, plannedCents: 30000 })).toBe('Planned payment $300');
-		expect(dueNote({ financeDay: '2026-12-01', handled: false, plannedCents: 30000 })).toBe(
+		expect(dueNote({ plannedCents: 30000 }, 'USD')).toBe('Planned payment $300');
+		expect(dueNote({ financeDay: '2026-12-01', plannedCents: 30000 }, 'USD')).toBe(
 			'Finance day Dec 1, 2026, Planned payment $300'
 		);
+		expect(dueNote({ plannedCents: 30000 }, 'EUR')).toBe('Planned payment 300 EUR');
 	});
 });
 
@@ -98,6 +95,13 @@ describe('rowControls', () => {
 		});
 	});
 
+	it("gives a bill's due date no control", () => {
+		expect(rowControls({ source: 'expected', pending: false, billDue: true }, true)).toEqual({
+			edit: false,
+			remove: false
+		});
+	});
+
 	it('gives view rights no control', () => {
 		expect(rowControls({ source: 'manual', pending: false }, false)).toEqual({
 			edit: false,
@@ -127,6 +131,7 @@ describe('rowTag', () => {
 describe('kindTag', () => {
 	it('names each kind; a charge linked to an expected one was Planned', () => {
 		expect(kindTag('bill')).toBe('Bill');
+		expect(kindTag('split')).toBe('Split');
 		expect(kindTag('payment')).toBe('Payment');
 		expect(kindTag('transfer')).toBe('Transfer');
 		expect(kindTag('expected')).toBe('Planned');
@@ -145,7 +150,8 @@ describe('linkTags', () => {
 		automatic: true,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 	it('tags a row by what it is linked to, once per kind, then Automatic', () => {
 		expect(
@@ -189,7 +195,8 @@ describe('linkText', () => {
 		expect(linkText({ kind: 'bill', targetName: 'Utility Co', automatic: false })).toBe(
 			'Utility Co (bill)'
 		);
-		expect(linkText({ kind: 'bill', automatic: false })).toBe('A shared bill');
+		expect(linkText({ kind: 'bill', automatic: false })).toBe('Split bill');
+		expect(linkText({ kind: 'split', automatic: false })).toBe('A split');
 		expect(linkText({ kind: 'payment', targetName: 'Visa', automatic: false })).toBe(
 			'Visa (payment)'
 		);
@@ -283,7 +290,9 @@ describe('owed amounts', () => {
 		expect(parseOwed('4,500')).toEqual({ cents: -450000 });
 		expect(parseOwed('0')).toEqual({ cents: 0 });
 		expect(parseOwed('$0.00')).toEqual({ cents: 0 });
-		expect(parseOwed('abc')).toEqual({ error: 'Enter an amount like 12.50.' });
+		for (const s of ['abc', '.', '$.', '$', '']) {
+			expect(parseOwed(s)).toEqual({ error: 'Enter an amount like 12.50.' });
+		}
 	});
 
 	it('reads a credit as a positive balance', () => {
@@ -306,9 +315,10 @@ describe('owed amounts', () => {
 	});
 
 	it('labels a prediction as owed or a credit', () => {
-		expect(predictionLabel({ balanceCents: -811809 })).toBe('-$8,118.09');
-		expect(predictionLabel({ balanceCents: 0 })).toBe('$0');
-		expect(predictionLabel({ balanceCents: 1200 })).toBe('$12');
+		expect(predictionLabel({ balanceCents: -811809 }, 'USD')).toBe('-$8,118.09');
+		expect(predictionLabel({ balanceCents: 0 }, 'USD')).toBe('$0');
+		expect(predictionLabel({ balanceCents: 1200 }, 'USD')).toBe('$12');
+		expect(predictionLabel({ balanceCents: -811809 }, 'EUR')).toBe('-8,118.09 EUR');
 	});
 });
 
@@ -423,7 +433,7 @@ describe('details', () => {
 			errors: { original: 'Enter an amount like 12.50.' }
 		});
 		expect(detailsToInput('loan', detailsFormOf('loan', d))).toEqual({ details: d });
-		expect(detailGroups('loan', d)[2]).toEqual({
+		expect(detailGroups('loan', d, 'USD')[2]).toEqual({
 			title: 'Loan',
 			rows: [
 				{ label: 'Type', value: 'Other' },
@@ -485,7 +495,7 @@ describe('details', () => {
 			loanType: 'auto' as const
 		};
 		expect(detailsToInput('loan', loan)).toEqual({
-			errors: { payment: 'The amount must be more than $0.' }
+			errors: { payment: 'The amount must be more than 0.' }
 		});
 	});
 
@@ -516,7 +526,9 @@ describe('details', () => {
 	});
 
 	it('reads saved details as groups of labels and values', () => {
-		expect(detailGroups('card', { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 })).toEqual([
+		expect(
+			detailGroups('card', { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 }, 'USD')
+		).toEqual([
 			{
 				title: 'Payment',
 				rows: [
@@ -529,15 +541,23 @@ describe('details', () => {
 			{ title: 'Interest', rows: [{ label: 'Rate', value: '19.99%' }] }
 		]);
 		expect(
-			detailGroups('card', {
-				dueDay: 1,
-				rateBp: 0,
-				minPaymentBp: 200,
-				minPaymentFloorCents: 2500
-			})[0]?.rows[1]
+			detailGroups(
+				'card',
+				{
+					dueDay: 1,
+					rateBp: 0,
+					minPaymentBp: 200,
+					minPaymentFloorCents: 2500
+				},
+				'USD'
+			)[0]?.rows[1]
 		).toEqual({ label: 'Minimum', value: '2% of the balance, at least $25' });
 		expect(
-			detailGroups('loan', { dueDay: 1, rateBp: 600, paymentCents: 20000, payoffOn: '2030-01-01' })
+			detailGroups(
+				'loan',
+				{ dueDay: 1, rateBp: 600, paymentCents: 20000, payoffOn: '2030-01-01' },
+				'USD'
+			)
 		).toEqual([
 			{
 				title: 'Payment',
@@ -559,13 +579,17 @@ describe('details', () => {
 			}
 		]);
 		expect(
-			detailGroups('promotion', {
-				dueDay: 23,
-				rateBp: 0,
-				paymentCents: 5000,
-				promoEndOn: '2027-06-01',
-				postPromoRateBp: 2999
-			})
+			detailGroups(
+				'promotion',
+				{
+					dueDay: 23,
+					rateBp: 0,
+					paymentCents: 5000,
+					promoEndOn: '2027-06-01',
+					postPromoRateBp: 2999
+				},
+				'USD'
+			)
 		).toEqual([
 			{
 				title: 'Payment',
@@ -591,6 +615,35 @@ describe('details', () => {
 		]);
 	});
 
+	it("reads the amounts of saved details in the account's currency", () => {
+		const amounts = (kind: 'card' | 'loan' | 'promotion', d: Parameters<typeof detailGroups>[1]) =>
+			detailGroups(kind, d, 'EUR')
+				.flatMap((g) => g.rows)
+				.filter((r) => r.value.includes('EUR'))
+				.map((r) => `${r.label}: ${r.value}`);
+		expect(
+			amounts('card', {
+				dueDay: 1,
+				rateBp: 0,
+				minPaymentCents: 3500,
+				minPaymentBp: 200,
+				minPaymentFloorCents: 2500,
+				cardPayment: 'amount',
+				paymentCents: 10000
+			})
+		).toEqual([
+			'Minimum: 35 EUR',
+			'Minimum: 2% of the balance, at least 25 EUR',
+			'How you pay it: 100 EUR each month'
+		]);
+		expect(
+			amounts('loan', { dueDay: 1, rateBp: 600, paymentCents: 20000, originalCents: 1000000 })
+		).toEqual(['Payment: 200 EUR', 'Borrowed: 10,000.00 EUR']);
+		expect(
+			amounts('promotion', { dueDay: 1, rateBp: 0, paymentCents: 5000, purchaseCents: 300000 })
+		).toEqual(['Payment: 50 EUR', 'Purchase amount: 3,000 EUR']);
+	});
+
 	it("takes a promotion account's purchase and payoff days", () => {
 		const f = {
 			...detailsFormOf('promotion'),
@@ -614,7 +667,7 @@ describe('details', () => {
 		};
 		expect(detailsToInput('promotion', f)).toEqual({ details });
 		expect(detailsToInput('promotion', detailsFormOf('promotion', details))).toEqual({ details });
-		expect(detailGroups('promotion', details).slice(1)).toEqual([
+		expect(detailGroups('promotion', details, 'USD').slice(1)).toEqual([
 			{
 				title: 'Promotion',
 				rows: [
@@ -788,11 +841,11 @@ describe('paid from', () => {
 	it('names the paying account in the details', () => {
 		const d = { dueDay: 12, rateBp: 0, paymentCents: 5000, paidFromAccountId: 7 };
 		const names = (id: number) => (id === 7 ? 'Bills checking' : undefined);
-		expect(detailGroups('loan', d, names)[0]?.rows.at(-1)).toEqual({
+		expect(detailGroups('loan', d, 'USD', names)[0]?.rows.at(-1)).toEqual({
 			label: 'Paid from',
 			value: 'Bills checking'
 		});
-		expect(detailGroups('loan', d)[0]?.rows.at(-1)).toEqual({
+		expect(detailGroups('loan', d, 'USD')[0]?.rows.at(-1)).toEqual({
 			label: 'Paid from',
 			value: 'An account not shared with you',
 			unset: true
@@ -849,16 +902,20 @@ describe('entryTarget', () => {
 		expect(entryTarget({ ...input, repeat: 'none' }, today, true)).toBe('entries');
 		expect(entryTarget({ ...input, postedOn: '2026-12-01' }, today, true)).toBe('entries');
 	});
-	it('adds one dated after today as expected', () => {
+	it('adds money out that has not happened as a bill', () => {
 		expect(entryTarget({ ...input, postedOn: '2026-12-18', repeat: 'none' }, today, true)).toBe(
-			'expected'
+			'bills'
 		);
+		expect(entryTarget({ ...input, repeat: 'monthly' }, today, true)).toBe('bills');
 	});
-	it('adds one that repeats as expected, whatever its date', () => {
-		expect(entryTarget({ ...input, repeat: 'monthly' }, today, true)).toBe('expected');
+	it('adds money in that has not happened as expected', () => {
+		const pay = { ...input, amountCents: 2500 };
+		expect(entryTarget({ ...pay, postedOn: '2026-12-18' }, today, true)).toBe('expected');
+		expect(entryTarget({ ...pay, repeat: 'monthly' }, today, true)).toBe('expected');
 	});
-	it('adds every one on a synced account as expected', () => {
-		expect(entryTarget({ ...input, repeat: 'none' }, today, false)).toBe('expected');
+	it('adds none on a synced account as a transaction', () => {
+		expect(entryTarget(input, today, false)).toBe('bills');
+		expect(entryTarget({ ...input, amountCents: 2500 }, today, false)).toBe('expected');
 	});
 });
 
@@ -873,7 +930,8 @@ describe('unlinkLabel', () => {
 		state: 'paid' as const,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 	const auto = { kind: 'payment' as const, automatic: true };
 	const manual = { kind: 'payment' as const, automatic: false };
@@ -1020,7 +1078,8 @@ describe('undoLinkHelp', () => {
 		state: 'different' as const,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 	const text = (parts: { text: string; value?: boolean }[] | null) =>
 		parts?.map((p) => (p.value ? `[${p.text}]` : p.text)).join('');
@@ -1029,6 +1088,14 @@ describe('undoLinkHelp', () => {
 		expect(text(undoLinkHelp({ description: 'STATE AUTO INS', match, links: [] }, true))).toBe(
 			'Removes the link between [STATE AUTO INS] and the expected transaction [Car insurance].'
 		);
+	});
+
+	it('names the bill a transaction pays', () => {
+		const bill = { ...match, bill: true };
+		expect(
+			text(undoLinkHelp({ description: 'STATE AUTO INS', match: bill, links: [] }, true))
+		).toBe('Removes the link between [STATE AUTO INS] and the bill [Car insurance].');
+		expect(linkTags({ match: bill, links: [] }).kinds).toEqual(['bill']);
 	});
 
 	it('names the pay a deposit is linked to', () => {
@@ -1064,7 +1131,8 @@ describe('shownDescription', () => {
 		state: 'different' as const,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 
 	it('names a matched charge by its expected transaction', () => {
@@ -1087,7 +1155,8 @@ describe('needsAction', () => {
 		state,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	});
 
 	it('marks a row with a waiting suggestion, Got it, or the amount question', () => {
@@ -1110,8 +1179,9 @@ describe('needsAction', () => {
 describe('how a card is paid', () => {
 	const card = { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 };
 	const paid = (d: object) =>
-		detailGroups('card', { ...card, ...d })[0]!.rows.find((r) => r.label === 'How you pay it')
-			?.value;
+		detailGroups('card', { ...card, ...d }, 'USD')[0]!.rows.find(
+			(r) => r.label === 'How you pay it'
+		)?.value;
 	it('reads as the full balance by the due date until it is set', () => {
 		expect(paid({})).toBe('In full by the due date');
 		expect(detailsFormOf('card', card).cardPayment).toBe('dueDate');

@@ -61,6 +61,16 @@ export function problemText(err: unknown, fallback: string): string {
 	return err instanceof ApiError && err.problem.detail ? err.problem.detail : fallback;
 }
 
+/**
+ * What a screen says of a save that failed after its form went away. fallback says
+ * what failed and to try again. A reason from the server takes the place of the
+ * second part.
+ */
+export function lateProblem(err: unknown, fallback: string): string {
+	const reason = problemText(err, '');
+	return reason ? fallback.replace('Try again.', reason) : fallback;
+}
+
 /** The sign-in URL that comes back to the current page afterwards. */
 export function loginURL(): string {
 	return `/auth/login?return=${encodeURIComponent(location.pathname + location.search)}`;

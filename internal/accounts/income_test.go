@@ -8,6 +8,7 @@ import (
 )
 
 func TestIncome(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-15")
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
@@ -81,6 +82,7 @@ func TestIncome(t *testing.T) {
 
 // Pay moved off a weekend is expected, late and matched on the day it moved to.
 func TestPayMovedOffAWeekend(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-19")
 	f.salary(func(in *accounts.PaySourceInput) { in.ClosedDay = "before" })
@@ -90,6 +92,7 @@ func TestPayMovedOffAWeekend(t *testing.T) {
 }
 
 func TestPreviewPay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-15")
 	pays, err := f.svc.PreviewPay(f.ctx, f.jordan, accounts.PaySourceInput{Schedule: "biweekly", StartOn: day("2026-12-13")})

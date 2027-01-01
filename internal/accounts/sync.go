@@ -135,7 +135,10 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // "difference" a matched charge of Amount against Expected; "predictions"
 // has Count balances to confirm; "details" is an account without details.
 // "latePay" and "link" wait on the finance day Panel ("mine", or the
-// members' IDs joined by "-").
+// members' IDs joined by "-"). "bill" is an overdue due date of BillID with
+// Amount to pay, which ScheduledOn tells from the bill's others. A private one
+// has the account it is paid from when the actor sees it. One that GroupID
+// splits has EntryID, its split entry, once it is made.
 type Attention struct {
 	Kind          string
 	Level         string
@@ -146,7 +149,7 @@ type Attention struct {
 	At            time.Time
 
 	PromotionID     *int64
-	Amount          money.Cents
+	Amount, Overdue money.Cents
 	AmountUnknown   bool
 	Predicted       bool
 	PayoffOn, EndOn *time.Time
@@ -168,9 +171,15 @@ type Attention struct {
 	Name     string
 	On       *time.Time
 	Expected money.Cents
+	// Currency is that of Amount, Expected and BackInterest, for the kinds about a
+	// promotion, an amount due, a bill, pay or a transaction.
+	Currency string
 	Payoff   bool
 	Count    int
 	Panel    string
+
+	BillID, GroupID, EntryID *int64
+	ScheduledOn              *time.Time
 }
 
 // KindAttentionPromotion is the Attention kind of a promotion warning.
@@ -219,11 +228,18 @@ func (s *Service) SyncNow(ctx context.Context, actor money.PersonID, connID int6
 
 // RunScheduler ticks now and then every tick until ctx ends. Each tick runs
 // the daily sync of every connection that is due, and one backfill request
-// for each connection that has history left to read.
+// for each connection that has history left to read. The first tick of each
+// day, and of the run, also finishes the corrections that were left undone
+// (FollowCorrections).
 func (s *Service) RunScheduler(ctx context.Context, tick time.Duration) {
 	t := time.NewTicker(tick)
 	defer t.Stop()
+	var followedOn time.Time
 	for {
+		if today := s.today(); !today.Equal(followedOn) {
+			followedOn = today
+			s.FollowCorrections(ctx)
+		}
 		s.tick(ctx)
 		select {
 		case <-ctx.Done():
@@ -280,11 +296,18 @@ func (s *Service) syncOnce(ctx context.Context, connID int64, kind string) error
 }
 
 // runSync runs one sync under the connection's lock. After a response was
-// stored, and once the lock and its pool connection are released, it makes
-// link suggestions. Those never fail the sync.
+// stored, and once the lock and its pool connection are released, the manually added
+// sides of transfers, the payments of cards, loans and promotions, and those of private
+// bills follow corrected amounts, and the splits of loan and promotion payments the new
+// balances. Then it makes link suggestions. None of these fails the sync.
 func (s *Service) runSync(ctx context.Context, connID int64, kind string) (SyncResult, error) {
 	res, applied, err := s.runSyncLocked(ctx, connID, kind)
 	if err == nil && applied {
+		of := followed{connection: connID}
+		s.followQuietly(ctx, "correcting transfers", of, s.followPairs)
+		s.followQuietly(ctx, "correcting payments of accounts", of, s.followPayments)
+		s.followSplitsQuietly(ctx, ofConnection, connID)
+		s.followQuietly(ctx, "correcting payments", of, s.followAmounts)
 		s.suggestAfterSyncQuietly(ctx, connID)
 	}
 	return res, err
@@ -740,8 +763,9 @@ func upsertError(ctx context.Context, tx pgx.Tx, connID int64, accountID *int64,
 
 // knownAccount is one of the connection's account rows.
 type knownAccount struct {
-	id      int64
-	removed bool
+	id       int64
+	removed  bool
+	currency string
 }
 
 // apply writes one response in one transaction. It locks the connection row,
@@ -764,7 +788,7 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		if disconnected || accessRemoved {
 			return errStopped
 		}
-		rows, err := tx.Query(ctx, `select id, simplefin_id, removed_at is not null from accounts
+		rows, err := tx.Query(ctx, `select id, simplefin_id, removed_at is not null, currency from accounts
 			where connection_id = $1 order by id for update`, c.id)
 		if err != nil {
 			return fmt.Errorf("lock accounts: %w", err)
@@ -773,7 +797,7 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		for rows.Next() {
 			var k knownAccount
 			var sfID string
-			if err := rows.Scan(&k.id, &sfID, &k.removed); err != nil {
+			if err := rows.Scan(&k.id, &sfID, &k.removed, &k.currency); err != nil {
 				rows.Close()
 				return fmt.Errorf("scan account: %w", err)
 			}

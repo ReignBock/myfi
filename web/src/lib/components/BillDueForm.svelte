@@ -1,0 +1,194 @@
+<script lang="ts">
+	import { onMount, untrack } from 'svelte';
+	import { api, ApiError, call } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import {
+		billProblem,
+		dateWindow,
+		dueForm,
+		maxComment,
+		moneyUnit,
+		toDueInput,
+		validateDue,
+		type BillDetail,
+		type BillDue,
+		type DueFormState
+	} from '#lib/bills.ts';
+	import { focusProblem } from '#lib/formProblems.ts';
+	import Button from './Button.svelte';
+	import Field from './Field.svelte';
+	import EntrySplitFields from './EntrySplitFields.svelte';
+
+	// Changes one due date of a bill: its date, amounts and comment, and how it
+	// is split. It sends only what the person changed.
+	let {
+		bill,
+		due,
+		members,
+		types,
+		today,
+		onsaved,
+		oncancel,
+		onfailed
+	}: {
+		bill: BillDetail;
+		due: BillDue;
+		/** The members of the group that shares the due date, when its split can change. */
+		members: components['schemas']['Person'][];
+		/** That group's bill types. */
+		types: components['schemas']['BillType'][];
+		today: string;
+		/** Runs with the saved due date and the actual amount, when one was typed. */
+		onsaved: (saved: BillDue, actualCents: number | undefined) => Promise<void>;
+		oncancel: () => void;
+		/** Gives what to say here of a save that failed, or nothing when the page has said it. */
+		onfailed: (err: unknown, fallback: string) => Promise<string | undefined>;
+	} = $props();
+
+	const was = untrack(() => dueForm(due, members, today, bill.people));
+	let form = $state<DueFormState>($state.snapshot(was) as DueFormState);
+	let errors = $state<Record<string, string>>({});
+	let saving = $state(false);
+	let formEl = $state<HTMLFormElement>();
+
+	const range = $derived(dateWindow(today));
+	const unit = $derived(moneyUnit(due.currency));
+
+	onMount(() => formEl?.querySelector<HTMLElement>('input, textarea')?.focus());
+
+	async function showErrors() {
+		const text = await focusProblem(formEl, errors);
+		if (text === undefined || errors.top) return;
+		errors = { ...errors, top: text };
+		await focusProblem(formEl, errors);
+	}
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		if (saving) return;
+		errors = validateDue(form, was);
+		if (Object.keys(errors).length > 0) {
+			void showErrors();
+			return;
+		}
+		const body = toDueInput(form, was);
+		if (Object.keys(body).length === 0) {
+			oncancel();
+			return;
+		}
+		saving = true;
+		try {
+			const saved = await call(
+				api.PATCH('/bills/{billId}/dues/{scheduledOn}', {
+					params: { path: { billId: bill.id, scheduledOn: due.scheduledOn } },
+					body
+				})
+			);
+			await onsaved(saved, body.actualCents ?? undefined);
+		} catch (err) {
+			const text = await onfailed(err, 'The due date could not be saved. Try again.');
+			if (!text) return;
+			errors =
+				err instanceof ApiError && err.status === 422 ? billProblem(err.problem) : { top: text };
+			void showErrors();
+		} finally {
+			saving = false;
+		}
+	}
+</script>
+
+<form novalidate onsubmit={save} aria-busy={saving} bind:this={formEl}>
+	{#if errors.top}<p class="top" role="alert" data-problem tabindex="-1">{errors.top}</p>{/if}
+	{#if due.can.change}
+		<Field label="Due date" error={errors.date}>
+			{#snippet input({ id, describedby, invalid })}
+				<input
+					{id}
+					type="date"
+					min={range.first}
+					max={range.last}
+					bind:value={form.date}
+					aria-describedby={describedby}
+					aria-invalid={invalid}
+				/>
+			{/snippet}
+		</Field>
+		<Field label="Expected amount" {unit} error={errors.amount}>
+			{#snippet input({ id, describedby, invalid })}
+				<input
+					{id}
+					type="text"
+					inputmode="decimal"
+					autocomplete="off"
+					bind:value={form.amount}
+					aria-describedby={describedby}
+					aria-invalid={invalid}
+				/>
+			{/snippet}
+		</Field>
+		{#if due.transactions.length === 0}
+			<Field label="Actual amount" {unit} error={errors.actual}>
+				{#snippet input({ id, describedby, invalid })}
+					<input
+						{id}
+						type="text"
+						inputmode="decimal"
+						autocomplete="off"
+						bind:value={form.actual}
+						aria-describedby={describedby}
+						aria-invalid={invalid}
+					/>
+				{/snippet}
+			</Field>
+		{/if}
+		<Field label="Comment" error={errors.comment}>
+			{#snippet input({ id, describedby, invalid })}
+				<textarea
+					{id}
+					rows="2"
+					maxlength={maxComment}
+					bind:value={form.comment}
+					aria-describedby={describedby}
+					aria-invalid={invalid}></textarea>
+			{/snippet}
+		</Field>
+	{/if}
+	{#if members.length > 0}
+		<EntrySplitFields
+			bind:split={form}
+			{members}
+			{types}
+			people={bill.people}
+			change={due.can.portions}
+			payer={due.can.payer}
+			{errors}
+			legend="Split for this due date"
+		/>
+	{/if}
+	<div class="buttons">
+		<Button variant="secondary" disabled={saving} onclick={oncancel}>Cancel</Button>
+		<Button type="submit" needsConnection disabled={saving}>{saving ? 'Saving' : 'Save'}</Button>
+	</div>
+</form>
+
+<style>
+	form {
+		display: grid;
+		gap: var(--space-3);
+		max-width: 480px;
+	}
+	textarea {
+		resize: vertical;
+	}
+	.top {
+		margin: 0;
+		padding-left: var(--space-2);
+		border-left: 2px solid var(--attention);
+		color: var(--attention);
+	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+</style>

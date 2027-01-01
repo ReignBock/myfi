@@ -56,7 +56,10 @@ describe('toneHelp', () => {
 describe('linkHelp', () => {
 	it('says what each kind of link means', () => {
 		const said = (k: Parameters<typeof linkHelp>[0]) => linkHelp(k)[0]?.text;
-		expect(said('bill')).toBe('This transaction pays a shared bill. The bill takes its amount.');
+		expect(said('bill')).toBe('This transaction pays a bill. The bill takes its amount.');
+		expect(said('split')).toBe(
+			'A group splits this transaction. It counts in a month of the group.'
+		);
 		expect(said('payment')).toBe(
 			'This transaction pays a card, loan or promotion. It counts toward the amount due.'
 		);
@@ -67,7 +70,7 @@ describe('linkHelp', () => {
 			'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
 		);
 		expect(said('pay')).toBe(
-			'This deposit is pay you set up on the finance day screen. It counts toward the finance day of its pay date.'
+			'This deposit is pay you set up on Income. It counts toward the finance day of its pay date.'
 		);
 	});
 });

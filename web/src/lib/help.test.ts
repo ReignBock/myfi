@@ -26,7 +26,7 @@ describe('help tips', () => {
 	});
 	it('says what + adds, by whether the bank sends transactions', () => {
 		expect(text(addHelp(true))).toContain('Adds a transaction to this account');
-		expect(text(addHelp(false))).toContain('Adds a transaction you expect');
+		expect(text(addHelp(false))).toContain('Adds a bill paid from this account');
 	});
 	it('explains a lowest point below zero only when it is', () => {
 		expect(text(lowestPointHelp(-1))).toContain('Below zero');

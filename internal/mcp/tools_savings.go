@@ -122,7 +122,7 @@ type coveragePayoffOut struct {
 	PromotionID     *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
 	Name            string `json:"name" jsonschema:"the promotion's name"`
 	On              string `json:"on" jsonschema:"the payoff date, else the end date, YYYY-MM-DD"`
-	Amount          string `json:"amount" jsonschema:"dollars to pay off, positive; 0.00 when amount_unknown"`
+	Amount          string `json:"amount" jsonschema:"dollars left to pay, the payoff and the overdue payments, positive; 0.00 when amount_unknown"`
 	AmountUnknown   bool   `json:"amount_unknown" jsonschema:"true when the amount is not known: the payoff takes nothing and is neither covered nor short"`
 	Predicted       bool   `json:"predicted" jsonschema:"true when amount is an estimate"`
 	ResultPredicted bool   `json:"result_predicted" jsonschema:"true when covered, left and short depend on a predicted amount, on predicted savings, or on an earlier amount not known"`
@@ -143,7 +143,7 @@ type coverageOut struct {
 	Savings             string              `json:"savings" jsonschema:"dollars in those savings accounts now"`
 	SavingsPredicted    bool                `json:"savings_predicted" jsonschema:"true when any of those balances is predicted"`
 	Payoffs             []coveragePayoffOut `json:"payoffs" jsonschema:"in date order, each taking what the savings still hold"`
-	Total               string              `json:"total" jsonschema:"dollars of every known payoff amount added"`
+	Total               string              `json:"total" jsonschema:"dollars of every known amount added"`
 	TotalShort          string              `json:"total_short" jsonschema:"dollars the savings lack across the short payoffs"`
 	ShortCount          int                 `json:"short_count" jsonschema:"how many payoffs are short"`
 	SavingsAccounts     []coverageSavingOut `json:"savings_accounts" jsonschema:"the savings accounts in savings, in Accounts order"`
@@ -231,10 +231,18 @@ type saveSavingsOut struct {
 	Done   bool   `json:"done" jsonschema:"true when the action is done"`
 }
 
-var saveSavingsActions = []string{"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
-	"clear_interest_mark", "dismiss_rate_warning", "dismiss_shortfall_warning"}
+var saveSavingsActions = actionsOf[saveSavingsIn](
+	action{"set_rate", "account_id from_on rate"},
+	action{"remove_rate", "account_id from_on"},
+	action{"set_interest_pick", "account_id transaction_id"},
+	action{"clear_interest_pick", "account_id"},
+	action{"mark_interest", "transaction_id interest"},
+	action{"clear_interest_mark", "transaction_id"},
+	action{"dismiss_rate_warning", "account_id transaction_id"},
+	action{"dismiss_shortfall_warning", ""},
+)
 
-var saveSavingsSchema = enumSchema[saveSavingsIn](map[string][]string{"action": saveSavingsActions})
+var saveSavingsSchema = saveSavingsActions.schema(nil)
 
 var saveSavingsTool = Tool{Name: "save_savings",
 	Ops: []string{"setSavingsRate", "removeSavingsRate", "setInterestPick", "clearInterestPick", "markInterest",
@@ -242,10 +250,11 @@ var saveSavingsTool = Tool{Name: "save_savings",
 	Write: true, Register: registerSaveSavings}
 
 func registerSaveSavings(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Change a savings account's rate or interest",
 		InputSchema: saveSavingsSchema,
-		Description: "Changes a savings account (account_id from overview). action set_rate sets the rate from " +
+		Description: "Changes the rate and interest of savings accounts, and hides warnings about savings. set_rate, remove_rate, " +
+			"set_interest_pick, clear_interest_pick and dismiss_rate_warning need account_id, from overview. action set_rate sets the rate from " +
 			"from_on: rate is the APY in percent, such as \"4.10\"; a row on the same date is replaced, and a " +
 			"future date is allowed. action remove_rate removes the row from from_on. action set_interest_pick " +
 			"picks the bank's interest payment on a synced account (transaction_id from list_transactions): " +
@@ -256,7 +265,7 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			"warning of one interest payment (transaction_id) from overview's needs_attention, for you only. action " +
 			"dismiss_shortfall_warning hides the shortfall warning (savings do not cover every 0% payoff) for you only; " +
 			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it), and it fails when savings cover every payoff.",
-	}, func(ctx context.Context, in saveSavingsIn) (saveSavingsOut, error) {
+	}, saveSavingsActions, func(ctx context.Context, in saveSavingsIn) (saveSavingsOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		var err error
 		switch in.Action {
@@ -292,9 +301,6 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			err = e.d.Accounts.DismissShortfallWarning(ctx, me)
 		case "dismiss_rate_warning":
 			err = e.d.Accounts.DismissRateWarning(ctx, me, id, in.TransactionID)
-		default:
-			return saveSavingsOut{}, badAction("set_rate, remove_rate, set_interest_pick, clear_interest_pick, " +
-				"mark_interest, clear_interest_mark, dismiss_rate_warning, or dismiss_shortfall_warning")
 		}
 		if err != nil {
 			return saveSavingsOut{}, err

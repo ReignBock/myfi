@@ -14,6 +14,32 @@ describe('popupPosition', () => {
 			maxWidth: 1864
 		});
 	});
+
+	it('takes the width of a phone when its button sits at the left', () => {
+		for (const right of [82, 232])
+			expect(popupPosition({ right, bottom: 60 }, 320)).toEqual({
+				top: 64,
+				right: 16,
+				maxWidth: 288
+			});
+	});
+
+	it('keeps room for a whole form beside a button near the left of a wide screen', () => {
+		expect(popupPosition({ right: 300, bottom: 60 }, 1920)).toEqual({
+			top: 64,
+			right: 1424,
+			maxWidth: 480
+		});
+	});
+
+	it('keeps its margins when its button reaches past the right edge', () => {
+		for (const right of [310, 340, 900])
+			expect(popupPosition({ right, bottom: 60 }, 320)).toEqual({
+				top: 64,
+				right: 16,
+				maxWidth: 288
+			});
+	});
 });
 
 describe('fitTop', () => {

@@ -61,6 +61,8 @@ func Describe(err error) (status int, field, message string) {
 		return http.StatusNotFound, "", "Not found, or not shared with you."
 	case errors.Is(err, admin.ErrNotFound):
 		return http.StatusNotFound, "", "No person has that ID."
+	case errors.Is(err, accounts.ErrBillForbidden):
+		return http.StatusForbidden, "", "Your rights on this bill do not allow this."
 	case errors.Is(err, accounts.ErrForbidden):
 		return http.StatusForbidden, "", "Your rights on this account do not allow this."
 	case errors.As(err, &ve):

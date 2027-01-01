@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { exactDollars } from '#lib/expectedMatch.ts';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { exactMoney } from '#lib/expectedMatch.ts';
 	import { parseDollars } from '#lib/money.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
@@ -14,12 +16,18 @@
 	// runs after a change, so the page reloads what escrow decides.
 	let {
 		accountId,
+		about,
+		currency,
 		entries,
 		editable,
 		today,
 		onsaved
 	}: {
 		accountId: number;
+		/** The account's name, for what fails after the form is gone. */
+		about: string;
+		/** The account's currency, such as USD. */
+		currency: string;
 		entries: EscrowEntry[];
 		editable: boolean;
 		today: string;
@@ -30,9 +38,12 @@
 	let fromOn = $derived(today);
 	let amount = $state('');
 	let errors = $state<Record<string, string>>({});
+	const late = lateAnswers(() => about);
 	let busy = $state<string | null>(null);
 
 	const fields: Record<string, string> = { fromOn: 'fromOn', amountCents: 'amount' };
+
+	const unsaved = 'The escrow could not be saved. Try again.';
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
@@ -56,8 +67,9 @@
 			fromOn = today;
 			await onsaved();
 		} catch (err) {
+			if (late.lost(err, unsaved)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, 'The escrow could not be saved. Try again.');
+			const text = problemText(err, unsaved);
 			errors = field ? { [field]: text } : { top: text };
 		} finally {
 			busy = null;
@@ -76,7 +88,8 @@
 			);
 			await onsaved();
 		} catch (err) {
-			errors = { top: problemText(err, 'The escrow could not be removed. Try again.') };
+			const kept = 'The escrow could not be removed. Try again.';
+			if (!late.lost(err, kept)) errors = { top: problemText(err, kept) };
 		} finally {
 			busy = null;
 		}
@@ -91,7 +104,7 @@
 			<li>
 				<span>From {formatDate(e.fromOn)}</span>
 				<span class="amount">
-					{exactDollars(e.amountCents)}
+					{exactMoney(e.amountCents, currency)}
 					{#if editable}
 						<Button
 							variant="secondary"
@@ -126,7 +139,7 @@
 				/>
 			{/snippet}
 		</Field>
-		<Field label="Escrow each payment" unit="$" error={errors.amount}>
+		<Field label="Escrow each payment" unit={moneyUnit(currency)} error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

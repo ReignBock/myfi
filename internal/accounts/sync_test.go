@@ -199,6 +199,7 @@ func (f *syncFixture) maxIn24h(kinds ...string) int64 {
 func daysAgo(now time.Time, d int) time.Time { return now.AddDate(0, 0, -d) }
 
 func TestDailySyncAtSyncMinute(t *testing.T) {
+	t.Parallel()
 	chicago, err := time.LoadLocation("America/Chicago")
 	if err != nil {
 		t.Fatal(err)
@@ -245,6 +246,7 @@ func TestDailySyncAtSyncMinute(t *testing.T) {
 }
 
 func TestSyncOverlapIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -282,6 +284,7 @@ func TestSyncOverlapIsIdempotent(t *testing.T) {
 }
 
 func TestPendingReplacedByPosted(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -321,6 +324,7 @@ func TestPendingReplacedByPosted(t *testing.T) {
 }
 
 func TestSyncNowLimits(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -376,6 +380,7 @@ func (f *syncFixture) history(now time.Time) int {
 }
 
 func TestRequestLedgerNeverExceeds24(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -424,6 +429,7 @@ func TestRequestLedgerNeverExceeds24(t *testing.T) {
 }
 
 func TestBackfillNewestFirst(t *testing.T) {
+	t.Parallel()
 	// The first sync starts at noon, so its window does not start at midnight.
 	noon := start.Add(12 * time.Hour)
 	f := newSyncFixture(t, time.UTC, noon)
@@ -472,6 +478,7 @@ func TestBackfillNewestFirst(t *testing.T) {
 }
 
 func TestErrorsShownAndCleared(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -520,6 +527,7 @@ func TestErrorsShownAndCleared(t *testing.T) {
 }
 
 func TestErrorsHoldTheWindow(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -553,6 +561,7 @@ func TestErrorsHoldTheWindow(t *testing.T) {
 }
 
 func TestPaymentRequiredAndRevoked(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -588,6 +597,7 @@ func TestPaymentRequiredAndRevoked(t *testing.T) {
 }
 
 func TestKeyChangedNeedsReconnect(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -611,6 +621,7 @@ func TestKeyChangedNeedsReconnect(t *testing.T) {
 }
 
 func TestNewAccountNeedsKindConfirm(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	kinds := map[string]string{
@@ -686,6 +697,7 @@ func TestNewAccountNeedsKindConfirm(t *testing.T) {
 }
 
 func TestDisconnectedStopsSyncing(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -716,6 +728,7 @@ func TestDisconnectedStopsSyncing(t *testing.T) {
 }
 
 func TestAccessRemovedStopsSyncing(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -746,6 +759,7 @@ func TestAccessRemovedStopsSyncing(t *testing.T) {
 }
 
 func TestSyncNowWhileRunning(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -773,6 +787,7 @@ func TestSyncNowWhileRunning(t *testing.T) {
 }
 
 func TestRemovedAccountNotRecreated(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -817,6 +832,7 @@ func TestRemovedAccountNotRecreated(t *testing.T) {
 }
 
 func TestBalancePerDay(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start.Add(8*time.Hour))
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -848,6 +864,7 @@ func TestBalancePerDay(t *testing.T) {
 }
 
 func TestLongWindowFillsGapNewestFirst(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -885,6 +902,7 @@ func TestLongWindowFillsGapNewestFirst(t *testing.T) {
 }
 
 func TestLogsNeverContainAccessURL(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -926,6 +944,7 @@ func TestLogsNeverContainAccessURL(t *testing.T) {
 }
 
 func TestSyncsUseOneConnectionEach(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	f.bankAccount("a1", "Everyday Checking", 100000)
 	var who []money.PersonID
@@ -983,6 +1002,7 @@ func TestSyncsUseOneConnectionEach(t *testing.T) {
 }
 
 func TestApplyStopsWhenStoppedMidSync(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		stop func(f *syncFixture, who money.PersonID, conn int64)
@@ -1023,6 +1043,7 @@ func TestApplyStopsWhenStoppedMidSync(t *testing.T) {
 }
 
 func TestPendingKeptForAccountsMissingFromResponse(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -1040,6 +1061,7 @@ func TestPendingKeptForAccountsMissingFromResponse(t *testing.T) {
 }
 
 func TestNoMoreDataNotShown(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -1060,6 +1082,7 @@ func TestNoMoreDataNotShown(t *testing.T) {
 }
 
 func TestOpenErrorNotRewritten(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -1100,6 +1123,7 @@ func TestOpenErrorNotRewritten(t *testing.T) {
 }
 
 func TestLastSyncedPerAccount(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start.Add(8*time.Hour))
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -1140,6 +1164,7 @@ func TestLastSyncedPerAccount(t *testing.T) {
 }
 
 func TestFailedDailyRetriesOnce(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -1164,6 +1189,7 @@ func TestFailedDailyRetriesOnce(t *testing.T) {
 }
 
 func TestBackfillCountsOnlyInWindow(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -1184,6 +1210,7 @@ func TestBackfillCountsOnlyInWindow(t *testing.T) {
 }
 
 func TestPostedDates(t *testing.T) {
+	t.Parallel()
 	chicago, err := time.LoadLocation("America/Chicago")
 	if err != nil {
 		t.Fatal(err)
@@ -1217,6 +1244,7 @@ func TestPostedDates(t *testing.T) {
 }
 
 func TestAccessRemovalSerializesWithApply(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, start)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
@@ -1271,6 +1299,7 @@ func TestAccessRemovalSerializesWithApply(t *testing.T) {
 // TestSyncKeepsBankSite: a sync fills the bank's website on an account made
 // before SimpleFIN sent one, and a saved login page stays.
 func TestSyncKeepsBankSite(t *testing.T) {
+	t.Parallel()
 	f := newSyncFixture(t, time.UTC, time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
 	jordan := f.person("Jordan")
 	f.bank.AddConnection(simplefin.Connection{ID: "c1", Name: "Test Bank", OrgID: "org1", OrgURL: "http://bank.example"})

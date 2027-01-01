@@ -9,15 +9,18 @@
 	// reads the split.
 	let {
 		split,
+		currency,
 		thin = false,
 		legend = false
 	}: {
 		split: { principalCents: number; interestCents: number; escrowCents: number };
+		/** The account's currency, such as USD. */
+		currency: string;
 		thin?: boolean;
 		legend?: boolean;
 	} = $props();
 
-	const segments = $derived(splitSegments(split));
+	const segments = $derived(splitSegments(split, currency));
 </script>
 
 {#if segments.length === 0}
@@ -28,7 +31,7 @@
 		viewBox="0 0 100 10"
 		preserveAspectRatio="none"
 		role="img"
-		aria-label={splitText(split)}
+		aria-label={splitText(split, currency)}
 	>
 		{#each segments as s (s.key)}
 			<rect class={s.key} x={s.x} y="0" width={s.width} height="10"><title>{s.label}</title></rect>

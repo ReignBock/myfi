@@ -8,6 +8,8 @@ All in `web/src/lib/components/` unless a path is given.
 - **`Figures`, `Figure`:** the key figures in one bordered row. A figure is a label, a value with cents, and optionally a tag, a note, a link or action, and `help`.
 - **`Prompt`:** one line for what waits on the person: its level's icon, what is wrong ("The Dec 20, 2026 payment is overdue"), and its button. The button opens the thing itself. It is greyed when the person is already there. A count at zero stays as a quiet prompt with its button greyed.
 - **`PageTabs`:** each tab sets `?tab=`. The first tab sets none. Back returns to the previous tab. A single tab is not shown.
+- **`ViewSwitch`:** two views of one screen, such as Personal and Shared, or Upcoming and Paid. It is first among the page's actions. Each view is a link, so the address keeps it.
+- **`StepArrow`:** an arrow to the earlier or later month or finance day. With nowhere to go it is greyed.
 - **`Section`:** an h2 and its content, with a divider before the next section. `actions` puts buttons at the right of the heading. `help` puts a "?" beside it.
 - **`Facts`:** quiet text with a thin rule between the parts. A part that names an account may link to it.
 - Overview's tables and Profile's sections go to two columns at 1600px and up. Help prose stops at 72 characters.
@@ -23,8 +25,8 @@ All in `web/src/lib/components/` unless a path is given.
 - **`TransactionList`:** one line per transaction: date, name and tags, amount, and an arrow button named "Details for <name>, <date>". A click anywhere on the line opens it. The open row and what is under it share `--surface2`.
 - An open row shows, in order: suggestions, the match, the facts, any form, the action buttons, the comments.
 - Quick icon buttons (`TipButton`) sit left of the arrow: Promotional purchase on a card, and Split this transaction on unlinked money out (`canSplit`).
-- An expected transaction's row is dimmed.
-- **`MatchRow`:** a linked charge shows its expected transaction's name. Open, it lists Linked to, Actual description, Expected, Paid and Difference as aligned figures. Then it asks one question: Expect or Keep for a repeating one, Got it for a one-off.
+- An expected row is dimmed, a link in it too. A bill's due date is such a row: it opens the bill, and is only read as "Split bill" for someone who cannot open it.
+- **`MatchRow`:** a linked charge shows the name of its bill or expected transaction. Open, it lists Linked to, Actual description, Expected, Paid and Difference as aligned figures. Then it asks one question: Expect or Keep for a repeating one, Got it for a one-off.
 - An action that reverses what a line says (Undo link, Unlink) sits on that line as a `quiet` `Button`.
 - **`TransactionViewPicker`:** Count, Month or Finance Day, beside the Transactions heading. The choice stays on the device. Finance Day is left out until finance days are set.
 
@@ -42,12 +44,13 @@ All in `web/src/lib/components/` unless a path is given.
 - The X (`CloseButton`) comes last in the markup, so the first control gets the focus.
 - A menu has a `heading` that names what it is about, on the X's line. Its choices are full-width rows, 44px tall.
 - A popup with a form or history starts with its `popup-title` h2 on the X's line.
+- Its answer can come after it closed, after another one opened, or after the person left. A form calls `lateAnswers` (`web/src/lib/late.ts`): `onsaved` always runs, `ondone` closes the popup only while the form still shows, and a failure goes to `Notice` at the top of the page. `ConfirmDialog` does the same with `about`.
 - **`ConfirmDialog`:** for what cannot be undone, and for an offer that follows an action. Make an offer at most once per visit.
 
 ## Fields (`Field`)
 
-- `unit` shows `$` before the value, and `%`, `days` or `months` after it. The label does not repeat the unit. A day of the month has none.
-- A `$` field fills in the cents when it loses focus. Forms fill amounts with `centsToInput`.
+- `unit` shows `$` before the value, and `%`, `days`, `months` or another currency's code after it. `moneyUnit` gives the unit of an amount. The label does not repeat the unit. A day of the month has none.
+- A field for an amount fills in the cents when it loses focus. Forms fill amounts with `centsToInput`.
 
 ## History (`HistoryList`, through `PagedHistory`)
 
@@ -60,7 +63,7 @@ All in `web/src/lib/components/` unless a path is given.
 
 - The header line: sync status (`SyncStatus`) on a synced account, then tags, then the link to the bank: "Log in" for a saved login page, else "Bank website". The status says Synced, so there is no Synced tag.
 - At the right, `+` and then the menu button.
-- `+` opens one form (`EntryForm`). On a manual account a date after today, or a Repeat, makes the transaction expected (`entryTarget`). On a synced account it always is.
+- `+` opens one form (`EntryForm`). On a manual account a date after today, or a Repeat, makes the transaction expected (`entryTarget`). On a synced account it always is. Money out that has not happened makes a bill.
 - On an account that owes, the form offers "Fill in the $1,284.10 owed" (`payoffEntry`).
 - On a manual account the form can name the other side, To account or From account (`otherSideChoices`). Manual and synced accounts are both listed. An expected or repeating transaction cannot name one.
 - The menu: Account Settings (needs edit rights), Account History, Rate History on savings, Details on a debt, Escrow on a mortgage.
@@ -69,7 +72,7 @@ All in `web/src/lib/components/` unless a path is given.
 
 ## Finance day
 
-- `FinanceDayNav`: two arrow buttons left of the menu button. Back to current shows left of them, so the arrows keep their place. An arrow with nowhere to go is greyed. A Past, Current or Upcoming tag sits under the title.
+- `FinanceDayNav`: two `StepArrow`s left of the menu button. Back to current shows left of them, so the arrows keep their place. A Past, Current or Upcoming tag sits under the title.
 - One tab per panel, with its accounts under the tabs.
 - The menu button opens Panel settings and History for the open panel.
 - Balance at each finance day is a button at the right of the Look-ahead heading. It opens a table.
@@ -82,6 +85,6 @@ All in `web/src/lib/components/` unless a path is given.
 
 ## Navigation
 
-- **Sidebar:** a link with sub-links has an arrow button. Sub-links are hidden until it is opened, or until one of them is the current page. A long name ends in an ellipsis. The current page is a raised row with a 3px accent edge. Groups are managed on Profile. With two or more, they also show under Splits.
-- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, Income, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Splits.
+- **Sidebar:** a link with sub-links has an arrow button. Sub-links are hidden until it is opened, or until one of them is the current page. Splits, under Bills, always shows until the arrow closes it. A long name ends in an ellipsis. The current page is a raised row with a 3px accent edge. Groups are managed on Profile. With two or more, they also show under Splits.
+- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, Income, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Bills. Tabs at the top of Bills and Splits switch between the two.
 - The number waiting shows on Overview in both, and in the sidebar while Overview is closed.

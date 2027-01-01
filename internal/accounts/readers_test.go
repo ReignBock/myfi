@@ -34,6 +34,7 @@ func summary(t accounts.Transaction, kind string) (accounts.LinkSummary, bool) {
 // and group show only to members of its group; another account's name and ID
 // only to people who can see that account.
 func TestTransactionLinkSummaries(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
@@ -41,14 +42,15 @@ func TestTransactionLinkSummaries(t *testing.T) {
 	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
 	inTx := f.tx(visa, "2026-11-12", 5000, "PAYMENT THANK YOU")
 	plain := f.tx(f.everyday, "2026-11-12", -300, "COFFEE")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, billTx, f.group, b.ID))
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
+	f.check(f.linkEntry(f.jordan, billTx, b.ID))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa, nil))
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	f.share(f.everyday, f.riley, accounts.RightsView)
 
 	mine := f.txList(f.jordan, f.everyday)
 	if l, ok := summary(mine[billTx], "bill"); !ok || l.TargetName != "Utility Co" || l.GroupID == nil || *l.GroupID != f.group ||
-		l.BillID == nil || *l.BillID != b.ID || l.Automatic {
+		l.EntryID == nil || *l.EntryID != b.ID || l.BillID == nil || *l.BillID != *b.BillID ||
+		l.ScheduledOn == nil || !l.ScheduledOn.Equal(day("2026-11-10")) || l.Automatic {
 		t.Fatalf("owner bill summary = %+v", mine[billTx].Links)
 	}
 	if l, ok := summary(mine[payTx], "payment"); !ok || l.TargetName != "Visa" || l.TargetAccountID == nil || *l.TargetAccountID != visa {
@@ -69,7 +71,7 @@ func TestTransactionLinkSummaries(t *testing.T) {
 		t.Fatalf("member bill summary = %+v", casey[billTx].Links)
 	}
 	riley := f.txList(f.riley, f.everyday)
-	if l, ok := summary(riley[billTx], "bill"); !ok || l.TargetName != "" || l.GroupID != nil || l.BillID != nil {
+	if l, ok := summary(riley[billTx], "bill"); !ok || l.TargetName != "" || l.GroupID != nil || l.EntryID != nil || l.BillID != nil || l.ScheduledOn != nil {
 		t.Fatalf("non-member bill summary = %+v", riley[billTx].Links)
 	}
 	for _, kind := range []string{"payment", "transfer"} {
@@ -82,6 +84,7 @@ func TestTransactionLinkSummaries(t *testing.T) {
 // TestTransactionPage: pages run newest first, with a cursor after the last
 // row, and since keeps only rows on or after a day.
 func TestTransactionPage(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	var ids []int64
 	for _, on := range []string{"2026-11-01", "2026-11-02", "2026-11-02", "2026-11-03", "2026-11-04"} {
@@ -123,10 +126,11 @@ func TestTransactionPage(t *testing.T) {
 // paying account's name. The transaction ID shows only to editors of the
 // paying account.
 func TestPaymentLinks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
 	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa, nil))
 	f.share(visa, f.casey, accounts.RightsView)
 
 	got, err := f.svc.PaymentLinks(f.ctx, f.jordan, visa)
@@ -150,31 +154,29 @@ func TestPaymentLinks(t *testing.T) {
 	}
 }
 
-// TestBillLinksTransactionIDOnlyForEditors: a group member sees a bill's
-// links, but the transaction ID only when they can edit its account.
-func TestBillLinksTransactionIDOnlyForEditors(t *testing.T) {
+// TestEntryLinksTransactionIDOnlyForEditors: a group member sees an
+// entry's links, but the transaction ID only when they can edit its account.
+func TestEntryLinksTransactionIDOnlyForEditors(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 
-	got, err := f.svc.BillLinks(f.ctx, f.jordan, f.group, b.ID)
-	f.check(err)
+	got := f.links(f.jordan, b.ID)
 	if len(got) != 1 || got[0].TransactionID == nil || *got[0].TransactionID != tx || got[0].Amount != -12000 {
 		t.Fatalf("owner = %+v", got)
 	}
-	got, err = f.svc.BillLinks(f.ctx, f.casey, f.group, b.ID)
-	f.check(err)
+	got = f.links(f.casey, b.ID)
 	if len(got) != 1 || got[0].TransactionID != nil || got[0].AccountName != "Everyday" {
 		t.Fatalf("member = %+v", got)
 	}
 	f.share(f.everyday, f.casey, accounts.RightsView)
-	got, err = f.svc.BillLinks(f.ctx, f.casey, f.group, b.ID)
-	f.check(err)
+	got = f.links(f.casey, b.ID)
 	if len(got) != 1 || got[0].TransactionID != nil {
 		t.Fatalf("member with view rights = %+v", got)
 	}
-	if _, err := f.svc.BillLinks(f.ctx, f.riley, f.group, b.ID); !isNotFound(err) {
+	if _, err := f.svc.ReadEntry(f.ctx, f.riley, f.group, b.ID); !isNotFound(err) {
 		t.Fatalf("non-member: %v", err)
 	}
 }
@@ -182,10 +184,11 @@ func TestBillLinksTransactionIDOnlyForEditors(t *testing.T) {
 // TestHistoryHidesGroupFromNonMembers: a link record keeps its group and bill
 // IDs only for members of that group.
 func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	f.share(f.everyday, f.riley, accounts.RightsView)
 
@@ -202,10 +205,10 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 		t.Fatalf("no link row for %d", who)
 		return nil
 	}
-	if m := linkAfter(f.casey); m["groupId"] == nil || m["billId"] == nil || m["payee"] == nil || m["kind"] != "bill" {
+	if m := linkAfter(f.casey); m["groupId"] == nil || m["entryId"] == nil || m["payee"] == nil || m["kind"] != "bill" {
 		t.Fatalf("member sees %v", m)
 	}
-	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["payee"] != nil || m["kind"] != "bill" {
+	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["entryId"] != nil || m["payee"] != nil || m["kind"] != "bill" {
 		t.Fatalf("non-member sees %v", m)
 	}
 }
@@ -214,11 +217,12 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 // names another account and its transaction only to someone who can see
 // that account.
 func TestHistoryHidesOtherAccounts(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa, nil))
 	outTx := f.tx(f.everyday, "2026-11-12", -2000, "TO SAVINGS")
 	inTx := f.tx(savings, "2026-11-12", 2000, "FROM CHECKING")
 	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, outTx, inTx))
@@ -266,6 +270,7 @@ func TestHistoryHidesOtherAccounts(t *testing.T) {
 // TestConnectionsListsOwnWithNextSyncNow: a person sees only their own
 // connections, with when Sync now may next run and how many runs are left.
 func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	conn, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
@@ -303,6 +308,7 @@ func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 
 // TestSharesOwnerOnly: only the owner lists an account's shares.
 func TestSharesOwnerOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	a := f.manual(jordan, "Everyday")
@@ -329,17 +335,18 @@ func TestSharesOwnerOnly(t *testing.T) {
 // the account, which counts in its place. A synced account's bank sends its
 // own payment rows, so none of its links are.
 func TestPaymentLinksInBalance(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
 	f.check(err)
 	paired := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paired, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paired, card, nil))
 	if n := f.count(`transfer_pairs where in_transaction_id = $1`, entry.ID); n != 1 {
 		t.Fatal("the manually added payment was not paired")
 	}
 	alone := f.tx(f.everyday, "2026-11-12", -4500, "STORE CARD ONLINE")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, alone, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, alone, card, nil))
 
 	got, err := f.svc.PaymentLinks(f.ctx, f.jordan, card)
 	f.check(err)
@@ -349,7 +356,7 @@ func TestPaymentLinksInBalance(t *testing.T) {
 
 	visa := f.visa()
 	pay := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, visa))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, visa, nil))
 	got, err = f.svc.PaymentLinks(f.ctx, f.jordan, visa)
 	f.check(err)
 	if len(got) != 1 || got[0].InBalance {

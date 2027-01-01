@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMonth, monthLabel, monthName, monthShort, nextMonth } from './months';
+import { isMonth, monthLabel, monthName, monthShort, nextMonth, previousMonth } from './months';
 
 describe('monthLabel', () => {
 	it('names the month and year', () => {
@@ -36,5 +36,13 @@ describe('nextMonth', () => {
 		expect(nextMonth('2026-11')).toBe('2026-12');
 		expect(nextMonth('2026-12')).toBe('2027-01');
 		expect(nextMonth('2026-09')).toBe('2026-10');
+	});
+});
+
+describe('previousMonth', () => {
+	it('steps back one month, across the year end', () => {
+		expect(previousMonth('2026-12')).toBe('2026-11');
+		expect(previousMonth('2027-01')).toBe('2026-12');
+		expect(previousMonth('2026-10')).toBe('2026-09');
 	});
 });

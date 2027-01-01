@@ -8,8 +8,8 @@ import { ok, origin } from './seed';
 // Each test signs in as someone new, named for the test and the project, and
 // connects the fake Bridge, so its synced accounts are its own. The seed's
 // Bills Checking holds two charges posted two days ago: STATE AUTO INS for
-// $1,284.00 and CITY UTILITIES for $45.30. An expected transaction added for
-// the same day matches its charge on its own.
+// $1,284.00 and CITY UTILITIES for $45.30. A bill due on the same day
+// links to its charge on its own.
 
 type Account = { id: number; name: string };
 type Transaction = { id: number; postedOn: string; amountCents: number; description: string };
@@ -54,12 +54,17 @@ async function financeDayOn(request: APIRequestContext, day: string) {
 	);
 }
 
-async function addExpected(
+async function addBill(
 	request: APIRequestContext,
-	accountId: number,
-	data: { postedOn: string; amountCents: number; description: string; repeat: string }
+	paidFromAccountId: number,
+	bill: { firstOn: string; expectedCents: number; name: string; repeat: string }
 ) {
-	await ok(await request.post(`/api/v1/accounts/${accountId}/expected`, { headers: origin, data }));
+	await ok(
+		await request.post('/api/v1/bills', {
+			headers: origin,
+			data: { ...bill, paidFromAccountId }
+		})
+	);
 }
 
 function stepThree(page: Page) {
@@ -72,10 +77,10 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 	const who = await signInNew(page, info, 'Match different');
 	const { account, charge } = await billsCharge(page, -128400);
 	await financeDayOn(page.request, charge.postedOn);
-	await addExpected(page.request, account.id, {
-		postedOn: charge.postedOn,
-		amountCents: -120000,
-		description: 'Car insurance',
+	await addBill(page.request, account.id, {
+		firstOn: charge.postedOn,
+		expectedCents: 120000,
+		name: 'Car insurance',
 		repeat: 'yearly'
 	});
 
@@ -109,10 +114,9 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 	await expect(row.getByRole('button', { name: /^(Expect|Keep|Got it|Undo link)/ })).toHaveCount(0);
 	await expect(figures.nth(3)).toBeFocused();
 
-	// The account screen shows the charge by its expected transaction's name,
+	// The account screen shows the charge by its bill's name,
 	// answered, so with no "!". Opened, it shows the match and the bank's
-	// description. The expected transaction moved on a year with its amount
-	// kept.
+	// description. The next one is due in a year, with its amount kept.
 	await page.goto(`/accounts/${account.id}`);
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const paidOn = `Car insurance, ${longDay(charge.postedOn)}`;
@@ -134,13 +138,13 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 		'$1,284.00',
 		'$84.00 more than expected'
 	]);
-	// The charge's own line says what it is linked as: Planned, then
+	// The charge's own line says what it is linked as: Bill, then
 	// Automatic. The Linked to line holds only the name.
 	const line = transactionRow(list, paidOn);
-	await expect(match.getByRole('button', { name: 'Planned', exact: true })).toHaveCount(0);
-	await line.getByRole('button', { name: 'Planned', exact: true }).click();
+	await expect(match.getByRole('button', { name: 'Bill', exact: true })).toHaveCount(0);
+	await line.getByRole('button', { name: 'Bill', exact: true }).click();
 	await expect(page.getByRole('tooltip')).toHaveText(
-		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
+		'This transaction pays a bill. The bill takes its amount.'
 	);
 	await page.keyboard.press('Escape');
 	await line.getByRole('button', { name: 'Automatic', exact: true }).click();
@@ -149,39 +153,42 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 	);
 	await page.keyboard.press('Escape');
 	const yearly = (on: string) =>
-		transactionRow(list, `Car insurance, ${longDay(on)}`).filter({
-			has: page.getByText('Expected', { exact: true })
-		});
+		list
+			.getByRole('row')
+			.filter({ hasText: 'Car insurance' })
+			.filter({ hasText: longDay(on) })
+			.filter({ has: page.getByText('Expected', { exact: true }) });
 	const moved = yearly(nextYear(charge.postedOn));
 	await expect(moved).toBeVisible();
 	await expect(moved.getByText('-$1,200', { exact: true })).toBeVisible();
+	await expect(moved.getByText('Every year', { exact: true })).toBeVisible();
 
 	// History, from the account menu, says who matched it and each answer, in words.
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
 	await expect(
-		changeLine(history, 'Linked Car insurance Expected transaction').first()
+		changeLine(history, `Linked ${charge.description} Bill payment`).first()
 	).toContainText('myFi');
 	await expect(changeLine(history, 'Confirmed Different amount')).toContainText(who);
 	await expect(changeLine(history, 'Confirmed Expected amount')).toContainText('-$1,200');
 
 	await page.keyboard.press('Escape');
 
-	// Undo link, on the Linked to line, brings the expected transaction
-	// back to its date. The row's actions have no second one.
+	// Undo link, on the Linked to line, leaves the due date unpaid again. The row's actions
+	// have no second one.
 	await expect(match.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 	await expect(match.getByRole('group', { name: 'Actions' })).toHaveCount(0);
 	await match.getByRole('button', { name: `Undo link ${charge.description}` }).click();
 	await expect(yearly(charge.postedOn)).toBeVisible();
-	await expect(moved).toHaveCount(0);
+	await expect(moved).toBeVisible();
 	await expect(list.getByText('Linked to', { exact: true })).toHaveCount(0);
 	// The charge, by its own description again, goes back to Suggestions:
 	// the "!" returns and its open row offers the suggestion.
 	const charged = transactionRow(list, charge.description);
 	await expect(charged.getByRole('img', { name: 'Needs your answer' })).toBeVisible();
 	await expect(
-		rowBelow(charged).getByRole('button', { name: 'Accept Expected transaction: Car insurance' })
+		rowBelow(charged).getByRole('button', { name: 'Accept Bill: Car insurance' })
 	).toBeVisible();
 });
 
@@ -189,11 +196,11 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	await signInNew(page, info, 'Match paid');
 	const { account, charge } = await billsCharge(page, -4530);
 	await financeDayOn(page.request, charge.postedOn);
-	await addExpected(page.request, account.id, {
-		postedOn: charge.postedOn,
-		amountCents: -4500,
-		description: 'Water',
-		repeat: 'none'
+	await addBill(page.request, account.id, {
+		firstOn: charge.postedOn,
+		expectedCents: 4500,
+		name: 'Water',
+		repeat: 'never'
 	});
 
 	// Within 1%: paid, with both amounts and nothing to answer.
@@ -231,7 +238,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	const undo = matchedTo.getByRole('button', { name: `Undo link ${charge.description}` });
 	const about = menu.getByRole('button', { name: 'About Undo link' });
 	const tip = page.getByRole('tooltip');
-	const said = `Removes the link between ${charge.description} and the expected transaction Water.`;
+	const said = `Removes the link between ${charge.description} and the bill Water.`;
 	if (info.project.name.startsWith('desktop')) {
 		await expect(about).toBeHidden();
 		await undo.hover();
@@ -259,11 +266,11 @@ test('a paid match needs no tap', async ({ page }, info) => {
 test('Got it on a one-off match keeps the focus on its row', async ({ page }, info) => {
 	await signInNew(page, info, 'Match one-off');
 	const { account, charge } = await billsCharge(page, -4530);
-	await addExpected(page.request, account.id, {
-		postedOn: charge.postedOn,
-		amountCents: -4000,
-		description: 'Water',
-		repeat: 'none'
+	await addBill(page.request, account.id, {
+		firstOn: charge.postedOn,
+		expectedCents: 4000,
+		name: 'Water',
+		repeat: 'never'
 	});
 
 	// A one-off match has no amount to choose, so it asks for Got it; the
@@ -289,4 +296,53 @@ test('Got it on a one-off match keeps the focus on its row', async ({ page }, in
 	await expect(list.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 	await expect(amounts).toBeFocused();
 	await expect(needs).toHaveCount(0);
+});
+
+test('the picker offers the other side of a payment added manually first', async ({
+	page
+}, info) => {
+	await signInNew(page, info, 'Other side');
+	const { account, charge } = await billsCharge(page, -4530);
+	const card = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Store card',
+				kind: 'card',
+				startingBalanceCents: -90000,
+				startingOn: `${Number(charge.postedOn.slice(0, 4)) - 1}${charge.postedOn.slice(4, 8)}01`
+			}
+		})
+	);
+	await ok(
+		await page.request.post(`/api/v1/accounts/${card.id}/entries`, {
+			headers: origin,
+			data: {
+				postedOn: charge.postedOn,
+				amountCents: 4400,
+				description: 'To the store',
+				otherAccountId: account.id
+			}
+		})
+	);
+
+	await page.goto(`/accounts/${account.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const below = await openRow(list, charge.description);
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(
+		below.getByRole('group', { name: 'Link to' }).getByRole('radio').first()
+	).toBeChecked();
+	await expect(below.getByLabel('An expected transaction')).toBeChecked();
+	await expect(below.getByLabel('Expected transaction', { exact: true })).toContainText(
+		/^\s*To the store, .*, \$44\s*$/
+	);
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(below.getByRole('group', { name: 'Link to' })).toHaveCount(0);
+
+	// The money counts once, with the bank's amount.
+	const paid = await ok<{ balanceCents: number }>(
+		await page.request.get(`/api/v1/accounts/${card.id}`)
+	);
+	expect(paid.balanceCents).toBe(-85470);
 });

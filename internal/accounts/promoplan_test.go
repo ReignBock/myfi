@@ -28,6 +28,7 @@ func sofaDetails() accounts.Details {
 }
 
 func TestPromotionPlan(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	sofa := f.manualOf(jordan, accounts.KindPromotion, "Sofa", -150000, "2027-06-15")
@@ -45,9 +46,9 @@ func TestPromotionPlan(t *testing.T) {
 	if p.PayoffOn == nil || !p.PayoffOn.Equal(day("2027-11-01")) || p.PayoffDays == nil || *p.PayoffDays != 75 {
 		t.Fatalf("payoff date = %v, days = %v, want 2027-11-01 and 75", p.PayoffOn, p.PayoffDays)
 	}
-	// $1,500.00 less $50.00 on Jul 15, Aug 15, Sep 15 and Oct 15.
-	if p.Remaining != 150000 || p.PayoffAmount != 130000 || p.RemainingPredicted || !p.PayoffPredicted || !p.NeedsPayoff || p.Ended {
-		t.Fatalf("plan amounts = %+v, want 150000 left and 130000 to pay off", p)
+	// $1,500.00 less $50.00 on Jun 15, which is overdue, Jul 15, Aug 15, Sep 15 and Oct 15.
+	if p.Remaining != 150000 || p.PayoffAmount != 125000 || p.RemainingPredicted || !p.PayoffPredicted || !p.NeedsPayoff || p.Ended {
+		t.Fatalf("plan amounts = %+v, want 150000 left and 125000 to pay off", p)
 	}
 	if p.BackInterest == nil || *p.BackInterest != 242910 {
 		t.Fatalf("back-interest = %v, want 242910 estimated", p.BackInterest)
@@ -65,6 +66,7 @@ func TestPromotionPlan(t *testing.T) {
 }
 
 func TestPromotionDetailsRules(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	sofa := f.manualOf(jordan, accounts.KindPromotion, "Sofa", -150000, "2027-06-15")
@@ -72,7 +74,10 @@ func TestPromotionDetailsRules(t *testing.T) {
 		field  string
 		change func(*accounts.Details)
 	}{
-		{"payoffDays", func(d *accounts.Details) { d.PurchaseOn, d.PayoffDays = ptr(day("2025-06-01")), ptr(1000) }}, // before the purchase
+		// Before the purchase.
+		{"payoffDays", func(d *accounts.Details) {
+			d.PurchaseOn, d.PayoffDays = ptr(day("2025-06-01")), ptr(1000)
+		}},
 		{"payoffDays", func(d *accounts.Details) { d.PayoffDays = ptr(0) }},
 		{"payoffDays", func(d *accounts.Details) { d.PayoffDays = ptr(1096) }},
 		{"purchaseCents", func(d *accounts.Details) { d.PurchaseCents = ptr[money.Cents](0) }},
@@ -90,6 +95,7 @@ func TestPromotionDetailsRules(t *testing.T) {
 }
 
 func TestPromotionWithoutBalanceStartsFromPurchase(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-20")
 	jordan := f.person("Jordan")
 	desk := f.manualOf(jordan, accounts.KindPromotion, "Desk", -100000, "2027-01-01")
@@ -110,6 +116,7 @@ func TestPromotionWithoutBalanceStartsFromPurchase(t *testing.T) {
 }
 
 func TestUpdatePromotion(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	card := f.card(jordan, "Card", 10)
@@ -164,6 +171,7 @@ func TestUpdatePromotion(t *testing.T) {
 }
 
 func TestAddPromotionNeedsPurchase(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 10)
@@ -220,6 +228,7 @@ func (f *dueFixture) sofa(who money.PersonID, change func(*accounts.Details)) in
 }
 
 func TestWarningStartsThirtyDaysBefore(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	sofa := f.sofa(jordan, func(*accounts.Details) {})
@@ -240,7 +249,7 @@ func TestWarningStartsThirtyDaysBefore(t *testing.T) {
 	}
 	w := all[0]
 	if w.AccountID == nil || *w.AccountID != sofa || w.PromotionID != nil || w.AccountName != "Sofa" || w.Message != "Sofa" ||
-		w.Amount != 130000 || w.AmountUnknown || w.PayoffOn == nil || !w.PayoffOn.Equal(day("2027-11-01")) ||
+		w.Amount != 130000 || w.Overdue != 5000 || w.AmountUnknown || w.PayoffOn == nil || !w.PayoffOn.Equal(day("2027-11-01")) ||
 		w.EndOn == nil || !w.EndOn.Equal(day("2028-01-15")) || w.BackInterest == nil || *w.BackInterest != 242910 ||
 		w.Ended || !w.Predicted || !w.At.Equal(day("2027-10-02")) {
 		t.Fatalf("warning = %+v", w)
@@ -251,6 +260,7 @@ func TestWarningStartsThirtyDaysBefore(t *testing.T) {
 // worked out (here a stored purchase date after the end date, which back-
 // interest refuses) is left out of Needs attention; the other warnings stay.
 func TestWarningSkipsAnAccountThatFails(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	broken := f.sofa(jordan, func(*accounts.Details) {})
@@ -266,6 +276,7 @@ func TestWarningSkipsAnAccountThatFails(t *testing.T) {
 }
 
 func TestWarningWithoutPayoffDaysUsesEndDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	sofa := f.sofa(jordan, func(d *accounts.Details) { d.PayoffDays = nil })
@@ -284,6 +295,7 @@ func TestWarningWithoutPayoffDaysUsesEndDate(t *testing.T) {
 }
 
 func TestWarningWithoutPayoffDaysIgnoresPredictedPayments(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-11-20")
 	jordan := f.person("Jordan")
 	// $600.00 owed, $300.00 due Dec 15 and Jan 15, ending Jan 20 with no
@@ -302,6 +314,7 @@ func TestWarningWithoutPayoffDaysIgnoresPredictedPayments(t *testing.T) {
 }
 
 func TestNoWarningWhenPaymentsClearIt(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-09-20")
 	jordan := f.person("Jordan")
 	// $900.00 left, $300.00 due Oct 15, Nov 15 and Dec 15, paid off Dec 16.
@@ -325,6 +338,7 @@ func TestNoWarningWhenPaymentsClearIt(t *testing.T) {
 }
 
 func TestWarningAfterPayoffDateBeforeEnd(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	sofa := f.sofa(jordan, func(*accounts.Details) {})
@@ -332,8 +346,8 @@ func TestWarningAfterPayoffDateBeforeEnd(t *testing.T) {
 	f.today("2027-11-10")
 	w := f.warnings(jordan)
 	p := f.plans(jordan, sofa)[0]
-	if len(w) != 1 || w[0].Ended || w[0].Amount != p.Remaining || p.PayoffAmount != p.Remaining || p.Remaining == 0 {
-		t.Fatalf("warnings = %+v, plan %+v, want the remaining balance, not ended", w, p)
+	if len(w) != 1 || w[0].Ended || w[0].Amount != 150000 || w[0].Overdue != 25000 || p.PayoffAmount != 125000 {
+		t.Fatalf("warnings = %+v, plan %+v, want 150000 with 5 overdue payments of 5000, not ended", w, p)
 	}
 	if err := f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil); !conflict(err) {
 		t.Fatalf("dismiss after the payoff date, before the end: %v", err)
@@ -341,6 +355,7 @@ func TestWarningAfterPayoffDateBeforeEnd(t *testing.T) {
 }
 
 func TestEndedPromotionWarning(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	sofa := f.sofa(jordan, func(*accounts.Details) {})
@@ -393,6 +408,7 @@ func TestEndedPromotionWarning(t *testing.T) {
 }
 
 func TestWarningIsSharedAndDismissIsPersonal(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	card := f.card(jordan, "Card", 10)
@@ -435,6 +451,7 @@ func TestWarningIsSharedAndDismissIsPersonal(t *testing.T) {
 }
 
 func TestWarningWithUnknownBalance(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	// Without a purchase amount or a confirmed balance there is no figure.
@@ -475,6 +492,7 @@ func conflict(err error) bool {
 // regular payment falls before the end, predicted once a payment is
 // predicted into it.
 func TestWarningWithoutPayoffDaysFlagsTheRemainingBalance(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-12-21")
 	jordan := f.person("Jordan")
 	// Ends Jan 20, so the Jan 15 payment falls before the end.
@@ -520,6 +538,7 @@ func (f *dueFixture) laptopCard(who money.PersonID) (card int64, promo accounts.
 // oldest item first, so coverage alone never pays a card promotion off: the
 // warning stays and the plan is not paid.
 func TestCoveringCardPaymentKeepsThePromotionWarning(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	card, _ := f.laptopCard(jordan)
@@ -548,6 +567,7 @@ func TestCoveringCardPaymentKeepsThePromotionWarning(t *testing.T) {
 // A payoff item marked handled pays the promotion off too. A balance
 // confirmed on or after the payoff date overrides that.
 func TestHandledCardPayoffPaysThePromotionOff(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	card, promo := f.laptopCard(jordan)
@@ -574,6 +594,7 @@ func TestHandledCardPayoffPaysThePromotionOff(t *testing.T) {
 // Removing a promotion account deletes its dismissals with the rest of its
 // data.
 func TestRemoveAccountDeletesDismissals(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	sofa := f.sofa(jordan, func(*accounts.Details) {})
@@ -586,6 +607,7 @@ func TestRemoveAccountDeletesDismissals(t *testing.T) {
 }
 
 func TestAddPromotionFromTransaction(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 10)
@@ -626,6 +648,7 @@ func TestAddPromotionFromTransaction(t *testing.T) {
 }
 
 func TestPromotionPaymentMayBeZero(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 10)
@@ -656,6 +679,7 @@ func TestPromotionPaymentMayBeZero(t *testing.T) {
 }
 
 func TestRenamePromotion(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 10)
@@ -685,12 +709,13 @@ func TestRenamePromotion(t *testing.T) {
 // a purchase, so it cannot become a promotion, and a charge a promotion
 // was made from cannot become a payment.
 func TestPromotionOrPaymentNotBoth(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 10)
 	store := f.card(jordan, "Store card", 15)
 	paying := f.syncedTxDesc(card, "2026-11-23", -8999, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, jordan, paying, store))
+	f.check(f.svc.LinkPayment(f.ctx, jordan, paying, store, nil))
 	in := accounts.PromotionInput{TransactionID: &paying, EndOn: day("2027-06-15"), PaymentCents: 1000,
 		PostPromoRateBP: 2699, Balance: 8999}
 	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
@@ -700,7 +725,7 @@ func TestPromotionOrPaymentNotBoth(t *testing.T) {
 	in.TransactionID, in.Balance = &sofa, 100000
 	_, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
 	f.check(err)
-	if err := f.svc.LinkPayment(f.ctx, jordan, sofa, store); validationField(err) != "transactionId" {
+	if err := f.svc.LinkPayment(f.ctx, jordan, sofa, store, nil); validationField(err) != "transactionId" {
 		t.Fatalf("a promotion linked as a payment: %v", err)
 	}
 }

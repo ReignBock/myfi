@@ -4,6 +4,7 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { parsePercent } from '#lib/money.ts';
 	import { formatApy, rateDateTaken, rateInput } from '#lib/savings.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
@@ -20,6 +21,7 @@
 	let {
 		view,
 		accountId,
+		about,
 		rates,
 		editable,
 		today,
@@ -29,6 +31,8 @@
 	}: {
 		view: 'form' | 'history';
 		accountId: number;
+		/** The account's name, for what fails after the form is gone. */
+		about: string;
 		rates: SavingsRate[];
 		editable: boolean;
 		today: string;
@@ -45,6 +49,7 @@
 	let fromOn = $state('');
 	let hint = $state('');
 	let errors = $state<Record<string, string>>({});
+	const late = lateAnswers(() => about);
 	let busy = $state<string | null>(null);
 
 	// The form view opens on a new row, filled from the address when Update
@@ -61,6 +66,8 @@
 	}
 
 	const fields: Record<string, string> = { fromOn: 'fromOn', rateBp: 'rate' };
+
+	const unsaved = 'The rate could not be saved. Try again.';
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
@@ -94,19 +101,19 @@
 			}
 			editing = undefined;
 			await onsaved();
-			if (view === 'form') ondone?.();
+			if (view === 'form' && late.shown()) ondone?.();
 		} catch (err) {
 			if (saved) {
 				// The new row is saved; only the old one is left. Show both.
 				editing = undefined;
-				errors = {
-					top: `The rate from ${formatDate(on)} is saved, but the rate from ${formatDate(was ?? on)} could not be removed. Remove it from the rate history.`
-				};
+				const text = `The rate from ${formatDate(on)} is saved, but the rate from ${formatDate(was ?? on)} could not be removed. Remove it from the rate history.`;
+				if (!late.said(text)) errors = { top: text };
 				await onsaved().catch(() => {});
 				return;
 			}
+			if (late.lost(err, unsaved)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, 'The rate could not be saved. Try again.');
+			const text = problemText(err, unsaved);
 			errors = field ? { [field]: text } : { top: text };
 		} finally {
 			busy = null;
@@ -125,7 +132,8 @@
 			);
 			await onsaved();
 		} catch (err) {
-			errors = { top: problemText(err, 'The rate could not be removed. Try again.') };
+			const kept = 'The rate could not be removed. Try again.';
+			if (!late.lost(err, kept)) errors = { top: problemText(err, kept) };
 		} finally {
 			busy = null;
 		}

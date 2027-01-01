@@ -81,7 +81,7 @@ export function addHelp(manual: boolean): HelpPart[] {
 		{
 			text: manual
 				? 'Adds a transaction to this account. With a date after today, or a repeat, it is added as expected.'
-				: 'Adds a transaction you expect, such as a yearly bill. The bank sends the ones that have already happened.'
+				: 'Adds a bill paid from this account, or a deposit you expect. The bank sends what has already happened.'
 		}
 	];
 }
@@ -111,5 +111,37 @@ export const lookAheadHelp: HelpPart[] = [
 export const balancesHelp: HelpPart[] = [
 	{
 		text: 'Lists the balance expected on each finance day in the chart. Open a day to see what changed it since the one before.'
+	}
+];
+
+/** The oldest unpaid due date of a bill. listed says that the page has Payments. */
+export function billDueHelp(listed: boolean): HelpPart[] {
+	const text = 'The oldest due date that is not paid yet.';
+	return [{ text: listed ? `${text} Later ones are under Payments.` : text }];
+}
+
+/**
+ * What a bill expects: its own amount, or what its account asks for. bill and due
+ * say whether the person can change the bill and that due date.
+ */
+export function billExpectedHelp(ofAccount: boolean, bill: boolean, due: boolean): HelpPart[] {
+	if (ofAccount) return [{ text: "What is due that day, from the account's details and balance." }];
+	const ways = [
+		bill && 'Edit in the menu changes it from now on.',
+		due && 'Edit under Payments changes it for one date.'
+	].filter(Boolean);
+	return [{ text: ['What that due date should cost.', ...ways].join(' ') }];
+}
+
+export const billLastPaidHelp: HelpPart[] = [
+	{
+		text: 'What the newest paid due date cost: its linked transactions, or the amount someone typed.'
+	}
+];
+
+/** The account of a bill. */
+export const paidFromHelp: HelpPart[] = [
+	{
+		text: 'The account this bill comes out of. Finance day counts the bill in the panel that holds the account. Each panel has its own default paying account.'
 	}
 ];

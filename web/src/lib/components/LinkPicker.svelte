@@ -1,103 +1,108 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
-	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import { untrack } from 'svelte';
+	import { api, call, problemText } from '#lib/api/client.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, owedKinds } from '#lib/account.ts';
-	import { activeTypes, problemErrors, validate, type FormState } from '#lib/billForm.ts';
+	import { cutShort } from '#lib/cutShort.ts';
+	import type { BillDue, BillSummary } from '#lib/bills.ts';
 	import {
 		billChoiceText,
-		billFormFromTransaction,
-		billFromTransactionInput,
+		billWhen,
+		dueChoiceText,
+		dueStands,
+		entryChoiceText,
+		entryWhen,
+		linkBills,
+		linkDues,
 		linkGroups,
 		linkKinds,
+		nearestBill,
+		nearestDue,
+		otherSideText,
 		transferDays,
 		transferMatches,
 		transferSince,
 		type LinkKind
 	} from '#lib/links.ts';
-	import { formatCents } from '#lib/money.ts';
-	import { loadMe } from '#lib/session.ts';
-	import BillForm from './BillForm.svelte';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { parseDollars } from '#lib/money.ts';
+	import { formatMoney } from '#lib/overview.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
+	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Transaction = components['schemas']['Transaction'];
-	type Group = components['schemas']['Group'];
-	type Bill = components['schemas']['Bill'];
-	type BillType = components['schemas']['BillType'];
 	type Account = components['schemas']['Account'];
+	type EntryToLink = components['schemas']['EntryToLink'];
 	type LinkInput = components['schemas']['LinkInput'];
+	type Suggestion = components['schemas']['Suggestion'];
 
-	// Links one transaction manually: to a bill of a group the person shares
-	// with the account's owner, to a card, loan or promotion the person can
-	// edit as a payment, as a transfer with the matching transaction on
-	// another account the person can edit, or to a new shared bill made from
-	// it. The lists offer only what the person may link; the server checks
-	// again and its refusal shows as it is. onlinked runs after a link.
-	// With split it only adds the transaction to a split: as a new bill,
-	// chosen first, or on a bill already there.
+	// Links one transaction manually: to a due date of a bill, to a payment a group kept from a
+	// split that ended, to a card, loan or promotion the person can edit as a payment, or as a
+	// transfer with the matching transaction on another account the person can edit. An
+	// expected other side of a transaction added manually comes before them. The lists offer
+	// only what the person may link; the server checks again and its refusal shows as it is.
+	// onlinked runs after a link: it closes the picker.
 	let {
 		transaction: t,
 		ownerId,
-		split = false,
+		currency,
+		otherSides = [],
 		onlinked,
 		oncancel
 	}: {
 		transaction: Transaction;
 		ownerId: number;
-		split?: boolean;
+		/** What the transaction's account is in. */
+		currency: string;
+		/** The suggestions that this is the other side of one added manually. */
+		otherSides?: Suggestion[];
 		onlinked: () => void | Promise<void>;
 		oncancel: () => void;
 	} = $props();
 
-	const labels: Record<LinkKind, string> = $derived({
-		bill: split ? 'Existing bill' : 'A shared bill',
-		newBill: split ? 'New bill' : 'A new shared bill',
+	const labels: Record<LinkKind, string> = {
+		expected: 'An expected transaction',
+		bill: 'A bill',
 		payment: 'A payment to a card, loan or promotion',
 		transfer: 'A transfer'
-	});
+	};
 
 	const uid = $props.id();
-	const kinds: LinkKind[] = $derived(split ? ['newBill', 'bill'] : linkKinds(t.amountCents));
+	const kinds = $derived(linkKinds(t.amountCents, otherSides.length > 0));
 	let kind = $state<LinkKind>(untrack(() => kinds[0]!));
 
 	// What the lists hold, loaded when a kind first needs them. null while loading.
-	let groups = $state<Group[] | null>(null);
+	let bills = $state.raw<BillSummary[] | null>(null);
+	let entries = $state.raw<EntryToLink[]>([]);
+	let dues = $state.raw<BillDue[] | null>(null);
 	let accounts = $state<Account[] | null>(null);
-	let bills = $state<Bill[] | null>(null);
 	let matches = $state<{ row: Transaction; account: Account }[] | null>(null);
-	let newBill = $state<{ group: Group; types: BillType[] } | null>(null);
-	let loadError = $state('');
+	let failure = $state<unknown>(null);
+	let duesFailure = $state<unknown>(null);
 
-	let groupId = $state<number | null>(null);
-	let billId = $state<number | null>(null);
+	// The bill or the entry chosen.
+	type Choice = { billId: number } | { entryId: number };
+	let choice = $state.raw<Choice | null>(null);
+	let scheduledOn = $state<string | null>(null);
 	let targetAccountId = $state<number | null>(null);
 	let otherId = $state<number | null>(null);
-	let form = $state<FormState | null>(null);
+	let suggestionId = $state<number | null>(untrack(() => otherSides[0]?.id ?? null));
+	let arrived = $state('');
+	let arrivedError = $state('');
 
 	let busy = $state(false);
 	let error = $state('');
-	let formErrors = $state<Record<string, string>>({});
-	let formEl = $state<HTMLElement>();
 
 	let seq = 0;
+	const late = lateAnswers(() => t.description);
 
 	$effect(() => {
 		untrack(() => void choose(kind));
 	});
-
-	function fail(e: unknown) {
-		loadError = problemText(e, 'The choices could not be loaded. Try again.');
-	}
-
-	async function loadGroups(): Promise<Group[]> {
-		if (groups) return groups;
-		const list = linkGroups(await call(api.GET('/groups')), ownerId);
-		groups = list;
-		return list;
-	}
 
 	async function loadAccounts(): Promise<Account[]> {
 		if (accounts) return accounts;
@@ -110,15 +115,30 @@
 
 	async function choose(k: LinkKind) {
 		const s = ++seq;
-		loadError = '';
+		failure = null;
 		error = '';
-		formErrors = {};
+		if (k === 'expected') return;
 		try {
-			if (k === 'bill' || k === 'newBill') {
-				const list = await loadGroups();
-				if (s !== seq) return;
-				const first = groupId ?? list[0]?.id ?? null;
-				if (first != null) await pickGroup(first, k, s);
+			if (k === 'bill') {
+				if (!bills) {
+					// Groups count in US dollars.
+					const [all, groups, kept] = await Promise.all([
+						call(api.GET('/bills')),
+						call(api.GET('/groups')),
+						currency === 'USD' ? call(api.GET('/entries-to-link')) : []
+					]);
+					if (s !== seq) return;
+					const theirs = new Set(linkGroups(groups, ownerId).map((g) => g.id));
+					entries = kept.filter((e) => theirs.has(e.groupId));
+					bills = linkBills(all, groups, ownerId, currency);
+				}
+				if (choice) {
+					if ('billId' in choice && !dues) await pickBill(choice.billId, s);
+					return;
+				}
+				const first = nearestBill(t, bills)?.id;
+				if (first != null) await pickBill(first, s);
+				else if (entries[0]) choice = { entryId: entries[0].entryId };
 			} else if (k === 'payment') {
 				const list = (await loadAccounts()).filter((a) => owedKinds.has(a.kind));
 				if (s !== seq) return;
@@ -127,55 +147,63 @@
 				if (!matches) await loadMatches(s);
 			}
 		} catch (e) {
-			if (s === seq) fail(e);
+			if (s === seq) failure = e;
 		}
 	}
 
-	async function pickGroup(id: number, k: LinkKind = kind, s = ++seq) {
-		groupId = id;
-		loadError = '';
+	async function pickBill(id: number, s = ++seq) {
+		choice = { billId: id };
+		duesFailure = null;
+		dues = null;
+		scheduledOn = null;
 		try {
-			if (k === 'bill') {
-				bills = null;
-				billId = null;
-				const list = await unsettledBills(id);
-				if (s !== seq) return;
-				bills = list;
-				billId = list[0]?.id ?? null;
-			} else {
-				newBill = null;
-				form = null;
-				const path = { params: { path: { groupId: id } } };
-				const [group, types, me] = await Promise.all([
-					call(api.GET('/groups/{groupId}', path)),
-					call(api.GET('/groups/{groupId}/bill-types', path)),
-					loadMe()
-				]);
-				if (s !== seq) return;
-				newBill = { group, types };
-				form = billFormFromTransaction(t, group, types, ownerId, me.today);
-			}
+			const b = await call(api.GET('/bills/{billId}', { params: { path: { billId: id } } }));
+			if (s !== seq) return;
+			dues = linkDues(b.dues, currency);
+			scheduledOn = nearestDue(t, dues)?.scheduledOn ?? null;
 		} catch (e) {
-			if (s === seq) fail(e);
+			if (s === seq) duesFailure = e;
 		}
 	}
 
-	// Every bill in the group's unsettled months, newest month first.
-	async function unsettledBills(id: number): Promise<Bill[]> {
-		const months = (
-			await call(api.GET('/groups/{groupId}/months', { params: { path: { groupId: id } } }))
-		).filter((m) => !m.settled);
-		const views = await Promise.all(
-			months.map((m) =>
-				call(
-					api.GET('/groups/{groupId}/months/{month}', {
-						params: { path: { groupId: id, month: m.month } }
-					})
-				)
-			)
-		);
-		return views.flatMap((v) => v.bills);
+	function pick(value: string) {
+		const [kind, id] = value.split('-');
+		if (kind === 'bill') return void pickBill(Number(id));
+		seq++;
+		choice = { entryId: Number(id) };
 	}
+
+	const value = $derived(
+		!choice ? null : 'billId' in choice ? `bill-${choice.billId}` : `entry-${choice.entryId}`
+	);
+	// What tells the choice apart, shown under a box that is too narrow for it.
+	const when = $derived.by(() => {
+		const c = choice;
+		if (!c || !bills) return null;
+		if ('entryId' in c) {
+			const entry = entries.find((e) => e.entryId === c.entryId);
+			return entry ? entryWhen(entry) : null;
+		}
+		const bill = bills.find((b) => b.id === c.billId);
+		return bill ? billWhen(bill, bills) : null;
+	});
+
+	const due = $derived(dues?.find((d) => d.scheduledOn === scheduledOn));
+
+	// The text that the bill's box shows, and whether each box cuts its text off.
+	const chosen = $derived.by(() => {
+		const c = choice;
+		if (!c) return null;
+		if ('entryId' in c) {
+			const entry = entries.find((e) => e.entryId === c.entryId);
+			return entry ? entryChoiceText(entry) : null;
+		}
+		const bill = bills?.find((b) => b.id === c.billId);
+		return bill ? billChoiceText(bill, bills ?? []) : null;
+	});
+	let billCut = $state(false);
+	let dueCut = $state(false);
+	let matchCut = $state(false);
 
 	// The most pages read per account when looking for the other half.
 	const maxPages = 5;
@@ -200,26 +228,53 @@
 					cursor = page.nextCursor;
 					if (!cursor) break;
 				}
-				return transferMatches(t, rows).map((row) => ({ row, account }));
+				return transferMatches(t, rows, account.currency === currency).map((row) => ({
+					row,
+					account
+				}));
 			})
 		);
 		if (s !== seq) return;
-		matches = found.flat();
-		otherId = matches[0]?.row.id ?? null;
+		// Another currency offers more than the one that fits, so it comes last.
+		const other = (m: { account: Account }) => Number(m.account.currency !== currency);
+		matches = found.flat().sort((a, b) => other(a) - other(b));
+		// One in another currency is a guess, so it waits for the person to choose it.
+		otherId = matches.find((m) => !other(m))?.row.id ?? null;
 	}
 
 	const payTargets = $derived((accounts ?? []).filter((a) => owedKinds.has(a.kind)));
-	const typeChoices = $derived(
-		newBill ? activeTypes(newBill.types).map((type) => ({ type, label: type.name })) : []
+	// The account paid, when it is a payment and in another currency than the transaction.
+	const abroad = $derived(
+		kind === 'payment'
+			? payTargets.find((a) => a.id === targetAccountId && a.currency !== currency)
+			: undefined
 	);
+
+	// What arrived in one currency says nothing about another.
+	function pickTarget(id: number | null) {
+		const currencyOf = (a: number | null) => payTargets.find((x) => x.id === a)?.currency;
+		if (currencyOf(id) !== currencyOf(targetAccountId)) arrived = arrivedError = '';
+		targetAccountId = id;
+	}
 
 	function linkBody(): { id: number; body: LinkInput } | null {
 		switch (kind) {
 			case 'bill':
-				if (groupId == null || billId == null) return null;
-				return { id: t.id, body: { kind: 'bill', groupId, billId } };
+				if (choice && 'entryId' in choice) {
+					const { entryId } = choice;
+					const groupId = entries.find((e) => e.entryId === entryId)?.groupId;
+					if (groupId == null) return null;
+					return { id: t.id, body: { kind: 'entry', groupId, entryId } };
+				}
+				if (!choice || scheduledOn == null) return null;
+				return { id: t.id, body: { kind: 'bill', billId: choice.billId, scheduledOn } };
 			case 'payment':
 				if (targetAccountId == null) return null;
+				if (abroad) {
+					const p = parseDollars(arrived);
+					if ('error' in p) return null;
+					return { id: t.id, body: { kind: 'payment', targetAccountId, arrivedCents: p.cents } };
+				}
 				return { id: t.id, body: { kind: 'payment', targetAccountId } };
 			case 'transfer':
 				if (otherId == null) return null;
@@ -232,68 +287,66 @@
 		}
 	}
 
+	function linkRequest(): (() => Promise<unknown>) | null {
+		if (kind === 'expected') {
+			const id = suggestionId;
+			if (id == null) return null;
+			const path = { params: { path: { suggestionId: id } } };
+			return () => call(api.POST('/suggestions/{suggestionId}/accept', path));
+		}
+		const req = linkBody();
+		if (!req) return null;
+		const path = { params: { path: { transactionId: req.id } }, body: req.body };
+		return () => call(api.POST('/transactions/{transactionId}/links', path));
+	}
+
+	const unlinked = 'The transaction could not be linked. Try again.';
+	const told = untrack(() => onlinked);
+
 	async function link(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy) return;
-		const req = linkBody();
-		if (!req) return;
+		arrivedError = '';
+		if (abroad) {
+			const p = parseDollars(arrived);
+			if ('error' in p) {
+				arrivedError = p.error;
+				return;
+			}
+		}
+		const request = linkRequest();
+		if (!request) return;
 		busy = true;
 		error = '';
 		try {
-			await call(
-				api.POST('/transactions/{transactionId}/links', {
-					params: { path: { transactionId: req.id } },
-					body: req.body
-				})
-			);
-			await onlinked();
+			await request();
 		} catch (err) {
-			error = problemText(err, 'The transaction could not be linked. Try again.');
-		} finally {
 			busy = false;
-		}
-	}
-
-	async function showErrors() {
-		await tick();
-		formEl?.querySelector<HTMLElement>('[aria-invalid="true"], .top')?.focus();
-	}
-
-	async function makeBill() {
-		if (busy || !form || !newBill || groupId == null) return;
-		formErrors = validate(form);
-		if (Object.keys(formErrors).length > 0) {
-			void showErrors();
+			if (!late.lost(err, unlinked)) error = problemText(err, unlinked);
 			return;
 		}
-		busy = true;
 		try {
-			await call(
-				api.POST('/transactions/{transactionId}/bills', {
-					params: { path: { transactionId: t.id } },
-					body: billFromTransactionInput(form, newBill.types, groupId)
-				})
-			);
-			await onlinked();
-		} catch (err) {
-			formErrors =
-				err instanceof ApiError && err.status === 422
-					? problemErrors(err.problem)
-					: { top: problemText(err, 'The bill could not be made. Try again.') };
-			void showErrors();
+			await told();
 		} finally {
 			busy = false;
 		}
+	}
+
+	const match = $derived(matches?.find((m) => m.row.id === otherId));
+
+	/** What tells matches of one account apart. */
+	function matchWhen(m: { row: Transaction; account: Account }): string {
+		return `${formatDate(m.row.postedOn)}, ${formatMoney(m.row.amountCents, m.account.currency)}`;
 	}
 
 	function matchText(m: { row: Transaction; account: Account }): string {
-		return `${m.account.shownName}: ${m.row.description}, ${formatDate(m.row.postedOn)}, ${formatCents(m.row.amountCents)}`;
+		return `${m.account.shownName}: ${m.row.description}, ${matchWhen(m)}`;
 	}
 </script>
 
 <div class="picker">
 	<fieldset>
-		<legend>{split ? 'Add as' : 'Link to'}</legend>
+		<legend>Link to</legend>
 		{#each kinds as k (k)}
 			<label class="choice">
 				<input
@@ -308,112 +361,146 @@
 		{/each}
 	</fieldset>
 
-	{#if kind === 'bill' || kind === 'newBill'}
-		{#if groups && groups.length === 0}
-			<p class="muted">You share no split group with this account's owner.</p>
-		{:else if groups}
-			<Field label="Group">
+	<form onsubmit={link} novalidate>
+		{#if failure != null}
+			<div role="alert">
+				<LoadFailed
+					text="The choices could not be loaded."
+					error={failure}
+					onretry={() => void choose(kind)}
+				/>
+			</div>
+		{:else if kind === 'expected'}
+			<Field label="Expected transaction">
 				{#snippet input({ id })}
-					<select {id} value={groupId} onchange={(e) => pickGroup(Number(e.currentTarget.value))}>
-						{#each groups ?? [] as g (g.id)}
-							<option value={g.id}>{g.name}</option>
+					<select {id} bind:value={suggestionId}>
+						{#each otherSides as s (s.id)}
+							<option value={s.id}>{otherSideText(s, currency)}</option>
 						{/each}
 					</select>
 				{/snippet}
 			</Field>
-		{/if}
-	{/if}
-
-	{#if loadError}
-		<p class="error" role="alert">{loadError}</p>
-	{:else if kind === 'newBill'}
-		{#if groups && groups.length > 0}
-			{#if !form || !newBill}
+		{:else if kind === 'bill'}
+			{#if !bills}
 				<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+			{:else if bills.length === 0 && entries.length === 0}
+				<p class="muted">You have no bill that this transaction can pay.</p>
 			{:else}
-				<div bind:this={formEl}>
-					<BillForm
-						bind:form={() => form!, (v) => (form = v)}
-						members={newBill.group.members}
-						payers={newBill.group.members}
-						types={typeChoices}
-						errors={formErrors}
-						saving={busy}
-						lockedAmount="This bill's amount comes from its linked transactions."
-						onsave={makeBill}
-					>
-						{#snippet actions()}
-							<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
-						{/snippet}
-					</BillForm>
-				</div>
-			{/if}
-		{/if}
-	{:else}
-		<form onsubmit={link} novalidate>
-			{#if kind === 'bill'}
-				{#if groups && groups.length > 0}
-					{#if !bills}
-						<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-					{:else if bills.length === 0}
-						<p class="muted">This group has no bills in an unsettled month.</p>
-					{:else}
-						<Field label="Bill">
-							{#snippet input({ id })}
-								<select {id} bind:value={billId}>
-									{#each bills ?? [] as b (b.id)}
-										<option value={b.id}>{billChoiceText(b)}</option>
-									{/each}
-								</select>
-							{/snippet}
-						</Field>
-					{/if}
-				{:else if !groups}
-					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-				{/if}
-			{:else if kind === 'payment'}
-				{#if !accounts}
-					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-				{:else if payTargets.length === 0}
-					<p class="muted">You can edit no card, loan or promotion to pay.</p>
-				{:else}
-					<Field label="Account">
-						{#snippet input({ id })}
-							<select {id} bind:value={targetAccountId}>
-								{#each payTargets as a (a.id)}
-									<option value={a.id}>{a.shownName}</option>
-								{/each}
-							</select>
-						{/snippet}
-					</Field>
-				{/if}
-			{:else if !matches}
-				<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-			{:else if matches.length === 0}
-				<p class="muted">
-					No account you can edit has {formatCents(-t.amountCents)} within {transferDays} days of this
-					one.
-				</p>
-			{:else}
-				<Field label="Matching transaction">
+				<Field label="Bill">
 					{#snippet input({ id })}
-						<select {id} bind:value={otherId}>
-							{#each matches ?? [] as m (m.row.id)}
-								<option value={m.row.id}>{matchText(m)}</option>
+						<select
+							{id}
+							{value}
+							onchange={(e) => pick(e.currentTarget.value)}
+							{@attach cutShort(chosen, (cut) => (billCut = cut))}
+						>
+							{#each bills ?? [] as b (b.id)}
+								<option value="bill-{b.id}">{billChoiceText(b, bills ?? [])}</option>
+							{/each}
+							{#each entries as e (e.entryId)}
+								<option value="entry-{e.entryId}">{entryChoiceText(e)}</option>
 							{/each}
 						</select>
 					{/snippet}
 				</Field>
+				{#if when && billCut}<p class="when">{when}</p>{/if}
+				{#if choice && 'entryId' in choice}
+					<!-- An entry is one payment: it has no due dates to choose from. -->
+				{:else if duesFailure != null}
+					<div role="alert">
+						<LoadFailed
+							text="The due dates could not be loaded."
+							error={duesFailure}
+							onretry={() => {
+								if (choice && 'billId' in choice) void pickBill(choice.billId);
+							}}
+						/>
+					</div>
+				{:else if !dues}
+					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+				{:else if dues.length === 0}
+					<p class="muted">No due date of this bill can take this transaction.</p>
+				{:else}
+					<Field label="Due date">
+						{#snippet input({ id })}
+							<select
+								{id}
+								bind:value={scheduledOn}
+								{@attach cutShort(due ? dueChoiceText(due) : null, (cut) => (dueCut = cut))}
+							>
+								{#each dues ?? [] as d (d.scheduledOn)}
+									<option value={d.scheduledOn}>{dueChoiceText(d)}</option>
+								{/each}
+							</select>
+						{/snippet}
+					</Field>
+					{#if due && dueCut}<p class="when">{dueStands(due)}</p>{/if}
+				{/if}
 			{/if}
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<div class="buttons">
-				<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
-				<Button type="submit" needsConnection disabled={busy || !linkBody()}>
-					{busy ? 'Linking' : 'Link'}
-				</Button>
-			</div>
-		</form>
-	{/if}
+		{:else if kind === 'payment'}
+			{#if !accounts}
+				<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+			{:else if payTargets.length === 0}
+				<p class="muted">You can edit no card, loan or promotion to pay.</p>
+			{:else}
+				<Field label="Account">
+					{#snippet input({ id })}
+						<select {id} bind:value={() => targetAccountId, pickTarget}>
+							{#each payTargets as a (a.id)}
+								<option value={a.id}>{a.shownName}</option>
+							{/each}
+						</select>
+					{/snippet}
+				</Field>
+				{#if abroad}
+					<Field label="Amount that arrived" unit={moneyUnit(abroad.currency)} error={arrivedError}>
+						{#snippet input({ id, describedby, invalid })}
+							<input
+								{id}
+								type="text"
+								inputmode="decimal"
+								autocomplete="off"
+								bind:value={arrived}
+								aria-describedby={describedby}
+								aria-invalid={invalid}
+							/>
+						{/snippet}
+					</Field>
+				{/if}
+			{/if}
+		{:else if !matches}
+			<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+		{:else if matches.length === 0}
+			<p class="muted">
+				No account you can edit has a matching transaction within {transferDays} days of this one.
+			</p>
+		{:else}
+			<Field label="Matching transaction">
+				{#snippet input({ id })}
+					<select
+						{id}
+						bind:value={otherId}
+						{@attach cutShort(match ? matchText(match) : null, (cut) => (matchCut = cut))}
+					>
+						{#if !matches?.some((m) => m.account.currency === currency)}
+							<option value={null}>Choose a transaction</option>
+						{/if}
+						{#each matches ?? [] as m (m.row.id)}
+							<option value={m.row.id}>{matchText(m)}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</Field>
+			{#if match && matchCut}<p class="when">{matchWhen(match)}</p>{/if}
+		{/if}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		<div class="buttons">
+			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
+			<Button type="submit" needsConnection disabled={busy || (!abroad && !linkRequest())}>
+				{busy ? 'Linking' : 'Link'}
+			</Button>
+		</div>
+	</form>
 </div>
 
 <style>
@@ -452,8 +539,14 @@
 		margin: 0;
 		accent-color: var(--accent);
 	}
+	/* A percentage, so a long choice does not widen the table on a phone. */
 	select {
+		width: 100%;
 		min-height: 44px;
+	}
+	.when {
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 	.picker :global(.line) {
 		height: var(--space-5);

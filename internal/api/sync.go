@@ -104,10 +104,10 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At, Level: gen.AttentionLevel(a.Level)}
 		if a.Kind == accounts.KindAttentionPromotion {
 			// The service carries the promotion's name in Message.
-			name, amount := a.Message, int64(a.Amount)
+			name, amount, overdue, currency := a.Message, int64(a.Amount), int64(a.Overdue), a.Currency
 			unknown, predicted, ended := a.AmountUnknown, a.Predicted, a.Ended
-			g.PromotionName, g.PromotionId, g.AmountCents = &name, a.PromotionID, &amount
-			g.AmountUnknown, g.Predicted, g.PayoffOn, g.EndOn = &unknown, &predicted, datePtr(a.PayoffOn), datePtr(a.EndOn)
+			g.PromotionName, g.PromotionId, g.AmountCents, g.OverdueCents = &name, a.PromotionID, &amount, &overdue
+			g.Currency, g.AmountUnknown, g.Predicted, g.PayoffOn, g.EndOn = &currency, &unknown, &predicted, datePtr(a.PayoffOn), datePtr(a.EndOn)
 			g.BackInterestCents, g.Ended = centsPtr(a.BackInterest), &ended
 			if a.SavingsChecked {
 				checked, short := true, int64(a.SavingsShort)
@@ -132,9 +132,10 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			g.CanEdit, g.Estimated = &canEdit, &estimated
 		}
 		switch a.Kind {
-		case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink:
-			amount := int64(a.Amount)
-			g.AmountCents, g.On = &amount, datePtr(a.On)
+		case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink,
+			accounts.KindAttentionBill:
+			amount, currency := int64(a.Amount), a.Currency
+			g.AmountCents, g.Currency, g.On = &amount, &currency, datePtr(a.On)
 			if a.Name != "" {
 				name := a.Name
 				g.Name = &name
@@ -144,6 +145,7 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 				g.Panel = &panel
 			}
 			g.TransactionId, g.PromotionId = a.TransactionID, a.PromotionID
+			g.BillId, g.GroupId, g.EntryId, g.ScheduledOn = a.BillID, a.GroupID, a.EntryID, datePtr(a.ScheduledOn)
 			if a.Kind == accounts.KindAttentionDue {
 				payoff, predicted := a.Payoff, a.Predicted
 				g.Payoff, g.Predicted = &payoff, &predicted

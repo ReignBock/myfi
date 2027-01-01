@@ -9,8 +9,11 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
+	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/origin"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 func (f *linkFixture) panels(who money.PersonID) []accounts.Panel {
@@ -75,6 +78,7 @@ func pay(name string) accounts.PaySourceInput {
 }
 
 func TestPanelsGroupByMembers(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	checking := f.everyday
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -130,6 +134,7 @@ func TestPanelsGroupByMembers(t *testing.T) {
 }
 
 func TestSharingMovesAccountBetweenPanels(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	ps, err := f.svc.AddPaySource(f.ctx, f.jordan, savings, pay("Salary"))
@@ -174,6 +179,7 @@ func TestSharingMovesAccountBetweenPanels(t *testing.T) {
 }
 
 func TestPanelEditNeedsEditOnEveryAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	checking := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint checking")
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Joint savings")
@@ -221,6 +227,7 @@ func TestPanelEditNeedsEditOnEveryAccount(t *testing.T) {
 }
 
 func TestSpendingAmountFromCurrentPeriod(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	mine := []money.PersonID{f.jordan}
 	amounts := func() map[string]int64 {
@@ -280,6 +287,7 @@ func TestSpendingAmountFromCurrentPeriod(t *testing.T) {
 }
 
 func TestPaySourceRightsAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsView)
@@ -394,18 +402,19 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 }
 
 func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
-	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-10-31"), Amount: -5000,
-		Description: "Gym membership", Repeat: accounts.RepeatMonthly})
+	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-10-31"), Amount: 5000,
+		Description: "Allowance", Repeat: accounts.RepeatMonthly})
 	f.check(err)
 	if exp.Repeat != accounts.RepeatMonthly {
 		t.Fatalf("repeat = %q", exp.Repeat)
 	}
-	// The synced charge matches it on its own.
-	tx := f.tx(f.everyday, "2026-11-02", -5200, "GYM CLUB")
+	tx := f.tx(f.everyday, "2026-11-02", 5200, "ALLOWANCE")
 	f.suggestRun(f.jordan)
+	f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
 	got := f.txList(f.jordan, f.everyday)[exp.ID]
-	if got.ID != exp.ID || got.PostedOn.Format("2006-01-02") != "2026-11-30" || got.Repeat != accounts.RepeatMonthly || got.Amount != -5000 {
+	if got.ID != exp.ID || got.PostedOn.Format("2006-01-02") != "2026-11-30" || got.Repeat != accounts.RepeatMonthly || got.Amount != 5000 {
 		t.Fatalf("expected after the match = %+v", got)
 	}
 	h, err := f.svc.History(f.ctx, f.jordan, f.everyday)
@@ -425,18 +434,18 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 		Description: "Coffee", Repeat: accounts.RepeatYearly}); validationField(err) != "repeat" {
 		t.Fatalf("a repeating manual entry = %v", err)
 	}
-	if _, err := f.svc.AddExpected(f.ctx, f.jordan, m, accounts.EntryInput{PostedOn: day("2026-11-02"), Amount: -100,
-		Description: "Coffee", Repeat: "weekly"}); validationField(err) != "repeat" {
+	if _, err := f.svc.AddExpected(f.ctx, f.jordan, m, accounts.EntryInput{PostedOn: day("2026-11-02"), Amount: 100,
+		Description: "Refund", Repeat: "weekly"}); validationField(err) != "repeat" {
 		t.Fatalf("a weekly repeat = %v", err)
 	}
 	// An update without a repeat keeps it; one with a repeat changes it.
-	up, err := f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: -5500, Description: "Gym membership"})
+	up, err := f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: 5500, Description: "Allowance"})
 	f.check(err)
 	if up.Repeat != accounts.RepeatMonthly {
 		t.Fatalf("update without a repeat = %q", up.Repeat)
 	}
-	up, err = f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: -5500,
-		Description: "Gym membership", Repeat: accounts.RepeatYearly})
+	up, err = f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: 5500,
+		Description: "Allowance", Repeat: accounts.RepeatYearly})
 	f.check(err)
 	if up.Repeat != accounts.RepeatYearly || f.txList(f.jordan, f.everyday)[exp.ID].Repeat != accounts.RepeatYearly {
 		t.Fatalf("update with a repeat = %+v", up)
@@ -447,14 +456,15 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 }
 
 func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
-	oneOff, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -9000, Description: "Dentist"})
+	oneOff, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: 9000, Description: "Refund"})
 	f.check(err)
 	if oneOff.Repeat != accounts.RepeatNone {
 		t.Fatalf("default repeat = %q", oneOff.Repeat)
 	}
-	yearly, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2028-02-29"), Amount: -120000,
-		Description: "Car insurance", Repeat: accounts.RepeatYearly})
+	yearly, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2028-02-29"), Amount: 120000,
+		Description: "Bonus", Repeat: accounts.RepeatYearly})
 	f.check(err)
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	if err := f.svc.MarkExpectedHandled(f.ctx, f.casey, oneOff.ID); !errors.Is(err, accounts.ErrForbidden) {
@@ -484,7 +494,7 @@ func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
 			handled = append(handled, e)
 		}
 	}
-	if len(handled) != 2 || !handled[0].ViaAI || handled[0].After != nil || rec(t, handled[0].Before, "description") != "Dentist" ||
+	if len(handled) != 2 || !handled[0].ViaAI || handled[0].After != nil || rec(t, handled[0].Before, "description") != "Refund" ||
 		rec(t, handled[1].After, "nextOn") != "2029-02-28" || rec(t, handled[1].Before, "repeat") != "yearly" {
 		t.Fatalf("handled records = %+v", handled)
 	}
@@ -497,23 +507,38 @@ func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
 	}
 }
 
-func TestMatchSetsBudgetBill(t *testing.T) {
+func TestPaymentOfAPrivateBillIsABill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
-	_, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -5000, Description: "Gym membership"})
-	f.check(err)
-	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
-	other := f.tx(f.everyday, "2026-11-05", -800, "Lunch")
-	// The synced charge matches it on its own.
+	f.days(f.jordan, 1, 15)
+	gym := *f.expected(f.everyday, "2026-11-03", -5000, "Gym membership", accounts.RepeatNone).BillID
+	paid := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
+	f.tx(f.everyday, "2026-11-05", -800, "Lunch")
+	// The synced charge links on its own.
 	f.suggestRun(f.jordan)
-	if n := f.count(`transactions where id = $1 and budget_bill`, tx); n != 1 {
-		t.Fatal("the matched transaction is not a budget bill")
+	want := func(when string, w budget.Summary) {
+		t.Helper()
+		if got := f.panelDay(f.financeDay(f.jordan, ""), f.jordan).Summary; got != w {
+			t.Fatalf("%s: summary = %+v, want %+v", when, got, w)
+		}
 	}
-	if n := f.count(`transactions where id = $1 and budget_bill`, other); n != 0 {
-		t.Fatal("another transaction became a budget bill")
-	}
+	want("linked", budget.Summary{Out: 6000, Spending: 800, Bills: 5200})
+	f.check(f.svc.Unlink(f.ctx, f.jordan, paid))
+	f.wantOpen(gym, "2026-11-03")
+	want("unlinked", budget.Summary{Out: 6000, Spending: 6000})
+
+	// A payment ahead of a split bill's month counts by its due date, and in full
+	// once no group splits the bill.
+	b := f.addBill(f.jordan, utilities("2026-12-10"))
+	f.split(f.jordan, b.ID, f.halves("2026-12-10"))
+	f.linkDue(f.jordan, f.tx(f.everyday, "2026-11-06", -13840, "CITY UTIL"), b.ID, "2026-12-10")
+	want("split", budget.Summary{Out: 19840, Spending: 6000})
+	f.endSplit(b.ID)
+	want("not split", budget.Summary{Out: 19840, Spending: 6000, Bills: 13840})
 }
 
 func TestPaidFromMustBeEditableCash(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Visa", 20)
 	otherCard := f.card(f.jordan, "Store card", 10)
@@ -551,43 +576,44 @@ func TestPaidFromMustBeEditableCash(t *testing.T) {
 	}
 }
 
-func TestRecurringPaidFromOnlyPayer(t *testing.T) {
+func TestSplitPaidFromOnlyPayer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	card := f.card(f.jordan, "Visa", 20)
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
-	if err := f.svc.SetRecurringPaidFrom(f.ctx, f.casey, r.ID, &caseys); !errors.Is(err, accounts.ErrForbidden) {
+	if err := f.svc.SetSplitPaidFrom(f.ctx, f.casey, r, &caseys); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("a group member who does not pay = %v", err)
 	}
-	if err := f.svc.SetRecurringPaidFrom(f.ctx, f.riley, r.ID, &savings); !isNotFound(err) {
+	if err := f.svc.SetSplitPaidFrom(f.ctx, f.riley, r, &savings); !isNotFound(err) {
 		t.Fatalf("someone outside the group = %v", err)
 	}
-	if err := f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID+1000, &savings); !isNotFound(err) {
-		t.Fatalf("no such recurring bill = %v", err)
+	if err := f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r+1000, &savings); !isNotFound(err) {
+		t.Fatalf("no such bill = %v", err)
 	}
 	hidden := f.syncedAccount(f.jordan, accounts.KindSavings, "Old savings")
 	f.exec(`update accounts set hidden = true where id = $1`, hidden)
 	euro := f.syncedAccount(f.jordan, accounts.KindChecking, "Euro checking")
 	f.exec(`update accounts set currency = 'EUR' where id = $1`, euro)
 	for name, from := range map[string]int64{"a card": card, "someone else's": caseys, "hidden": hidden, "not US dollars": euro} {
-		if err := f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &from); validationField(err) != "accountId" {
+		if err := f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &from); validationField(err) != "paidFromAccountId" {
 			t.Fatalf("%s = %v", name, err)
 		}
 	}
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &savings))
-	if n := f.count(`recurring_paid_from where recurring_bill_id = $1 and person_id = $2 and account_id = $3`, r.ID, int64(f.jordan), savings); n != 1 {
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &savings))
+	if n := f.count(`bill_splits where bill_id = $1 and payer_id = $2 and paid_from_account_id = $3`, r, int64(f.jordan), savings); n != 1 {
 		t.Fatal("the pick is not stored")
 	}
 	// Moving the pick to an account in another panel records in both.
 	f.share(savings, f.casey, accounts.RightsEdit)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &f.everyday))
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, nil))
-	if n := f.count(`recurring_paid_from`); n != 0 {
-		t.Fatal("clearing the pick left a row")
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &f.everyday))
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, nil))
+	if n := f.count(`bill_splits where paid_from_account_id is not null`); n != 0 {
+		t.Fatal("clearing the pick left the account")
 	}
 	mine := f.budgetHistory(f.jordan, f.jordan)
-	if got := historyActions(mine); !slices.Equal(got, []string{accounts.ActionRecurringPaidFrom, accounts.ActionRecurringPaidFrom, accounts.ActionRecurringPaidFrom}) {
+	if got := historyActions(mine); !slices.Equal(got, []string{accounts.ActionBillPaidFrom, accounts.ActionBillPaidFrom, accounts.ActionBillPaidFrom}) {
 		t.Fatalf("Mine history = %v", got)
 	}
 	shared := f.budgetHistory(f.casey, f.jordan, f.casey)
@@ -600,6 +626,7 @@ func TestRecurringPaidFromOnlyPayer(t *testing.T) {
 }
 
 func TestBudgetHistoryIsPrivate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
@@ -633,6 +660,7 @@ func TestBudgetHistoryIsPrivate(t *testing.T) {
 // TestProfileHistoryLeavesOutBudgets: a Personal panel's changes are in the
 // panel's own history, not the profile's.
 func TestProfileHistoryLeavesOutBudgets(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.check(f.svc.SetFinanceDays(f.ctx, f.jordan, []int{1}))
 	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, cents(50000), nil))
@@ -643,6 +671,7 @@ func TestProfileHistoryLeavesOutBudgets(t *testing.T) {
 }
 
 func TestDefaultLeavesWithItsAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	mine := []money.PersonID{f.jordan}
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -680,6 +709,7 @@ func TestDefaultLeavesWithItsAccount(t *testing.T) {
 }
 
 func TestPaidFromHiddenFromViewers(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Visa", 20)
 	f.share(card, f.casey, accounts.RightsEdit)
@@ -735,15 +765,16 @@ func TestPaidFromHiddenFromViewers(t *testing.T) {
 	}
 }
 
-func TestRecurringPaidFromHidesBillOutsideGroup(t *testing.T) {
+func TestSplitPaidFromHidesBillOutsideGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	f.share(savings, f.riley, accounts.RightsEdit)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &savings))
-	for who, want := range map[money.PersonID]any{f.jordan: float64(r.ID), f.riley: nil} {
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &savings))
+	for who, want := range map[money.PersonID]any{f.jordan: float64(r), f.riley: nil} {
 		h := f.budgetHistory(who, f.jordan, f.riley)
-		if len(h) != 1 || rec(t, h[0].After, "recurringBillId") != want || rec(t, h[0].After, "accountId") != float64(savings) {
+		if len(h) != 1 || rec(t, h[0].After, "billId") != want || rec(t, h[0].After, "accountId") != float64(savings) {
 			t.Fatalf("%d sees %s", who, h[0].After)
 		}
 	}
@@ -752,6 +783,7 @@ func TestRecurringPaidFromHidesBillOutsideGroup(t *testing.T) {
 // TestSetBudgetWithNothingMakesNoRow: a save that changes nothing creates no
 // budgets row.
 func TestSetBudgetWithNothingMakesNoRow(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, nil, nil))
 	if n := f.count(`budgets`); n != 0 {
@@ -763,6 +795,7 @@ func TestSetBudgetWithNothingMakesNoRow(t *testing.T) {
 // the panel's settings with a record, so unhiding does not bring it back
 // unseen.
 func TestHidingClearsADefault(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	mine := []money.PersonID{f.jordan}
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -782,46 +815,41 @@ func TestHidingClearsADefault(t *testing.T) {
 	}
 }
 
-func TestRecurringPaidFromReadsThePayersPick(t *testing.T) {
+func TestSplitPaidFromReadsThePayersPick(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	r := f.mortgage()
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
 	f.share(caseys, f.jordan, accounts.RightsEdit)
-	if _, err := f.svc.RecurringPaidFrom(f.ctx, f.casey, r.ID); !errors.Is(err, accounts.ErrForbidden) {
-		t.Fatalf("a group member who does not pay = %v", err)
+	pick := func(who money.PersonID) *int64 {
+		t.Helper()
+		v, _ := f.readBill(who, r)
+		return v.PaidFrom
 	}
-	if _, err := f.svc.RecurringPaidFrom(f.ctx, f.riley, r.ID); !isNotFound(err) {
-		t.Fatalf("someone outside the group = %v", err)
-	}
-	if _, err := f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID+1000); !isNotFound(err) {
-		t.Fatalf("no such recurring bill = %v", err)
-	}
-	got, err := f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
-	f.check(err)
+	got := pick(f.jordan)
 	if got != nil {
 		t.Fatalf("before a pick = %d", *got)
 	}
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &savings))
-	got, err = f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
-	f.check(err)
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &savings))
+	got = pick(f.jordan)
 	if got == nil || *got != savings {
 		t.Fatalf("after a pick = %v", got)
 	}
+	if got := pick(f.casey); got != nil {
+		t.Fatalf("a group member who does not see the account reads %d", *got)
+	}
 	// A pick Jordan can no longer edit reads as none.
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &caseys))
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &caseys))
 	f.exec(`delete from account_shares where account_id = $1`, caseys)
-	got, err = f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
-	f.check(err)
+	got = pick(f.jordan)
 	if got != nil {
 		t.Fatalf("a stale pick = %d", *got)
 	}
-	// A pick that was hidden later reads as none too.
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &savings))
+	// A pick that was hidden later reads as none too, also for Jordan.
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &savings))
 	f.exec(`update accounts set hidden = true where id = $1`, savings)
-	got, err = f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
-	f.check(err)
-	if got != nil {
+	if got := pick(f.jordan); got != nil {
 		t.Fatalf("a hidden pick = %d", *got)
 	}
 }
@@ -830,6 +858,7 @@ func TestRecurringPaidFromReadsThePayersPick(t *testing.T) {
 // effect today changes and records only the default, even when the actor's
 // period starts before the one the amount was set from.
 func TestDefaultOnlySaveKeepsTheAmount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
@@ -853,6 +882,7 @@ func TestDefaultOnlySaveKeepsTheAmount(t *testing.T) {
 // view rights on its paying account can still change the card's other details.
 // Picking that account anew is still refused.
 func TestSetDetailsKeepsAnUnchangedPayingAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.casey, "Visa", 20)
 	f.share(card, f.jordan, accounts.RightsEdit)
@@ -878,6 +908,7 @@ func TestSetDetailsKeepsAnUnchangedPayingAccount(t *testing.T) {
 // see its paying account gets the same refusal for the right ID as for a
 // wrong one, so a guess confirms nothing.
 func TestSetDetailsRefusesAGuessedPayingAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.card(f.casey, "Visa", 20)
 	f.share(card, f.jordan, accounts.RightsEdit)
@@ -899,5 +930,108 @@ func TestSetDetailsRefusesAGuessedPayingAccount(t *testing.T) {
 	f.check(err)
 	if got.DueDay != 22 || got.PaidFromAccountID == nil || *got.PaidFromAccountID != caseys {
 		t.Fatalf("details = %+v", got)
+	}
+}
+
+// TestSplitPaidFromWaitsForPayerChange: a pick that waits for a change of
+// payer sees the new payer, and never puts the former one's account on the
+// new payer's split.
+func TestSplitPaidFromWaitsForPayerChange(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	r := f.mortgage()
+	tx, err := f.db.Begin(f.ctx)
+	f.check(err)
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	b, err := bills.Lock(f.ctx, tx, r)
+	f.check(err)
+	_, err = f.sp.SetSplit(f.ctx, tx, f.jordan, b, splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.casey,
+		FromOn: day("2026-11-01")})
+	f.check(err)
+
+	picked := make(chan error, 1)
+	go func() { picked <- f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &f.everyday) }()
+	f.waitForLock()
+	f.check(tx.Commit(f.ctx))
+	if err := <-picked; !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("pick by the former payer = %v, want ErrForbidden", err)
+	}
+	if n := f.count(`bill_splits where paid_from_account_id is not null`); n != 0 {
+		t.Fatal("Jordan's account is on Casey's split")
+	}
+}
+
+// waitForLock waits until a session waits for a lock another one holds.
+func (f *linkFixture) waitForLock() {
+	f.t.Helper()
+	f.waitForLocks(1)
+}
+
+// waitForLocks waits until n sessions wait for locks that others hold.
+func (f *linkFixture) waitForLocks(n int64) {
+	f.t.Helper()
+	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) < n; i++ {
+		if i == 500 {
+			f.t.Fatalf("fewer than %d sessions wait for a lock", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestLockOrder: a write that touches a split, a bill and an account locks
+// them in that order. While the first is held by another session, the later
+// ones stay free.
+func TestLockOrder(t *testing.T) {
+	t.Parallel()
+	const (
+		group   = `select 1 from split_groups where id = $1 for update nowait`
+		bill    = `select 1 from bills where id = $1 for update nowait`
+		account = `select 1 from accounts where id = $1 for update nowait`
+	)
+	for name, c := range map[string]struct {
+		held, free string
+		run        func(f *linkFixture, bill int64) error
+	}{
+		"pick, group before bill": {group, bill, func(f *linkFixture, bill int64) error {
+			return f.svc.SetSplitPaidFrom(f.ctx, f.jordan, bill, nil)
+		}},
+		"pick, bill before account": {bill, account, func(f *linkFixture, bill int64) error {
+			return f.svc.SetSplitPaidFrom(f.ctx, f.jordan, bill, &f.everyday)
+		}},
+		"remove account, group before account": {group, account, func(f *linkFixture, _ int64) error {
+			return f.svc.RemoveAccount(f.ctx, f.jordan, f.everyday)
+		}},
+		"remove account, bill before account": {bill, account, func(f *linkFixture, _ int64) error {
+			return f.svc.RemoveAccount(f.ctx, f.jordan, f.everyday)
+		}},
+		"share, bill before account": {bill, account, func(f *linkFixture, _ int64) error {
+			return f.svc.Share(f.ctx, f.jordan, f.everyday, f.casey, accounts.RightsView)
+		}},
+		"hide, bill before account": {bill, account, func(f *linkFixture, _ int64) error {
+			_, err := f.svc.UpdateAccount(f.ctx, f.jordan, f.everyday, accounts.AccountUpdate{Hidden: ptr(true)})
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			r := f.mortgage()
+			f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &f.everyday))
+			ids := map[string]int64{group: f.group, bill: r, account: f.everyday}
+			tx, err := f.db.Begin(f.ctx)
+			f.check(err)
+			defer func() { _ = tx.Rollback(f.ctx) }()
+			_, err = tx.Exec(f.ctx, c.held, ids[c.held])
+			f.check(err)
+			done := make(chan error, 1)
+			go func() { done <- c.run(f, r) }()
+			f.waitForLock()
+			if _, err := tx.Exec(f.ctx, c.free, ids[c.free]); err != nil {
+				t.Errorf("the later lock is taken: %v", err)
+				f.check(tx.Rollback(f.ctx))
+			} else {
+				f.check(tx.Commit(f.ctx))
+			}
+			f.check(<-done)
+		})
 	}
 }

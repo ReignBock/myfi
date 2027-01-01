@@ -8,6 +8,7 @@ import (
 // TestSyncNowLeft: the Sync now limit less the runs in the last 24 hours,
 // capped by what the connection's whole limit leaves, never below zero.
 func TestSyncNowLeft(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	reqs := func(kind string, n int) []request {
 		out := make([]request, n)

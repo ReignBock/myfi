@@ -4,11 +4,12 @@
 	import { formatTime } from '#lib/dates.svelte.ts';
 	import {
 		byDay,
-		type BillLink,
+		type HistoryLink,
 		type FieldChange,
 		type HistoryAction,
 		type HistoryRow
 	} from '#lib/historyText.ts';
+	import { entryQuery } from '#lib/splitEntry.ts';
 	import { tagHelp } from '#lib/tagHelp.ts';
 	import HelpTip from './HelpTip.svelte';
 
@@ -23,11 +24,19 @@
 		places = false
 	}: {
 		rows: HistoryRow[];
-		/** The bill each row's name opens, by the row's key. */
-		links?: ReadonlyMap<string, BillLink>;
+		/** What each row's name opens, by the row's key. */
+		links?: ReadonlyMap<string, HistoryLink>;
 		/** Show the group, account or panel of each change. */
 		places?: boolean;
 	} = $props();
+
+	function hrefOf(l: HistoryLink): string {
+		if ('billId' in l)
+			return `${resolve('/(app)/bills/[id]', { id: String(l.billId) })}${l.due ? `?due=${l.due}` : ''}`;
+		if ('accountId' in l)
+			return `${resolve('/(app)/accounts/[id]', { id: String(l.accountId) })}?transaction=${l.transactionId}`;
+		return resolve(`/(app)/splits?${entryQuery(l.groupId, l.entryId, l.month)}`);
+	}
 
 	const days = $derived(byDay(rows));
 	const open = new SvelteSet<string>();
@@ -95,13 +104,8 @@
 							<time datetime={row.at}>{formatTime(row.at)}</time>
 							<span class="action"><span class="tag {tones[row.action]}">{row.action}</span></span>
 							<span class="what">
-								{#if link}<a
-										href="{resolve('/(app)/bills/[id]', {
-											id: String(link.billId)
-										})}?group={link.groupId}&month={link.month}"
-									>
-										{row.what}
-									</a>{:else}<span class="name">
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- hrefOf resolves it -->
+								{#if link}<a href={hrefOf(link)}>{row.what}</a>{:else}<span class="name">
 										{row.what}
 									</span>{/if}
 								{#if row.kind}<span class="kind">{row.kind}</span>{/if}
@@ -396,6 +400,16 @@
 		}
 		.below {
 			padding: 0 var(--space-2) var(--space-3);
+		}
+	}
+	/* The smallest phones: before and after need the room to keep a word whole. */
+	@container (max-width: 320px) {
+		th,
+		td {
+			padding-right: var(--space-2);
+		}
+		td:last-child {
+			padding-right: 0;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

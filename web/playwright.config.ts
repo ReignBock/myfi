@@ -19,7 +19,9 @@ export default defineConfig({
 	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
 	use: {
 		baseURL,
-		trace: 'retain-on-failure'
+		trace: 'retain-on-failure',
+		// The flake's font, whatever the machine has: the tests measure widths.
+		launchOptions: { env: { ...process.env, FONTCONFIG_FILE: process.env.MYFI_E2E_FONTS } }
 	},
 	projects: [
 		{ name: 'phone-dark', use: { ...phone, colorScheme: 'dark' } },

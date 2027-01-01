@@ -66,6 +66,7 @@
 		<DueTable
 			accountId={account.id}
 			kind="card"
+			currency={account.currency}
 			{due}
 			hasDetails={!!details}
 			{editable}
@@ -78,6 +79,7 @@
 				<PromoPlanCard
 					plan={p}
 					{today}
+					currency={account.currency}
 					named
 					promotion={promotions.find((x) => x.id === p.promotionId)}
 					accountId={account.id}

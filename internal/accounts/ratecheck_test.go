@@ -57,6 +57,7 @@ next:
 }
 
 func TestCheckRate(t *testing.T) {
+	t.Parallel()
 	got := newRateBase().check()
 	want := accounts.RateCheck{Ran: true, TransactionID: 2, InterestOn: day("2026-11-30"), PeriodFrom: day("2026-10-31"),
 		RateFrom: day("2026-11-01"), Days: 30, Interest: 6210, BalanceDays: 60000000, ImpliedBP: 385, TypedBP: 410, Differs: true}
@@ -67,6 +68,7 @@ func TestCheckRate(t *testing.T) {
 
 // TestCheckRateMargin: a warning needs more than 10 basis points apart.
 func TestCheckRateMargin(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		interest money.Cents
 		implied  money.RateBP
@@ -83,6 +85,7 @@ func TestCheckRateMargin(t *testing.T) {
 
 // TestCheckRateWeightsRatesByDays: 16 days at 410 and 14 at 385 make 398.
 func TestCheckRateWeightsRatesByDays(t *testing.T) {
+	t.Parallel()
 	b := newRateBase()
 	b.rates = append(b.rates, accounts.SavingsRate{FromOn: day("2026-11-16"), RateBP: 385})
 	got := b.check()
@@ -98,6 +101,7 @@ func TestCheckRateWeightsRatesByDays(t *testing.T) {
 }
 
 func TestCheckRateFillsMissingDays(t *testing.T) {
+	t.Parallel()
 	b := newRateBase()
 	b.balances = append(dayBalances("2026-10-31", "2026-11-14", 2000000),
 		append(dayBalances("2026-11-15", "2026-11-15", 2100000), dayBalances("2026-11-18", "2026-11-29", 2100000)...)...)
@@ -124,6 +128,7 @@ func TestCheckRateFillsMissingDays(t *testing.T) {
 }
 
 func TestCheckRateMissingCutoff(t *testing.T) {
+	t.Parallel()
 	b := newRateBase()
 	b.balances = withoutDays(b.balances, "2026-11-10", "2026-11-11", "2026-11-12")
 	if got := b.check(); !got.Ran || got.MissingDays != 3 {
@@ -138,6 +143,7 @@ func TestCheckRateMissingCutoff(t *testing.T) {
 // TestCheckRateSkipsLongPeriod (Review Focus 1): a missed payment would
 // double the period, and a stray credit would shorten it. Neither is checked.
 func TestCheckRateSkipsLongPeriod(t *testing.T) {
+	t.Parallel()
 	for _, prev := range []string{"2026-09-30", "2026-11-20"} {
 		b := newRateBase()
 		b.payments[0].On = day(prev)
@@ -161,6 +167,7 @@ func TestCheckRateSkipsLongPeriod(t *testing.T) {
 // TestCheckRateSumsSameDayPayments (Review Focus 2): two credits on one day
 // are one payment.
 func TestCheckRateSumsSameDayPayments(t *testing.T) {
+	t.Parallel()
 	b := newRateBase()
 	b.payments = []accounts.InterestPayment{
 		b.payments[0],
@@ -174,6 +181,7 @@ func TestCheckRateSumsSameDayPayments(t *testing.T) {
 }
 
 func TestCheckRateReasons(t *testing.T) {
+	t.Parallel()
 	b := newRateBase()
 	cases := []struct {
 		name   string
@@ -232,6 +240,7 @@ func (f *dueFixture) rateWarnings(who money.PersonID) []accounts.Attention {
 }
 
 func TestRateWarning(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	sav, nov := f.rateAccount(jordan, "High-Yield Savings")
@@ -295,6 +304,7 @@ func TestRateWarning(t *testing.T) {
 }
 
 func TestRateWarningClears(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-16")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	sav, nov := f.rateAccount(jordan, "High-Yield Savings")

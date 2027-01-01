@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>
 
 <HelpTopic title="Link transactions and auto-confirm">
-	<p>Link a transaction to a shared bill, or to a card, loan, or 0% promotion as a payment.</p>
+	<p>Link a transaction to the bill it pays, or to a card, loan, or 0% promotion as a payment.</p>
 	<p>You need edit rights on the transaction's account.</p>
 
 	<h2>Link a transaction</h2>
@@ -15,36 +16,31 @@
 		<li>Tap Link.</li>
 	</ol>
 	<p>
-		A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, Pay, or
-		Planned for one linked to an expected transaction. Open it to see Linked to and the name.
+		A linked transaction shows a tag for what it is linked to: Bill, Split, Payment, Transfer, Pay,
+		or Planned for one linked to an expected transaction. Open it to see Linked to and the name.
 	</p>
-	<p>Money in can only be linked as A transfer.</p>
+	<p>
+		Money in can be linked as A transfer. It can also be An expected transaction, when a transaction
+		you added manually waits for it.
+	</p>
 	<p>Pending and expected transactions cannot be linked. Link a transaction after it posts.</p>
 
-	<h2>Split a transaction</h2>
-	<ol>
-		<li>On the transaction's row, tap Split this transaction.</li>
-		<li>Choose New bill, or Existing bill for one already in the split.</li>
-		<li>
-			For a new bill, check the payee, bill type and who paid, then tap Save. For an existing one,
-			choose it and tap Link.
-		</li>
-	</ol>
+	<h2>Link to a bill</h2>
 	<p>
-		The button shows on money out that is posted and not linked, when you share a split group with
-		the account's owner.
-	</p>
-
-	<h2>Link to a shared bill</h2>
-	<p>Choose A shared bill, then the Group and the Bill. You must be in that group.</p>
-	<p>To make a new bill from the transaction, choose A new shared bill and fill in the bill.</p>
-	<p>
-		The bill's actual amount becomes the total of its linked transactions. Its amount cannot be
-		typed while a link exists.
+		Choose A bill, then the Bill and the Due date. The due date takes its actual amount from its
+		linked transactions. You cannot type the amount while a link exists.
 	</p>
 	<p>
-		The bill shows a Transactions section. Everyone in the group sees each linked transaction: its
-		date, amount, description, and account name. Nothing else from the account is shared.
+		When the bill is not in myFi yet, tap Make a bill on the open transaction. To share the
+		transaction alone, tap Split this transaction on its row. See <a
+			href={resolve('/(app)/help/splitting')}
+		>
+			Split bills
+		</a>.
+	</p>
+	<p>
+		Everyone in the group sees each transaction linked to a split bill: its date, amount,
+		description, and account name. Nothing else from the account is shared.
 	</p>
 	<p>A bill in a settled month cannot gain or lose links.</p>
 
@@ -58,27 +54,53 @@
 		the account it came from. On a synced account, the bank sends its own payment row. Either way,
 		it counts toward covering the amount due.
 	</p>
+	<p>
+		When you added the same payment manually, myFi links the two if the amounts are within 1%. The
+		money then counts once, with the bank's amount. When several bank transactions fit, or the dates
+		are further apart, up to 7 days, myFi asks in Suggestions. Tap Accept on the one that is the
+		same payment. When the amounts are further apart, link them yourself: tap Link on the bank's
+		transaction and choose An expected transaction.
+	</p>
+	<p>
+		When the account is in another currency, enter the Amount that arrived, in that currency. The
+		payment counts for that amount. When the bank changes the payment later, myFi unlinks it. Link
+		it again with the new amount that arrived.
+	</p>
 
 	<h2>Link a transfer</h2>
 	<p>
 		When both accounts sync, one payment shows twice: out of one account and into the other. Choose
 		A transfer and the Matching transaction. myFi lists matches with the same amount in the other
-		direction, within 3 days.
+		direction, within 3 days. An account in another currency lists every amount in the other
+		direction, since each bank reports its own.
 	</p>
-	<p>The two are then one transfer.</p>
+
+	<p>
+		Between two currencies, myFi unlinks the two when the bank later changes its side and you added
+		the other one manually. Correct the amount you added, then link them again.
+	</p>
 
 	<h2>Unlink</h2>
 	<p>
-		Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink
-		next to the link. The transaction goes back to Suggestions, and myFi does not link it
-		automatically again.
+		Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap the due
+		date, then Unlink or Undo link next to the transaction. The transaction goes back to
+		Suggestions, and myFi does not link it automatically again.
+	</p>
+	<p>
+		A bill whose last transaction you unlink is not paid any more, also a split one. Its amount
+		goes, and nobody owes a share of it. When the link had changed the payer, the earlier one is
+		back.
+	</p>
+	<p>
+		Unlinking a transaction that was split on its own deletes that split. myFi asks first when the
+		split has a comment or its own percentages.
 	</p>
 
 	<h2>Alerts and warnings</h2>
 	<p>Suggestions lists everything that waits for you, alerts first.</p>
 	<p>Alert, a red circle:</p>
 	<ul>
-		<li>A payment is overdue.</li>
+		<li>A payment or a bill is overdue. For a split bill, only its payer gets the alert.</li>
 		<li>A 0% promotion is past its payoff or end date with a balance left.</li>
 		<li>A bank did not sync, or is disconnected.</li>
 	</ul>
@@ -106,10 +128,10 @@
 
 	<h2>Suggestions</h2>
 	<p>
-		A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to
-		one of your cards, loans, or promotions. It can also be a transfer between your accounts, an
-		expected transaction, or your pay. myFi makes suggestions after each sync and after you add a
-		transaction manually.
+		A suggestion is a bank transaction that myFi thinks is one of your bills or a payment to one of
+		your cards, loans, or promotions. It can also be a transfer between your accounts, an expected
+		transaction, or your pay. myFi makes suggestions after each sync and after you add a transaction
+		manually.
 	</p>
 	<p>To find them:</p>
 	<ul>
@@ -126,7 +148,10 @@
 		is on the left and what it would link to is on the right. On a phone, the transaction is on top.
 	</p>
 	<ul>
-		<li>A bill shows its group, date, total, and your share.</li>
+		<li>
+			A bill shows its due date and total. A split bill also shows its group and your share. Tap its
+			name to open it.
+		</li>
 		<li>
 			A payment shows the account, the due date it would count toward, the amount due, and what is
 			paid of it so far.
@@ -146,15 +171,17 @@
 		<li>Tap Reject if it is wrong. A rejected suggestion does not come back.</li>
 	</ol>
 	<p>
-		A suggestion can also link to an expected transaction. Accept it to link the charge. A one-off
-		expected transaction leaves the list, and a repeating one moves to its next date. A synced
-		money-out charge usually links on its own. See Expected transactions on the finance day page.
+		A charge from the bank usually links on its own to a bill you do not split. See <a
+			href={resolve('/(app)/help/finance-day')}
+		>
+			The finance day
+		</a>.
 	</p>
 
 	<h2>Auto-confirm</h2>
 	<p>
-		After you accept 3 suggestions in a row for the same bill or account, myFi asks if it should
-		link to that bill or account automatically.
+		After you accept 3 suggestions in a row for the same split bill or account, myFi asks if it
+		should link to that bill or account automatically.
 	</p>
 	<ol>
 		<li>Tap Turn on to link matching transactions without asking.</li>
@@ -162,7 +189,7 @@
 	</ol>
 	<p>
 		After Not now, the switch stays offered under Auto-confirm: in the account's Account Settings,
-		or on the bill.
+		or in the bill's menu.
 	</p>
 	<p>
 		Auto-confirm is yours alone. It links only transactions from accounts you can edit. Others turn
@@ -173,9 +200,9 @@
 	<ol>
 		<li>
 			Open the card, loan, or 0% promotion and tap the menu button at the top right, then Account
-			Settings. For a bill, open a bill from the recurring bill.
+			Settings. For a bill, open the bill and tap the menu button, then Auto-confirm.
 		</li>
-		<li>Find Auto-confirm.</li>
+		<li>On an account, find Auto-confirm.</li>
 		<li>Tap Turn off. To turn it on again, tap Turn on.</li>
 	</ol>
 	<p>You can always turn it off.</p>

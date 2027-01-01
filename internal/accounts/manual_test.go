@@ -5,10 +5,20 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
+
+// expectedOut stores expected money out, as the other side of a manually added
+// transaction is, and returns its ID.
+func (f *dueFixture) expectedOut(acct int64, on string, amount money.Cents, desc string) int64 {
+	f.t.Helper()
+	return f.scalar(`insert into transactions (account_id, posted_on, amount_cents, description, source)
+		values ($1, $2, $3, $4, 'expected') returning id`, acct, day(on), int64(amount), desc)
+}
 
 func (f *dueFixture) transactions(who money.PersonID, acct int64) []accounts.Transaction {
 	f.t.Helper()
@@ -20,6 +30,7 @@ func (f *dueFixture) transactions(who money.PersonID, acct int64) []accounts.Tra
 }
 
 func TestManualEntries(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 10000, "2026-11-01")
@@ -67,8 +78,8 @@ func TestManualEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, '2026-11-05', -1000, 'Card', 'Cash box')`, paid.ID, checking, int64(jordan))
+	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents, counted_currency)
+		values ($1, $2, $3, '2026-11-05', -1000, 'Card', 'Cash box', 1000, 'USD')`, paid.ID, checking, int64(jordan))
 	if err := f.svc.DeleteEntry(f.ctx, jordan, paid.ID); conflictReason(err) != "Unlink this transaction first." {
 		t.Fatalf("delete linked = %v", err)
 	}
@@ -93,17 +104,20 @@ func TestManualEntries(t *testing.T) {
 		if _, err := f.svc.AddEntry(f.ctx, jordan, checking, b.in); !errors.As(err, &v) || v.Field != b.field {
 			t.Errorf("AddEntry(%+v) = %v, want %s", b.in, err, b.field)
 		}
-		if _, err := f.svc.AddExpected(f.ctx, jordan, checking, b.in); !errors.As(err, &v) || v.Field != b.field {
-			t.Errorf("AddExpected(%+v) = %v, want %s", b.in, err, b.field)
+		in := b.in
+		in.Amount = max(in.Amount, -in.Amount)
+		if _, err := f.svc.AddExpected(f.ctx, jordan, checking, in); !errors.As(err, &v) || v.Field != b.field {
+			t.Errorf("AddExpected(%+v) = %v, want %s", in, err, b.field)
 		}
 	}
 }
 
 func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	acct, synced := f.synced(jordan, "Checking")
-	in := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -1000, Description: "Rent"}
+	in := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: 1000, Description: "Refund"}
 
 	var v *accounts.ValidationError
 	if _, err := f.svc.AddEntry(f.ctx, jordan, acct, in); !errors.As(err, &v) {
@@ -127,11 +141,11 @@ func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
 	if exp.Source != "expected" || exp.Pending {
 		t.Fatalf("expected = %+v", exp)
 	}
-	if _, err := f.svc.UpdateEntry(f.ctx, jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-21"), Amount: -1100, Description: "Rent"}); err != nil {
+	if _, err := f.svc.UpdateEntry(f.ctx, jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-21"), Amount: 1100, Description: "Refund"}); err != nil {
 		t.Fatal(err)
 	}
 	got := f.transactions(jordan, acct)
-	if len(got) != 2 || got[0].ID != exp.ID || got[0].Amount != -1100 || got[1].ID != synced || got[1].Source != "synced" {
+	if len(got) != 2 || got[0].ID != exp.ID || got[0].Amount != 1100 || got[1].ID != synced || got[1].Source != "synced" {
 		t.Fatalf("transactions = %+v, want expected first then synced", got)
 	}
 	since, err := f.svc.Transactions(f.ctx, jordan, acct, ptr(day("2026-11-14")))
@@ -142,7 +156,9 @@ func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
 }
 
 func TestExpectedChangesNoTotals(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
+	f.svc = f.svc.WithSplits(splits.NewService(f.db, time.UTC, f.clk.now))
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
 	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 100000, "2026-11-01")
@@ -164,28 +180,23 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 		on     string
 		amount money.Cents
 	}{
-		{checking, "2026-11-10", -50000},
 		{checking, "2026-11-20", 70000},
 		{loan, "2026-11-06", 33430},
-		{loan, "2026-11-07", -90000},
 		{card, "2026-11-16", 40000},
 	} {
 		f.must(f.svc.AddExpected(f.ctx, jordan, e.acct, accounts.EntryInput{PostedOn: day(e.on), Amount: e.amount, Description: "Planned"}))
 	}
 	// A payment link from an expected transaction counts for nothing either.
-	exp, err := f.svc.AddExpected(f.ctx, jordan, checking, accounts.EntryInput{PostedOn: day("2026-11-16"), Amount: -40000, Description: "Card"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, '2026-11-16', -40000, 'Card', 'Cash box')`, exp.ID, card, int64(jordan))
+	exp := f.expectedOut(checking, "2026-11-16", -40000, "Card")
+	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents, counted_currency)
+		values ($1, $2, $3, '2026-11-16', -40000, 'Card', 'Cash box', 40000, 'USD')`, exp, card, int64(jordan))
 
 	after := f.overview(jordan, accounts.ViewMine)
 	if after.Cash != before.Cash || after.LeftAfter != before.LeftAfter || len(after.Due) != len(before.Due) {
 		t.Fatalf("overview changed: before %+v, after %+v", before, after)
 	}
 	for i := range after.Due {
-		if after.Due[i] != before.Due[i] {
+		if !reflect.DeepEqual(after.Due[i], before.Due[i]) {
 			t.Fatalf("due item changed: %+v, was %+v", after.Due[i], before.Due[i])
 		}
 	}
@@ -199,11 +210,31 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 	}
 	gotDue := f.dueFor(jordan, card)
 	for i := range gotDue {
-		if gotDue[i] != beforeDue[i] {
+		if !reflect.DeepEqual(gotDue[i], beforeDue[i]) {
 			t.Fatalf("card due changed: %+v, was %+v", gotDue[i], beforeDue[i])
 		}
 	}
-	if n := len(f.transactions(jordan, checking)); n != 3 {
-		t.Fatalf("checking transactions = %d, want 3 expected", n)
+	if n := len(f.transactions(jordan, checking)); n != 2 {
+		t.Fatalf("checking transactions = %d, want 2 expected", n)
+	}
+}
+
+// TestExpectedMoneyOutDoesNotRepeat: expected money out that is left without its
+// other side cannot start to repeat, since money out that repeats is a bill.
+func TestExpectedMoneyOutDoesNotRepeat(t *testing.T) {
+	t.Parallel()
+	f := newDueFixture(t, "2026-11-15")
+	jordan := f.person("Jordan")
+	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 100000, "2026-11-01")
+	id := f.expectedOut(checking, "2026-11-20", -40000, "Card")
+	in := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -40000, Description: "Card", Repeat: accounts.RepeatMonthly}
+	var v *accounts.ValidationError
+	if _, err := f.svc.UpdateEntry(f.ctx, jordan, id, in); !errors.As(err, &v) || v.Field != "repeat" ||
+		v.Message != "To repeat money out, add it as a new expected transaction." {
+		t.Fatalf("a repeat = %v", err)
+	}
+	in.Repeat, in.Amount = accounts.RepeatNone, -41000
+	if got, err := f.svc.UpdateEntry(f.ctx, jordan, id, in); err != nil || got.Amount != -41000 {
+		t.Fatalf("a new amount = %+v, %v", got, err)
 	}
 }

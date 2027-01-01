@@ -35,4 +35,4 @@ You can reopen only the latest settled month.
 2. Find the month under Settled months.
 3. Tap Reopen and confirm.
 
-The month unlocks. History records who settled it and who reopened it.
+The month unlocks. Payments that a bank corrected while it was settled get their new amounts. History records who settled it and who reopened it.

@@ -59,6 +59,13 @@ var ErrNotFound = errors.New("not found")
 // owner-only action.
 var ErrForbidden = errors.New("forbidden")
 
+// ErrBillForbidden is the ErrForbidden of a bill: the actor sees the bill, but it
+// is not theirs to change this way.
+var ErrBillForbidden = fmt.Errorf("bill: %w", ErrForbidden)
+
+// ErrNotSplit is a change to the split of a bill that no group splits.
+var ErrNotSplit error = &ConflictError{Reason: "No group splits this bill."}
+
 // ValidationError means a request value is not valid. Field names it as the
 // API does, for example "setupToken".
 type ValidationError struct {
@@ -175,28 +182,76 @@ func need(have, want Rights) error {
 // writeAccount runs fn in a transaction that first locks the account's row
 // and checks that the actor has at least the rights need. No rights at all
 // gives ErrNotFound. Visible but too few rights gives ErrForbidden. fn gets the actor's rights.
+// Then the split of the account's payment follows the change, such as a new balance.
 func (s *Service) writeAccount(ctx context.Context, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
 	if actor <= 0 {
 		return ErrNotFound
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var locked int64
-		err := tx.QueryRow(ctx, `select id from accounts where id = $1 for update`, id).Scan(&locked)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock account %d: %w", id, err)
-		}
-		have, err := rightsOn(ctx, tx, actor, id)
-		if err != nil {
-			return err
-		}
-		if err := need(have, want); err != nil {
-			return err
-		}
-		return fn(tx, have)
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		return inAccount(ctx, tx, actor, id, want, fn)
 	})
+	if err == nil {
+		s.followSplitsQuietly(ctx, ofAccounts, []int64{id})
+	}
+	return err
+}
+
+// writeOwed is writeAccount for a change by a person to what the account owes or
+// what its payment holds. fn reports whether it changed anything: change then says
+// what that does to the amounts a group shares.
+func (s *Service) writeOwed(ctx context.Context, actor money.PersonID, id int64, want Rights, change shareChange, fn func(tx pgx.Tx) (bool, error)) error {
+	return s.writePaying(ctx, actor, id, want, func(tx pgx.Tx, _ Rights) error {
+		changed, err := fn(tx)
+		if err != nil || !changed {
+			return err
+		}
+		return s.followAccount(ctx, tx, actor, id, change)
+	})
+}
+
+// writePaying is writeAccount for a change that can reach the bill of the
+// account's own payment, or take the account from the bills paid from it. It
+// locks their groups and the bills before the account.
+func (s *Service) writePaying(ctx context.Context, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
+	if actor <= 0 {
+		return ErrNotFound
+	}
+	return fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		for _, sql := range []string{
+			`select 1 from split_groups where id in (select sp.group_id from bill_splits sp join bills b on b.id = sp.bill_id
+				where sp.paid_from_account_id = $1 or b.account_id = $1) order by id for update`,
+			`select 1 from bills where paid_from_account_id = $1 or account_id = $1
+				or id in (select bill_id from bill_splits where paid_from_account_id = $1) order by id for update`,
+		} {
+			if _, err := tx.Exec(ctx, sql, id); err != nil {
+				return fmt.Errorf("lock the bills of account %d: %w", id, err)
+			}
+		}
+		if err := lockAccountBills(ctx, tx, id); err != nil {
+			return err
+		}
+		return inAccount(ctx, tx, actor, id, want, fn)
+	}))
+}
+
+// inAccount is writeAccount in tx.
+func inAccount(ctx context.Context, tx pgx.Tx, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
+	var locked int64
+	err := tx.QueryRow(ctx, `select id from accounts where id = $1 for update`, id).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock account %d: %w", id, err)
+	}
+	have, err := rightsOn(ctx, tx, actor, id)
+	if err != nil {
+		return err
+	}
+	if err := need(have, want); err != nil {
+		return err
+	}
+	return fn(tx, have)
 }
 
 // readAccount runs fn in a read-only REPEATABLE READ transaction after

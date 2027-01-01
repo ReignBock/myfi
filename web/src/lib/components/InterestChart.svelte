@@ -10,12 +10,21 @@
 	// Pointing at or tapping a month reads its amount under the chart. The
 	// chart is SVG with classes only: the Content Security Policy blocks
 	// inline styles. "Show as table" lists the same amounts.
-	let { months, year }: { months: InterestMonth[]; year: number } = $props();
+	let {
+		months,
+		year,
+		currency
+	}: {
+		months: InterestMonth[];
+		year: number;
+		/** The account's currency, such as USD. */
+		currency: string;
+	} = $props();
 
 	const uid = $props.id();
 	const height = 100;
 	const gap = 0.25;
-	const bars = $derived(interestBars(months));
+	const bars = $derived(interestBars(months, currency));
 	const n = $derived(bars.length);
 	// A pending month's outline is as tall as the latest month with interest.
 	const pendingHeight = $derived(bars.findLast((b) => b.heightPct > 0)?.heightPct ?? height);

@@ -13,7 +13,7 @@ type monthBody struct {
 	Month   string    `json:"month"`
 	Settled *struct{} `json:"settled"`
 	Bills   []struct {
-		ID int64 `json:"id"`
+		ID int64 `json:"entryId"`
 	} `json:"bills"`
 	Balances []struct {
 		PersonID     int64 `json:"personId"`
@@ -57,11 +57,7 @@ func TestMonthsReadAndScopes(t *testing.T) {
 	g := createHouse(t, e, jordan, casey)
 	var bt billTypeBody
 	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Rent", int64(jordan), int64(casey))).Decode(&bt)
-	bills := fmt.Sprintf("/api/v1/groups/%d/bills", g.ID)
-	body := map[string]any{"billTypeId": bt.ID, "payee": "Landlord", "payerId": int64(jordan), "date": "2026-11-03", "actualCents": 10001}
-	if res := e.As(jordan).Do("POST", bills, body); res.Status != 201 {
-		t.Fatalf("create: %d %s", res.Status, res.Body)
-	}
+	newBill(t, e, jordan, paidBill(g.ID, bt.ID, jordan, "Landlord", "2026-11-03", 10001))
 	base := fmt.Sprintf("/api/v1/groups/%d/months", g.ID)
 	var v monthBody
 	res := e.As(casey).Do("GET", base+"/2026-11", nil)
@@ -106,21 +102,14 @@ func TestSettleAndReopen(t *testing.T) {
 	g := createHouse(t, e, jordan, casey)
 	var bt billTypeBody
 	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Rent", int64(jordan), int64(casey))).Decode(&bt)
-	bills := fmt.Sprintf("/api/v1/groups/%d/bills", g.ID)
-	body := map[string]any{"billTypeId": bt.ID, "payee": "Landlord", "payerId": int64(jordan), "date": "2026-11-03", "actualCents": 10000}
-	if res := e.As(jordan).Do("POST", bills, body); res.Status != 201 {
-		t.Fatalf("create: %d %s", res.Status, res.Body)
-	}
+	newBill(t, e, jordan, paidBill(g.ID, bt.ID, jordan, "Landlord", "2026-11-03", 10000))
 	month := fmt.Sprintf("/api/v1/groups/%d/months/2026-11", g.ID)
 	var v monthBody
 	e.As(jordan).Do("GET", month, nil).Decode(&v)
 	stale := v.Version
 
 	// Casey adds a bill after Jordan read the month: settling is refused.
-	body["date"] = "2026-11-04"
-	if res := e.As(casey).Do("POST", bills, body); res.Status != 201 {
-		t.Fatalf("create: %d %s", res.Status, res.Body)
-	}
+	newBill(t, e, casey, paidBill(g.ID, bt.ID, jordan, "Landlord", "2026-11-04", 10000))
 	if p := wantProblem(t, e.As(jordan).Do("POST", month+"/settle", map[string]any{"version": stale}), 409); p.Detail != "the month changed; review it again" {
 		t.Fatalf("stale: %+v", p)
 	}
@@ -159,10 +148,8 @@ func TestSettleAndReopen(t *testing.T) {
 	}
 
 	// Settle December too; then November is not the latest.
-	body["date"] = "2026-12-04"
-	if res := e.As(casey).Do("POST", bills, body); res.Status != 201 {
-		t.Fatalf("create: %d %s", res.Status, res.Body)
-	}
+	rent := syncedTx(t, e, syncedAccount(t, e, jordan, "Everyday", "checking", 100000), "2026-12-04", -10000, "Landlord")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/transactions/%d/split", rent), map[string]any{"groupId": g.ID, "billTypeId": bt.ID}), 200)
 	decMonth := fmt.Sprintf("/api/v1/groups/%d/months/2026-12", g.ID)
 	e.As(casey).Do("GET", decMonth, nil).Decode(&v)
 	if res := e.As(casey).Do("POST", decMonth+"/settle", map[string]any{"version": v.Version}); res.Status != 200 {

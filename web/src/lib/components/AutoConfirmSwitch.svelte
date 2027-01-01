@@ -3,11 +3,12 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { autoConfirmShown } from '#lib/suggestions.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 
 	type AutoConfirm = components['schemas']['AutoConfirm'];
 
-	// The person's own auto-confirm switch for a recurring bill, or for a card,
+	// The person's own auto-confirm switch for a bill, or for a card,
 	// loan or promotion. It shows only when it is on or offered, so it stays
 	// after Not now on Suggestions. Turning it off is always allowed. A switch
 	// the person cannot read, such as on an account they cannot edit, does not
@@ -18,18 +19,25 @@
 	let {
 		targetKind,
 		targetId,
+		about,
 		noun,
-		preload
+		preload,
+		onchanged
 	}: {
-		targetKind: 'recurring' | 'account';
+		targetKind: 'bill' | 'account';
 		targetId: number;
+		/** The name of the bill or account, for what fails after the switch is gone. */
+		about: string;
 		noun: string;
 		preload?: Promise<AutoConfirm>;
+		/** Runs with the switch and its target after the person turned it on or off. */
+		onchanged?: (sw: AutoConfirm, targetId: number) => void;
 	} = $props();
 
 	const uid = $props.id();
 
 	let sw = $state<AutoConfirm | null>(null);
+	const late = lateAnswers(() => about);
 	let busy = $state(false);
 	let error = $state('');
 
@@ -40,7 +48,7 @@
 		untrack(() => void load(kind, id, early));
 	});
 
-	async function load(kind: 'recurring' | 'account', id: number, early?: Promise<AutoConfirm>) {
+	async function load(kind: 'bill' | 'account', id: number, early?: Promise<AutoConfirm>) {
 		if (early) {
 			try {
 				sw = await early;
@@ -64,20 +72,18 @@
 		if (busy) return;
 		busy = true;
 		error = '';
+		const id = targetId;
 		try {
 			sw = await call(
 				api.PUT('/auto-confirm/{targetKind}/{targetId}', {
-					params: { path: { targetKind, targetId } },
+					params: { path: { targetKind, targetId: id } },
 					body: { on }
 				})
 			);
+			onchanged?.(sw, id);
 		} catch (e) {
-			error = problemText(
-				e,
-				on
-					? 'Auto-confirm could not be turned on. Try again.'
-					: 'Auto-confirm could not be turned off. Try again.'
-			);
+			const unsaved = `Auto-confirm could not be turned ${on ? 'on' : 'off'}. Try again.`;
+			if (!late.lost(e, unsaved)) error = problemText(e, unsaved);
 		} finally {
 			busy = false;
 		}

@@ -2,12 +2,14 @@ package accounts_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -42,6 +44,8 @@ func newLinkFixture(t *testing.T) *linkFixture {
 	f.check(err)
 	f.electric = bt.ID
 	f.everyday = f.syncedAccount(f.jordan, accounts.KindChecking, "Everyday")
+	// A split entry never has the ID of its due date here.
+	f.scalar(`select setval('split_entries_id_seq', 1000)`)
 	return f
 }
 
@@ -52,16 +56,61 @@ func (f *linkFixture) tx(acct int64, on string, amount money.Cents, desc string)
 		values ($1, 'sf' || nextval('transactions_id_seq'), $2, $3, $4, 'synced') returning id`, acct, day(on), int64(amount), desc)
 }
 
-// bill creates an Electric bill paid by payer.
-func (f *linkFixture) bill(payer money.PersonID, date string, actual money.Cents) splits.Bill {
+// Bills and links as tests name them: by the split entry.
+
+// bill adds a bill of payer's that is paid: one due date, split as Electric.
+func (f *linkFixture) bill(payer money.PersonID, date string, actual money.Cents) splits.Entry {
 	f.t.Helper()
-	b, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co",
-		Payer: payer, Date: day(date), Actual: &actual})
-	f.check(err)
-	return b
+	return f.oneTime(payer, accounts.BillInput{Name: "Utility Co", Expected: actual, FirstOn: day(date), Actual: &actual},
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: payer})
 }
 
-func (f *linkFixture) getBill(id int64) splits.Bill {
+// oneTime adds a bill of owner's that does not repeat, split as sp says, and
+// returns its entry.
+func (f *linkFixture) oneTime(owner money.PersonID, in accounts.BillInput, sp splits.SplitInput) splits.Entry {
+	f.t.Helper()
+	in.Repeat, in.Split = bills.Never, &sp
+	v, err := f.svc.CreateBill(f.ctx, owner, in)
+	f.check(err)
+	return *f.entryAt(v.ID, in.FirstOn.Format(time.DateOnly))
+}
+
+// monthly adds a bill of owner's that repeats, split with a group.
+func (f *linkFixture) monthly(owner money.PersonID, name string, expected money.Cents, first string, sp splits.SplitInput) int64 {
+	f.t.Helper()
+	v, err := f.svc.CreateBill(f.ctx, owner, accounts.BillInput{Name: name, Expected: expected, FirstOn: day(first), Repeat: bills.Monthly, Split: &sp})
+	f.check(err)
+	return v.ID
+}
+
+// linkEntry links a transaction to the due date of a split entry.
+func (f *linkFixture) linkEntry(who money.PersonID, tx, entry int64) error {
+	f.t.Helper()
+	bill, on := f.dueOfEntry(entry)
+	return f.svc.LinkToDue(f.ctx, who, tx, bill, on)
+}
+
+// dueOfEntry returns the bill and the date that name the due date of an entry.
+func (f *linkFixture) dueOfEntry(entry int64) (int64, time.Time) {
+	f.t.Helper()
+	var bill int64
+	var on time.Time
+	f.check(f.db.QueryRow(f.ctx, `select d.bill_id, d.scheduled_on from bill_dues d join split_entries e on e.bill_due_id = d.id where e.id = $1`, entry).Scan(&bill, &on))
+	return bill, on
+}
+
+// changeEntryDue changes the due date of an entry.
+func (f *linkFixture) changeEntryDue(who money.PersonID, entry int64, in accounts.DueInput) (splits.Entry, error) {
+	f.t.Helper()
+	bill, on := f.dueOfEntry(entry)
+	d, err := f.svc.UpdateDue(f.ctx, who, bill, on, in)
+	if err != nil {
+		return splits.Entry{}, err
+	}
+	return *d.Entry, nil
+}
+
+func (f *linkFixture) getBill(id int64) splits.Entry {
 	f.t.Helper()
 	m, err := f.sp.ListMonths(f.ctx, f.jordan, f.group)
 	f.check(err)
@@ -75,14 +124,14 @@ func (f *linkFixture) getBill(id int64) splits.Bill {
 		}
 	}
 	f.t.Fatalf("bill %d not found", id)
-	return splits.Bill{}
+	return splits.Entry{}
 }
 
 func (f *linkFixture) links(who money.PersonID, billID int64) []splits.BillLink {
 	f.t.Helper()
-	l, err := f.sp.BillLinks(f.ctx, who, f.group, billID)
+	v, err := f.svc.ReadEntry(f.ctx, who, f.group, billID)
 	f.check(err)
-	return l
+	return v.Links
 }
 
 func (f *linkFixture) share(acct int64, who money.PersonID, r accounts.Rights) {
@@ -109,7 +158,7 @@ func isValidation(err error) bool {
 	return errors.As(err, &v)
 }
 
-func actual(b splits.Bill) money.Cents {
+func actual(b splits.Entry) money.Cents {
 	if b.Actual == nil {
 		return -1
 	}
@@ -117,22 +166,23 @@ func actual(b splits.Bill) money.Cents {
 }
 
 func TestLinkNeedsEditOnSourceAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.casey, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
 
-	if err := f.svc.LinkToBill(f.ctx, f.casey, tx, f.group, b.ID); !isNotFound(err) {
+	if err := f.linkEntry(f.casey, tx, b.ID); !isNotFound(err) {
 		t.Fatalf("no rights: %v", err)
 	}
 	f.share(f.everyday, f.casey, accounts.RightsView)
-	if err := f.svc.LinkToBill(f.ctx, f.casey, tx, f.group, b.ID); !errors.Is(err, accounts.ErrForbidden) {
+	if err := f.linkEntry(f.casey, tx, b.ID); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("view rights: %v", err)
 	}
 	if n := f.scalar(`select count(*) from bill_links`); n != 0 {
 		t.Fatalf("%d links after refusals", n)
 	}
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
-	f.check(f.svc.LinkToBill(f.ctx, f.casey, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.casey, tx, b.ID))
 	got := f.getBill(b.ID)
 	if actual(got) != 12000 || got.Payer != f.jordan {
 		t.Fatalf("bill = %+v, want actual 12000 paid by the account's owner", got)
@@ -143,17 +193,18 @@ func TestLinkNeedsEditOnSourceAccount(t *testing.T) {
 }
 
 func TestLinkToBillNeedsGroupMembership(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
 	f.share(f.everyday, f.riley, accounts.RightsEdit)
-	if err := f.svc.LinkToBill(f.ctx, f.riley, tx, f.group, b.ID); !isNotFound(err) {
+	if err := f.linkEntry(f.riley, tx, b.ID); !isNotFound(err) {
 		t.Fatalf("non-member: %v", err)
 	}
-	if _, err := f.svc.CreateBillFrom(f.ctx, f.riley, tx, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co"}); !isNotFound(err) {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.riley, tx, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Utility Co")}); !isNotFound(err) {
 		t.Fatalf("non-member create: %v", err)
 	}
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, 999999); !isNotFound(err) {
+	if err := f.svc.LinkToDue(f.ctx, f.jordan, tx, 999999, day("2026-11-10")); !isNotFound(err) {
 		t.Fatalf("missing bill: %v", err)
 	}
 	if n := f.scalar(`select count(*) from bill_links`); n != 0 {
@@ -165,10 +216,11 @@ func TestLinkToBillNeedsGroupMembership(t *testing.T) {
 }
 
 func TestLinkSetsActualAndSplit(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.casey, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-11", -12345, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 
 	v, err := f.sp.GetMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
 	f.check(err)
@@ -188,12 +240,13 @@ func TestLinkSetsActualAndSplit(t *testing.T) {
 }
 
 func TestTwoLinksSumActual(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	later := f.tx(f.everyday, "2026-11-12", -2500, "UTILITY CO PART 2")
 	earlier := f.tx(f.everyday, "2026-11-10", -5000, "UTILITY CO PART 1")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, later, f.group, b.ID))
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, earlier, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, later, b.ID))
+	f.check(f.linkEntry(f.jordan, earlier, b.ID))
 	if got := f.getBill(b.ID); actual(got) != 7500 {
 		t.Fatalf("actual = %d, want 7500", actual(got))
 	}
@@ -206,11 +259,12 @@ func TestTwoLinksSumActual(t *testing.T) {
 }
 
 func TestLinksFromOneOwnerOnly(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", -5000, "A"), f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-10", -5000, "A"), b.ID))
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
-	err := f.svc.LinkToBill(f.ctx, f.casey, f.tx(caseys, "2026-11-10", -2500, "B"), f.group, b.ID)
+	err := f.linkEntry(f.casey, f.tx(caseys, "2026-11-10", -2500, "B"), b.ID)
 	if conflictReason(err) != "All of a bill's transactions must come from one person's accounts." {
 		t.Fatalf("second owner: %v", err)
 	}
@@ -220,11 +274,12 @@ func TestLinksFromOneOwnerOnly(t *testing.T) {
 }
 
 func TestLinkNeedsOwnerInGroup(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	rileys := f.syncedAccount(f.riley, accounts.KindChecking, "Riley checking")
 	f.share(rileys, f.casey, accounts.RightsEdit)
-	err := f.svc.LinkToBill(f.ctx, f.casey, f.tx(rileys, "2026-11-10", -5000, "A"), f.group, b.ID)
+	err := f.linkEntry(f.casey, f.tx(rileys, "2026-11-10", -5000, "A"), b.ID)
 	if conflictReason(err) == "" {
 		t.Fatalf("owner outside the group: %v", err)
 	}
@@ -234,56 +289,48 @@ func TestLinkNeedsOwnerInGroup(t *testing.T) {
 }
 
 func TestLinkNeedsMoneyOut(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", 5000, "REFUND"), f.group, b.ID); !isValidation(err) {
+	if err := f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-10", 5000, "REFUND"), b.ID); !isValidation(err) {
 		t.Fatalf("money in: %v", err)
 	}
 }
 
 func TestActualLockedWhileLinked(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO"), f.group, b.ID))
-	in := splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co", Payer: f.jordan, Date: day("2026-11-10"), Actual: ptr[money.Cents](9999)}
-	_, err := f.sp.UpdateBill(f.ctx, f.jordan, f.group, b.ID, in)
-	var c *splits.ConflictError
-	if !errors.As(err, &c) || c.Reason != "This bill's amount comes from its linked transactions." {
+	f.check(f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO"), b.ID))
+	if _, err := f.changeEntryDue(f.jordan, b.ID, accounts.DueInput{Actual: cents(9999)}); conflictReason(err) != splits.ReasonLinkedActual {
 		t.Fatalf("typed over a linked actual: %v", err)
 	}
-	// The same amount with another change saves, and the payer can change.
-	in.Actual = ptr[money.Cents](12000)
-	in.Payee = "Power Co"
-	in.Payer = f.casey
-	got, err := f.sp.UpdateBill(f.ctx, f.jordan, f.group, b.ID, in)
-	f.check(err)
-	if got.Payee != "Power Co" || got.Payer != f.casey || actual(got) != 12000 {
+	if got := f.getBill(b.ID); actual(got) != 12000 {
 		t.Fatalf("bill = %+v", got)
 	}
 }
 
 func TestUnlinkRestoresManualEntry(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
-	got := f.getBill(b.ID)
-	if actual(got) != 12000 {
-		t.Fatalf("actual after unlink = %d, want it kept at 12000", actual(got))
+	if got := f.getBill(b.ID); got.Actual != nil || *got.Expected != 10000 || !got.Overdue {
+		t.Fatalf("after the unlink = %+v, want it open again", got)
 	}
 	if l := f.links(f.jordan, b.ID); len(l) != 0 {
 		t.Fatalf("links = %+v", l)
 	}
-	in := splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co", Payer: f.jordan, Date: day("2026-11-10"), Actual: ptr[money.Cents](9999)}
-	if got, err := f.sp.UpdateBill(f.ctx, f.jordan, f.group, b.ID, in); err != nil || actual(got) != 9999 {
+	if got, err := f.changeEntryDue(f.jordan, b.ID, accounts.DueInput{Actual: cents(9999)}); err != nil || actual(got) != 9999 {
 		t.Fatalf("typed amount after unlink: %+v, %v", got, err)
 	}
 	if a := f.actions(f.everyday); len(a) != 2 || a[1] != accounts.ActionUnlink {
 		t.Fatalf("account history = %v", a)
 	}
 	// The transaction is linkable again.
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 	if err := f.svc.Unlink(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", -1, "X")); conflictReason(err) == "" {
 		t.Fatalf("unlink of an unlinked transaction: %v", err)
 	}
@@ -294,41 +341,44 @@ func TestUnlinkRestoresManualEntry(t *testing.T) {
 }
 
 func TestNoLinkInSettledMonth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	oct := f.bill(f.jordan, "2026-10-10", 10000)
 	nov := f.bill(f.jordan, "2026-11-10", 10000)
 	linked := f.tx(f.everyday, "2026-10-10", -12000, "OCT")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, linked, f.group, oct.ID))
+	f.check(f.linkEntry(f.jordan, linked, oct.ID))
 	f.exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers) values ($1, '2026-10-01', now(), $2, '[]')`,
 		f.group, int64(f.jordan))
 	const reason = "This bill's month is settled. Reopen the month to change it."
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-10-11", -100, "MORE"), f.group, oct.ID); conflictReason(err) != reason {
+	if err := f.linkEntry(f.jordan, f.tx(f.everyday, "2026-10-11", -100, "MORE"), oct.ID); conflictReason(err) != reason {
 		t.Fatalf("link in a settled month: %v", err)
 	}
 	if err := f.svc.Unlink(f.ctx, f.jordan, linked); conflictReason(err) != reason {
 		t.Fatalf("unlink in a settled month: %v", err)
 	}
 	// Deleting the bill is refused too, so the link stays.
-	if err := f.sp.DeleteBill(f.ctx, f.jordan, f.group, oct.ID); err == nil {
-		t.Fatal("deleted a settled bill")
+	bill, _ := f.dueOfEntry(oct.ID)
+	if err := f.svc.DeleteBill(f.ctx, f.jordan, bill); conflictReason(err) == "" {
+		t.Fatalf("deleted a bill of a settled month: %v", err)
 	}
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-11", -100, "NOV"), f.group, nov.ID))
+	f.check(f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-11", -100, "NOV"), nov.ID))
 }
 
 func TestPendingCannotLink(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	card := f.visa()
 	pending := f.tx(f.everyday, "2026-11-10", -12000, "PENDING")
 	f.exec(`update transactions set pending = true where id = $1`, pending)
 	cardIn := f.tx(card, "2026-11-10", 12000, "PAYMENT")
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, pending, f.group, b.ID); !isValidation(err) {
+	if err := f.linkEntry(f.jordan, pending, b.ID); !isValidation(err) {
 		t.Fatalf("bill: %v", err)
 	}
-	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, pending, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co"}); !isValidation(err) {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, pending, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Utility Co")}); !isValidation(err) {
 		t.Fatalf("create: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pending, card); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pending, card, nil); !isValidation(err) {
 		t.Fatalf("payment: %v", err)
 	}
 	if err := f.svc.LinkTransfer(f.ctx, f.jordan, pending, cardIn); !isValidation(err) {
@@ -336,12 +386,11 @@ func TestPendingCannotLink(t *testing.T) {
 	}
 	// Expected transactions never link either.
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 10000, "2026-11-01")
-	exp, err := f.svc.AddExpected(f.ctx, f.jordan, cash, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -12000, Description: "Rent"})
-	f.check(err)
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, exp.ID, f.group, b.ID); !isValidation(err) {
+	exp := f.expectedOut(cash, "2026-11-20", -12000, "Rent")
+	if err := f.linkEntry(f.jordan, exp, b.ID); !isValidation(err) {
 		t.Fatalf("expected to bill: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, exp.ID, card); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, exp, card, nil); !isValidation(err) {
 		t.Fatalf("expected to payment: %v", err)
 	}
 	if n := f.scalar(`select (select count(*) from bill_links) + (select count(*) from payment_links) + (select count(*) from transfer_pairs)`); n != 0 {
@@ -350,21 +399,22 @@ func TestPendingCannotLink(t *testing.T) {
 }
 
 func TestTransactionLinksOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	a := f.bill(f.jordan, "2026-11-10", 10000)
 	b := f.bill(f.jordan, "2026-11-11", 10000)
 	card := f.visa()
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
 	cardIn := f.tx(card, "2026-11-10", 12000, "PAYMENT")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, a.ID))
+	f.check(f.linkEntry(f.jordan, tx, a.ID))
 	const reason = "This transaction is already linked."
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID); conflictReason(err) != reason {
+	if err := f.linkEntry(f.jordan, tx, b.ID); conflictReason(err) != reason {
 		t.Fatalf("second bill: %v", err)
 	}
-	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, tx, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co"}); conflictReason(err) != reason {
-		t.Fatalf("new bill: %v", err)
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Utility Co")}); conflictReason(err) != paysABill {
+		t.Fatalf("new entry: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, tx, card); conflictReason(err) != reason {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, tx, card, nil); conflictReason(err) != reason {
 		t.Fatalf("payment: %v", err)
 	}
 	if err := f.svc.LinkTransfer(f.ctx, f.jordan, tx, cardIn); conflictReason(err) != reason {
@@ -374,11 +424,11 @@ func TestTransactionLinksOnce(t *testing.T) {
 	// A payment link and a transfer pair may share a transaction, but each
 	// only once, and a bill link takes neither.
 	pay := f.tx(f.everyday, "2026-11-12", -3000, "VISA PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, card); conflictReason(err) != reason {
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil); conflictReason(err) != reason {
 		t.Fatalf("second payment: %v", err)
 	}
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, pay, f.group, b.ID); conflictReason(err) != reason {
+	if err := f.linkEntry(f.jordan, pay, b.ID); conflictReason(err) != reason {
 		t.Fatalf("paid then bill: %v", err)
 	}
 	payIn := f.tx(card, "2026-11-13", 3000, "THANK YOU")
@@ -386,17 +436,18 @@ func TestTransactionLinksOnce(t *testing.T) {
 	if err := f.svc.LinkTransfer(f.ctx, f.jordan, pay, payIn); conflictReason(err) != reason {
 		t.Fatalf("second transfer: %v", err)
 	}
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, payIn, f.group, b.ID); conflictReason(err) != reason {
+	if err := f.linkEntry(f.jordan, payIn, b.ID); conflictReason(err) != reason {
 		t.Fatalf("paired then bill: %v", err)
 	}
 }
 
 func TestGroupSeesLinkedTransactionOnly(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
 	f.tx(f.everyday, "2026-11-09", -999, "PRIVATE PURCHASE")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 
 	l := f.links(f.casey, b.ID)
 	if len(l) != 1 || l[0].Description != "UTILITY CO" || l[0].Amount != -12000 || l[0].AccountName != "Everyday" ||
@@ -415,7 +466,7 @@ func TestGroupSeesLinkedTransactionOnly(t *testing.T) {
 	if _, err := f.svc.History(f.ctx, f.casey, f.everyday); !isNotFound(err) {
 		t.Fatalf("history: %v", err)
 	}
-	if _, err := f.sp.BillLinks(f.ctx, f.riley, f.group, b.ID); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.svc.ReadEntry(f.ctx, f.riley, f.group, b.ID); !isNotFound(err) {
 		t.Fatalf("non-member reads links: %v", err)
 	}
 	if err := f.svc.Unlink(f.ctx, f.casey, tx); !isNotFound(err) {
@@ -424,31 +475,32 @@ func TestGroupSeesLinkedTransactionOnly(t *testing.T) {
 }
 
 func TestPaymentNeedsEditOnBoth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	f.balance(card, "2026-10-15", -40000)
 	pay := f.tx(f.everyday, "2026-11-05", -15000, "VISA PAYMENT")
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 
-	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card); !isNotFound(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card, nil); !isNotFound(err) {
 		t.Fatalf("no rights on target: %v", err)
 	}
 	f.share(card, f.casey, accounts.RightsView)
-	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card); !errors.Is(err, accounts.ErrForbidden) {
+	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card, nil); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("view on target: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, f.everyday); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, f.everyday, nil); !isValidation(err) {
 		t.Fatalf("payment to itself: %v", err)
 	}
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, savings); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, savings, nil); !isValidation(err) {
 		t.Fatalf("payment to savings: %v", err)
 	}
 	if n := f.scalar(`select count(*) from payment_links`); n != 0 {
 		t.Fatalf("%d links after refusals", n)
 	}
 	f.share(card, f.casey, accounts.RightsEdit)
-	f.check(f.svc.LinkPayment(f.ctx, f.casey, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.casey, pay, card, nil))
 	if d := f.dueOn(f.dueFor(f.jordan, card), "2026-11-20"); d.Paid != 15000 {
 		t.Fatalf("due = %+v, want 15000 paid", d)
 	}
@@ -464,12 +516,13 @@ func TestPaymentNeedsEditOnBoth(t *testing.T) {
 }
 
 func TestPaymentPairsMatchingTransfer(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.visa()
 	pay := f.tx(f.everyday, "2026-11-05", -15000, "VISA PAYMENT")
 	f.tx(card, "2026-11-01", 15000, "TOO EARLY")
 	in := f.tx(card, "2026-11-07", 15000, "THANK YOU")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	if n := f.scalar(`select count(*) from transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, in); n != 1 {
 		t.Fatal("the matching incoming payment was not paired")
 	}
@@ -481,13 +534,14 @@ func TestPaymentPairsMatchingTransfer(t *testing.T) {
 
 	// Two candidates: no pair is guessed.
 	f.tx(card, "2026-11-06", 15000, "THANK YOU AGAIN")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	if n := f.scalar(`select count(*) from transfer_pairs`); n != 0 {
 		t.Fatalf("%d pairs with two candidates", n)
 	}
 }
 
 func TestTransferNotCountedTwice(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.balance(f.everyday, "2026-11-14", 100000)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
@@ -522,7 +576,7 @@ func TestTransferNotCountedTwice(t *testing.T) {
 		t.Fatalf("overview changed: before %+v, after %+v", before, after)
 	}
 	for i := range after.Due {
-		if after.Due[i] != before.Due[i] {
+		if !reflect.DeepEqual(after.Due[i], before.Due[i]) {
 			t.Fatalf("due changed: %+v, was %+v", after.Due[i], before.Due[i])
 		}
 	}
@@ -541,54 +595,8 @@ func TestTransferNotCountedTwice(t *testing.T) {
 	}
 }
 
-func TestCreateBillFromTransaction(t *testing.T) {
-	f := newLinkFixture(t)
-	f.share(f.everyday, f.casey, accounts.RightsEdit)
-	tx := f.tx(f.everyday, "2026-11-09", -4321, "WATER DEPT")
-	b, err := f.svc.CreateBillFrom(f.ctx, f.casey, tx, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Water",
-		Actual: ptr[money.Cents](1)})
-	f.check(err)
-	if actual(b) != 4321 || b.Payer != f.jordan || !b.Date.Equal(day("2026-11-09")) || b.Payee != "Water" ||
-		len(b.Portions) != 2 || b.Month != (months.Month{Year: 2026, Month: time.November}) {
-		t.Fatalf("bill = %+v", b)
-	}
-	if l := f.links(f.jordan, b.ID); len(l) != 1 || l[0].TransactionID == nil || *l[0].TransactionID != tx {
-		t.Fatalf("links = %+v", l)
-	}
-	// A given payer and date win.
-	tx2 := f.tx(f.everyday, "2026-11-09", -100, "WATER FEE")
-	b2, err := f.svc.CreateBillFrom(f.ctx, f.jordan, tx2, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Water",
-		Payer: f.casey, Date: day("2026-11-01")})
-	f.check(err)
-	if b2.Payer != f.casey || !b2.Date.Equal(day("2026-11-01")) || actual(b2) != 100 {
-		t.Fatalf("bill = %+v", b2)
-	}
-	// Bill rules still apply, and a refused bill leaves no link.
-	tx3 := f.tx(f.everyday, "2026-11-09", -100, "X")
-	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, tx3, f.group, splits.BillInput{BillTypeID: f.electric, Payee: ""}); !isValidation(err) {
-		t.Fatalf("empty payee: %v", err)
-	}
-	if n := f.scalar(`select count(*) from bill_links where transaction_id = $1`, tx3); n != 0 {
-		t.Fatal("refused bill left a link")
-	}
-}
-
-func TestDeleteBillFreesLinkedTransactions(t *testing.T) {
-	f := newLinkFixture(t)
-	b := f.bill(f.jordan, "2026-11-10", 10000)
-	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
-	f.check(f.sp.DeleteBill(f.ctx, f.casey, f.group, b.ID))
-	if n := f.scalar(`select count(*) from bill_links`); n != 0 {
-		t.Fatalf("%d links after delete", n)
-	}
-	if a := f.actions(f.everyday); len(a) != 2 || a[1] != accounts.ActionUnlink {
-		t.Fatalf("account history = %v", a)
-	}
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, f.bill(f.jordan, "2026-11-10", 1).ID))
-}
-
 func TestEntryInTransferMustBeUnlinked(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 10000, "2026-11-01")
 	e, err := f.svc.AddEntry(f.ctx, f.jordan, cash, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -2000, Description: "Deposit"})
@@ -604,10 +612,11 @@ func TestEntryInTransferMustBeUnlinked(t *testing.T) {
 }
 
 func TestRemoveAccountKeepsBillSnapshots(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	b := f.bill(f.casey, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12345, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, f.everyday, accounts.AccountUpdate{DisplayName: ptr("Joint bills")}))
 	nov := months.Month{Year: 2026, Month: time.November}
 	v, err := f.sp.GetMonth(f.ctx, f.jordan, f.group, nov)
@@ -638,10 +647,22 @@ func (f *linkFixture) visa() int64 {
 	return card
 }
 
+// planOn plans a payment on a card's due date while it is still to come.
+func (f *linkFixture) planOn(card int64, on string, amount money.Cents) {
+	f.t.Helper()
+	now := f.clk.now()
+	if due := day(on); due.Before(now) {
+		f.clk.set(due)
+	}
+	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, card, day(on), &amount))
+	f.clk.set(now)
+}
+
 // TestPaymentToManualCardCountsOnce: a payment linked to a manual card pairs
 // the matching manually added payment on the card as a transfer, and the card's
 // balance counts the money once.
 func TestPaymentToManualCardCountsOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
@@ -651,7 +672,7 @@ func TestPaymentToManualCardCountsOnce(t *testing.T) {
 	// The early entry is outside the window, so it is not a second match,
 	// but it does count: the card owes 100000 - 20000 before the payment.
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
 		t.Fatal("the manually added payment was not paired")
 	}
@@ -671,6 +692,7 @@ func TestPaymentToManualCardCountsOnce(t *testing.T) {
 
 // TestTransferNeedsEditOnBoth: a transfer needs edit rights on both accounts.
 func TestTransferNeedsEditOnBoth(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	out := f.tx(f.everyday, "2026-11-10", -20000, "TO SAVINGS")
@@ -698,15 +720,15 @@ func TestTransferNeedsEditOnBoth(t *testing.T) {
 // TestExpectedNeverLinks: an expected transaction is no half of a transfer
 // and makes no bill.
 func TestExpectedNeverLinks(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
-	expOut, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -20000, Description: "To savings"})
-	f.check(err)
+	expOut := f.expectedOut(f.everyday, "2026-11-20", -20000, "To savings")
 	expIn, err := f.svc.AddExpected(f.ctx, f.jordan, savings, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: 20000, Description: "From checking"})
 	f.check(err)
 	out := f.tx(f.everyday, "2026-11-20", -20000, "TO SAVINGS")
 	in := f.tx(savings, "2026-11-20", 20000, "FROM CHECKING")
-	if err := f.svc.LinkTransfer(f.ctx, f.jordan, expOut.ID, in); !isValidation(err) {
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, expOut, in); !isValidation(err) {
 		t.Fatalf("expected money out: %v", err)
 	}
 	if err := f.svc.LinkTransfer(f.ctx, f.jordan, out, expIn.ID); !isValidation(err) {
@@ -715,10 +737,10 @@ func TestExpectedNeverLinks(t *testing.T) {
 	if n := f.count(`transfer_pairs`); n != 0 {
 		t.Fatalf("%d pairs with an expected half", n)
 	}
-	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, expOut.ID, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Savings"}); !isValidation(err) {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, expOut, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Savings")}); !isValidation(err) {
 		t.Fatalf("bill from an expected transaction: %v", err)
 	}
-	if n := f.count(`bills where payee = 'Savings'`); n != 0 {
+	if n := f.count(`split_entries where payee = 'Savings'`); n != 0 {
 		t.Fatalf("%d bills from an expected transaction", n)
 	}
 }
@@ -728,6 +750,7 @@ func TestExpectedNeverLinks(t *testing.T) {
 // its own date and skips the link, so a confirmed balance between the two dates
 // neither drops nor doubles it.
 func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		entryOn, confirmOn, linkOn string
 		confirmed                  money.Cents
@@ -745,7 +768,7 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 			f.check(err)
 			f.check(f.svc.Confirm(f.ctx, f.jordan, card, nil, day(c.confirmOn), c.confirmed))
 			pay := f.tx(f.everyday, c.linkOn, -30000, "STORE CARD PAYMENT")
-			f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
 				t.Fatal("the manually added payment was not paired")
 			}
@@ -763,11 +786,12 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 // entered after the payment link, pairs with the linked payment, so the
 // card counts the money once whichever is entered first.
 func TestEntryAfterPaymentLinkPairs(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	// Wrong amount and too far apart: neither pairs.
 	other, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 29999, Description: "Other"})
 	f.check(err)
@@ -801,7 +825,7 @@ func (f *linkFixture) pairedEntry() (card, pay, entry int64) {
 	card = f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
 	pay = f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	e, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
 	f.check(err)
 	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, e.ID); n != 1 {
@@ -814,6 +838,7 @@ func (f *linkFixture) pairedEntry() (card, pay, entry int64) {
 // paired payment removes the payment link too, as unlinking the payment
 // does, so the card counts the money once.
 func TestUnlinkPairedEntryRemovesPayment(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, pay, entry := f.pairedEntry()
 	f.check(f.svc.Unlink(f.ctx, f.jordan, entry))
@@ -842,6 +867,7 @@ func TestUnlinkPairedEntryRemovesPayment(t *testing.T) {
 // payment's account, unlinking the entry side is refused and changes
 // nothing.
 func TestUnlinkPairedEntryNeedsEditOnSource(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card, pay, entry := f.pairedEntry()
 	f.share(card, f.casey, accounts.RightsEdit)
@@ -869,10 +895,11 @@ func TestUnlinkPairedEntryNeedsEditOnSource(t *testing.T) {
 // manual card only adds the matching entry, unpaired, and writes nothing on
 // the payment's account.
 func TestEntryPairsOnlyWithEditOnSource(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card, nil))
 	f.share(card, f.casey, accounts.RightsEdit)
 	before := f.actions(f.everyday)
 	e, err := f.svc.AddEntry(f.ctx, f.casey, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
@@ -882,5 +909,45 @@ func TestEntryPairsOnlyWithEditOnSource(t *testing.T) {
 	}
 	if a := f.actions(f.everyday); !slices.Equal(a, before) {
 		t.Fatalf("history of the source = %v, want %v", a, before)
+	}
+}
+
+// TestUnlinkLocksBothAccounts: an unlink writes on both accounts, so it takes them in the
+// order of their IDs before it removes anything, as a sync and a correction do.
+func TestUnlinkLocksBothAccounts(t *testing.T) {
+	t.Parallel()
+	for name, link := range map[string]func(f *linkFixture, out, card int64) error{
+		"a payment": func(f *linkFixture, out, card int64) error { return f.svc.LinkPayment(f.ctx, f.jordan, out, card, nil) },
+		"a transfer": func(f *linkFixture, out, card int64) error {
+			return f.svc.LinkTransfer(f.ctx, f.jordan, out, f.tx(card, "2026-11-05", 5000, "THANK YOU"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			card := f.visa()
+			// Its ID comes after the card's.
+			from := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+			out := f.tx(from, "2026-11-04", -5000, "VISA")
+			f.check(link(f, out, card))
+			tx, err := f.db.Begin(f.ctx)
+			f.check(err)
+			defer func() { _ = tx.Rollback(f.ctx) }()
+			_, err = tx.Exec(f.ctx, `select 1 from accounts where id = $1 for update`, card)
+			f.check(err)
+			done := make(chan error, 1)
+			go func() { done <- f.svc.Unlink(f.ctx, f.jordan, out) }()
+			f.waitForLock()
+			for _, taken := range []string{`select 1 from accounts where id = $1 for update nowait`, `select 1 from payment_links where transaction_id = $2 and $1 > 0 for update nowait`} {
+				args := []any{from, out}
+				if !strings.Contains(taken, "$2") {
+					args = args[:1]
+				}
+				if _, err := tx.Exec(f.ctx, taken, args...); err != nil {
+					t.Fatalf("%s: %v", taken, err)
+				}
+			}
+			f.check(tx.Commit(f.ctx))
+			f.check(<-done)
+		})
 	}
 }

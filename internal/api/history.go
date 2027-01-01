@@ -42,7 +42,7 @@ func toRecord(raw json.RawMessage) (*map[string]any, error) {
 	return &m, nil
 }
 
-func toHistoryEntry(e splits.HistoryEntry) (gen.HistoryEntry, error) {
+func toHistoryEntry(e splits.HistoryEntry, opens accounts.EntryTarget) (gen.HistoryEntry, error) {
 	before, err := toRecord(e.Before)
 	if err != nil {
 		return gen.HistoryEntry{}, err
@@ -51,7 +51,8 @@ func toHistoryEntry(e splits.HistoryEntry) (gen.HistoryEntry, error) {
 	if err != nil {
 		return gen.HistoryEntry{}, err
 	}
-	out := gen.HistoryEntry{Id: e.ID, At: e.At, ViaAi: e.ViaAI, Kind: gen.HistoryEntryKind(e.Kind), BillId: e.BillID,
+	out := gen.HistoryEntry{Id: e.ID, At: e.At, ViaAi: e.ViaAI, Kind: gen.HistoryEntryKind(e.Kind), EntryId: e.EntryID,
+		BillId: opens.BillID, TransactionId: opens.TransactionID, AccountId: opens.AccountID,
 		Before: before, After: after}
 	if e.Actor != nil {
 		p := toPerson(*e.Actor)
@@ -78,14 +79,14 @@ func (s *Server) ListHistory(ctx context.Context, req gen.ListHistoryRequestObje
 	if req.Params.Limit != nil {
 		limit = *req.Params.Limit
 	}
-	got, err := s.Splits.ListHistory(ctx, me, req.GroupId, before, limit)
+	got, err := s.Accounts.GroupHistory(ctx, me, req.GroupId, before, limit)
 	if err != nil {
 		return nil, err
 	}
 	list := got.Entries
 	page := gen.HistoryPage{Entries: make([]gen.HistoryEntry, 0, len(list)), People: toPeople(got.People)}
-	for _, e := range list {
-		x, err := toHistoryEntry(e)
+	for i, e := range list {
+		x, err := toHistoryEntry(e, got.Opens[i])
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +127,7 @@ func DecodeFeedCursor(s *string) (*accounts.FeedCursor, error) {
 		return nil, errBadCursor
 	}
 	source, err := strconv.Atoi(parts[1])
-	if err != nil || source < int(accounts.FeedProfile) || source > int(accounts.FeedGroup) {
+	if err != nil || source < int(accounts.FeedProfile) || source > int(accounts.FeedBill) {
 		return nil, errBadCursor
 	}
 	id, err := strconv.ParseInt(parts[2], 10, 64)
@@ -157,11 +158,8 @@ func (s *Server) ListAllHistory(ctx context.Context, req gen.ListAllHistoryReque
 	if err != nil {
 		return nil, err
 	}
-	page := gen.AllHistoryPage{Entries: make([]gen.AllHistoryEntry, 0, len(got.Entries)), People: []gen.Person{},
+	page := gen.AllHistoryPage{Entries: make([]gen.AllHistoryEntry, 0, len(got.Entries)), People: namedPeople(got.People),
 		NextCursor: EncodeFeedCursor(got.Next)}
-	for _, id := range slices.Sorted(maps.Keys(got.People)) {
-		page.People = append(page.People, gen.Person{Id: int64(id), Name: got.People[id]})
-	}
 	for _, e := range got.Entries {
 		x, err := toAllHistoryEntry(e, got.People)
 		if err != nil {
@@ -172,13 +170,22 @@ func (s *Server) ListAllHistory(ctx context.Context, req gen.ListAllHistoryReque
 	return gen.ListAllHistory200JSONResponse(page), nil
 }
 
+// namedPeople returns the people named, by person ID.
+func namedPeople(names map[money.PersonID]string) []gen.Person {
+	out := make([]gen.Person, 0, len(names))
+	for _, id := range slices.Sorted(maps.Keys(names)) {
+		out = append(out, gen.Person{Id: int64(id), Name: names[id]})
+	}
+	return out
+}
+
 func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (gen.AllHistoryEntry, error) {
 	h, err := toAccountHistoryEntry(e.HistoryEntry)
 	if err != nil {
 		return gen.AllHistoryEntry{}, err
 	}
 	out := gen.AllHistoryEntry{Id: h.Id, At: h.At, ViaAi: h.ViaAi, Actor: h.Actor, Action: h.Action, Before: h.Before,
-		After: h.After, BillId: e.BillID}
+		After: h.After, EntryId: e.EntryID, BillId: e.Opens.BillID, TransactionId: e.Opens.TransactionID, AccountId: e.Opens.AccountID}
 	if e.Month != nil {
 		m := e.Month.String()
 		out.Month = &m
@@ -190,7 +197,7 @@ func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (
 	case accounts.FeedAccount:
 		out.Source = gen.AllHistoryEntrySourceAccount
 		out.Account = &gen.HistoryAccount{Id: e.AccountID, ShownName: e.AccountName, Kind: gen.AccountKind(e.AccountKind),
-			Currency: e.Currency}
+			Currency: e.AccountCurrency}
 	case accounts.FeedBudget:
 		out.Source = gen.AllHistoryEntrySourcePanel
 		members := make([]gen.Person, 0, len(e.Members))
@@ -198,6 +205,9 @@ func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (
 			members = append(members, gen.Person{Id: int64(m), Name: people[m]})
 		}
 		out.Members = &members
+	case accounts.FeedBill:
+		out.Source = gen.AllHistoryEntrySourceBill
+		out.Bill = &gen.HistoryBill{Id: e.BillID, Name: e.BillName}
 	default:
 		out.Source = gen.AllHistoryEntrySourceProfile
 	}

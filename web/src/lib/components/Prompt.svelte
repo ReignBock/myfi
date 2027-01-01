@@ -106,6 +106,11 @@
 		min-width: 0;
 		flex: 1 1 16rem;
 	}
+	/* A long name breaks instead of widening the page. */
+	.text > div {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
 	.text :global(p) {
 		margin: 0;
 	}

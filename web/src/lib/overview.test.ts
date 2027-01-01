@@ -177,19 +177,28 @@ describe('cashAccounts', () => {
 describe('dueStatus', () => {
 	it('says covered, overdue, or how much is paid', () => {
 		const on = { dueOn: '2026-12-18' };
-		expect(dueStatus(due({ ...on, covered: true, paidCents: 128410 }))).toEqual({
+		expect(dueStatus(due({ ...on, covered: true, paidCents: 128410 }), 'USD')).toEqual({
 			word: 'Covered'
 		});
-		expect(dueStatus(due({ ...on, overdue: true }))).toEqual({ word: 'Overdue' });
-		expect(dueStatus(due({ ...on, overdue: true, paidCents: 10000 }))).toEqual({
+		expect(dueStatus(due({ ...on, overdue: true }), 'USD')).toEqual({ word: 'Overdue' });
+		expect(dueStatus(due({ ...on, overdue: true, paidCents: 10000 }), 'USD')).toEqual({
 			word: 'Overdue',
 			paid: '$100 paid'
 		});
-		expect(dueStatus(due({ ...on, paidCents: 50000 }))).toEqual({
+		expect(dueStatus(due({ ...on, paidCents: 50000 }), 'USD')).toEqual({
 			word: 'Part paid',
 			text: '$500 paid'
 		});
-		expect(dueStatus(due(on))).toEqual({ word: 'Not paid yet' });
+		expect(dueStatus(due(on), 'USD')).toEqual({ word: 'Not paid yet' });
+	});
+
+	it("names the account's currency", () => {
+		const part = { dueOn: '2026-12-18', paidCents: 5000 };
+		expect(dueStatus(due(part), 'EUR')).toEqual({ word: 'Part paid', text: '50 EUR paid' });
+		expect(dueStatus(due({ ...part, overdue: true }), 'EUR')).toEqual({
+			word: 'Overdue',
+			paid: '50 EUR paid'
+		});
 	});
 });
 
@@ -321,6 +330,16 @@ describe('attentionKey', () => {
 			attentionKey({ kind: 'shortfall', ...about })
 		);
 	});
+	it('tells apart two bills overdue since one day', () => {
+		const about = { kind: 'bill', code: '', at };
+		expect(attentionKey({ ...about, billId: 5 })).not.toBe(attentionKey({ ...about, billId: 6 }));
+	});
+	it('tells apart two due dates of one bill on one day', () => {
+		const about = { kind: 'bill', billId: 5, code: '', at };
+		expect(attentionKey({ ...about, scheduledOn: '2026-10-20' })).not.toBe(
+			attentionKey({ ...about, scheduledOn: '2026-11-20' })
+		);
+	});
 	it('tells apart the warnings of two promotions inside one card', () => {
 		const keys = [
 			attentionKey({ kind: 'promotion', accountId: 1, code: '', at }),
@@ -376,6 +395,15 @@ describe('attentionHref', () => {
 	it('opens the account for an item about one account', () => {
 		expect(attentionHref({ accountId: 4, connectionId: 2 })).toEqual({ to: 'account', id: 4 });
 	});
+	it('opens an overdue payment in Splits when there is no bill to open', () => {
+		const a = { kind: 'bill', groupId: 3, entryId: 8, on: '2026-10-10' };
+		expect(attentionHref(a)).toEqual({ to: 'splits', query: 'group=3&entry=8' });
+		expect(attentionHref({ ...a, billId: 5, scheduledOn: '2026-10-10' })).toEqual({
+			to: 'bill',
+			id: 5,
+			query: '?due=2026-10-10'
+		});
+	});
 	it('opens the account of a promotion warning', () => {
 		expect(attentionHref({ accountId: 4, promotionId: 9 })).toEqual({ to: 'account', id: 4 });
 	});
@@ -422,6 +450,12 @@ describe('attentionHref', () => {
 			to: 'finance-day',
 			query: '?tab=1-2'
 		});
+	});
+	it('opens the due date of an overdue bill, whoever pays it from where', () => {
+		const about = { kind: 'bill', billId: 7, scheduledOn: '2026-12-20', on: '2026-12-22' };
+		const target = { to: 'bill', id: 7, query: '?due=2026-12-20' };
+		expect(attentionHref(about)).toEqual(target);
+		expect(attentionHref({ ...about, accountId: 4 })).toEqual(target);
 	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });

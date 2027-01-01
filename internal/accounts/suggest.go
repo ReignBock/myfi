@@ -14,6 +14,7 @@ import (
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -22,19 +23,22 @@ import (
 // After each sync, and after a manually added transaction, myFi looks for
 // links for each posted transaction that is in no link. Pending and expected
 // transactions never get suggestions. A suggestion goes only to a person
-// with edit rights on the transaction's account, one row per person; a bill
-// suggestion also needs membership of the bill's group, and the account's
-// owner must be a member too, or the link would be refused.
+// with edit rights on the transaction's account, one row per person. A due date
+// that a group shares also needs membership of the group, and the account's
+// owner must be a member too, or the link would be refused. A private one needs
+// edit rights on the bill.
 //
 // Candidates, all scored by package match:
-//   - bill: an expected bill of a recurring bill, in an unsettled month, with
-//     no actual amount and no link. Money out only.
-//   - payment: a card, loan or promotion the person can edit, with an amount
-//     due that is not covered or handled. Money out only, and only with the
-//     exact amount due or a description signal.
+//   - bill: a due date of a bill that waits for a payment (dueCandidates).
+//     Money out only, and only in the bill's currency. A private one is at
+//     most 7 days away, with the amount within 20% of it.
+//   - payment: a card, loan or promotion the person can edit, in the
+//     transaction's currency, with an amount due that is not covered or
+//     handled. Money out only, and only with the exact amount due or a
+//     description signal.
 //   - transfer: money in on another account the person can edit, the same
-//     amount, at most 3 days apart, in no transfer pair or bill link. Money
-//     out only. An account with a payment candidate at or above the
+//     amount in the same currency, at most 3 days apart, in no transfer pair
+//     or bill link. Money out only. An account with a payment candidate at or above the
 //     threshold gives no transfer candidate: accepting the payment pairs
 //     the transfer too.
 //   - expected: an expected transaction of the same account, the same sign,
@@ -42,15 +46,16 @@ import (
 //   - pay: a pay source of the same account with an open pay date at most 7
 //     days away, the amount within 20% of it. Money in only (paymatch.go).
 //
-// A transaction in a link or a match (match.go) gets no suggestions. A posted
-// synced charge whose only candidate is one expected transaction matches it by
-// itself, with no switch (match.go), and so does a deposit whose only candidate
-// is one pay date (paymatch.go).
+// A transaction in a link or a match (match.go) gets no suggestions, except a bank record
+// linked as a payment that can be the other side of a typed one (typed_ask.go). A posted
+// synced charge whose only candidate is one private due date links to it by
+// itself, with no switch (bills_link.go), and so does a deposit whose only
+// candidate is one pay date (paymatch.go).
 //
 // A candidate is stored when it scores match.Threshold or more, the best 3
 // per transaction and person. A rejected one is never stored again.
 //
-// Auto-confirm: each person has a switch per recurring bill and per card, loan
+// Auto-confirm: each person has a switch per repeating split bill and per card, loan
 // or promotion, offered after three accepted suggestions in a row for it. With
 // it on, a new transaction whose only candidate is that target, with the amount
 // in range, links at once, marked automatic, as that person and with that
@@ -68,11 +73,11 @@ const (
 	TargetPay      = "pay"
 )
 
-// Auto-confirm target kinds: a recurring bill, or a card, loan or promotion
+// Auto-confirm target kinds: a bill that repeats, or a card, loan or promotion
 // account.
 const (
-	AutoRecurring = "recurring"
-	AutoAccount   = "account"
+	AutoBill    = "bill"
+	AutoAccount = "account"
 )
 
 // ActionExpectedMatched records an expected transaction matched to the real
@@ -94,7 +99,7 @@ const (
 	// expectedDays is the most days an expected transaction may be from the
 	// real one that matches it.
 	expectedDays = 7
-	// rangeBP is the range around an expected bill or transaction: 20%.
+	// rangeBP is the range around the expected amount of a bill or transaction: 20%.
 	rangeBP money.BasisPoints = 2000
 )
 
@@ -104,10 +109,13 @@ const (
 )
 
 // Suggestion is a suggested link for one of the actor's transactions.
-// Amount keeps the bank's sign. TargetID is a bill for a bill, an account
-// for a payment, the money in for a transfer, the expected transaction for an
-// expected one, and the pay source for pay. GroupID is the bill's group, nil for other kinds.
-// TargetName is the bill's payee, the account's shown name, or the expected
+// Amount keeps the bank's sign. TargetID is a bill's due date for a bill, an
+// account for a payment, the money in for a transfer, the expected transaction
+// for an expected one, and the pay source for pay. BillID and ScheduledOn
+// name a due date, nil when the actor cannot open its bill. GroupID is the group
+// that shares it, nil for a private one, and EntryID its split entry, nil until it
+// has one. All are nil for other kinds.
+// TargetName is the bill's name, the account's shown name, or the expected
 // transaction's description.
 //
 // The rest describe the target for the person deciding, amounts as positive
@@ -118,8 +126,8 @@ const (
 // account has no open amount due left has neither. For a bill the total is
 // its actual amount when it has one, as the bill page shows it, else its
 // expected amount. Paid is how much of a payment's amount due is paid
-// already. GroupName and Share are a bill's group and the actor's share of
-// its total; nil for other kinds.
+// already. GroupName and Share are the group that shares a due date and the
+// actor's share of its total; nil without one.
 type Suggestion struct {
 	ID            int64
 	TransactionID int64
@@ -127,10 +135,15 @@ type Suggestion struct {
 	AccountName   string
 	PostedOn      time.Time
 	Amount        money.Cents
+	Currency      string // of the account
 	Description   string
 	TargetKind    string
 	TargetID      int64
+	BillID        *int64
+	ScheduledOn   *time.Time
+	EntryID       *int64
 	TargetName    string
+	OtherSide     bool // the target is the other side of a manually added transaction
 	GroupID       *int64
 	Score         int
 	TargetOn      *time.Time
@@ -138,6 +151,7 @@ type Suggestion struct {
 	GroupName     *string
 	Share         *money.Cents
 	Paid          *money.Cents
+	Linked        bool // the transaction is linked as a payment, and the target is that payment added manually
 }
 
 // AutoConfirm is one person's auto-confirm switch for a target. Streak is how
@@ -157,10 +171,15 @@ type autoKey struct {
 // candidate is a scored link target with what linking it needs.
 type candidate struct {
 	match.Candidate
-	score   int
-	key     *autoKey // nil when the kind has no auto-confirm
-	groupID int64    // a bill's group
+	score     int
+	key       *autoKey // nil when the target has no auto-confirm
+	shared    bool     // a due date that a group shares
+	otherSide bool     // the other side of a manually added transaction
 }
+
+// otherSideSQL is true when the suggestion s is the other side of a manually added
+// transaction. A payment would count beside that one, so it is offered first.
+const otherSideSQL = `(s.target_kind = '` + TargetExpected + `' and exists (select 1 from transactions e where e.id = s.target_id and e.other_side_id is not null))`
 
 // suggestCache keeps what one run reads once per person.
 type suggestCache struct {
@@ -189,14 +208,16 @@ func autoLinkable(t match.Txn, c candidate) bool {
 // payTarget is a card, loan or promotion a person can edit, with its open
 // amounts due.
 type payTarget struct {
-	id    int64
-	name  string
-	items []Due
-	past  []string
+	id       int64
+	name     string
+	currency string
+	items    []Due
+	past     []string
 }
 
 // suggestAfterSync suggests links for the posted transactions of a
-// connection's accounts from the last suggestDays days that are in no link.
+// connection's accounts from the last suggestDays days that are in no link, or
+// linked as a payment that a typed one can be.
 // Open suggestions are scored again and rejected ones stay rejected, so a
 // run may repeat.
 func (s *Service) suggestAfterSync(ctx context.Context, connID int64) error {
@@ -216,7 +237,11 @@ func (s *Service) suggestAfterSync(ctx context.Context, connID int64) error {
 	if err != nil {
 		return fmt.Errorf("list transactions to suggest for: %w", err)
 	}
-	return s.suggestFor(ctx, ids)
+	linked, err := s.recordsToAsk(ctx, `$3 in (a.connection_id, b.connection_id)`, connID)
+	if err != nil {
+		return err
+	}
+	return s.suggestFor(ctx, append(ids, linked...))
 }
 
 // suggestAfterSyncQuietly runs suggestAfterSync and logs a failure: a sync
@@ -266,7 +291,7 @@ type plan struct {
 func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCache) error {
 	var t Transaction
 	var plans []plan
-	var undone bool
+	var undone, linked bool
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		plans = nil
 		var err error
@@ -281,15 +306,15 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return nil
 		}
 		l, err := linksOf(ctx, tx, txID)
-		if err != nil || l.any() {
+		if err != nil || l.any() && l != (links{payment: true}) {
 			return err
 		}
+		linked = l.payment
 		var owner int64
 		if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, t.AccountID).Scan(&owner); err != nil {
 			return fmt.Errorf("read account: %w", err)
 		}
-		undoneBills, err := readUndone(ctx, tx, t.AccountID, txID, &undone)
-		if err != nil {
+		if undone, err = readUndone(ctx, tx, t.AccountID, txID); err != nil {
 			return err
 		}
 		editors, err := editorsOf(ctx, tx, t.AccountID)
@@ -297,7 +322,12 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return err
 		}
 		for _, p := range editors {
-			cands, err := s.candidates(ctx, tx, p, money.PersonID(owner), t, undoneBills, cache)
+			var cands []candidate
+			if linked {
+				cands, err = typedCandidates(ctx, tx, p, t)
+			} else {
+				cands, err = s.candidates(ctx, tx, p, money.PersonID(owner), t, cache)
+			}
 			if err != nil {
 				return err
 			}
@@ -313,6 +343,14 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	if err != nil {
 		return err
 	}
+	if linked {
+		for _, p := range plans {
+			if err := s.storeSuggestions(ctx, p.person, txID, p.cands); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if len(plans) > 0 && !undone {
 		linked, err := s.autoArrived(ctx, t)
 		if linked {
@@ -322,8 +360,8 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return err
 		}
 	}
-	if expID, ok := loneExpected(t, plans); ok && !undone {
-		matched, err := s.autoMatch(ctx, t, expID)
+	if dueID, ok := loneDue(t, plans); ok && !undone {
+		matched, err := s.autoMatch(ctx, t, dueID)
 		if err != nil || matched {
 			return err
 		}
@@ -342,6 +380,10 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 				return err
 			}
 			if linked {
+				// Several typed payments can be this one.
+				if p.cands[0].Kind == TargetPayment {
+					s.suggestQuietly(ctx, txID)
+				}
 				// The link removed every suggestion for the transaction. The
 				// amounts due it covers and the past descriptions have
 				// changed for everyone who sees the target.
@@ -356,37 +398,16 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	return nil
 }
 
-// readUndone reads the links a person removed from the transaction, whoever
-// made them. Any one sets *undone: the transaction never links automatically
-// again. It returns the bills among them, which stay candidates though they
-// keep the actual amount their link gave them.
-func readUndone(ctx context.Context, q querier, acct, txID int64, undone *bool) ([]int64, error) {
-	rows, err := q.Query(ctx, `select before->>'kind', before->>'billId' from account_history
-		where account_id = $1 and action = $2 and before->>'transactionId' = $3`,
-		acct, ActionUnlink, strconv.FormatInt(txID, 10))
+// readUndone reports whether a link of the transaction was removed, whoever made or
+// removed it. The transaction never links automatically again.
+func readUndone(ctx context.Context, q querier, acct, txID int64) (undone bool, err error) {
+	err = q.QueryRow(ctx, `select exists (select 1 from account_history
+		where account_id = $1 and action = $2 and before->>'transactionId' = $3)`,
+		acct, ActionUnlink, strconv.FormatInt(txID, 10)).Scan(&undone)
 	if err != nil {
-		return nil, fmt.Errorf("read undone links: %w", err)
+		return false, fmt.Errorf("read undone links: %w", err)
 	}
-	type undoneRow struct{ kind, bill *string }
-	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (undoneRow, error) {
-		var u undoneRow
-		err := r.Scan(&u.kind, &u.bill)
-		return u, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read undone links: %w", err)
-	}
-	*undone = len(got) > 0
-	var bills []int64
-	for _, u := range got {
-		if u.kind == nil || *u.kind != linkBill || u.bill == nil {
-			continue
-		}
-		if id, err := strconv.ParseInt(*u.bill, 10, 64); err == nil {
-			bills = append(bills, id)
-		}
-	}
-	return bills, nil
+	return undone, nil
 }
 
 func txnOf(t Transaction) match.Txn {
@@ -444,8 +465,9 @@ func canEdit(ctx context.Context, q querier, actor money.PersonID, acct int64) (
 }
 
 // candidates returns the person's candidates for t at or above the
-// threshold, best first. owner is the owner of t's account.
-func (s *Service) candidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, undoneBills []int64, cache *suggestCache) ([]candidate, error) {
+// threshold, best first, the other side of a manually added transaction before the
+// rest. owner is the owner of t's account.
+func (s *Service) candidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, cache *suggestCache) ([]candidate, error) {
 	txn := txnOf(t)
 	// kept scores candidates and keeps those at or above the threshold.
 	kept := func(cs []candidate) []candidate {
@@ -460,7 +482,7 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 	}
 	var out []candidate
 	if t.Amount < 0 {
-		bills, err := billCandidates(ctx, q, p, owner, undoneBills, cache)
+		dues, err := dueCandidates(ctx, q, p, owner, t, cache)
 		if err != nil {
 			return nil, err
 		}
@@ -479,7 +501,7 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 		if err != nil {
 			return nil, err
 		}
-		out = slices.Concat(kept(bills), pays, kept(transfers))
+		out = slices.Concat(kept(dues), pays, kept(transfers))
 	}
 	exp, err := expectedCandidates(ctx, q, t)
 	if err != nil {
@@ -492,6 +514,12 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 	out = slices.Concat(out, kept(exp), kept(pays))
 	order := map[string]int{TargetBill: 0, TargetPayment: 1, TargetTransfer: 2, TargetExpected: 3, TargetPay: 4}
 	slices.SortStableFunc(out, func(a, b candidate) int {
+		if a.otherSide != b.otherSide {
+			if a.otherSide {
+				return -1
+			}
+			return 1
+		}
 		if a.score != b.score {
 			return b.score - a.score
 		}
@@ -503,61 +531,9 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 	return out, nil
 }
 
-// billCandidates returns the expected bills of recurring bills that p and
-// owner share a group for, in unsettled months, with no actual amount and no
-// link. A bill in undoneBills, whose link to the transaction was
-// removed, may keep the actual amount that link gave it.
-func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, undoneBills []int64, cache *suggestCache) ([]candidate, error) {
-	rows, err := q.Query(ctx, `select b.id, b.group_id, b.payee, b.bill_date, b.expected_cents, b.recurring_bill_id
-		from bills b
-		where b.deleted_at is null and b.recurring_bill_id is not null and b.expected_cents is not null
-		  and (b.actual_cents is null or b.id = any($3))
-		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $1)
-		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
-		  and not exists (select 1 from bill_links l where l.bill_id = b.id)
-		  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)
-		order by b.id`, int64(p), int64(owner), undoneBills)
-	if err != nil {
-		return nil, fmt.Errorf("list bill candidates: %w", err)
-	}
-	type billRow struct {
-		id, group, recurring int64
-		payee                string
-		on                   time.Time
-		expected             int64
-	}
-	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (billRow, error) {
-		var b billRow
-		err := r.Scan(&b.id, &b.group, &b.payee, &b.on, &b.expected, &b.recurring)
-		return b, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list bill candidates: %w", err)
-	}
-	var out []candidate
-	for _, b := range got {
-		key := autoKey{AutoRecurring, b.recurring}
-		past, ok := cache.past[key]
-		if !ok {
-			past, err = collectStrings(ctx, q, `select l.snap_description from bill_links l join bills b on b.id = l.bill_id
-				where b.recurring_bill_id = $1 order by l.at desc, l.id desc limit $2`, b.recurring, pastDescriptions)
-			if err != nil {
-				return nil, err
-			}
-			cache.past[key] = past
-		}
-		low, high := match.Around(money.Cents(b.expected), rangeBP)
-		out = append(out, candidate{
-			Candidate: match.Candidate{Kind: TargetBill, ID: b.id, Name: b.payee, Expected: money.Cents(b.expected),
-				Low: low, High: high, On: b.on, PastDescriptions: past},
-			key: &key, groupID: b.group,
-		})
-	}
-	return out, nil
-}
-
 // paymentCandidates returns, for each card, loan or promotion p can edit
-// other than t's own account, its open amount due nearest t's date.
+// other than t's own account and in its currency, its open amount due nearest
+// t's date.
 func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.PersonID, t Transaction, cache *suggestCache) ([]candidate, error) {
 	targets, ok := cache.payments[p]
 	if !ok {
@@ -567,9 +543,13 @@ func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.Pers
 		}
 		cache.payments[p] = targets
 	}
+	var currency string
+	if err := q.QueryRow(ctx, `select currency from accounts where id = $1`, t.AccountID).Scan(&currency); err != nil {
+		return nil, fmt.Errorf("read the currency of account %d: %w", t.AccountID, err)
+	}
 	var out []candidate
 	for _, pt := range targets {
-		if pt.id == t.AccountID {
+		if pt.id == t.AccountID || pt.currency != currency {
 			continue
 		}
 		best := nearestDue(pt.items, t.PostedOn)
@@ -591,18 +571,22 @@ func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.Pers
 // payTargets reads the cards, loans and promotions p can edit, each with its
 // amounts due, as p sees them, that are not covered or handled.
 func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) ([]payTarget, error) {
-	rows, err := q.Query(ctx, `select a.id from accounts a
+	rows, err := q.Query(ctx, `select a.id, a.currency from accounts a
 		left join account_shares s on s.account_id = a.id and s.person_id = $1
 		where a.removed_at is null and a.kind = any($2) and (a.owner_id = $1 or (s.rights = 'edit' and not a.hidden))
 		order by a.id`, int64(p), []string{KindCard, KindLoan, KindPromotion})
 	if err != nil {
 		return nil, fmt.Errorf("list payment candidates: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	targets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (payTarget, error) {
+		var pt payTarget
+		err := r.Scan(&pt.id, &pt.currency)
+		return pt, err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list payment candidates: %w", err)
 	}
-	if len(ids) == 0 {
+	if len(targets) == 0 {
 		return nil, nil
 	}
 	days, err := financeDaysOf(ctx, q, p)
@@ -610,14 +594,14 @@ func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) (
 		return nil, err
 	}
 	var out []payTarget
-	for _, id := range ids {
-		if ok, err := canEdit(ctx, q, p, id); err != nil || !ok {
+	for _, pt := range targets {
+		if ok, err := canEdit(ctx, q, p, pt.id); err != nil || !ok {
 			if err != nil {
 				return nil, err
 			}
 			continue
 		}
-		a, err := s.readDueAccount(ctx, q, id)
+		a, err := s.readDueAccount(ctx, q, pt.id)
 		if err != nil {
 			return nil, err
 		}
@@ -625,12 +609,12 @@ func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) (
 		if err != nil {
 			return nil, err
 		}
-		pt := payTarget{id: id, name: a.name, items: openDue(items)}
+		pt.name, pt.items = a.name, openDue(items)
 		if len(pt.items) == 0 {
 			continue
 		}
 		if pt.past, err = collectStrings(ctx, q, `select snap_description from payment_links
-			where target_account_id = $1 order by at desc, id desc limit $2`, id, pastDescriptions); err != nil {
+			where target_account_id = $1 order by at desc, id desc limit $2`, pt.id, pastDescriptions); err != nil {
 			return nil, err
 		}
 		out = append(out, pt)
@@ -664,12 +648,13 @@ func nearestDue(items []Due, on time.Time) *Due {
 }
 
 // transferCandidates returns the money in, on other accounts p can edit,
-// that could be t's other half. Accounts in skip give none.
+// that could be t's other half, in its currency. Accounts in skip give none.
 func transferCandidates(ctx context.Context, q querier, p money.PersonID, t Transaction, skip map[int64]bool) ([]candidate, error) {
 	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on, coalesce(a.display_name, a.name)
 		from transactions t join accounts a on a.id = t.account_id
 		where t.account_id <> $1 and t.amount_cents = $2 and not t.pending and t.source <> 'expected'
 		  and abs(t.posted_on - $3::date) <= $4 and a.removed_at is null
+		  and a.currency = (select o.currency from accounts o where o.id = $1)
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 		  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
 		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
@@ -724,9 +709,14 @@ func expectedCandidates(ctx context.Context, q querier, t Transaction) ([]candid
 	}
 	var out []candidate
 	for _, e := range got {
-		if fitsExpected(t, e) {
-			out = append(out, candidate{Candidate: expectedCandidate(e)})
+		if !fitsExpected(t, e) {
+			continue
 		}
+		half, err := halfOf(ctx, q, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, candidate{Candidate: expectedCandidate(e), otherSide: half != nil})
 	}
 	return out, nil
 }
@@ -744,7 +734,7 @@ func collectStrings(ctx context.Context, q querier, sql string, args ...any) ([]
 }
 
 func daysBetween(a, b time.Time) int {
-	d := int(dateOf(a).Sub(dateOf(b)).Hours() / 24)
+	d := int(months.DateOf(a).Sub(months.DateOf(b)).Hours() / 24)
 	if d < 0 {
 		return -d
 	}
@@ -765,15 +755,18 @@ func (s *Service) autoLink(ctx context.Context, p money.PersonID, t Transaction,
 	if err != nil {
 		return false, fmt.Errorf("read auto-confirm: %w", err)
 	}
-	err = fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err = fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		switch c.Kind {
 		case TargetBill:
-			return s.linkToBill(ctx, tx, p, t.ID, t.AccountID, c.groupID, c.ID, true)
+			return s.linkToDueTx(ctx, tx, &p, t.ID, t.AccountID, c.ID, true)
 		case TargetPayment:
-			return linkPaymentTx(ctx, tx, p, t.ID, t.AccountID, c.ID, true)
+			return s.linkPaymentTx(ctx, tx, p, t.ID, t.AccountID, c.ID, nil, true)
 		}
 		return fmt.Errorf("no automatic link for %s", c.Kind)
 	}))
+	if errors.Is(err, errNotAutomatic) {
+		return false, nil
+	}
 	if refused(err) {
 		s.log.LogAttrs(ctx, slog.LevelInfo, "automatic link refused",
 			slog.Int64("transaction_id", t.ID), slog.String("target_kind", c.Kind), slog.Any("error", err))
@@ -823,9 +816,10 @@ func (s *Service) storeSuggestions(ctx context.Context, p money.PersonID, txID i
 }
 
 // Suggestions lists the actor's open suggestions, newest transaction first,
-// then best first. It leaves out any the actor could no longer accept: the
-// transaction is linked or its account no longer editable by the actor, or
-// the target is gone, linked, or out of the actor's reach.
+// then best first, the other side of a manually added transaction before the
+// rest. It leaves out any the actor could no longer accept: the transaction is
+// linked or its account no longer editable by the actor, or the target is gone,
+// linked, or out of the actor's reach.
 func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Suggestion, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
@@ -834,22 +828,22 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		dues := &dueCache{items: map[int64][]Due{}}
 		rows, err := tx.Query(ctx, `select s.id, s.transaction_id, t.account_id, coalesce(a.display_name, a.name),
-				t.posted_on, t.amount_cents, t.description, s.target_kind, s.target_id, s.score
+				t.posted_on, t.amount_cents, a.currency, t.description, s.target_kind, s.target_id, s.score,
+				`+otherSideSQL+` other_side, exists (select 1 from payment_links l where l.transaction_id = t.id)
 			from suggestions s join transactions t on t.id = s.transaction_id join accounts a on a.id = t.account_id
 			where s.person_id = $1 and s.state = 'open' and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
-			order by t.posted_on desc, t.id desc, s.score desc, s.id`, int64(actor))
+			order by t.posted_on desc, t.id desc, other_side desc, s.score desc, s.id`, int64(actor))
 		if err != nil {
 			return fmt.Errorf("list suggestions: %w", err)
 		}
 		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Suggestion, error) {
 			var g Suggestion
 			var amount int64
-			err := r.Scan(&g.ID, &g.TransactionID, &g.AccountID, &g.AccountName, &g.PostedOn, &amount, &g.Description,
-				&g.TargetKind, &g.TargetID, &g.Score)
+			err := r.Scan(&g.ID, &g.TransactionID, &g.AccountID, &g.AccountName, &g.PostedOn, &amount, &g.Currency, &g.Description,
+				&g.TargetKind, &g.TargetID, &g.Score, &g.OtherSide, &g.Linked)
 			g.Amount = money.Cents(amount)
 			return g, err
 		})
@@ -863,6 +857,15 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			}
 			if !ok {
 				continue
+			}
+			if g.Linked {
+				typed, err := typedPaymentOf(ctx, tx, actor, Transaction{ID: g.TransactionID, Amount: g.Amount}, g.TargetKind, g.TargetID)
+				if err != nil {
+					return err
+				}
+				if typed == nil {
+					continue
+				}
 			}
 			ok, err = s.describeTarget(ctx, tx, actor, &g, dues)
 			if err != nil {
@@ -881,35 +884,23 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 }
 
 // describeTarget fills in what g links to: its name, date and amount, and
-// for a bill its group and the actor's share. It reports false when the
-// actor could no longer link to the target.
+// for a bill what describeBill adds. It reports false when the
+// actor could no longer link to the target, or it is in another currency.
 func (s *Service) describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Suggestion, dues *dueCache) (bool, error) {
 	var err error
 	var on time.Time
 	var amount int64
 	switch g.TargetKind {
 	case TargetBill:
-		var group int64
-		var groupName string
-		err = q.QueryRow(ctx, `select b.payee, b.group_id, sg.name, b.bill_date, coalesce(b.actual_cents, b.expected_cents, 0)
-			from bills b join split_groups sg on sg.id = b.group_id
-			where b.id = $1 and b.deleted_at is null
-			  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
-			  and not exists (select 1 from bill_links l where l.bill_id = b.id)
-			  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)`,
-			g.TargetID, int64(actor)).Scan(&g.TargetName, &group, &groupName, &on, &amount)
-		if err == nil {
-			g.GroupID, g.GroupName = &group, &groupName
-			g.Share, err = shareOf(ctx, q, actor, g.TargetID, money.Cents(amount))
-		}
+		return s.describeBill(ctx, q, actor, g)
 	case TargetPayment:
 		var ok bool
 		if ok, err = canEdit(ctx, q, actor, g.TargetID); err != nil || !ok {
 			return false, err
 		}
-		var kind string
-		err = q.QueryRow(ctx, `select coalesce(display_name, name), kind from accounts where id = $1`, g.TargetID).Scan(&g.TargetName, &kind)
-		if err == nil && !paymentKind(kind) {
+		var kind, currency string
+		err = q.QueryRow(ctx, `select coalesce(display_name, name), kind, currency from accounts where id = $1`, g.TargetID).Scan(&g.TargetName, &kind, &currency)
+		if err == nil && (!paymentKind(kind) || currency != g.Currency) {
 			return false, nil
 		}
 		if err == nil {
@@ -919,10 +910,10 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 		var acct int64
 		err = q.QueryRow(ctx, `select t.account_id, coalesce(a.display_name, a.name), t.posted_on, t.amount_cents
 			from transactions t join accounts a on a.id = t.account_id
-			where t.id = $1 and not t.pending and t.source <> 'expected'
+			where t.id = $1 and a.currency = $2 and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID).
+			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID, g.Currency).
 			Scan(&acct, &g.TargetName, &on, &amount)
 		if err == nil {
 			var ok bool
@@ -961,12 +952,12 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 	return true, nil
 }
 
-// shareOf returns the actor's share of a bill's total, split by the bill's
-// portions, or nil when the total or the portions cannot be split.
-func shareOf(ctx context.Context, q querier, actor money.PersonID, billID int64, total money.Cents) (*money.Cents, error) {
-	rows, err := q.Query(ctx, `select person_id, bp from bill_portions where bill_id = $1 order by person_id`, billID)
+// shareOf returns the actor's share of total, split by the portions of the split
+// entry entryID, or nil when the total or the portions cannot be split.
+func shareOf(ctx context.Context, q querier, actor money.PersonID, entryID int64, total money.Cents) (*money.Cents, error) {
+	rows, err := q.Query(ctx, `select person_id, bp from split_entry_portions where entry_id = $1 order by person_id`, entryID)
 	if err != nil {
-		return nil, fmt.Errorf("read bill portions: %w", err)
+		return nil, fmt.Errorf("read entry portions: %w", err)
 	}
 	portions, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (money.Portion, error) {
 		var person int64
@@ -975,20 +966,9 @@ func shareOf(ctx context.Context, q querier, actor money.PersonID, billID int64,
 		return money.Portion{Person: money.PersonID(person), BP: money.BasisPoints(bp)}, err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read bill portions: %w", err)
+		return nil, fmt.Errorf("read entry portions: %w", err)
 	}
-	shares, err := money.Split(total, portions)
-	if err != nil {
-		// A bill that cannot be split shows no share.
-		return nil, nil //nolint:nilerr // the share is optional
-	}
-	var mine money.Cents
-	for _, sh := range shares {
-		if sh.Person == actor {
-			mine = sh.Amount
-		}
-	}
-	return &mine, nil
+	return shareIn(actor, total, portions), nil
 }
 
 // dueCache keeps, for one Suggestions call, the actor's finance days and the
@@ -998,6 +978,22 @@ type dueCache struct {
 	days     financeday.Days
 	haveDays bool
 	items    map[int64][]Due
+}
+
+// shareIn returns the actor's share of a total split by portions, or nil when it
+// cannot be split.
+func shareIn(actor money.PersonID, total money.Cents, portions []money.Portion) *money.Cents {
+	shares, err := money.Split(total, portions)
+	if err != nil {
+		return nil
+	}
+	var mine money.Cents
+	for _, sh := range shares {
+		if sh.Person == actor {
+			mine = sh.Amount
+		}
+	}
+	return &mine
 }
 
 // describeDue fills in a payment suggestion's due date, amount due and what
@@ -1033,12 +1029,14 @@ func (s *Service) describeDue(ctx context.Context, q querier, actor money.Person
 }
 
 // Accept makes the link a suggestion proposes, through the same rules as
-// LinkToBill, LinkPayment and LinkTransfer; for an expected transaction it
-// makes a match, not automatic. Only the person it was made for can accept it,
+// LinkToDue, LinkPayment and LinkTransfer; for an expected transaction it
+// makes a match, not automatic. A bank record linked as a payment is paired with the typed
+// one it can be (acceptTyped). Only the person it was made for can accept it,
 // with edit rights on the account: anyone else gets ErrNotFound. The
-// transaction's suggestions all go, for everyone. For a recurring bill or a
-// card, loan or promotion the person's streak goes up by one. A transaction
-// linked meanwhile gives a ConflictError, and the suggestion goes.
+// transaction's suggestions all go, for everyone. For a bill with an auto-confirm
+// switch or a card, loan or promotion the person's streak goes up by one. A
+// transaction or a due date linked meanwhile, or a payment or transfer that is between
+// two currencies now, gives a ConflictError, and the suggestion goes.
 func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID int64) error {
 	if actor <= 0 {
 		return ErrNotFound
@@ -1063,9 +1061,14 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 		}
 		return ErrNotFound
 	}
-	err = fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	var typedOn int64
+	err = fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		l, err := linksOf(ctx, tx, txID)
 		if err != nil {
+			return err
+		}
+		if l == (links{payment: true}) && (kind == TargetExpected || kind == TargetTransfer) {
+			typedOn, err = acceptTyped(ctx, tx, actor, txID, acct, kind, target)
 			return err
 		}
 		if l.any() {
@@ -1074,23 +1077,30 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 		var key *autoKey
 		switch kind {
 		case TargetBill:
-			var group int64
-			var recurring *int64
-			err := tx.QueryRow(ctx, `select group_id, recurring_bill_id from bills where id = $1`, target).Scan(&group, &recurring)
-			if errors.Is(err, pgx.ErrNoRows) {
+			p, err := s.lockDue(ctx, tx, &actor, target)
+			if err != nil {
+				return err
+			}
+			var paid bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from bill_links where bill_due_id = $1)`, target).Scan(&paid); err != nil {
+				return fmt.Errorf("read the links of due date %d: %w", target, err)
+			}
+			if paid {
+				return &ConflictError{Reason: reasonGone}
+			}
+			if err := s.linkToDueTx(ctx, tx, &actor, txID, acct, target, false); err != nil {
+				return err
+			}
+			if p.repeats() {
+				key = &autoKey{AutoBill, p.bill.ID}
+			}
+		case TargetPayment:
+			err := s.linkPaymentTx(ctx, tx, actor, txID, acct, target, nil, false)
+			if v := (*ValidationError)(nil); errors.As(err, &v) && v.Field == arrivedField {
+				// The accounts no longer have the same currency.
 				return &ConflictError{Reason: reasonGone}
 			}
 			if err != nil {
-				return fmt.Errorf("read bill: %w", err)
-			}
-			if err := s.linkToBill(ctx, tx, actor, txID, acct, group, target, false); err != nil {
-				return err
-			}
-			if recurring != nil {
-				key = &autoKey{AutoRecurring, *recurring}
-			}
-		case TargetPayment:
-			if err := linkPaymentTx(ctx, tx, actor, txID, acct, target, false); err != nil {
 				return err
 			}
 			key = &autoKey{AutoAccount, target}
@@ -1105,8 +1115,11 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 			if err := linkTransferTx(ctx, tx, actor, txID, acct, target, in); err != nil {
 				return err
 			}
+			if err := oneCurrency(ctx, tx, acct, in); err != nil {
+				return err
+			}
 		case TargetExpected:
-			if err := matchExpected(ctx, tx, &actor, txID, acct, target, false); err != nil {
+			if err := s.matchExpected(ctx, tx, actor, txID, acct, target, false); err != nil {
 				return err
 			}
 		case TargetPay:
@@ -1150,7 +1163,46 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 			return errors.Join(err, fmt.Errorf("remove suggestion: %w", derr))
 		}
 	}
+	if err != nil {
+		return err
+	}
+	if typedOn != 0 {
+		// The account now counts the payment once.
+		s.followSplitsQuietly(ctx, ofAccounts, []int64{acct, typedOn})
+	}
+	if kind == TargetPayment {
+		// Several typed payments can be this one.
+		s.suggestQuietly(ctx, txID)
+	}
+	return nil
+}
+
+// oneCurrency refuses a suggested transfer between accounts that no longer
+// have the same currency. The caller holds the locks of both, and rolls its link back.
+func oneCurrency(ctx context.Context, tx pgx.Tx, a, b int64) error {
+	one, err := sameCurrency(ctx, tx, a, b)
+	if err == nil && !one {
+		return &ConflictError{Reason: reasonGone}
+	}
 	return err
+}
+
+// sameCurrency reports whether two accounts are in one currency.
+func sameCurrency(ctx context.Context, q querier, a, b int64) (bool, error) {
+	var n int
+	if err := q.QueryRow(ctx, `select count(distinct currency) from accounts where id in ($1, $2)`, a, b).Scan(&n); err != nil {
+		return false, fmt.Errorf("compare the currencies of accounts %d and %d: %w", a, b, err)
+	}
+	return n <= 1, nil
+}
+
+// lockAccounts locks accounts in ID order. It checks no rights. One that is gone or
+// removed is no error.
+func lockAccounts(ctx context.Context, tx pgx.Tx, ids ...int64) error {
+	if _, err := tx.Exec(ctx, `select 1 from accounts where id = any($1) order by id for update`, ids); err != nil {
+		return fmt.Errorf("lock accounts %v: %w", ids, err)
+	}
+	return nil
 }
 
 // matchedRecord is what an expected transaction's match records.
@@ -1166,13 +1218,13 @@ type commentedRecord struct {
 	Description   string `json:"description"`
 }
 
-// autoConfirmRecord is what an auto-confirm change records. The recurring
-// bill's payee shows in the group's history; an account's own history leaves
-// the field out.
+// autoConfirmRecord is what an auto-confirm change records. The bill and its
+// name show in the group's history; an account's own history leaves them out. The
+// bill is under recurringBillId, the name that older rows have too.
 type autoConfirmRecord struct {
-	On              bool   `json:"on"`
-	RecurringBillID int64  `json:"recurringBillId,omitempty"`
-	Payee           string `json:"payee,omitempty"`
+	On     bool   `json:"on"`
+	BillID int64  `json:"recurringBillId,omitempty"`
+	Payee  string `json:"payee,omitempty"`
 }
 
 // lockAccount locks an account for a change myFi makes by itself.
@@ -1192,17 +1244,24 @@ func lockAccount(ctx context.Context, tx pgx.Tx, acct int64) error {
 // transaction of the same account. The match keeps what the expected
 // transaction was; then a one-off one goes and a repeating one moves to its
 // next date. The real transaction becomes a budget bill, so budgeting counts it
-// as a bill, not as spending. Its suggestions go, and the match is recorded. A
-// nil actor is myFi, with automatic true: no rights are checked, and
-// checkAutomatic must pass. When expID is the other side of a manually added
-// transaction and the amounts agree, txID is linked to that one instead
-// (arrived).
-func matchExpected(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, acct, expID int64, automatic bool) error {
-	if actor != nil {
-		if err := lockForEdit(ctx, tx, *actor, acct); err != nil {
+// as a bill, not as spending. Its suggestions go, and the match is recorded.
+// When expID is the other side of a manually added transaction, txID is linked to that
+// one instead (arrived). For another amount that takes a person who can edit the account
+// of that one. Automatic allows only this link, of the exact amount: myFi matches
+// nothing else by itself, so it is errNotAutomatic.
+func (s *Service) matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64, automatic bool) error {
+	// The match can become a payment into the account of the manually added side.
+	if half, err := halfOf(ctx, tx, expID); err != nil {
+		return err
+	} else if half != nil {
+		if err := lockAccountBills(ctx, tx, half.AccountID); err != nil {
 			return err
 		}
-	} else if err := lockAccount(ctx, tx, acct); err != nil {
+		if err := lockAccounts(ctx, tx, acct, half.AccountID); err != nil {
+			return err
+		}
+	}
+	if err := lockForEdit(ctx, tx, actor, acct); err != nil {
 		return err
 	}
 	t, err := linkable(ctx, tx, txID, acct, "transactionId")
@@ -1231,32 +1290,35 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, 
 	if err != nil {
 		return err
 	}
-	if half != nil && actor != nil && t.Amount == -half.Amount {
-		return arrived(ctx, tx, *actor, t, e, *half, automatic)
+	if half != nil {
+		one, err := sameCurrency(ctx, tx, acct, half.AccountID)
+		if err != nil {
+			return err
+		}
+		links := one && t.Amount == -half.Amount
+		if !links && !automatic {
+			if links, err = canEdit(ctx, tx, actor, half.AccountID); err != nil {
+				return err
+			}
+		}
+		if links {
+			return s.arrived(ctx, tx, actor, t, *half, automatic)
+		}
 	}
 	if automatic {
 		// Another amount than the manually added side is for a person to answer.
-		if half != nil {
-			return errNotAutomatic
-		}
-		if err := checkAutomatic(ctx, tx, t, e); err != nil {
-			return err
-		}
+		return errNotAutomatic
 	}
 	// A one-off expected transaction is deleted below, so only a repeating
 	// one is named.
-	var expectedID, matchedBy *int64
+	var expectedID *int64
 	if e.Repeat != RepeatNone {
 		expectedID = &e.ID
 	}
-	if actor != nil {
-		a := int64(*actor)
-		matchedBy = &a
-	}
 	if _, err := tx.Exec(ctx, `insert into expected_matches (transaction_id, account_id, expected_id, description, expected_on,
 			expected_cents, repeat, repeat_anchor, automatic, matched_by)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, txID, acct, expectedID, e.Description, e.PostedOn,
-		int64(e.Amount), e.Repeat, e.RepeatAnchor, automatic, matchedBy); err != nil {
+		values ($1, $2, $3, $4, $5, $6, $7, $8, false, $9)`, txID, acct, expectedID, e.Description, e.PostedOn,
+		int64(e.Amount), e.Repeat, e.RepeatAnchor, int64(actor)); err != nil {
 		return fmt.Errorf("store match: %w", err)
 	}
 	next, err := closeExpected(ctx, tx, e)
@@ -1269,11 +1331,11 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, 
 	if err := clearSuggestions(ctx, tx, txID); err != nil {
 		return err
 	}
-	return record(ctx, tx, acct, actor, ActionExpectedMatched, e.record(), matchedRecord{TransactionID: txID, NextOn: dateString(next)})
+	return record(ctx, tx, acct, &actor, ActionExpectedMatched, e.record(), matchedRecord{TransactionID: txID, NextOn: dateString(next)})
 }
 
 // Reject turns a suggestion down. It never comes back, and the person's
-// streak for its recurring bill or account starts again from 0; the switch
+// streak for its split bill or account starts again from 0; the switch
 // stays as it was. Only the person it was made for, with edit rights on the
 // account, can reject it: anyone else gets ErrNotFound.
 func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID int64) error {
@@ -1314,13 +1376,24 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 		var key *autoKey
 		switch kind {
 		case TargetBill:
-			var recurring *int64
-			err := tx.QueryRow(ctx, `select recurring_bill_id from bills where id = $1`, target).Scan(&recurring)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("read bill: %w", err)
+			var gone *ConflictError
+			bill, err := billOfDue(ctx, tx, target)
+			if errors.As(err, &gone) {
+				return nil
 			}
-			if recurring != nil {
-				key = &autoKey{AutoRecurring, *recurring}
+			if err != nil {
+				return err
+			}
+			b, sp, _, err := s.readBill(ctx, tx, actor, bill)
+			if err != nil {
+				return err
+			}
+			p, err := s.readDue(ctx, tx, nil, b, sp, target)
+			if err != nil {
+				return err
+			}
+			if p.repeats() {
+				key = &autoKey{AutoBill, bill}
 			}
 		case TargetPayment:
 			key = &autoKey{AutoAccount, target}
@@ -1336,10 +1409,10 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 	})
 }
 
-// SetAutoConfirm turns the actor's auto-confirm switch for a recurring bill
-// (kind "recurring") or a card, loan or promotion (kind "account") on or
+// SetAutoConfirm turns the actor's auto-confirm switch for a split bill that repeats
+// (kind "bill") or a card, loan or promotion (kind "account") on or
 // off. Turning it on needs a streak of three: a ConflictError before then.
-// Turning it off is always allowed and keeps the streak. A recurring bill
+// Turning it off is always allowed and keeps the streak. A bill
 // needs membership of its group; an account needs edit rights on it.
 func (s *Service) SetAutoConfirm(ctx context.Context, actor money.PersonID, targetKind string, targetID int64, on bool) error {
 	if err := checkAutoTarget(ctx, s.db, actor, targetKind, targetID); err != nil {
@@ -1370,11 +1443,12 @@ func (s *Service) SetAutoConfirm(ctx context.Context, actor money.PersonID, targ
 		}
 		var group int64
 		var payee string
-		if err := tx.QueryRow(ctx, `select group_id, payee from recurring_bills where id = $1`, targetID).Scan(&group, &payee); err != nil {
-			return fmt.Errorf("read recurring bill: %w", err)
+		if err := tx.QueryRow(ctx, `select sp.group_id, b.name from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+			where b.id = $1`, targetID).Scan(&group, &payee); err != nil {
+			return fmt.Errorf("read bill: %w", err)
 		}
-		before.RecurringBillID, before.Payee = targetID, payee
-		after.RecurringBillID, after.Payee = targetID, payee
+		before.BillID, before.Payee = targetID, payee
+		after.BillID, after.Payee = targetID, payee
 		return recordGroup(ctx, tx, group, actor, splits.KindAutoConfirmSet, before, after)
 	})
 }
@@ -1396,7 +1470,7 @@ func (s *Service) AutoConfirmOf(ctx context.Context, actor money.PersonID, targe
 }
 
 // checkAutoTarget checks that the actor may have a switch for the target: a
-// member of a recurring bill's group, or an editor of a card, loan or
+// member of the group that splits a repeating bill, or an editor of a card, loan or
 // promotion. A target the actor cannot see is ErrNotFound; an account they
 // can only view is ErrForbidden.
 func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind string, id int64) error {
@@ -1404,15 +1478,17 @@ func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind 
 		return err
 	}
 	switch kind {
-	case AutoRecurring:
+	case AutoBill:
 		var member bool
 		err := q.QueryRow(ctx, `select exists (select 1 from group_members m
-			where m.group_id = r.group_id and m.person_id = $2) from recurring_bills r where r.id = $1`, id, int64(actor)).Scan(&member)
+			where m.group_id = sp.group_id and m.person_id = $2)
+			from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+			where b.id = $1 and b.repeat <> 'never' and b.account_id is null`, id, int64(actor)).Scan(&member)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && !member {
 			return ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("read recurring bill: %w", err)
+			return fmt.Errorf("read bill: %w", err)
 		}
 		return nil
 	case AutoAccount:
@@ -1432,5 +1508,5 @@ func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind 
 		}
 		return nil
 	}
-	return &ValidationError{Field: "targetKind", Message: "Auto-confirm is for a recurring bill or an account."}
+	return &ValidationError{Field: "targetKind", Message: "Auto-confirm is for a split bill that repeats, or an account."}
 }

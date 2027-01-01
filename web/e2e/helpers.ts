@@ -1,4 +1,4 @@
-import type { Locator, Page, TestInfo } from '@playwright/test';
+import type { BrowserContext, Locator, Page, TestInfo } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { providerURL } from './constants';
 
@@ -154,4 +154,54 @@ const monthNames = [
 export function longDay(d: string): string {
 	const [, m, day] = d.split('-').map(Number) as [number, number, number];
 	return `${monthNames[m - 1]} ${day}, ${d.slice(0, 4)}`;
+}
+
+/** Follows a link inside the app, also while a dialog is open. */
+export async function follow(page: Page, path: string) {
+	await page.evaluate((href) => {
+		const a = document.createElement('a');
+		a.href = href;
+		document.body.append(a);
+		a.click();
+		a.remove();
+	}, path);
+}
+
+/**
+ * Turns on what hold needs. A context's first route turns interception on, and a
+ * request sent at that moment can slip past it, so this runs before the page and
+ * its service worker load.
+ */
+export async function readyToHold(context: BrowserContext): Promise<void> {
+	await context.route('**/no-such-request', (route) => route.abort());
+}
+
+/**
+ * Holds the answer of one request until release is called. The server has made
+ * the change by then, unless the request fails.
+ */
+export async function hold(page: Page, method: string, path: RegExp, fails = false) {
+	let free = () => {};
+	let arrived = () => {};
+	const freed = new Promise<void>((done) => (free = done));
+	const answered = new Promise<void>((done) => (arrived = done));
+	await page.context().route(path, async (route) => {
+		if (route.request().method() !== method) return route.fallback();
+		const response = fails ? undefined : await route.fetch();
+		arrived();
+		await freed;
+		await route.fulfill(response ? { response } : { status: 500 });
+	});
+	return {
+		/** Waits until the server has answered. */
+		answered,
+		/** Lets the page have the answer, and waits until it does. */
+		async release() {
+			const got = page.waitForResponse(
+				(r) => path.test(r.url()) && r.request().method() === method
+			);
+			free();
+			await (await got).finished();
+		}
+	};
 }

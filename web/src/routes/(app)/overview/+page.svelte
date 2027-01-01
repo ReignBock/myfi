@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Tags from '#lib/components/Tags.svelte';
+	import ViewSwitch from '#lib/components/ViewSwitch.svelte';
 	import WordTag from '#lib/components/WordTag.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -275,7 +276,7 @@
 									<th scope="colgroup" colspan="3" id="due-group-{i}">{g.title}</th>
 								</tr>
 								{#each g.items as d (dueKey(d))}
-									{const status = $derived(dueStatus(d))}
+									{const status = $derived(dueStatus(d, 'USD'))}
 									<tr>
 										<td class="desc">
 											<a
@@ -320,17 +321,13 @@
 </Page>
 
 {#snippet views()}
-	<nav class="views" aria-label="View">
-		<a
-			href={resolve('/(app)/overview?view=mine')}
-			aria-current={data.view === 'mine' ? 'page' : undefined}
-		>
-			Personal
-		</a>
-		<a href={resolve('/(app)/overview')} aria-current={data.view === 'ours' ? 'page' : undefined}>
-			Shared
-		</a>
-	</nav>
+	<ViewSwitch
+		current={data.view}
+		views={[
+			{ id: 'mine', label: 'Personal', href: resolve('/(app)/overview?view=mine') },
+			{ id: 'ours', label: 'Shared', href: resolve('/(app)/overview') }
+		]}
+	/>
 {/snippet}
 
 <!-- The viewer's own hidden accounts, each opening the account, where
@@ -363,9 +360,9 @@
 					<tr>
 						<th scope="col" id="{id}-title">{title}</th>
 						<th scope="col" class="amt">
-							{#if group.predicted}<WordTag tag="Estimate" before />{/if}{formatCents(
-								-group.totalCents
-							)}
+							{#if group.predicted}<WordTag tag="Estimate" before />{/if}<span>
+								{formatCents(-group.totalCents)}
+							</span>
 						</th>
 					</tr>
 				</thead>
@@ -440,22 +437,6 @@
 		color: var(--muted);
 		font-size: var(--text-sm);
 	}
-	.views {
-		display: flex;
-		gap: var(--space-1);
-	}
-	.views a {
-		padding: var(--space-2) var(--space-3);
-		border-radius: var(--radius);
-		color: var(--muted);
-		text-decoration: none;
-		font-size: var(--text-sm);
-	}
-	.views a[aria-current='page'] {
-		background: var(--surface2);
-		color: var(--text);
-		font-weight: 600;
-	}
 	.stack {
 		display: grid;
 		gap: var(--space-3);
@@ -476,6 +457,23 @@
 	}
 	.muted {
 		color: var(--muted);
+	}
+	/* Narrow phones: the bubble goes above its amount, and a long name breaks. */
+	@media (max-width: 389px) {
+		.tables .amt {
+			white-space: normal;
+		}
+		.tables .amt > :global(.before) {
+			margin-right: 0;
+		}
+		.tables .amt > span:last-child {
+			display: block;
+			white-space: nowrap;
+		}
+		.tables .desc {
+			min-width: 5.25rem;
+			overflow-wrap: anywhere;
+		}
 	}
 	/* Wide screens: two columns of tables. */
 	@media (min-width: 1600px) {

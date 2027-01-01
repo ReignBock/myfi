@@ -2,6 +2,8 @@
 	import { untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { entryInput, type EntryForm, type OtherAccount, type payoffEntry } from '#lib/account.ts';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -15,10 +17,11 @@
 	// others gives the accounts that can be on the other side of what is typed
 	// now, none when it takes no other side; the chosen one goes to onsubmit.
 	// onsubmit sends it and returns nothing when it saved, or the message to
-	// show. A saved new entry clears the form; oncancel, when given, adds a
-	// Cancel button.
+	// show; the page's notice shows it when the form is gone. A saved new entry
+	// clears the form; oncancel, when given, adds a Cancel button.
 	let {
 		initial,
+		currency,
 		submitLabel,
 		busyLabel,
 		clearOnSave = false,
@@ -28,7 +31,10 @@
 		oncancel
 	}: {
 		initial: EntryForm;
-		submitLabel: string;
+		/** What the account is in. */
+		currency: string;
+		/** The button's words, which can follow what is typed. */
+		submitLabel: string | ((form: EntryForm) => string);
 		busyLabel: string;
 		clearOnSave?: boolean;
 		payoff?: { fill: NonNullable<ReturnType<typeof payoffEntry>>; owed: string } | null;
@@ -47,6 +53,7 @@
 	let errors = $state<Record<string, string>>({});
 	let message = $state('');
 	let busy = $state(false);
+	const late = lateAnswers();
 
 	function fillPayoff() {
 		if (!payoff) return;
@@ -68,8 +75,9 @@
 		busy = true;
 		try {
 			const failed = await onsubmit(r.input, otherId ?? undefined);
-			if (failed) message = failed;
-			else if (clearOnSave) {
+			if (failed) {
+				if (!late.said(failed, r.input.description)) message = failed;
+			} else if (clearOnSave) {
 				form = { ...initial, date: form.date };
 				picked = null;
 			}
@@ -98,7 +106,7 @@
 		{/snippet}
 	</Field>
 	<div class="row">
-		<Field label="Amount" unit="$" error={errors.amount}>
+		<Field label="Amount" unit={moneyUnit(currency)} error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -158,7 +166,9 @@
 		{#if oncancel}
 			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
 		{/if}
-		<Button type="submit" needsConnection disabled={busy}>{busy ? busyLabel : submitLabel}</Button>
+		<Button type="submit" needsConnection disabled={busy}>
+			{busy ? busyLabel : typeof submitLabel === 'string' ? submitLabel : submitLabel(form)}
+		</Button>
 	</div>
 </form>
 
@@ -170,11 +180,13 @@
 	}
 	.row {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-2);
 	}
 	.buttons {
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: var(--space-2);
 	}
 	.error {

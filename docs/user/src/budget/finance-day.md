@@ -49,15 +49,14 @@ A panel shows, from the top:
 1. After this finance day: what stays in checking and savings once everything in Pay before the next finance day is paid, with what is left of your Spending Budget and this period's card charges taken off. Pay due by today counts. Later pay does not. Lowest point: the look-ahead's lowest balance, its date, and the largest item that day.
 2. Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a prediction waiting.
 3. Since the last finance day: In, Out, Spending Budget, and Bills, for the period that just ended. Tap one to see what is behind it.
-4. Pay before the next finance day: amounts due, your shares of split bills, and expected transactions. Each shows Covered, Not covered, or Overdue.
+4. Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A split bill also shows your share. Covered means that it is paid.
 5. Look-ahead: below.
 
 The Spending Budget counts money out of the panel's accounts and charges on its cards, on the day of the purchase. These do not count:
 
 - A transfer between two accounts in the panel.
 - A card, loan, or 0% promotion payment.
-- A transaction linked to a split bill. Your share counts under Bills instead.
-- A payment linked to an expected transaction.
+- A payment linked to a bill. It counts under Bills instead, and a split bill counts as your share.
 
 Possible transfers and possible bill payments show above Since the last finance day. They count as spending until you link them. Tap Link as a transfer or Link to the bill.
 
@@ -74,47 +73,38 @@ Late pay stays in the expected balance for 7 days. The current finance day asks 
 
 To remove a link, tap the deposit on the account to open it, then tap Undo link.
 
+## When a bill is paid
+
+After each sync, a charge links to its bill on its own when that bill is the only fit. It fits when it comes out of the bill's account, within 7 days of the due date and within 20% of the amount.
+
+A split bill is suggested instead, until you turn on Auto-confirm. See [Link transactions and auto-confirm](../accounts/linking.md).
+
+A charge within 1% of the expected amount counts as paid. When it is further off, Pay before the next finance day lists it with the difference:
+
+- For a bill that repeats, tap Expect, such as Expect $1,284.00, to expect what you paid from now on. Tap Keep, such as Keep $1,200.00, to leave the amount.
+- For a bill that does not repeat, tap Got it.
+
+On the account, a linked charge shows the bill's name. Open it to see the bank's own words under Actual description, then Expected, Paid, and the Difference. A yellow triangle means that it waits for your answer.
+
+To remove a link, open the charge on the account and tap Undo link.
+
+If no charge will arrive, see [Bills](../bills/bills.md). An overdue bill stays in the list and in the look-ahead until it is paid.
+
 ## Expected transactions
 
-An expected transaction is a bill you know is coming, such as car insurance every August 2.
+An expected transaction is a deposit you know is coming, or a transfer the bank has not reported yet. Money you have to pay is a bill.
 
-1. Open the account it comes out of and tap + at the top right.
-2. Enter the Description, the Amount, and the Date.
-3. In Repeat, choose Never, Every month, or Every year.
-4. Tap Add expected transaction. On a manual account, tap Add transaction, with a date after today or a Repeat other than Never.
-
-After each sync, a synced charge that fits an expected transaction links to it on its own. It fits when it is on the same account, is money out, is within 7 days of the date, and is within 20% of the amount. A one-off expected transaction leaves the list. A repeating one moves to its next date.
-
-These stay suggestions: a charge that also fits a split bill, a payment, or another expected transaction; a charge when another unlinked transaction in the account fits the same expected transaction; a money-in expected transaction; and a transaction you typed into a manual account. Accept the suggestion to link it.
-
-On the account, a linked charge shows the expected transaction's name. Tap it to open it. It shows Linked to, the bank's own words under Actual description, then Expected, Paid, and the Difference. An Automatic mark shows when myFi made the link.
-
-A yellow triangle on a transaction means it waits for you: a suggestion to accept or reject, or a charge more than 1% off that needs your answer.
-
-A charge within 1% of the expected amount counts as paid. If it is more than 1% off, Pay before the next finance day lists it with the difference.
-
-- For a repeating expected transaction, myFi asks what to expect next time. Tap Expect, such as Expect $1,284.00, to use the amount you paid. Tap Keep, such as Keep $1,200.00, to leave it.
-- For a one-off expected transaction, tap Got it.
-
-Expect, Keep, and Got it need edit rights on the account. They apply to everyone who sees the account.
-
-To say why the amounts differ, open the account, tap the charge, and add a comment.
-
-To remove a link, tap the charge on the account to open it, then tap Undo link. The expected transaction comes back as it was, and the charge returns to the suggestions.
-
-If you paid it without a charge myFi can link, tap Paid another way on it. A one-off one leaves the list. A repeating one moves to its next date.
-
-An expected transaction whose date passes shows Overdue in Pay before the next finance day until it is linked or marked paid another way. The look-ahead keeps counting it.
+A deposit that fits an expected one is suggested. Accept the suggestion to link it. See [Manual accounts and predictions](../accounts/manual.md) to add one.
 
 ## Paid from
 
 Every payment in the look-ahead comes out of one account. Choose which:
 
-- A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and Edit details. Choose Paid from, and tap Save details.
-- A recurring bill you pay: open the group's settings, find Recurring bills, choose Paid from under the bill, and tap Save.
-- Everything else, such as your share of a split bill: the panel's Default paying account.
+- A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and Edit details. Choose Paid from, and tap Save details. When a group splits the payment, the person who pays it chooses instead: open its bill, tap the menu button, then Paid from.
+- A bill: open it, tap the menu button at the top right, then Edit. Choose Paid from, and tap Save. For a split bill, only the person who pays it can choose.
+- Everything else, such as a bill with no account of its own: the panel's Default paying account.
 
-Paid from lists the checking and savings accounts you can edit.
+Paid from lists the checking and savings accounts you can edit. A bill you do not split can also come out of a card.
 
 When someone you share a card with picks an account you cannot see, it stays. As the card's owner, choose None in Paid from, tick Also clear a paying account that only someone you share with can see, and tap Save details.
 
@@ -123,11 +113,11 @@ When someone you share a card with picks an account you cannot see, it stays. As
 The look-ahead shows where the panel's cash goes over the next 12 months. It starts from today's checking and savings balances. Then, on each date, it:
 
 - Adds pay.
-- Takes away amounts due, split bills, and expected transactions.
+- Takes away amounts due, bills, and expected transactions.
 - Takes away the Spending Budget on the first day of each period. For the current period it takes away what is left of it, and card charges you have made but not paid yet.
 
 Lowest point at the top of the panel shows the lowest balance, its date, and the largest item that day. The chart marks it.
 
 In Line, choose All accounts or one account. Tap Balance at each finance day to open a table of them. Tap a finance day to see the items behind it.
 
-Values that come from pay or expected transactions show Expected. Values from predictions show Estimate.
+Values that come from pay, bills, or expected transactions show Expected. Values from predictions show Estimate.

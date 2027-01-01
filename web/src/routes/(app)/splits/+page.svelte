@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import BillsTabs from '#lib/components/BillsTabs.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
@@ -15,10 +16,13 @@
 	import Section from '#lib/components/Section.svelte';
 	import Settlement from '#lib/components/Settlement.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import SplitEntryForm, { readEntry, type OpenEntry } from '#lib/components/SplitEntryForm.svelte';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
-	import { isMonth, monthName, nextMonth } from '#lib/months.ts';
+	import { isMonth, monthName } from '#lib/months.ts';
 	import { saveLastGroup } from '#lib/lastGroup.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { popupOpen } from '#lib/popup.ts';
+	import { entryQuery } from '#lib/splitEntry.ts';
 
 	type MonthView = components['schemas']['MonthView'];
 	type MonthSummary = components['schemas']['MonthSummary'];
@@ -34,8 +38,11 @@
 	const monthParam = $derived(page.url.searchParams.get('month'));
 	const group = $derived(groups.find((g) => String(g.id) === groupParam));
 	const month = $derived(isMonth(monthParam) ? monthParam : null);
+	const entryId = $derived(Number(page.url.searchParams.get('entry')) || null);
 
 	let view = $state<MonthView | null>(null);
+	// The group that view is of.
+	let viewGroup = $state<number | null>(null);
 	// The error of the last failed load, or null.
 	let failure = $state<unknown>(null);
 	let months = $state<MonthSummary[] | null>(null);
@@ -62,7 +69,7 @@
 		return e instanceof ApiError && (e.status === 403 || e.status === 404);
 	}
 
-	// The tab bar's Add link opens the group shown here.
+	// A form that splits a bill starts with the group shown here.
 	$effect(() => {
 		if (group) saveLastGroup(group.id);
 	});
@@ -103,10 +110,31 @@
 		view = null;
 		failure = null;
 		try {
+			// An address that names a payment may leave its month out.
+			const id = entryId;
+			const shown = id
+				? await call(
+						api.GET('/groups/{groupId}/entries/{entryId}', {
+							params: { path: { groupId: g.id, entryId: id } }
+						})
+					).catch((e: unknown) => {
+						if (gone(e)) return null;
+						throw e;
+					})
+				: null;
+			if (s !== seq) return;
+			if (id && shown) {
+				void goto(resolve(`/(app)/splits?${entryQuery(g.id, id, shown.entry.month)}`), {
+					replace: true,
+					reset: false
+				});
+				return;
+			}
 			const full = await call(
 				api.GET('/groups/{groupId}', { params: { path: { groupId: g.id } } })
 			);
 			if (s !== seq) return;
+			if (id) notice = { groupId: g.id, text: gonePayment };
 			replace(g.id, full.currentMonth);
 		} catch (e) {
 			if (s !== seq) return;
@@ -142,7 +170,9 @@
 		void loadMonths(g.id, s);
 		try {
 			const v = await fetchView(g.id, m);
-			if (s === seq) view = v;
+			if (s !== seq) return;
+			viewGroup = g.id;
+			view = v;
 		} catch (e) {
 			if (s !== seq) return;
 			if (gone(e)) await lose(g);
@@ -205,16 +235,126 @@
 		}
 	}
 
+	function billHref(id: number, due?: string): string {
+		return `${resolve('/(app)/bills/[id]', { id: String(id) })}${due ? `?due=${due}` : ''}`;
+	}
+
+	/**
+	 * What a row opens: its bill at the due date, or for one transaction split alone that
+	 * transaction on its account. Someone who can open neither gets a form for the
+	 * payment, over this page.
+	 */
+	function rowHref(b: MonthView['bills'][number]): string {
+		if (b.billId != null) return billHref(b.billId, b.scheduledOn);
+		if (b.accountId != null)
+			return `${resolve('/(app)/accounts/[id]', { id: String(b.accountId) })}?transaction=${b.transactionId}`;
+		return resolve(`/(app)/splits?${entryQuery(b.groupId, b.entryId, b.month)}`);
+	}
+
+	// The payment that ?entry= names, in a popup under its row. Closing it takes it
+	// out of the address, and an address that names another one, or none, closes it.
+	const gonePayment = 'That bill is no longer split.';
+	let entryPopup = $state<Popup>();
+	let opened = $state.raw<OpenEntry | null>(null);
+	/** The month to show once the popup is closed. */
+	let nextMonthShown: string | null = null;
+
+	const shownView = $derived(view !== null && viewGroup === group?.id && view.month === month);
+	$effect(() => {
+		const [g, id, ready] = [group, entryId, shownView];
+		untrack(() => {
+			if (opened && !named(opened)) entryPopup?.close();
+			if (g && id && ready) void openEntry(g.id, id);
+		});
+	});
+
+	/** Whether the address still names the payment that the popup holds. */
+	function named(o: OpenEntry): boolean {
+		const { groupId, entryId: id } = o.detail.entry;
+		return group?.id === groupId && entryId === id;
+	}
+
+	async function openEntry(groupId: number, id: number) {
+		const shows = () => opened !== null && named(opened) && !!entryPopup?.isOpen();
+		if (shows()) return;
+		const still = () => group?.id === groupId && entryId === id;
+		let read: OpenEntry;
+		try {
+			read = await readEntry(groupId, id);
+		} catch (e) {
+			if (!still()) return;
+			notice = {
+				groupId,
+				text: gone(e) ? gonePayment : 'The bill could not be loaded. Try again.'
+			};
+			replace(groupId, month ?? undefined);
+			return;
+		}
+		// Another read of the same payment can have opened it.
+		if (!still() || shows()) return;
+		if (popupOpen()) {
+			replace(groupId, month ?? undefined);
+			return;
+		}
+		const { billId, scheduledOn } = read.detail.entry;
+		if (billId != null) {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it
+			void goto(billHref(billId, scheduledOn), { replace: true });
+			return;
+		}
+		notice = null;
+		// The rows as they are, for the focus after this one is removed.
+		const rows = (view?.bills ?? []).map((b) => b.entryId);
+		nextRow = rows[rows.indexOf(id) + 1] ?? rows.at(-2) ?? null;
+		opened = read;
+		await tick();
+		const from = document.getElementById(`entry-${id}`) ?? document.getElementById('bills-title');
+		from?.scrollIntoView({ block: 'nearest' });
+		if (from) entryPopup?.open(from);
+	}
+
+	/** Reads the month again after a save. A popup that goes on to another month does without. */
+	async function entrySaved(m: string, saved: OpenEntry) {
+		const { groupId } = saved.detail.entry;
+		if (group?.id !== groupId || !view || (m !== month && opened === saved)) return;
+		const s = seq;
+		void loadMonths(groupId, s);
+		const fresh = await fetchView(groupId, view.month).catch(() => null);
+		if (fresh && s === seq) view = fresh;
+	}
+
+	/** Closes the popup after a save, on the month that the payment counts in now. */
+	function entryDone(m: string) {
+		nextMonthShown = m;
+		entryPopup?.close();
+	}
+
+	// The row after the open one, or the last one before it.
+	let nextRow: number | null = null;
+
+	function entryClosed() {
+		const [was, m, next] = [opened, nextMonthShown, nextRow];
+		opened = null;
+		nextMonthShown = null;
+		if (!was || !group) return;
+		if (named(was)) replace(group.id, m ?? month ?? undefined);
+		void keepFocus(was.detail.entry.entryId, next);
+	}
+
+	/** After a removal, whose row is gone: the focus goes to the next row, or the heading. */
+	async function keepFocus(id: number, next: number | null) {
+		await tick();
+		if (document.activeElement !== document.body) return;
+		const row = (n: number | null) => document.getElementById(`entry-${n}`);
+		const heading = document.getElementById('bills-title');
+		if (heading) heading.tabIndex = -1;
+		(row(id) ?? row(next) ?? heading)?.focus();
+	}
+
 	const people = $derived(new Map((view?.people ?? []).map((p) => [p.id, p])));
 
-	// Overdue bills move to the first unsettled month after this one.
-	const moveTo = $derived.by(() => {
-		if (!view) return '';
-		const settled = new Set((months ?? []).filter((x) => x.settled).map((x) => x.month));
-		let n = nextMonth(view.month);
-		while (settled.has(n)) n = nextMonth(n);
-		return monthName(n);
-	});
+	// Where overdue bills go when the month is settled.
+	const moveTo = $derived(view?.moveTo ? monthName(view.moveTo) : '');
 
 	const monthChoices = $derived.by(() => {
 		if (!months || !month) return null;
@@ -227,6 +367,7 @@
 	let menuButton = $state<HTMLButtonElement>();
 </script>
 
+<BillsTabs current="splits" />
 <Page title={group?.name ?? 'Splits'} actions={group && month ? headActions : undefined}>
 	{#if data.groupsError}
 		<LoadFailed
@@ -260,8 +401,8 @@
 			{#if changed}
 				<p class="notice" role="status">Something changed. Check the new amounts.</p>
 			{/if}
-			<Settlement {view} {people} {moveTo} onsettle={settle} />
-			<Section title="Shared bills" id="bills-title">
+			<Settlement {view} group={group.name} {people} {moveTo} onsettle={settle} />
+			<Section title="Split bills" id="bills-title">
 				{#if view.bills.length === 0}
 					<p class="muted">No bills in {monthName(view.month)}.</p>
 				{:else}
@@ -276,18 +417,13 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each view.bills as b (b.id)}
+							{#each view.bills as b (b.entryId)}
 								{const difference = $derived(formatDifference(b.actualCents, b.expectedCents))}
 								{const payer = $derived(people.get(b.payerId)?.name ?? 'Unknown')}
 								<tr>
 									<td class="desc">
-										<a
-											href="{resolve('/(app)/bills/[id]', {
-												id: String(b.id)
-											})}?group={b.groupId}&month={b.month}"
-										>
-											{b.payee}
-										</a><span class="note">
+										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- rowHref resolves it -->
+										<a id="entry-{b.entryId}" href={rowHref(b)}>{b.name}</a><span class="note">
 											<Facts facts={[b.billTypeName, formatDate(b.date)]} />
 										</span><span class="note phone">
 											<Facts facts={[payer, formatSplit(b.portions)]} />
@@ -326,6 +462,20 @@
 		{/if}
 	{/if}
 </Page>
+
+<Popup bind:this={entryPopup} label={opened?.detail.entry.name ?? 'Split'} onclose={entryClosed}>
+	{#key opened}{#if opened}
+			<div class="menu-body">
+				<h2 class="popup-title">{opened.detail.entry.name}</h2>
+				<SplitEntryForm
+					open={opened}
+					onsaved={entrySaved}
+					ondone={entryDone}
+					oncancel={() => entryPopup?.close()}
+				/>
+			</div>
+		{/if}{/key}
+</Popup>
 
 {#snippet headActions()}
 	{#if group && month}

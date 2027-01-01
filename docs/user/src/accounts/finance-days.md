@@ -2,7 +2,7 @@
 
 A finance day is a day of the month when you sit down and do your finances.
 
-Each card, loan, and 0% promotion payment belongs to one of your finance days.
+Each bill, and each card, loan, and 0% promotion payment, belongs to one of your finance days.
 
 ## Set your finance days
 
@@ -68,11 +68,11 @@ Tap an item to see the account's transactions since the last payment.
 2. Tap the menu button on the amount's row, then Plan a payment.
 3. Enter the Planned payment and tap Save plan.
 
-The planned payment becomes the amount due. To go back to the whole balance, tap Pay the full amount.
+The planned payment becomes the amount due. You can plan until the due date has passed. To go back to the whole balance, tap Pay the full amount.
 
 ## Paid another way
 
-If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts due. Tap the menu button on its row, then Paid another way. It leaves the list.
+If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts due. Tap the menu button on its row, then Paid another way. It is no longer due. Undo on its row takes it back. When a payment then counts for another due date, myFi names it and asks first. To put the payment back, mark the same due date Paid another way again.
 
 ## Balance after allocation
 

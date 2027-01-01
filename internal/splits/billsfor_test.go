@@ -8,41 +8,40 @@ import (
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
-func TestBillsForIncludesFutureRecurringBills(t *testing.T) {
-	r := newRecurGroup(t, "2026-12-16")
+func TestBillsForIncludesFutureDueDates(t *testing.T) {
+	r := newMovedGroup(t, "2026-12-16")
 	f := r.f
 	riley := f.person("Riley")
 
 	// In range: an Electric bill on Dec 3 paid by Jordan, 60/40.
-	dec3, err := r.svc.CreateBill(f.ctx, r.jordan, r.group.ID, splits.BillInput{BillTypeID: r.electric.ID,
-		Payee: "Utility Co", Payer: r.jordan, Date: day(t, "2026-12-03"), Actual: cents(12000)})
+	dec3, err := f.enter(r.jordan, r.group.ID, splits.EntryInput{BillTypeID: r.electric.ID,
+		Name: "Utility Co", Payer: r.jordan, Date: day(t, "2026-12-03"), Actual: 12000})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Out of range, and deleted.
-	if _, err := r.svc.CreateBill(f.ctx, r.jordan, r.group.ID, splits.BillInput{BillTypeID: r.electric.ID,
-		Payee: "Utility Co", Payer: r.jordan, Date: day(t, "2026-11-20"), Actual: cents(5000)}); err != nil {
+	if _, err := f.enter(r.jordan, r.group.ID, splits.EntryInput{BillTypeID: r.electric.ID,
+		Name: "Utility Co", Payer: r.jordan, Date: day(t, "2026-11-20"), Actual: 5000}); err != nil {
 		t.Fatal(err)
 	}
-	gone, err := r.svc.CreateBill(f.ctx, r.jordan, r.group.ID, splits.BillInput{BillTypeID: r.electric.ID,
-		Payee: "Utility Co", Payer: r.jordan, Date: day(t, "2026-12-05"), Actual: cents(7000)})
+	gone, err := f.enter(r.jordan, r.group.ID, splits.EntryInput{BillTypeID: r.electric.ID,
+		Name: "Utility Co", Payer: r.jordan, Date: day(t, "2026-12-05"), Actual: 7000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.svc.DeleteBill(f.ctx, r.jordan, r.group.ID, gone.ID); err != nil {
+	if err := f.drop(r.jordan, r.group.ID, gone.ID); err != nil {
 		t.Fatal(err)
 	}
 	// A group Casey is not in.
 	other := f.house(r.jordan, riley)
 	otherType := r.f.billType(other.ID, "Water", map[money.PersonID]int{r.jordan: 5000, riley: 5000})
-	if _, err := r.svc.CreateBill(f.ctx, r.jordan, other.ID, splits.BillInput{BillTypeID: otherType,
-		Payee: "Water Co", Payer: r.jordan, Date: day(t, "2026-12-04"), Actual: cents(4000)}); err != nil {
+	if _, err := f.enter(r.jordan, other.ID, splits.EntryInput{BillTypeID: otherType,
+		Name: "Water Co", Payer: r.jordan, Date: day(t, "2026-12-04"), Actual: 4000}); err != nil {
 		t.Fatal(err)
 	}
 	// Rent from January: none is made yet, so January and February come
-	// from the recurring bill.
-	rent := r.createRecurring(t, splits.RecurringInput{BillTypeID: r.electric.ID, Payee: "Landlord", Payer: r.jordan,
-		Expected: 90000, DayOfMonth: 31, StartMonth: month(t, "2027-01")})
+	// from the bill.
+	rent := r.insertRepeating("2027-01", 31)
 
 	got, err := r.svc.BillsFor(f.ctx, r.casey, day(t, "2026-12-01"), day(t, "2027-02-28"))
 	if err != nil {
@@ -59,8 +58,8 @@ func TestBillsForIncludesFutureRecurringBills(t *testing.T) {
 	var rows []row
 	for _, b := range got {
 		rows = append(rows, row{b.ID, b.Date.Format("2006-01-02"), b.Payee, b.Payer, b.Expected != nil, b.Shares})
-		if b.ID == 0 && (b.RecurringBillID == nil || *b.RecurringBillID != rent.ID) {
-			t.Fatalf("future bill %+v does not name its recurring bill", b)
+		if b.ID == 0 && (b.BillID == nil || *b.BillID != rent || b.ScheduledOn == nil || !b.ScheduledOn.Equal(b.Date)) {
+			t.Fatalf("future bill %+v does not name its bill", b)
 		}
 	}
 	want := []row{
@@ -99,13 +98,13 @@ func TestBillsForIncludesFutureRecurringBills(t *testing.T) {
 // TestBillsForKeepsOlderExpectedBills: a bill still waiting for its amount
 // stays in, however old; one with an amount before the range does not.
 func TestBillsForKeepsOlderExpectedBills(t *testing.T) {
-	r := newRecurGroup(t, "2026-10-01")
+	r := newMovedGroup(t, "2026-10-01")
 	f := r.f
-	r.createRecurring(t, r.recurInput(t, "2026-10"))
+	r.rent(t, "2026-10")
 	r.setNow(t, "2026-12-16")
 	r.generate(t)
-	if _, err := r.svc.CreateBill(f.ctx, r.jordan, r.group.ID, splits.BillInput{BillTypeID: r.electric.ID,
-		Payee: "Utility Co", Payer: r.jordan, Date: day(t, "2026-11-20"), Actual: cents(5000)}); err != nil {
+	if _, err := f.enter(r.jordan, r.group.ID, splits.EntryInput{BillTypeID: r.electric.ID,
+		Name: "Utility Co", Payer: r.jordan, Date: day(t, "2026-11-20"), Actual: 5000}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.svc.BillsFor(f.ctx, r.casey, day(t, "2026-12-01"), day(t, "2026-12-31"))
@@ -121,16 +120,15 @@ func TestBillsForKeepsOlderExpectedBills(t *testing.T) {
 	}
 }
 
-// TestBillsOfRecurring: the bills of the given recurring bills, made and not
+// TestEntriesOfBills: the due dates of the given bills, made and not
 // yet made, whoever asks.
-func TestBillsOfRecurring(t *testing.T) {
-	r := newRecurGroup(t, "2026-12-16")
+func TestEntriesOfBills(t *testing.T) {
+	r := newMovedGroup(t, "2026-12-16")
 	f := r.f
-	rent := r.createRecurring(t, r.recurInput(t, "2027-01"))
-	// Another recurring bill is left out.
-	r.createRecurring(t, splits.RecurringInput{BillTypeID: r.electric.ID, Payee: "Water Co", Payer: r.casey,
-		Expected: 4000, DayOfMonth: 5, StartMonth: month(t, "2027-01")})
-	got, err := r.svc.BillsOfRecurring(f.ctx, []int64{rent.ID}, day(t, "2026-12-01"), day(t, "2027-02-28"))
+	rent := r.rent(t, "2027-01")
+	// Another bill is left out.
+	f.repeating(r.group.ID, r.electric.ID, "Water Co", r.casey, "2027-01-05")
+	got, err := r.svc.EntriesOfBills(f.ctx, []int64{rent}, day(t, "2026-12-01"), day(t, "2027-02-28"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,14 +138,14 @@ func TestBillsOfRecurring(t *testing.T) {
 	}
 	r.setNow(t, "2027-01-02")
 	r.generate(t)
-	got, err = r.svc.BillsOfRecurring(f.ctx, []int64{rent.ID}, day(t, "2026-12-01"), day(t, "2027-02-28"))
+	got, err = r.svc.EntriesOfBills(f.ctx, []int64{rent}, day(t, "2026-12-01"), day(t, "2027-02-28"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0].ID == 0 || got[1].ID != 0 {
 		t.Fatalf("after January is made = %+v", got)
 	}
-	if got, err := r.svc.BillsOfRecurring(f.ctx, nil, day(t, "2026-12-01"), day(t, "2027-02-28")); err != nil || len(got) != 0 {
-		t.Fatalf("no recurring bills = %+v, %v", got, err)
+	if got, err := r.svc.EntriesOfBills(f.ctx, nil, day(t, "2026-12-01"), day(t, "2027-02-28")); err != nil || len(got) != 0 {
+		t.Fatalf("no bills = %+v, %v", got, err)
 	}
 }

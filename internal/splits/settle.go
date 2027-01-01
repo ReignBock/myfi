@@ -77,36 +77,41 @@ func (s *Service) SettleMonth(ctx context.Context, actor money.PersonID, groupID
 
 // moveUnpaid moves the bills of month m that have no actual amount to the
 // first unsettled month after m. Each move is recorded as bill.updated.
-func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, m months.Month, bills []Bill) error {
+func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, m months.Month, bills []Entry) error {
 	settled, err := settledMonths(ctx, tx, groupID)
 	if err != nil {
 		return err
 	}
-	settled[m] = true
-	target := months.Assign(m.Next(), settled)
+	target := nextOpen(m, settled)
 	for _, b := range bills {
 		if b.Actual != nil {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `update bills set month = $2, revision = revision + 1, updated_at = now() where id = $1`,
+		if _, err := tx.Exec(ctx, `update split_entries set month = $2, revision = revision + 1, updated_at = now() where id = $1`,
 			b.ID, target.FirstDay()); err != nil {
 			return fmt.Errorf("move bill %d: %w", b.ID, err)
 		}
-		after, err := s.loadBillIn(ctx, tx, groupID, b.ID)
+		after, err := s.loadEntryIn(ctx, tx, groupID, b.ID)
 		if err != nil {
 			return err
 		}
 		if err := s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillUpdated,
-			BillID: &b.ID, Month: &after.Month, Before: recordOf(b), After: recordOf(after)}); err != nil {
+			EntryID: &b.ID, Month: &after.Month, Before: recordOf(b), After: recordOf(after)}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// nextOpen returns the first month after m that is not settled.
+func nextOpen(m months.Month, settled map[months.Month]bool) months.Month {
+	return months.Assign(m.Next(), settled)
+}
+
 // ReopenMonth removes the settlement of month m of the group and returns
 // its new view. Only the latest settled month can be reopened; any other
-// month is a ConflictError. Bills keep the months they are in.
+// month is a ConflictError. Bills keep the months they are in, and follow what the banks
+// corrected while the month was settled.
 func (s *Service) ReopenMonth(ctx context.Context, actor money.PersonID, groupID int64, m months.Month) (MonthView, error) {
 	var v MonthView
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -148,7 +153,12 @@ func (s *Service) ReopenMonth(ctx context.Context, actor money.PersonID, groupID
 		v, err = s.monthViewIn(ctx, tx, groupID, m)
 		return err
 	})
-	return v, err
+	if err != nil || s.accounts == nil {
+		return v, err
+	}
+	// The month is open already, so these run also when the person leaves.
+	s.accounts.MonthReopened(context.WithoutCancel(ctx), groupID)
+	return s.GetMonth(ctx, actor, groupID, m)
 }
 
 // checkMonth returns a ValidationError on "month" for a month that is not

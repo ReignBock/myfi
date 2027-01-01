@@ -27,7 +27,7 @@
 		background: var(--surface);
 	}
 	/* A phone: two columns; with an odd count the first figure takes a row. */
-	@media (max-width: 767px) {
+	@media (max-width: 1023px) {
 		.figures {
 			grid-template-columns: 1fr 1fr;
 			grid-auto-flow: row;

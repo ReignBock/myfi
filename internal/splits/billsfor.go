@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 )
@@ -17,57 +18,57 @@ import (
 // person's share of its amount: the actual amount, else the expected one.
 // Shares are ordered by person ID.
 type PersonBill struct {
-	Bill
+	Entry
 	Shares []money.Share
 }
 
 // BillsFor returns the bills of the groups person is a member of, dated from
 // from to to, both included, that person pays or has a portion in, plus those
 // dated before from that have no actual amount yet: they still wait to be paid.
-// Deleted bills are left out. An active recurring bill adds the bills it has
-// not made yet for the months in range: they have ID 0, the recurring bill's
-// expected amount, payer and due date, and its type's percentages; one whose
-// percentages do not fit the members is left out, as the generator leaves it.
+// Deleted bills are left out. An active bill the group splits adds the ones it
+// has not made yet for its due dates in range: they have ID 0, the due date's
+// expected amount, and the split's payer and percentages; one whose percentages
+// do not fit the members is left out, as MakeEntries leaves it.
 // Bills are ordered by date, then by ID with the not-yet-made last.
 func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to time.Time) ([]PersonBill, error) {
 	return s.personBills(ctx, from, to,
-		`select b.id, b.group_id from bills b
+		`select b.id, b.group_id from split_entries b
 			join group_members m on m.group_id = b.group_id and m.person_id = $3
 			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
-			  and (b.payer_id = $3 or exists (select 1 from bill_portions p where p.bill_id = b.id and p.person_id = $3))
+			  and (b.payer_id = $3 or exists (select 1 from split_entry_portions p where p.entry_id = b.id and p.person_id = $3))
 			order by b.id`, int64(person),
-		func(ctx context.Context, tx pgx.Tx) ([]RecurringBill, error) {
-			return activeRecurring(ctx, tx, `group_id in (select group_id from group_members where person_id = $1)`, int64(person))
+		func(ctx context.Context, tx pgx.Tx) ([]splitBill, error) {
+			return s.splitBills(ctx, tx, `sp.group_id in (select group_id from group_members where person_id = $1)`, int64(person))
 		},
-		func(r RecurringBill, portions []money.Portion) bool {
-			return r.Payer == person || slices.ContainsFunc(portions, func(p money.Portion) bool { return p.Person == person })
+		func(sp Split, portions []money.Portion) bool {
+			return sp.Payer == person || slices.ContainsFunc(portions, func(p money.Portion) bool { return p.Person == person })
 		})
 }
 
-// BillsOfRecurring returns the bills of the given recurring bills, by the same
-// rules as BillsFor but whoever pays or has a portion in them. A finance day
+// EntriesOfBills returns the split bills that are due dates of the given bills, by
+// the same rules as BillsFor but whoever pays or has a portion in them. A finance day
 // uses it for bills paid from an account the viewer sees in a group the viewer
 // is not in; it shows them without names.
-func (s *Service) BillsOfRecurring(ctx context.Context, recurringIDs []int64, from, to time.Time) ([]PersonBill, error) {
-	if len(recurringIDs) == 0 {
+func (s *Service) EntriesOfBills(ctx context.Context, billIDs []int64, from, to time.Time) ([]PersonBill, error) {
+	if len(billIDs) == 0 {
 		return []PersonBill{}, nil
 	}
 	return s.personBills(ctx, from, to,
-		`select b.id, b.group_id from bills b
+		`select b.id, b.group_id from split_entries b
 			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
-			  and b.recurring_bill_id = any($3)
-			order by b.id`, recurringIDs,
-		func(ctx context.Context, tx pgx.Tx) ([]RecurringBill, error) {
-			return activeRecurring(ctx, tx, `id = any($1)`, recurringIDs)
+			  and b.bill_due_id in (select id from bill_dues where bill_id = any($3))
+			order by b.id`, billIDs,
+		func(ctx context.Context, tx pgx.Tx) ([]splitBill, error) {
+			return s.splitBills(ctx, tx, `b.id = any($1)`, billIDs)
 		},
-		func(RecurringBill, []money.Portion) bool { return true })
+		func(Split, []money.Portion) bool { return true })
 }
 
 // personBills reads the bills billSQL lists (its arguments: from, to and
-// arg) and the bills the recurring bills from recurring have not made yet
-// whose portions keep says to keep, in the order BillsFor gives.
+// arg) and the ones the bills from active have not made yet whose split and
+// percentages keep accepts, in the order BillsFor gives.
 func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL string, arg any,
-	recurring func(context.Context, pgx.Tx) ([]RecurringBill, error), keep func(RecurringBill, []money.Portion) bool) ([]PersonBill, error) {
+	active func(context.Context, pgx.Tx) ([]splitBill, error), keep func(Split, []money.Portion) bool) ([]PersonBill, error) {
 	out := []PersonBill{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, billSQL, from, to, arg)
@@ -84,7 +85,7 @@ func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL s
 			return fmt.Errorf("list bills: %w", err)
 		}
 		for _, k := range keys {
-			b, err := s.loadBillIn(ctx, tx, k.group, k.id)
+			b, err := s.loadEntryIn(ctx, tx, k.group, k.id)
 			if err != nil {
 				return err
 			}
@@ -92,11 +93,11 @@ func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL s
 				return err
 			}
 		}
-		active, err := recurring(ctx, tx)
+		split, err := active(ctx, tx)
 		if err != nil {
 			return err
 		}
-		future, err := unmadeBills(ctx, tx, active, keep, from, to)
+		future, err := s.unmadeBills(ctx, tx, split, keep, from, to)
 		if err != nil {
 			return err
 		}
@@ -126,7 +127,7 @@ func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL s
 }
 
 // appendPersonBill appends b with its shares.
-func appendPersonBill(out []PersonBill, b Bill) ([]PersonBill, error) {
+func appendPersonBill(out []PersonBill, b Entry) ([]PersonBill, error) {
 	amount := b.Actual
 	if amount == nil {
 		amount = b.Expected
@@ -138,60 +139,74 @@ func appendPersonBill(out []PersonBill, b Bill) ([]PersonBill, error) {
 			return nil, fmt.Errorf("split bill %d: %w", b.ID, err)
 		}
 	}
-	return append(out, PersonBill{Bill: b, Shares: shares}), nil
+	return append(out, PersonBill{Entry: b, Shares: shares}), nil
 }
 
-// activeRecurring returns the active recurring bills that where selects,
-// with arg as its $1.
-func activeRecurring(ctx context.Context, tx pgx.Tx, where string, arg any) ([]RecurringBill, error) {
-	rows, err := tx.Query(ctx, recurringSelect+` where stopped_at is null and `+where+` order by id`, arg)
-	if err != nil {
-		return nil, fmt.Errorf("list recurring bills: %w", err)
-	}
-	active, err := pgx.CollectRows(rows, scanRecurring)
-	if err != nil {
-		return nil, fmt.Errorf("list recurring bills: %w", err)
-	}
-	return active, nil
-}
-
-// unmadeBills returns the bills the active recurring bills have not made
-// yet, for months whose due date falls from from to to, keeping those whose
-// portions keep accepts. They follow the generator's rules (unmadeMonths,
-// recurringPortions, recurringDates), so each is the bill the generator will
-// make for its month.
-func unmadeBills(ctx context.Context, tx pgx.Tx, active []RecurringBill, keep func(RecurringBill, []money.Portion) bool,
-	from, to time.Time) ([]Bill, error) {
-	var out []Bill
-	for _, r := range active {
-		missing, err := unmadeMonths(ctx, tx, r, months.Of(to))
+// unmadeBills returns the entries the split bills have not made yet, for due
+// dates from from to to, keeping those whose split and percentages keep
+// accepts. Each is the entry MakeEntries will make for its due date.
+func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill, keep func(Split, []money.Portion) bool,
+	from, to time.Time) ([]Entry, error) {
+	var out []Entry
+	for _, x := range split {
+		dues, err := s.dueWithoutEntry(ctx, tx, x, from, to)
 		if err != nil {
 			return nil, err
 		}
-		missing = slices.DeleteFunc(missing, func(m months.Month) bool {
-			due := months.DueDate(m, r.DayOfMonth)
-			return due.Before(from) || due.After(to)
-		})
-		if len(missing) == 0 {
+		if len(dues) == 0 {
 			continue
 		}
-		bt, portions, ok, err := recurringPortions(ctx, tx, r)
+		portions, ok, err := fittingPortions(ctx, tx, x.split)
 		if err != nil {
 			return nil, err
 		}
-		if !ok || !keep(r, portions) {
+		if !ok || !keep(x.split, portions) {
 			continue
 		}
-		settled, err := settledMonths(ctx, tx, r.GroupID)
+		bt, err := s.loadBillTypeIn(ctx, tx, x.split.GroupID, x.split.BillTypeID)
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range missing {
-			due, month := recurringDates(r, m, settled)
-			expected, id := r.Expected, r.ID
-			out = append(out, Bill{GroupID: r.GroupID, BillTypeID: r.BillTypeID, BillTypeName: bt.Name, Payee: r.Payee,
-				Payer: r.Payer, Date: due, Month: month, Expected: &expected, RecurringBillID: &id, Portions: portions})
+		settled, err := settledMonths(ctx, tx, x.split.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range dues {
+			b := Entry{GroupID: x.split.GroupID, BillTypeID: bt.ID, BillTypeName: bt.Name, Payee: x.bill.Name, Comment: d.Comment,
+				Payer: x.split.Payer, Date: d.On, Month: months.Assign(months.Of(d.On), settled), Expected: d.Expected, Actual: d.Actual,
+				BillID: &x.bill.ID, ScheduledOn: &d.ScheduledOn, Portions: portions}
+			if d.ID != 0 {
+				b.DueID = &d.ID
+			}
+			out = append(out, b)
 		}
 	}
 	return out, nil
+}
+
+// dueWithoutEntry returns the due dates from from to to that the split covers,
+// that have an amount and that never had an entry.
+func (s *Service) dueWithoutEntry(ctx context.Context, tx pgx.Tx, x splitBill, from, to time.Time) ([]bills.Due, error) {
+	var dues []bills.Due
+	var err error
+	if x.bill.AccountID == nil {
+		dues, err = bills.Dues(ctx, tx, x.bill, s.today(), from, to)
+	} else if s.accounts != nil {
+		dues, err = s.accounts.SplitDues(ctx, tx, x.bill, x.split, to)
+		dues = slices.DeleteFunc(dues, func(d bills.Due) bool { return d.On.Before(from) || d.On.After(to) })
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `select e.bill_due_id from split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1`, x.bill.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list entries of bill %d: %w", x.bill.ID, err)
+	}
+	made, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list entries of bill %d: %w", x.bill.ID, err)
+	}
+	return slices.DeleteFunc(dues, func(d bills.Due) bool {
+		return !x.split.Covers(d) || d.Expected == nil && d.Actual == nil || d.ID != 0 && slices.Contains(made, d.ID)
+	}), nil
 }

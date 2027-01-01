@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	canMarkHandled,
+	canUndoHandled,
+	moveLines,
+	needsMark,
 	duePromptText,
 	daysBetween,
 	dueWhen,
@@ -25,21 +28,31 @@ const warning = {
 };
 
 describe('warningText', () => {
+	it("names its amounts in the promotion's currency", () => {
+		const euros = { ...warning, currency: 'EUR' };
+		expect(warningText(euros)).toBe(
+			'1,300.00 EUR is left to pay by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about 2,429.10 EUR.'
+		);
+		expect(warningText({ ...euros, ended: true })).toBe(
+			'Ended Jan 15, 2028 with 1,300.00 EUR left to pay. Back-interest is about 2,429.10 EUR.'
+		);
+	});
+
 	it('names the amount, the payoff date and the back-interest estimate', () => {
 		expect(warningText(warning)).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+			'$1,300.00 is left to pay by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 	});
 
 	it('says the promotion ended with a balance left', () => {
 		expect(warningText({ ...warning, ended: true })).toBe(
-			'Ended Jan 15, 2028 with $1,300.00 left. Back-interest is about $2,429.10.'
+			'Ended Jan 15, 2028 with $1,300.00 left to pay. Back-interest is about $2,429.10.'
 		);
 	});
 
 	it('pays off by the end date without payoff days', () => {
 		expect(warningText({ ...warning, payoffOn: undefined })).toBe(
-			'Pay off $1,300.00 by Jan 15, 2028. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+			'$1,300.00 is left to pay by Jan 15, 2028. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 	});
 
@@ -58,10 +71,27 @@ describe('warningText', () => {
 
 	it('says when the payoff date has passed, before the end', () => {
 		expect(warningText(warning, '2027-11-02')).toBe(
-			'The payoff date passed. Pay off $1,300.00 by Jan 15, 2028. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+			'The payoff date passed. $1,300.00 is left to pay by Jan 15, 2028. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 		expect(warningText(warning, '2027-11-01')).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+			'$1,300.00 is left to pay by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+	});
+});
+
+describe('warningText with overdue payments', () => {
+	it('says how much of what is left is overdue', () => {
+		const part = { ...warning, backInterestCents: undefined, overdueCents: 25000 };
+		expect(warningText(part)).toBe(
+			'$1,300.00 is left to pay by Nov 1, 2027, $250.00 of it in overdue payments.'
+		);
+		expect(warningText({ ...part, ended: true })).toBe(
+			'Ended Jan 15, 2028 with $1,300.00 left to pay, $250.00 of it in overdue payments.'
+		);
+	});
+	it('says when all of it is', () => {
+		expect(warningText({ ...warning, overdueCents: 130000 }, '2027-11-02')).toBe(
+			'The payoff date passed. $1,300.00 is left to pay by Jan 15, 2028, all of it in overdue payments. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 	});
 });
@@ -69,34 +99,34 @@ describe('warningText', () => {
 describe('warningText with the savings check', () => {
 	it('says whether savings cover the payoff, right after it', () => {
 		expect(warningText({ ...warning, savingsChecked: true, savingsShortCents: 0 })).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. Savings cover it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+			'$1,300.00 is left to pay by Nov 1, 2027. Savings cover it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 		expect(warningText({ ...warning, savingsChecked: true, savingsShortCents: 119988 })).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. Savings are $1,199.88 short of it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+			'$1,300.00 is left to pay by Nov 1, 2027. Savings are $1,199.88 short of it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 	});
 	it('appends the note when there is no back-interest', () => {
 		const bare = { ...warning, backInterestCents: undefined, savingsChecked: true };
 		expect(warningText({ ...bare, savingsShortCents: 0 })).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. Savings cover it.'
+			'$1,300.00 is left to pay by Nov 1, 2027. Savings cover it.'
 		);
 		expect(warningText({ ...bare, savingsShortCents: 119988 })).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. Savings are $1,199.88 short of it.'
+			'$1,300.00 is left to pay by Nov 1, 2027. Savings are $1,199.88 short of it.'
 		);
 	});
 	it('adds nothing when the savings were not checked', () => {
 		expect(warningText({ ...warning, savingsChecked: false, savingsShortCents: 0 })).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+			'$1,300.00 is left to pay by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 		expect(warningText({ ...warning, backInterestCents: undefined })).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027.'
+			'$1,300.00 is left to pay by Nov 1, 2027.'
 		);
 	});
 	it('ties the note to the amount left once the promotion ended', () => {
 		expect(
 			warningText({ ...warning, ended: true, savingsChecked: true, savingsShortCents: 20000 })
 		).toBe(
-			'Ended Jan 15, 2028 with $1,300.00 left. Savings are $200.00 short of it. Back-interest is about $2,429.10.'
+			'Ended Jan 15, 2028 with $1,300.00 left to pay. Savings are $200.00 short of it. Back-interest is about $2,429.10.'
 		);
 	});
 	it('names the predicted balance without payoff days, since the check measures that', () => {
@@ -107,10 +137,10 @@ describe('warningText with the savings check', () => {
 			savingsChecked: true
 		};
 		expect(warningText({ ...noDays, savingsShortCents: 20000 })).toBe(
-			'Pay off $1,300.00 by Jan 15, 2028. Savings are $200.00 short of the balance predicted for Jan 15, 2028.'
+			'$1,300.00 is left to pay by Jan 15, 2028. Savings are $200.00 short of the balance predicted for Jan 15, 2028.'
 		);
 		expect(warningText({ ...noDays, savingsShortCents: 0 })).toBe(
-			'Pay off $1,300.00 by Jan 15, 2028. Savings cover the balance predicted for Jan 15, 2028.'
+			'$1,300.00 is left to pay by Jan 15, 2028. Savings cover the balance predicted for Jan 15, 2028.'
 		);
 	});
 });
@@ -125,6 +155,7 @@ const plan = {
 	payoffDays: 75,
 	remainingCents: 150000,
 	payoffCents: 130000,
+	overdueCents: 0,
 	amountUnknown: false,
 	remainingPredicted: false,
 	payoffPredicted: true,
@@ -137,7 +168,7 @@ const plan = {
 
 describe('planRows', () => {
 	it('lists the end date, days left, payoff date, payoff amount, remaining and back-interest', () => {
-		expect(planRows(plan, '2027-10-15')).toEqual([
+		expect(planRows(plan, '2027-10-15', 'USD')).toEqual([
 			{ label: 'Ends', value: 'Jan 15, 2028' },
 			{ label: 'Days left', value: '92 days' },
 			{ label: 'Pay off by', value: 'Nov 1, 2027, 75 days before the end' },
@@ -147,10 +178,19 @@ describe('planRows', () => {
 		]);
 	});
 
+	it("reads its amounts in the account's currency", () => {
+		expect(
+			planRows(plan, '2027-10-15', 'EUR')
+				.slice(3)
+				.map((r) => r.value)
+		).toEqual(['1,300.00 EUR', '1,500.00 EUR', '2,429.10 EUR']);
+	});
+
 	it('marks a predicted remaining balance', () => {
 		const rows = planRows(
 			{ ...plan, remainingPredicted: true, payoffPredicted: false },
-			'2027-10-15'
+			'2027-10-15',
+			'USD'
 		);
 		expect(rows[3]).toEqual({ label: 'Payoff amount', value: '$1,300.00' });
 		expect(rows[4]).toEqual({ label: 'Owed today', value: '$1,500.00', tag: 'Estimate' });
@@ -158,21 +198,25 @@ describe('planRows', () => {
 	});
 
 	it('pays off by the end date without payoff days', () => {
-		const rows = planRows({ ...plan, payoffOn: undefined, payoffDays: undefined }, '2027-10-15');
+		const rows = planRows(
+			{ ...plan, payoffOn: undefined, payoffDays: undefined },
+			'2027-10-15',
+			'USD'
+		);
 		expect(rows[2]).toEqual({ label: 'Pay off by', value: 'Jan 15, 2028, the end date' });
 	});
 
 	it('names no payoff amount without payoff days', () => {
 		const none = { ...plan, payoffOn: undefined, payoffDays: undefined, needsPayoff: false };
-		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15')[3]).toEqual({
+		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15', 'USD')[3]).toEqual({
 			label: 'Payoff amount',
 			value: 'No payoff date set'
 		});
-		expect(planRows(none, '2027-10-15')[3]).toEqual({
+		expect(planRows(none, '2027-10-15', 'USD')[3]).toEqual({
 			label: 'Payoff amount',
 			value: 'No payoff date set'
 		});
-		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15')[4]).toEqual({
+		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15', 'USD')[4]).toEqual({
 			label: 'Owed today',
 			value: '$1,500.00'
 		});
@@ -180,21 +224,33 @@ describe('planRows', () => {
 
 	it('shows a paid payoff', () => {
 		const paid = { ...plan, payoffPaid: true, payoffCents: 0, needsPayoff: false };
-		expect(planRows(paid, '2027-10-15')[3]).toEqual({ label: 'Payoff amount', value: 'Paid' });
+		expect(planRows(paid, '2027-10-15', 'USD')[3]).toEqual({
+			label: 'Payoff amount',
+			value: 'Paid'
+		});
 	});
 
 	it('says when the payments clear it, when it ended, and what is unknown', () => {
-		const cleared = planRows({ ...plan, payoffCents: 0, needsPayoff: false }, '2028-01-14');
+		const cleared = planRows({ ...plan, payoffCents: 0, needsPayoff: false }, '2028-01-14', 'USD');
 		expect(cleared[1]).toEqual({ label: 'Days left', value: '1 day' });
 		expect(cleared[3]).toEqual({ label: 'Payoff amount', value: 'None: the payments clear it' });
+		const missed = { ...plan, payoffCents: 0, overdueCents: 150000, needsPayoff: false };
+		expect(planRows(missed, '2028-01-14', 'USD')[3]).toEqual({
+			label: 'Payoff amount',
+			value: 'None once the overdue payments are paid'
+		});
 		const nothing = planRows(
 			{ ...plan, payoffCents: 0, remainingCents: 0, needsPayoff: false },
-			'2027-11-10'
+			'2027-11-10',
+			'USD'
 		);
 		expect(nothing[3]).toEqual({ label: 'Payoff amount', value: 'None: nothing is owed' });
 
-		expect(planRows(plan, '2028-01-15')[1]).toEqual({ label: 'Days left', value: 'Ends today' });
-		expect(planRows({ ...plan, ended: true }, '2028-01-16')[1]).toEqual({
+		expect(planRows(plan, '2028-01-15', 'USD')[1]).toEqual({
+			label: 'Days left',
+			value: 'Ends today'
+		});
+		expect(planRows({ ...plan, ended: true }, '2028-01-16', 'USD')[1]).toEqual({
 			label: 'Days left',
 			value: 'Ended'
 		});
@@ -207,7 +263,8 @@ describe('planRows', () => {
 				remainingCents: 0,
 				backInterestCents: undefined
 			},
-			'2027-10-15'
+			'2027-10-15',
+			'USD'
 		);
 		expect(unknown[3]).toEqual({ label: 'Payoff amount', value: 'Unknown' });
 		expect(unknown[4]).toEqual({ label: 'Owed today', value: 'Unknown' });
@@ -276,6 +333,52 @@ describe('canMarkHandled', () => {
 	});
 });
 
+describe('needsMark', () => {
+	it('leaves out a paid due date whose payment can count for another one', () => {
+		const paid = { dueOn: '2026-11-15', overdue: false, handled: false, payoff: false };
+		expect(needsMark({ ...paid, overdue: true }, '2026-12-10')).toBe(true);
+		expect(needsMark({ ...paid, movable: true } as typeof paid, '2026-12-10')).toBe(false);
+		expect(canMarkHandled(paid, '2026-12-10')).toBe(false);
+		expect(canMarkHandled({ ...paid, movable: true }, '2026-12-10')).toBe(true);
+	});
+});
+
+describe('moveLines', () => {
+	const dec9 = {
+		postedOn: '2026-12-09',
+		amountCents: 185000,
+		yours: true,
+		countsFor: ['2026-11-15']
+	};
+	it('names each payment and the due dates it then counts for', () => {
+		expect(
+			moveLines([
+				dec9,
+				{ ...dec9, postedOn: '2027-01-09', yours: false, countsFor: ['2026-11-15', '2026-12-15'] },
+				{ ...dec9, postedOn: '2027-01-10', countsFor: [] }
+			])
+		).toEqual([
+			'Your Dec 9, 2026 payment then counts for Nov 15, 2026.',
+			'The Jan 9, 2027 payment then counts for Nov 15, 2026 and Dec 15, 2026.',
+			'Your Jan 10, 2027 payment then counts for no due date.'
+		]);
+	});
+	it('says payments of one day that move alike once', () => {
+		expect(moveLines([dec9, { ...dec9, amountCents: 5000 }])).toEqual([
+			'Your 2 payments of Dec 9, 2026 then count for Nov 15, 2026.'
+		]);
+	});
+});
+
+describe('canUndoHandled', () => {
+	it('takes a mark back until its month is settled, but none that a moved bill made', () => {
+		expect(canUndoHandled({ handled: true })).toBe(true);
+		expect(canUndoHandled({ handled: false })).toBe(false);
+		expect(canUndoHandled({ handled: true, settled: true })).toBe(false);
+		expect(canUndoHandled({ handled: true, moved: true })).toBe(false);
+	});
+});
+
 describe('promotion payoff settings', () => {
 	const saved = {
 		id: 9,
@@ -302,15 +405,20 @@ describe('promotion payoff settings', () => {
 	});
 
 	it("reads a promotion's purchase, payment and later rate as rows", () => {
-		expect(promotionRows(saved)).toEqual([
+		expect(promotionRows(saved, 'USD')).toEqual([
 			{ label: 'Bought', value: 'Jan 15, 2025 for $3,000' },
 			{ label: 'Payment', value: '$50 each due date' },
 			{ label: 'Rate after', value: '26.99%' }
 		]);
-		expect(promotionRows({ ...saved, purchaseCents: undefined })[0]).toEqual({
+		expect(promotionRows({ ...saved, purchaseCents: undefined }, 'USD')[0]).toEqual({
 			label: 'Bought',
 			value: 'Jan 15, 2025'
 		});
+		expect(
+			promotionRows(saved, 'EUR')
+				.slice(0, 2)
+				.map((r) => r.value)
+		).toEqual(['Jan 15, 2025 for 3,000 EUR', '50 EUR each due date']);
 	});
 
 	it('sends values, and clears what was left blank', () => {

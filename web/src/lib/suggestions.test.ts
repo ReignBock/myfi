@@ -23,10 +23,12 @@ function s(id: number, transactionId: number, targetKind: Kind, targetId: number
 		accountName: 'Everyday',
 		postedOn: '2026-12-01',
 		amountCents: -12000,
+		currency: 'USD',
 		description: 'CITY ELECTRIC',
 		targetKind,
 		targetId,
 		targetName: name,
+		otherSide: false,
 		score: 90,
 		...(targetKind === 'bill' ? { groupId: 3 } : {})
 	};
@@ -70,6 +72,9 @@ describe('targetText', () => {
 		expect(targetText(s(1, 1, 'bill', 1, 'City Electric'))).toBe('Bill: City Electric');
 		expect(targetText(s(1, 1, 'payment', 1, 'Rewards Card'))).toBe('Payment to Rewards Card');
 		expect(targetText(s(1, 1, 'transfer', 1, 'Savings'))).toBe('Transfer with Savings');
+		expect(targetText({ ...s(1, 1, 'transfer', 1, 'Car loan'), linked: true })).toBe(
+			'Payment added manually to Car loan'
+		);
 		expect(targetText(s(1, 1, 'expected', 1, 'Rent'))).toBe('Expected transaction: Rent');
 		expect(targetText(s(1, 1, 'pay', 1, 'Salary'))).toBe('Pay: Salary');
 	});
@@ -95,6 +100,13 @@ describe('afterAccept', () => {
 		expect(afterAccept(list, accepted).map((x) => x.id)).toEqual([2]);
 	});
 
+	it('drops a due date once it is paid, and keeps another of the same bill', () => {
+		const paid = { ...s(1, 20, 'bill', 5), billId: 9 };
+		const same = { ...s(2, 10, 'bill', 5), billId: 9 };
+		const next = { ...s(3, 10, 'bill', 6), billId: 9 };
+		expect(afterAccept([paid, same, next], paid)).toEqual([next]);
+	});
+
 	it('drops a transfer or expected target once it is used', () => {
 		const t = s(1, 20, 'transfer', 9);
 		expect(afterAccept([t, s(2, 10, 'transfer', 9)], t)).toEqual([]);
@@ -115,12 +127,13 @@ describe('afterReject', () => {
 });
 
 describe('autoConfirmKey', () => {
-	it("uses a bill's recurring bill and a payment's account", () => {
-		expect(autoConfirmKey(s(1, 1, 'bill', 5), 44)).toEqual({ kind: 'recurring', id: 44 });
+	it("uses the bill, or a payment's account", () => {
+		const bill = { ...s(1, 1, 'bill', 5), billId: 44 };
+		expect(autoConfirmKey(bill)).toEqual({ kind: 'bill', id: 44 });
 		expect(autoConfirmKey(s(1, 1, 'payment', 8))).toEqual({ kind: 'account', id: 8 });
 	});
 
-	it('has none for a one-off bill, a transfer or an expected transaction', () => {
+	it('has none for a bill that does not open, a transfer or an expected transaction', () => {
 		expect(autoConfirmKey(s(1, 1, 'bill', 5))).toBeNull();
 		expect(autoConfirmKey(s(1, 1, 'transfer', 9))).toBeNull();
 		expect(autoConfirmKey(s(1, 1, 'expected', 11))).toBeNull();
@@ -166,6 +179,10 @@ describe('questionParts', () => {
 			return q.before + q.name + q.after;
 		};
 		expect(ask('transfer', 'Rainy Day')).toBe('Is this a transfer to Rainy Day?');
+		const typed = questionParts({ ...s(1, 1, 'transfer', 1, 'Car loan'), linked: true });
+		expect(typed.before + typed.name + typed.after).toBe(
+			'Is this the payment added manually to Car loan?'
+		);
 		expect(ask('expected', 'Gym membership')).toBe('Is this the expected Gym membership?');
 		expect(ask('pay', 'Salary')).toBe('Is this your pay, Salary?');
 	});
@@ -197,6 +214,12 @@ describe('differenceText', () => {
 		);
 		expect(differenceText(at('expected', 11999, '2026-12-03'))).toBe(
 			'$0.01 more than the expected amount, 2 days apart'
+		);
+	});
+
+	it('says the difference in the currency of the transaction', () => {
+		expect(differenceText({ ...at('bill', 10800, '2026-12-01'), currency: 'EUR' })).toBe(
+			'12.00 EUR more than the bill, same day'
 		);
 	});
 

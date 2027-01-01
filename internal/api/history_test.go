@@ -17,11 +17,11 @@ type historyBody struct {
 			ID   int64  `json:"id"`
 			Name string `json:"name"`
 		} `json:"actor"`
-		Kind   string         `json:"kind"`
-		BillID *int64         `json:"billId"`
-		Month  *string        `json:"month"`
-		Before map[string]any `json:"before"`
-		After  map[string]any `json:"after"`
+		Kind    string         `json:"kind"`
+		EntryID *int64         `json:"entryId"`
+		Month   *string        `json:"month"`
+		Before  map[string]any `json:"before"`
+		After   map[string]any `json:"after"`
 	} `json:"entries"`
 	People []struct {
 		ID   int64  `json:"id"`
@@ -36,12 +36,10 @@ func TestHistoryPagingAndBounds(t *testing.T) {
 	g := createHouse(t, e, jordan, casey)
 	var bt billTypeBody
 	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Rent", int64(jordan), int64(casey))).Decode(&bt)
-	bills := fmt.Sprintf("/api/v1/groups/%d/bills", g.ID)
+	everyday := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
 	for _, d := range []string{"2026-11-01", "2026-11-02", "2026-11-03"} {
-		body := map[string]any{"billTypeId": bt.ID, "payee": "Landlord", "payerId": int64(jordan), "date": d, "actualCents": 10000}
-		if res := e.As(jordan).Do("POST", bills, body); res.Status != 201 {
-			t.Fatalf("create: %d %s", res.Status, res.Body)
-		}
+		tx := syncedTx(t, e, everyday, d, -10000, "Landlord")
+		wantStatus(t, e.As(jordan).Do("PUT", at("/transactions/%d/split", tx), map[string]any{"groupId": g.ID, "billTypeId": bt.ID}), 200)
 	}
 	base := fmt.Sprintf("/api/v1/groups/%d/history", g.ID)
 
@@ -52,7 +50,7 @@ func TestHistoryPagingAndBounds(t *testing.T) {
 		t.Fatalf("all: %d %s", res.Status, res.Body)
 	}
 	first := all.Entries[0]
-	if first.Kind != "bill.created" || first.Actor == nil || first.Actor.Name != "Jordan" || first.BillID == nil ||
+	if first.Kind != "bill.created" || first.Actor == nil || first.Actor.Name != "Jordan" || first.EntryID == nil ||
 		first.Month == nil || *first.Month != "2026-11" || first.Before != nil || first.After["payee"] != "Landlord" {
 		t.Fatalf("first: %s", res.Body)
 	}
@@ -105,11 +103,7 @@ func TestHistoryKeepsLargestAmountExact(t *testing.T) {
 	g := createHouse(t, e, jordan, casey)
 	var bt billTypeBody
 	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Rent", int64(jordan), int64(casey))).Decode(&bt)
-	body := map[string]any{"billTypeId": bt.ID, "payee": "Landlord", "payerId": int64(jordan), "date": "2026-11-02",
-		"actualCents": int64(99999999999)}
-	if res := e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bills", g.ID), body); res.Status != 201 {
-		t.Fatalf("create: %d %s", res.Status, res.Body)
-	}
+	newBill(t, e, jordan, paidBill(g.ID, bt.ID, jordan, "Landlord", "2026-11-02", 99999999999))
 	res := e.As(casey).Do("GET", fmt.Sprintf("/api/v1/groups/%d/history", g.ID), nil)
 	if res.Status != 200 || !strings.Contains(string(res.Body), `"actualCents":99999999999,`) {
 		t.Fatalf("history: %d %s", res.Status, res.Body)
@@ -122,7 +116,7 @@ func TestHistoryKeepsLargestAmountExact(t *testing.T) {
 		} `json:"entries"`
 	}
 	res.Decode(&page)
-	if len(page.Entries) != 4 || page.Entries[0].After.ActualCents.String() != "99999999999" {
+	if len(page.Entries) != 5 || page.Entries[0].After.ActualCents.String() != "99999999999" {
 		t.Fatalf("history: %s", res.Body)
 	}
 }
@@ -160,9 +154,9 @@ func TestListAllHistoryEndpoint(t *testing.T) {
 	for _, q := range []string{"limit=0", "limit=101", "cursor=x"} {
 		wantStatus(t, e.As(jordan).Do("GET", "/api/v1/history?"+q, nil), 422)
 	}
-	// A cursor that names no history is refused: 5 is one past the last, and
+	// A cursor that names no history is refused: 6 is one past the last, and
 	// 4294967297 would be 1 in 32 bits.
-	for _, source := range []string{"0", "5", "4294967297"} {
+	for _, source := range []string{"0", "6", "4294967297"} {
 		c := base64.RawURLEncoding.EncodeToString([]byte("1700000000000000." + source + ".1"))
 		if p := wantProblem(t, e.As(jordan).Do("GET", "/api/v1/history?cursor="+c, nil), 422); p.Field != "cursor" {
 			t.Fatalf("cursor with source %s: %+v", source, p)

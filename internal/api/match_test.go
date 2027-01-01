@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/api/apitest"
@@ -17,6 +18,7 @@ type matchBody struct {
 	State       string `json:"state"`
 	Undoable    *bool  `json:"undoable"`
 	AmountOffer *bool  `json:"amountOffer"`
+	Bill        *bool  `json:"bill"`
 }
 
 // matchSeed is Jordan's synced checking, shared with Casey (edit) and Riley
@@ -39,18 +41,10 @@ func newMatchSeed(t *testing.T, e *apitest.Env) matchSeed {
 	wantStatus(t, e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.checking, s.riley), map[string]any{"rights": "view"}), 204)
 	s.waterCharge = syncedTx(t, e, s.checking, "2026-11-14", -5340, "CITY WATER")
 	s.internetCharge = syncedTx(t, e, s.checking, "2026-11-13", -20000, "FIBER NET")
-	var water struct {
-		ID int64 `json:"id"`
-	}
-	res := e.As(s.jordan).Do("POST", at("/accounts/%d/expected", s.checking), map[string]any{"postedOn": "2026-11-16",
-		"amountCents": -4500, "description": "Water", "repeat": "monthly"})
-	wantStatus(t, res, 201)
-	res.Decode(&water)
-	s.water = water.ID
-	wantStatus(t, e.As(s.jordan).Do("POST", at("/accounts/%d/expected", s.checking), map[string]any{"postedOn": "2026-11-17",
-		"amountCents": -20000, "description": "Internet", "repeat": "monthly"}), 201)
-	if n := scalar(t, e, `select count(*) from expected_matches where automatic`); n != 2 {
-		t.Fatalf("%d automatic matches, want 2", n)
+	s.water = newBill(t, e, s.jordan, billFrom(s.checking, "Water", "2026-11-16", 4500, "monthly")).ID
+	newBill(t, e, s.jordan, billFrom(s.checking, "Internet", "2026-11-17", 20000, "monthly"))
+	if n := scalar(t, e, `select count(*) from bill_links where automatic`); n != 2 {
+		t.Fatalf("%d automatic links, want 2", n)
 	}
 	return s
 }
@@ -78,11 +72,14 @@ func TestTransactionShowsMatch(t *testing.T) {
 	tx := transactionOf(t, e, s.riley, s.checking, s.waterCharge)
 	m := tx.Match
 	if m == nil || m.Description != "Water" || m.ExpectedOn != "2026-11-16" || m.Expected != -4500 || m.Difference != -840 ||
-		m.Repeat != "monthly" || !m.Automatic || m.State != "different" || m.Undoable == nil || !*m.Undoable ||
-		m.AmountOffer == nil || !*m.AmountOffer {
+		m.Repeat != "monthly" || !m.Automatic || m.State != "different" || !isFalse(m.Undoable) || !isFalse(m.AmountOffer) {
 		t.Fatalf("water match = %+v", m)
 	}
-	if tx.Amount != -5340 || len(tx.Links) != 1 || tx.Links[0].Kind != "expected" || tx.Links[0].TargetName != "Water" ||
+	// Only someone who can edit the bill can undo it or change its amount.
+	if m := transactionOf(t, e, s.jordan, s.checking, s.waterCharge).Match; m == nil || !isTrue(m.Undoable) || !isTrue(m.AmountOffer) {
+		t.Fatalf("water match for Jordan = %+v", m)
+	}
+	if tx.Amount != -5340 || len(tx.Links) != 1 || tx.Links[0].Kind != "bill" || tx.Links[0].TargetName != "Water" ||
 		!tx.Links[0].Automatic || tx.Links[0].GroupID != nil || tx.Links[0].TargetAccountID != nil {
 		t.Fatalf("water charge = %+v", tx)
 	}
@@ -90,9 +87,12 @@ func TestTransactionShowsMatch(t *testing.T) {
 		m.Difference != 0 || m.Expected != -20000 {
 		t.Fatalf("internet match = %+v", m)
 	}
-	// The repeating expected transaction moved on and has no match itself.
-	if w := transactionOf(t, e, s.riley, s.checking, s.water); w.Match != nil || w.PostedOn != "2026-12-16" || len(w.Links) != 0 {
-		t.Fatalf("water expected = %+v", w)
+	// The bill's next due date waits in the list, with no match itself.
+	var page txPageBody
+	e.As(s.riley).Do("GET", at("/accounts/%d/transactions", s.checking), nil).Decode(&page)
+	i := slices.IndexFunc(page.Transactions, func(x txBody) bool { return x.BillID != nil && *x.BillID == s.water })
+	if i < 0 || page.Transactions[i].Match != nil || page.Transactions[i].PostedOn != "2026-12-16" || len(page.Transactions[i].Links) != 0 {
+		t.Fatalf("water's next due date: %+v", page.Transactions)
 	}
 }
 
@@ -133,8 +133,8 @@ func TestUpdateMatch(t *testing.T) {
 	if m := state(); m.State != "done" || m.Expected != -4500 {
 		t.Fatalf("answered = %+v", m)
 	}
-	if amt := scalar(t, e, `select amount_cents from transactions where id = $1`, s.water); amt != -5340 {
-		t.Fatalf("expected amount = %d, want -5340", amt)
+	if amt := scalar(t, e, `select expected_cents from bills where id = $1`, s.water); amt != 5340 {
+		t.Fatalf("expected amount = %d, want 5340", amt)
 	}
 	wantProblem(t, patch(s.jordan, map[string]any{"amount": "keep"}), 409)
 	for _, a := range []string{"match.acknowledged", "match.amount"} {
@@ -161,17 +161,13 @@ func TestFinanceDayListsMatched(t *testing.T) {
 	water := syncedTx(t, e, checking, "2026-11-14", -4500, "CITY WATER")
 	// Internet was due in the last period and cost 5% more: still listed.
 	internet := syncedTx(t, e, checking, "2026-11-09", -21000, "FIBER NET")
-	for _, x := range []map[string]any{
-		{"postedOn": "2026-11-16", "amountCents": -4500, "description": "Water", "repeat": "monthly"},
-		{"postedOn": "2026-11-10", "amountCents": -20000, "description": "Internet", "repeat": "monthly"},
-	} {
-		wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), x), 201)
-	}
+	newBill(t, e, jordan, billFrom(checking, "Water", "2026-11-16", 4500, "monthly"))
+	newBill(t, e, jordan, billFrom(checking, "Internet", "2026-11-10", 20000, "monthly"))
 	matched := func() []payItemBody {
 		t.Helper()
 		var out []payItemBody
 		for _, it := range panelWith(t, financeDay(t, e, jordan, ""), jordan).ToPay {
-			if it.Kind == "matched" {
+			if it.Kind == "bill" && it.BillID != nil && it.Match != nil {
 				out = append(out, it)
 			}
 		}

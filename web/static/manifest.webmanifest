@@ -2,7 +2,7 @@
 	"id": "/",
 	"name": "myFi",
 	"short_name": "myFi",
-	"description": "Shared bills for one family, settled monthly.",
+	"description": "Split bills for one family, settled monthly.",
 	"start_url": "/splits",
 	"scope": "/",
 	"display": "standalone",

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // LoanPayment is one payment on a loan's page: a past one on a due date, or a
@@ -84,7 +85,7 @@ type SavingsChoice struct {
 // a loan with details is a ConflictError.
 func (s *Service) LoanFor(ctx context.Context, actor money.PersonID, accountID int64, extra *money.Cents, savingsRate *money.RateBP) (LoanSummary, error) {
 	if extra != nil && (*extra < 1 || *extra > money.MaxBillCents) {
-		return LoanSummary{}, &ValidationError{Field: "extraCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return LoanSummary{}, &ValidationError{Field: "extraCents", Message: money.AmountRange}
 	}
 	if savingsRate != nil && (*savingsRate < 0 || *savingsRate > money.MaxRateBP) {
 		return LoanSummary{}, &ValidationError{Field: "savingsRateBp", Message: "Enter a rate from 0% to 100%."}
@@ -176,7 +177,7 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 		}
 		on := from
 		for _, split := range sched {
-			on = nextDueDate(det.DueDay, on)
+			on = det.dates().next(on)
 			split.Escrow = sum.Escrow
 			sum.Payments = append(sum.Payments, LoanPayment{On: on, Paid: split.Principal + split.Interest + split.Escrow,
 				Split: split, Estimated: true, Future: true})
@@ -201,15 +202,6 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 	return sum, nil
 }
 
-// nextDueDate returns the first due date after day.
-func nextDueDate(dueDay int, day time.Time) time.Time {
-	if d := financeday.OnDate(dueDay, day.Year(), day.Month()); d.After(day) {
-		return d
-	}
-	n := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-	return financeday.OnDate(dueDay, n.Year(), n.Month())
-}
-
 // statedEnd is the last payment date the details state: the term's last
 // month counted from the first payment, or the payoff date. It is nil
 // without one, or when it is in the same calendar month as end. With end
@@ -218,7 +210,7 @@ func statedEnd(det *Details, end time.Time) *time.Time {
 	var stated time.Time
 	switch {
 	case det.PayoffOn != nil:
-		stated = dateOf(*det.PayoffOn)
+		stated = months.DateOf(*det.PayoffOn)
 	case det.TermMonths != nil && det.FirstPaymentOn != nil:
 		f := *det.FirstPaymentOn
 		m := time.Date(f.Year(), f.Month()+time.Month(*det.TermMonths-1), 1, 0, 0, 0, 0, time.UTC)
@@ -250,18 +242,18 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 	}
 	var dates []time.Time
 	if det.FirstPaymentOn != nil {
-		first := dateOf(*det.FirstPaymentOn)
+		first := months.DateOf(*det.FirstPaymentOn)
 		if !first.After(today) {
-			dates = append([]time.Time{first}, dueDatesIn(det.DueDay, first, today)...)
+			dates = append([]time.Time{first}, det.dates().in(first, today)...)
 		}
 	} else {
-		dates = dueDatesIn(det.DueDay, since, today)
+		dates = det.dates().in(since, today)
 	}
 
 	var sched []money.PaymentSplit
 	startKnown := det.OriginalCents != nil && det.FirstPaymentOn != nil
 	if startKnown {
-		first := dateOf(*det.FirstPaymentOn)
+		first := months.DateOf(*det.FirstPaymentOn)
 		sched, err = money.Schedule(*det.OriginalCents, det.RateBP, toLoan(*det.PaymentCents, escrowOn(escrow, first)), money.MaxLoanMonths)
 		switch {
 		case errors.Is(err, money.ErrNeverPaid):
@@ -273,9 +265,9 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 
 	// The next due date takes the payments made after the last one, up to
 	// today; it is listed only when there are any.
-	next := nextDueDate(det.DueDay, today)
+	next := det.dates().next(today)
 	if det.FirstPaymentOn != nil && det.FirstPaymentOn.After(today) {
-		next = dateOf(*det.FirstPaymentOn)
+		next = months.DateOf(*det.FirstPaymentOn)
 	}
 	dates = append(dates, next)
 	pending := len(dates) - 1
@@ -301,7 +293,7 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 		if i > 0 {
 			return dates[i-1]
 		}
-		return previousDueDate(det.DueDay, dates[0])
+		return det.dates().before(dates[0])
 	}
 	paid, err := loanPaymentsIn(ctx, q, a, prevOf(firstOwn), today)
 	if err != nil {
@@ -386,8 +378,8 @@ func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, es
 }
 
 // plausibleInterest reports whether interest from two balances is within 15%
-// of a month's interest on the balance before. Days in a month move real interest by about 10%; a balance that misses a payment
-// moves it much further.
+// of a month's interest on the balance before. Days in a month move real interest by about
+// 10%; a balance that misses a payment moves it much further.
 func plausibleInterest(interest, expected money.Cents) bool {
 	diff := interest - expected
 	if diff < 0 {
@@ -400,7 +392,7 @@ func plausibleInterest(interest, expected money.Cents) bool {
 // account was created and its first balance (synced, or confirmed for a
 // manual loan).
 func loanSince(ctx context.Context, q querier, a dueAccount) (time.Time, error) {
-	since := dateOf(a.createdAt)
+	since := months.DateOf(a.createdAt)
 	sql := `select min(day) from account_balances where account_id = $1`
 	if a.manual {
 		sql = `select min(on_day) from confirmed_balances where account_id = $1 and promotion_id is null`
@@ -410,7 +402,7 @@ func loanSince(ctx context.Context, q querier, a dueAccount) (time.Time, error) 
 		return time.Time{}, fmt.Errorf("read first balance of account %d: %w", a.id, err)
 	}
 	if first != nil && first.Before(since) {
-		since = dateOf(*first)
+		since = months.DateOf(*first)
 	}
 	return since, nil
 }

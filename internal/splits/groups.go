@@ -167,9 +167,9 @@ func (s *Service) RenameGroup(ctx context.Context, actor money.PersonID, groupID
 	return g, err
 }
 
-// AddMember adds person p to the group with 0% in every bill type. Adding a
-// current member changes nothing. A person who does not exist or has no
-// access (see ListPeople), or a fifth member, is a ValidationError on
+// AddMember adds person p to the group with 0% in every bill type and running
+// split. Adding a current member changes nothing. A person who does not exist
+// or has no access (see ListPeople), or a fifth member, is a ValidationError on
 // personId.
 func (s *Service) AddMember(ctx context.Context, actor money.PersonID, groupID int64, p money.PersonID) (Group, error) {
 	var g Group
@@ -224,13 +224,19 @@ func (s *Service) addMember(ctx context.Context, tx pgx.Tx, groupID int64, p mon
 		on conflict do nothing`, groupID, int64(p)); err != nil {
 		return fmt.Errorf("insert zero portions: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		insert into bill_split_portions (split_id, person_id, bp)
+		select id, $2, 0 from bill_splits where group_id = $1 and ended_on is null
+		on conflict do nothing`, groupID, int64(p)); err != nil {
+		return fmt.Errorf("insert zero split portions: %w", err)
+	}
 	return nil
 }
 
 // RemoveMember removes member p, who may be the actor. It is a
 // ConflictError when p is the last member, has a non-zero portion in an
 // active bill type, has a share or a payment in a bill of an unsettled month,
-// or is the usual payer of an active recurring bill. A non-member is
+// or pays or has a share in a split bill that repeats and is not stopped. A non-member is
 // ErrNotFound.
 func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupID int64, p money.PersonID) (Group, error) {
 	var g Group
@@ -242,7 +248,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 		if !member {
 			return ErrNotFound
 		}
-		if err := removable(ctx, tx, groupID, p); err != nil {
+		if err := s.removable(ctx, tx, groupID, p); err != nil {
 			return err
 		}
 		gone, err := memberRecordOf(ctx, tx, p)
@@ -256,6 +262,12 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 			where person_id = $2 and bp = 0
 			  and bill_type_id in (select id from bill_types where group_id = $1)`, groupID, int64(p)); err != nil {
 			return fmt.Errorf("delete zero portions: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			delete from bill_split_portions
+			where person_id = $2 and bp = 0
+			  and split_id in (select id from bill_splits where group_id = $1 and ended_on is null)`, groupID, int64(p)); err != nil {
+			return fmt.Errorf("delete zero split portions: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `delete from group_members where group_id = $1 and person_id = $2`, groupID, int64(p)); err != nil {
 			return fmt.Errorf("delete member: %w", err)
@@ -271,11 +283,11 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 
 // removable returns a ConflictError naming the first rule that keeps member p
 // in the group, or nil.
-func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) error {
+func (s *Service) removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) error {
 	var (
-		name                       string
-		members                    int
-		portion, bills, usualPayer bool
+		name                                   string
+		members                                int
+		portion, unsettled, usualPayer, shares bool
 	)
 	err := tx.QueryRow(ctx, `
 		select
@@ -285,15 +297,18 @@ func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) 
 				select 1 from bill_type_portions btp join bill_types bt on bt.id = btp.bill_type_id
 				where bt.group_id = $1 and bt.archived_at is null and btp.person_id = $2 and btp.bp <> 0),
 			exists (
-				select 1 from bills b
+				select 1 from split_entries b
 				where b.group_id = $1 and b.deleted_at is null
 				  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)
 				  and (b.payer_id = $2 or exists (
-				      select 1 from bill_portions bp where bp.bill_id = b.id and bp.person_id = $2 and bp.bp <> 0))),
+				      select 1 from split_entry_portions bp where bp.entry_id = b.id and bp.person_id = $2 and bp.bp <> 0))),
 			exists (
-				select 1 from recurring_bills r
-				where r.group_id = $1 and r.payer_id = $2 and r.stopped_at is null)`,
-		groupID, int64(p)).Scan(&name, &members, &portion, &bills, &usualPayer)
+				select 1 from bill_splits sp join bills b on b.id = sp.bill_id
+				where sp.group_id = $1 and sp.payer_id = $2 and sp.ended_on is null and `+owesEntries(s.today())+`),
+			exists (
+				select 1 from bill_split_portions p join bill_splits sp on sp.id = p.split_id join bills b on b.id = sp.bill_id
+				where sp.group_id = $1 and p.person_id = $2 and p.bp <> 0 and sp.ended_on is null and `+owesEntries(s.today())+`)`,
+		groupID, int64(p)).Scan(&name, &members, &portion, &unsettled, &usualPayer, &shares)
 	if err != nil {
 		return fmt.Errorf("check removal: %w", err)
 	}
@@ -302,10 +317,12 @@ func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) 
 		return &ConflictError{Reason: "A group needs at least one member."}
 	case portion:
 		return &ConflictError{Reason: name + " has a non-zero portion in an active bill type."}
-	case bills:
+	case unsettled:
 		return &ConflictError{Reason: name + " has bills in an unsettled month."}
 	case usualPayer:
-		return &ConflictError{Reason: name + " is the usual payer of an active recurring bill."}
+		return &ConflictError{Reason: name + " pays a split bill. Change or end its split first."}
+	case shares:
+		return &ConflictError{Reason: name + " has a share in a split bill. Change or end its split first."}
 	}
 	return nil
 }
@@ -351,7 +368,7 @@ func (s *Service) currentMonth(ctx context.Context, q querier, id int64) (months
 	this := s.thisMonth()
 	var first *time.Time
 	err := q.QueryRow(ctx, `
-		select min(b.month) from bills b
+		select min(b.month) from split_entries b
 		where b.group_id = $1 and b.deleted_at is null and b.month <= $2
 		  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)`,
 		id, this.FirstDay()).Scan(&first)

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/admin"
@@ -49,7 +51,7 @@ func wantProblem(t *testing.T, res *apitest.Response, status int) problemBody {
 // fixture is a split group of Jordan and Casey with one bill type and one
 // bill of 12345 cents that Jordan paid.
 type fixture struct {
-	group, billType, bill int64
+	group, billType, bill, entry int64
 }
 
 func house(t *testing.T, e *apitest.Env, jordan, casey money.PersonID) fixture {
@@ -70,12 +72,16 @@ func house(t *testing.T, e *apitest.Env, jordan, casey money.PersonID) fixture {
 	wantStatus(t, res, 201)
 	res.Decode(&g)
 	f.billType = g.ID
-	res = e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bills", f.group), map[string]any{
-		"billTypeId": f.billType, "payee": "Landlord", "payerId": jordan, "date": "2026-11-01", "actualCents": 12345,
+	res = e.As(jordan).Do("POST", "/api/v1/bills", map[string]any{
+		"name": "Landlord", "firstOn": "2026-11-01", "repeat": "never", "expectedCents": 12345, "actualCents": 12345,
+		"split": map[string]any{"groupId": f.group, "billTypeId": f.billType, "payerId": jordan},
 	})
 	wantStatus(t, res, 201)
 	res.Decode(&g)
 	f.bill = g.ID
+	if err := e.DB.QueryRow(context.Background(), `select id from split_entries where group_id = $1`, f.group).Scan(&f.entry); err != nil {
+		t.Fatal(err)
+	}
 	return f
 }
 
@@ -175,12 +181,13 @@ func TestAdminCannotReadFinances(t *testing.T) {
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	f := house(t, e, jordan, casey)
 	values := map[string]string{
-		"groupId":         fmt.Sprint(f.group),
-		"billTypeId":      fmt.Sprint(f.billType),
-		"billId":          fmt.Sprint(f.bill),
-		"personId":        fmt.Sprint(int64(casey)),
-		"month":           "2026-11",
-		"recurringBillId": "1",
+		"groupId":     fmt.Sprint(f.group),
+		"billTypeId":  fmt.Sprint(f.billType),
+		"billId":      fmt.Sprint(f.bill),
+		"entryId":     fmt.Sprint(f.entry),
+		"scheduledOn": "2026-11-01",
+		"personId":    fmt.Sprint(int64(casey)),
+		"month":       "2026-11",
 	}
 	checked := 0
 	for _, op := range operations(t) {
@@ -243,7 +250,7 @@ func TestRelinkMovesData(t *testing.T) {
 	if n := count(t, e.DB, `select count(*) from group_members where group_id = $1 and person_id = $2`, f.group, int64(jordan)); n != 1 {
 		t.Errorf("Jordan's membership: %d rows", n)
 	}
-	if n := count(t, e.DB, `select count(*) from bills where id = $1 and payer_id = $2`, f.bill, int64(jordan)); n != 1 {
+	if n := count(t, e.DB, `select count(*) from split_entries where id = $1 and payer_id = $2`, f.entry, int64(jordan)); n != 1 {
 		t.Errorf("Jordan's bill: %d rows", n)
 	}
 	// Sign-in starts again under the new login; Casey is untouched.
@@ -378,7 +385,7 @@ func TestRemoveAccessEndsSessions(t *testing.T) {
 	if n := count(t, e.DB, `select count(*) from group_members where group_id = $1 and person_id = $2`, f.group, int64(casey)); n != 1 {
 		t.Errorf("Casey's membership removed")
 	}
-	if n := count(t, e.DB, `select count(*) from bill_portions where bill_id = $1 and person_id = $2`, f.bill, int64(casey)); n != 1 {
+	if n := count(t, e.DB, `select count(*) from split_entry_portions where entry_id = $1 and person_id = $2`, f.entry, int64(casey)); n != 1 {
 		t.Errorf("Casey's portion removed")
 	}
 	var people []personBody
@@ -617,34 +624,42 @@ func TestRelinkOntoPersonWithAccountDataIs409(t *testing.T) {
 	}
 }
 
-// TestHasDataSQLNamesEveryRestrictingTable reads every foreign key on people
-// that restricts a delete and checks the query names the referencing table,
-// so a new table cannot slip past Relink.
-func TestHasDataSQLNamesEveryRestrictingTable(t *testing.T) {
+// TestHasDataSQLNamesEveryRestrictingReference reads from the database's catalogue every
+// column whose reference to people stops a delete, and checks that the query looks at
+// exactly those, so a new one cannot slip past Relink.
+func TestHasDataSQLNamesEveryRestrictingReference(t *testing.T) {
 	e := apitest.New(t)
 	rows, err := e.DB.Query(context.Background(), `
-		select distinct c.conrelid::regclass::text
-		from pg_constraint c
-		where c.contype = 'f' and c.confrelid = 'people'::regclass and c.confdeltype = 'r'`)
+		select c.conrelid::regclass::text || '.' || a.attname
+		from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+		where c.contype = 'f' and c.confrelid = 'people'::regclass and c.confdeltype in ('r', 'a')
+		order by 1`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
-	n := 0
-	for rows.Next() {
-		var table string
-		if err := rows.Scan(&table); err != nil {
-			t.Fatal(err)
-		}
-		n++
-		if !slices.Contains(strings.Fields(admin.HasDataSQL), table) {
-			t.Errorf("hasDataSQL does not name %s", table)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	want, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n == 0 {
+	if len(want) == 0 {
 		t.Fatal("found no restricting foreign keys on people")
+	}
+	var got []string
+	for _, from := range regexp.MustCompile(`from (\w+) where ([^)]+)\)`).FindAllStringSubmatch(admin.HasDataSQL, -1) {
+		for _, column := range regexp.MustCompile(`(\w+) = \$1`).FindAllStringSubmatch(from[2], -1) {
+			got = append(got, from[1]+"."+column[1])
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	for _, ref := range want {
+		if !slices.Contains(got, ref) {
+			t.Errorf("hasDataSQL does not look at %s", ref)
+		}
+	}
+	for _, ref := range got {
+		if !slices.Contains(want, ref) {
+			t.Errorf("hasDataSQL looks at %s, which does not stop a delete", ref)
+		}
 	}
 }

@@ -1,16 +1,22 @@
 // A popup drops down from under the button that opened it, its right edge on
-// the button's. Its width stops 16px short of the screen's left edge, so it
-// never runs off a narrow screen.
+// the button's. It stays 16px inside both edges of the screen, so it never runs
+// off a narrow one. A button too far left for a whole form moves
+// the popup to the right, as far as the screen has room.
+
+/** The width of a form in a popup. */
+const formWidth = 480;
 
 /** Where a popup opened from button sits, in pixels of the viewport. */
 export function popupPosition(
 	button: { right: number; bottom: number },
 	viewportWidth: number
 ): { top: number; right: number; maxWidth: number } {
+	const room = viewportWidth - 32;
+	const maxWidth = Math.min(room, Math.max(button.right - 16, formWidth));
 	return {
 		top: button.bottom + 4,
-		right: viewportWidth - button.right,
-		maxWidth: button.right - 16
+		right: Math.max(16, Math.min(viewportWidth - button.right, viewportWidth - 16 - maxWidth)),
+		maxWidth
 	};
 }
 
@@ -22,4 +28,9 @@ export function popupPosition(
  */
 export function fitTop(top: number, height: number, viewportHeight: number): number {
 	return Math.max(8, Math.min(top, viewportHeight - height - 8));
+}
+
+/** Whether a popup or a dialog is open. What was read meanwhile opens over none. */
+export function popupOpen(): boolean {
+	return document.querySelector('dialog[open]') !== null;
 }

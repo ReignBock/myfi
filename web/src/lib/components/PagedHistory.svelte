@@ -13,7 +13,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api, call } from '#lib/api/client.ts';
-	import { billLinks, historyRows, type HistoryNames } from '#lib/historyText.ts';
+	import { historyLinks, historyRows, type HistoryNames } from '#lib/historyText.ts';
 	import { loadMe } from '#lib/session.ts';
 	import HistoryList from './HistoryList.svelte';
 	import LoadFailed from './LoadFailed.svelte';
@@ -31,6 +31,7 @@
 		label,
 		version = 0,
 		places = false,
+		linked = true,
 		types
 	}: {
 		fetchPage: (next: string | number | null) => Promise<HistoryPage>;
@@ -39,6 +40,8 @@
 		version?: number;
 		/** Show where each change was made. */
 		places?: boolean;
+		/** Names open the bill or entry they are about. Off in a bill's own history. */
+		linked?: boolean;
 		/** Bill type names by ID. */
 		types?: ReadonlyMap<number, string>;
 	} = $props();
@@ -55,7 +58,7 @@
 
 	const names = $derived<HistoryNames>({ people, accounts, types, selfId });
 	const rows = $derived(historyRows(entries ?? [], names));
-	const links = $derived(billLinks(entries ?? []));
+	const links = $derived(historyLinks(linked ? (entries ?? []) : []));
 
 	function named(list: { id: number; name: string }[]): [number, string][] {
 		return list.map((p) => [p.id, p.name]);

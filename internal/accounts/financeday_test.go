@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -52,8 +52,16 @@ func (f *linkFixture) billType(name string, p ...money.Portion) int64 {
 	return bt.ID
 }
 
+// expected adds what a person expects on an account: money in as an expected
+// transaction, and money out as a private bill of Jordan's, whose due date the
+// answer then names.
 func (f *linkFixture) expected(acct int64, on string, amount money.Cents, desc, repeat string) accounts.Transaction {
 	f.t.Helper()
+	if amount < 0 {
+		every := map[string]bills.Repeat{accounts.RepeatNone: bills.Never, accounts.RepeatMonthly: bills.Monthly, accounts.RepeatYearly: bills.Yearly}[repeat]
+		b := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: desc, Expected: -amount, FirstOn: day(on), Repeat: every}, acct))
+		return accounts.Transaction{BillID: &b.ID, ScheduledOn: ptr(day(on)), PostedOn: day(on), Amount: amount, Description: desc}
+	}
 	e, err := f.svc.AddExpected(f.ctx, f.jordan, acct, accounts.EntryInput{PostedOn: day(on), Amount: amount, Description: desc, Repeat: repeat})
 	f.check(err)
 	return e
@@ -105,6 +113,7 @@ func payRows(items []accounts.PayItem) []payRow {
 }
 
 func TestFinanceDayStepsFromSeed(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -125,14 +134,13 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	payTx := f.tx(checking, "2026-12-05", -30000, "Store card payment")
 	f.tx(checking, "2026-12-08", -1250, "Coffee")
 	f.tx(checking, "2026-12-15", -777, "After the period")
-	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, card))
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, card, nil))
 
 	rentType := f.billType("Rent", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	rent, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: rentType, Payee: "Landlord",
-		Payer: f.jordan, Date: day("2026-12-03"), Actual: ptr[money.Cents](200000)})
-	f.check(err)
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, rentTx, f.group, rent.ID))
-	// Casey pays the electric bill; Jordan's 60% is $72.
+	rent := f.oneTime(f.jordan, accounts.BillInput{Name: "Landlord", Expected: 200000, FirstOn: day("2026-12-03"), Actual: cents(200000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: rentType, Payer: f.jordan})
+	f.check(f.linkEntry(f.jordan, rentTx, rent.ID))
+	// Casey has paid the electric bill; Jordan's 60% is $72.
 	electric := f.bill(f.casey, "2026-12-22", 12000)
 	insurance := f.expected(checking, "2026-12-28", -120000, "Car insurance", accounts.RepeatYearly)
 
@@ -203,8 +211,8 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	// the car insurance.
 	wantPay := []payRow{
 		{Kind: accounts.PayDue, On: "2026-12-20", Name: "Store card", Amount: 6500, Predicted: true},
-		{Kind: accounts.PayBill, On: "2026-12-22", Name: "Utility Co", Amount: 7200, Share: 7200},
-		{Kind: accounts.PayExpected, On: "2026-12-28", Name: "Car insurance", Amount: 120000, Expected: true},
+		{Kind: accounts.PayBill, On: "2026-12-22", Name: "Utility Co", Amount: 7200, Share: 7200, Covered: true},
+		{Kind: accounts.PayBill, On: "2026-12-28", Name: "Car insurance", Amount: 120000, Expected: true},
 	}
 	if got := payRows(p.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
@@ -215,8 +223,8 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	if b := p.ToPay[1].Bill; b == nil || b.ID != electric.ID {
 		t.Fatalf("bill item = %+v", p.ToPay[1])
 	}
-	if e := p.ToPay[2].Transaction; e == nil || e.ID != insurance.ID {
-		t.Fatalf("expected item = %+v", p.ToPay[2])
+	if it := p.ToPay[2]; it.BillID == nil || *it.BillID != *insurance.BillID || it.Bill != nil || it.AccountID != checking {
+		t.Fatalf("private bill item = %+v", it)
 	}
 
 	// Step 4 starts from checking's balance, on the finance days only.
@@ -230,6 +238,7 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 }
 
 func TestSharedPanelUsesViewerFinanceDays(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	f.share(savings, f.casey, accounts.RightsEdit)
@@ -284,6 +293,7 @@ func TestSharedPanelUsesViewerFinanceDays(t *testing.T) {
 }
 
 func TestPanelsArePrivate(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	_, err := f.sp.AddMember(f.ctx, f.jordan, f.group, f.riley)
@@ -296,9 +306,8 @@ func TestPanelsArePrivate(t *testing.T) {
 
 	internet := f.billType("Internet", money.Portion{Person: f.jordan, BP: 4000}, money.Portion{Person: f.casey, BP: 3000},
 		money.Portion{Person: f.riley, BP: 3000})
-	bill, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: internet, Payee: "Internet Co",
-		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
-	f.check(err)
+	bill := f.oneTime(f.casey, accounts.BillInput{Name: "Internet Co", Expected: 9000, FirstOn: day("2026-12-06"), Actual: cents(9000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: internet, Payer: f.casey})
 	jointTx := f.tx(joint, "2026-12-08", -9000, "INTERNET CO")
 	rileyTx := f.tx(rileys, "2026-12-09", -9000, "INTERNET CO SHARE")
 
@@ -327,6 +336,7 @@ func TestPanelsArePrivate(t *testing.T) {
 // an account they only view is not listed for them. The owner, who can edit it,
 // still gets it.
 func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -334,9 +344,8 @@ func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsView)
 	internet := f.billType("Internet", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	bill, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: internet, Payee: "Internet Co",
-		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
-	f.check(err)
+	bill := f.oneTime(f.casey, accounts.BillInput{Name: "Internet Co", Expected: 9000, FirstOn: day("2026-12-06"), Actual: cents(9000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: internet, Payer: f.casey})
 	jointTx := f.tx(joint, "2026-12-08", -9000, "INTERNET CO")
 
 	jp := f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey)
@@ -349,6 +358,7 @@ func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
 }
 
 func TestPossibleTransferListedAndStillCounted(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -380,6 +390,7 @@ func TestPossibleTransferListedAndStillCounted(t *testing.T) {
 }
 
 func TestPossibleBillPaymentListed(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -397,7 +408,7 @@ func TestPossibleBillPaymentListed(t *testing.T) {
 		t.Fatalf("spending = %d, want every one still counted", mine.Summary.Spending)
 	}
 
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, near, f.group, bill.ID))
+	f.check(f.linkEntry(f.jordan, near, bill.ID))
 	mine = f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if len(mine.PossibleBillPayments) != 0 || mine.Summary.Spending != 9000+8999 {
 		t.Fatalf("after linking: bill payments %+v, spending %d", mine.PossibleBillPayments, mine.Summary.Spending)
@@ -405,13 +416,14 @@ func TestPossibleBillPaymentListed(t *testing.T) {
 }
 
 func TestOverdueExpectedStaysInToPay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
 	vet := f.expected(f.everyday, "2026-12-10", -8000, "Vet", accounts.RepeatNone)
 
-	wantPay := []payRow{{Kind: accounts.PayExpected, On: "2026-12-10", Name: "Vet", Amount: 8000, Overdue: true, Expected: true}}
+	wantPay := []payRow{{Kind: accounts.PayBill, On: "2026-12-10", Name: "Vet", Amount: 8000, Overdue: true, Expected: true}}
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
@@ -429,7 +441,8 @@ func TestOverdueExpectedStaysInToPay(t *testing.T) {
 		t.Fatalf("to pay on Jan 1 = %+v, want %+v", got, wantPay)
 	}
 
-	f.check(f.svc.MarkExpectedHandled(f.ctx, f.jordan, vet.ID))
+	_, err := f.changeDue(f.jordan, *vet.BillID, "2026-12-10", accounts.DueInput{Closed: ptr(true)})
+	f.check(err)
 	mine = f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if len(mine.ToPay) != 0 || mine.LookAhead.Points[0].Balance != 100000 {
 		t.Fatalf("after handled: to pay %+v, first point %+v", mine.ToPay, mine.LookAhead.Points[0])
@@ -437,6 +450,7 @@ func TestOverdueExpectedStaysInToPay(t *testing.T) {
 }
 
 func TestPastFinanceDayUsesAmountThen(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-01", 100000)
@@ -480,12 +494,16 @@ func TestPastFinanceDayUsesAmountThen(t *testing.T) {
 // TestLookAheadRunsAYearFromToday: the look-ahead starts today and ends 365
 // days after today, whatever day the finance day was.
 func TestLookAheadRunsAYearFromToday(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
 	f.expected(f.everyday, "2027-12-16", -50000, "Last day", accounts.RepeatNone)
+	// The clock moves on a day for this one: a bill starts within a year.
+	f.today("2026-12-17")
 	f.expected(f.everyday, "2027-12-17", -30000, "After the end", accounts.RepeatNone)
+	f.today("2026-12-16")
 
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if got := mine.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-16"), Balance: 50000, Cause: "Last day", Expected: true}) {
@@ -498,6 +516,7 @@ func TestLookAheadRunsAYearFromToday(t *testing.T) {
 }
 
 func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -506,10 +525,9 @@ func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
 	f.balance(caseys, "2026-12-16", 300000)
 	rentType := f.billType("Rent", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	rent, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: rentType, Payee: "Rent",
-		Payer: f.jordan, Expected: 200000, DayOfMonth: 1, StartMonth: months.Month{Year: 2027, Month: time.January}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, rent.ID, &f.everyday))
+	rent := f.monthly(f.jordan, "Rent", 200000, "2027-01-01",
+		splits.SplitInput{GroupID: f.group, BillTypeID: rentType, Payer: f.jordan})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, rent, &f.everyday))
 
 	// Jordan pays the $2,000 rent from checking; Casey's panel takes off
 	// Casey's $1,000 share.
@@ -541,6 +559,7 @@ func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
 }
 
 func TestNoFinanceDays(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.balance(f.everyday, "2026-11-15", 100000)
 	if got := f.financeDay(f.jordan, ""); !reflect.DeepEqual(got, accounts.FinanceDay{}) {
@@ -552,6 +571,7 @@ func TestNoFinanceDays(t *testing.T) {
 }
 
 func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1)
@@ -630,6 +650,7 @@ func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
 }
 
 func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -653,23 +674,53 @@ func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
 	}
 }
 
-// TestMissedRepeatsCountOnce: a monthly expected transaction unmatched since
-// three months ago counts once, as overdue, then each month after today. Step 3
-// lists what the look-ahead takes off.
+// TestMissedDuesEachCount: each unpaid due date of a monthly bill is overdue on
+// its own, and the look-ahead takes off all of them today.
+func TestMissedDuesEachCount(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 100000)
+	f.expected(f.everyday, "2026-09-16", -1000, "Gym", accounts.RepeatMonthly)
+
+	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	var wantPay []payRow
+	for _, on := range []string{"2026-09-16", "2026-10-16", "2026-11-16", "2026-12-16"} {
+		wantPay = append(wantPay, payRow{Kind: accounts.PayBill, On: on, Name: "Gym", Amount: 1000, Overdue: on != "2026-12-16", Expected: true})
+	}
+	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
+		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
+	}
+	for on, want := range map[string]money.Cents{"2026-12-16": 96000, "2027-01-15": 96000, "2027-02-01": 95000} {
+		if got := pointAt(t, mine.LookAhead.Points, on); got.Balance != want {
+			t.Fatalf("on %s = %+v, want %d", on, got, want)
+		}
+	}
+	agree(t, f.financeDay(f.jordan, ""))
+}
+
+// TestMissedRepeatsCountOnce: a monthly bill made from an expected transaction
+// that waited since three months ago has no due dates for the months between. It
+// counts once, as overdue, then each month after today. Step 3 lists what the
+// look-ahead takes off.
 func TestMissedRepeatsCountOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
 	gym := f.expected(f.everyday, "2026-09-16", -1000, "Gym", accounts.RepeatMonthly)
+	f.exec(`delete from bill_dues where scheduled_on > '2026-09-16'`)
+	f.exec(`update bills set made_through = null`)
 
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
-	wantPay := []payRow{{Kind: accounts.PayExpected, On: "2026-09-16", Name: "Gym", Amount: 1000, Overdue: true, Expected: true}}
+	wantPay := []payRow{{Kind: accounts.PayBill, On: "2026-09-16", Name: "Gym", Amount: 1000, Overdue: true, Expected: true}}
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
 	}
-	if mine.ToPay[0].Transaction.ID != gym.ID {
-		t.Fatalf("to pay names %+v", mine.ToPay[0].Transaction)
+	if *mine.ToPay[0].BillID != *gym.BillID {
+		t.Fatalf("to pay names %+v", mine.ToPay[0])
 	}
 	// Today's Dec 16 repeat is the one the row waits for, not another.
 	for on, want := range map[string]money.Cents{"2026-12-16": 99000, "2027-01-01": 99000, "2027-01-15": 99000, "2027-02-01": 98000} {
@@ -686,13 +737,15 @@ func TestMissedRepeatsCountOnce(t *testing.T) {
 // TestBillShareWithoutMinePanel: Casey's only account is shared, so Casey's
 // shares of Jordan's bills land in a Mine panel with no accounts.
 func TestBillShareWithoutMinePanel(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.casey, 1, 15)
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
 	dec3 := f.bill(f.jordan, "2026-12-03", 12000)
-	f.bill(f.jordan, "2026-12-22", 10000)
+	f.oneTime(f.jordan, accounts.BillInput{Name: "Utility Co", Expected: 10000, FirstOn: day("2026-12-22")},
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan})
 
 	fd := f.financeDay(f.casey, "")
 	if len(fd.Panels) != 2 || !slices.Equal(fd.Panels[0].Members, []money.PersonID{f.casey}) || len(fd.Panels[0].Accounts) != 0 ||
@@ -703,7 +756,7 @@ func TestBillShareWithoutMinePanel(t *testing.T) {
 	if mine.Summary.Bills != 4800 || len(mine.SummaryItems.Bills) != 1 || mine.SummaryItems.Bills[0].Bill.ID != dec3.ID {
 		t.Fatalf("Mine bills = %d, %+v", mine.Summary.Bills, mine.SummaryItems.Bills)
 	}
-	wantPay := []payRow{{Kind: accounts.PayBill, On: "2026-12-22", Name: "Utility Co", Amount: 4000, Share: 4000}}
+	wantPay := []payRow{{Kind: accounts.PayBill, On: "2026-12-22", Name: "Utility Co", Amount: 4000, Share: 4000, Expected: true}}
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
 	}
@@ -716,12 +769,10 @@ func TestBillShareWithoutMinePanel(t *testing.T) {
 	agree(t, fd)
 }
 
-// itemKey names a step 3 or look-ahead item by what it stands for. A bill
-// not made yet has ref 0 and names its recurring bill.
+// itemKey names a step 3 or look-ahead item by what it stands for.
 type itemKey struct {
 	kind      string
-	ref       int64
-	recurring int64
+	ref, bill int64
 	on        string
 }
 
@@ -739,7 +790,7 @@ func agree(t *testing.T, fd accounts.FinanceDay) {
 		ahead, step3 := map[itemKey]bool{}, map[itemKey]bool{}
 		for _, g := range p.LookAheadItems {
 			for _, it := range g {
-				k := itemKey{it.Kind, it.RefID, it.RecurringBillID, it.On.Format("2006-01-02")}
+				k := itemKey{it.Kind, it.RefID, it.BillID, it.On.Format("2006-01-02")}
 				ahead[k] = true
 				if listed[it.Kind] && it.Amount < 0 && it.On.Before(fd.Next) {
 					step3[k] = false
@@ -747,7 +798,10 @@ func agree(t *testing.T, fd accounts.FinanceDay) {
 			}
 		}
 		for _, it := range p.ToPay {
-			k := itemKey{it.RefKind, it.RefID, it.RecurringBillID, it.On.Format("2006-01-02")}
+			k := itemKey{kind: it.RefKind, ref: it.RefID, on: it.On.Format("2006-01-02")}
+			if it.BillID != nil {
+				k.bill = *it.BillID
+			}
 			if _, ok := step3[k]; ok {
 				step3[k] = true
 			}
@@ -765,15 +819,16 @@ func agree(t *testing.T, fd accounts.FinanceDay) {
 
 // TestExpectedBillStaysUntilPaid: a split bill still waiting for its amount
 // stays in step 3 and comes off the look-ahead on the first day, however old. A
-// bill dated from the finance day to today is in both. An older bill with an
-// amount is taken to be in today's cash.
+// bill with an amount is paid: one dated from the finance day on is listed as
+// covered, an older one is not listed, and neither comes off.
 func TestExpectedBillStaysUntilPaid(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
 	waiting := f.bill(f.jordan, "2026-11-12", 12000)
-	f.exec(`update bills set expected_cents = actual_cents, actual_cents = null where id = $1`, waiting.ID)
+	f.exec(`update split_entries set expected_cents = actual_cents, actual_cents = null where id = $1`, waiting.ID)
 	onDay := f.bill(f.jordan, "2026-12-15", 9000)
 	f.bill(f.jordan, "2026-12-10", 5000)
 
@@ -781,7 +836,7 @@ func TestExpectedBillStaysUntilPaid(t *testing.T) {
 	mine := f.panelDay(fd, f.jordan)
 	wantPay := []payRow{
 		{Kind: accounts.PayBill, On: "2026-11-12", Name: "Utility Co", Amount: 12000, Share: 7200, Overdue: true, Expected: true},
-		{Kind: accounts.PayBill, On: "2026-12-15", Name: "Utility Co", Amount: 9000, Share: 5400},
+		{Kind: accounts.PayBill, On: "2026-12-15", Name: "Utility Co", Amount: 9000, Share: 5400, Covered: true},
 	}
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
@@ -789,7 +844,7 @@ func TestExpectedBillStaysUntilPaid(t *testing.T) {
 	if mine.ToPay[0].RefID != waiting.ID || mine.ToPay[1].RefID != onDay.ID || mine.ToPay[0].RefKind != budget.ItemBill {
 		t.Fatalf("to pay refs = %+v", mine.ToPay)
 	}
-	if got := mine.LookAhead.Points[0]; got.Balance != 100000-12000-9000 {
+	if got := mine.LookAhead.Points[0]; got.Balance != 100000-12000 {
 		t.Fatalf("first point = %+v", got)
 	}
 	agree(t, fd)
@@ -799,6 +854,7 @@ func TestExpectedBillStaysUntilPaid(t *testing.T) {
 // balance carries Predicted in the look-ahead, and step 3 and the look-ahead
 // name it the same way.
 func TestPredictedDueIsLabeled(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -832,6 +888,7 @@ func TestPredictedDueIsLabeled(t *testing.T) {
 // from the account Jordan and Casey share, comes off Jordan's view of that
 // panel too, without names.
 func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -846,10 +903,9 @@ func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
 	water, err := f.sp.CreateBillType(f.ctx, f.casey, flat.ID, "Water",
 		[]money.Portion{{Person: f.casey, BP: 5000}, {Person: f.riley, BP: 5000}})
 	f.check(err)
-	rec, err := f.sp.CreateRecurring(f.ctx, f.casey, flat.ID, splits.RecurringInput{BillTypeID: water.ID, Payee: "Water Co",
-		Payer: f.casey, Expected: 6000, DayOfMonth: 20, StartMonth: months.Month{Year: 2027, Month: time.January}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+	rec := f.monthly(f.casey, "Water Co", 6000, "2027-01-20",
+		splits.SplitInput{GroupID: flat.ID, BillTypeID: water.ID, Payer: f.casey})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.casey, rec, &joint))
 
 	jc := []money.PersonID{f.jordan, f.casey}
 	jordanFD, caseyFD := f.financeDay(f.jordan, ""), f.financeDay(f.casey, "")
@@ -886,9 +942,10 @@ func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
 
 // TestStalePicksAreAbsent: a pick that can no longer pay is read as no pick. A
 // default paying account that became a card no longer takes items, and a
-// recurring pick on an account its payer can no longer edit no longer places
+// split's pick on an account its payer can no longer edit no longer places
 // the bill there.
 func TestStalePicksAreAbsent(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -896,14 +953,14 @@ func TestStalePicksAreAbsent(t *testing.T) {
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
 	f.check(f.svc.SetBudget(f.ctx, f.jordan, mine, nil, &savings))
 	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, savings, accounts.AccountUpdate{Kind: ptr(accounts.KindCard)}))
-	own := f.bill(f.jordan, "2026-12-22", 12000)
+	own := f.oneTime(f.jordan, accounts.BillInput{Name: "Utility Co", Expected: 12000, FirstOn: day("2026-12-22")},
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan})
 
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
-	rec, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: f.electric, Payee: "Power Co",
-		Payer: f.casey, Expected: 10000, DayOfMonth: 20, StartMonth: months.Month{Year: 2027, Month: time.January}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+	rec := f.monthly(f.casey, "Power Co", 10000, "2027-01-20",
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.casey})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.casey, rec, &joint))
 	f.share(joint, f.casey, accounts.RightsView)
 
 	fd := f.financeDay(f.jordan, "")
@@ -931,21 +988,19 @@ func TestStalePicksAreAbsent(t *testing.T) {
 	agree(t, fd)
 }
 
-// TestUnmadeBillsNameTheirRecurringBill: a bill not made yet has no bill ID,
-// so its items name the recurring bill it will come from. Two on one date
+// TestDueDatesNotStoredNameTheirBill: a due date that is not stored has
+// no ID, so its items name the bill. Two on one date
 // stay apart, and an anonymous bill is the only one with no reference.
-func TestUnmadeBillsNameTheirRecurringBill(t *testing.T) {
+func TestDueDatesNotStoredNameTheirBill(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
-	start := months.Month{Year: 2027, Month: time.January}
-	power, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: f.electric, Payee: "Power Co",
-		Payer: f.jordan, Expected: 10000, DayOfMonth: 20, StartMonth: start})
-	f.check(err)
-	water, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: f.electric, Payee: "Water Co",
-		Payer: f.jordan, Expected: 6000, DayOfMonth: 20, StartMonth: start})
-	f.check(err)
+	power := f.monthly(f.jordan, "Power Co", 10000, "2027-01-20",
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan})
+	water := f.monthly(f.jordan, "Water Co", 6000, "2027-01-20",
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan})
 
 	fd := f.financeDay(f.jordan, "")
 	got := map[string]budget.Item{}
@@ -956,11 +1011,11 @@ func TestUnmadeBillsNameTheirRecurringBill(t *testing.T) {
 			}
 		}
 	}
-	if it := got["Power Co"]; it.RefID != 0 || it.RecurringBillID != power.ID || it.Amount != -10000 {
-		t.Fatalf("Power Co item = %+v, want recurring bill %d", it, power.ID)
+	if it := got["Power Co"]; it.RefID != 0 || it.BillID != power || it.Amount != -10000 {
+		t.Fatalf("Power Co item = %+v, want bill %d", it, power)
 	}
-	if it := got["Water Co"]; it.RefID != 0 || it.RecurringBillID != water.ID || it.Amount != -6000 {
-		t.Fatalf("Water Co item = %+v, want recurring bill %d", it, water.ID)
+	if it := got["Water Co"]; it.RefID != 0 || it.BillID != water || it.Amount != -6000 {
+		t.Fatalf("Water Co item = %+v, want bill %d", it, water)
 	}
 	agree(t, fd)
 }
@@ -970,6 +1025,7 @@ func TestUnmadeBillsNameTheirRecurringBill(t *testing.T) {
 // is in Jordan's step 3 as "Split bill" with no bill, no share and no
 // reference.
 func TestAnonymousSplitBillInStepThree(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -983,10 +1039,9 @@ func TestAnonymousSplitBillInStepThree(t *testing.T) {
 	water, err := f.sp.CreateBillType(f.ctx, f.casey, flat.ID, "Water",
 		[]money.Portion{{Person: f.casey, BP: 5000}, {Person: f.riley, BP: 5000}})
 	f.check(err)
-	rec, err := f.sp.CreateRecurring(f.ctx, f.casey, flat.ID, splits.RecurringInput{BillTypeID: water.ID, Payee: "Water Co",
-		Payer: f.casey, Expected: 6000, DayOfMonth: 20, StartMonth: months.Month{Year: 2026, Month: time.December}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+	rec := f.monthly(f.casey, "Water Co", 6000, "2026-12-20",
+		splits.SplitInput{GroupID: flat.ID, BillTypeID: water.ID, Payer: f.casey})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.casey, rec, &joint))
 
 	fd := f.financeDay(f.jordan, "")
 	jc := f.panelDay(fd, f.jordan, f.casey)
@@ -996,17 +1051,17 @@ func TestAnonymousSplitBillInStepThree(t *testing.T) {
 	}
 	it := jc.ToPay[i]
 	if it.Kind != accounts.PayBill || it.Name != accounts.LabelSplitBill || it.Bill != nil || it.Share != 0 ||
-		it.Amount != 6000 || it.RefKind != budget.ItemBill || it.RefID != 0 || it.RecurringBillID != 0 {
+		it.Amount != 6000 || it.RefKind != budget.ItemBill || it.RefID != 0 || it.BillID != nil {
 		t.Fatalf("Jordan's split bill = %+v", it)
 	}
 	agree(t, fd)
 }
 
-// matchedItems returns the step 3 items of kind matched.
+// matchedItems returns the step 3 items with a match.
 func matchedItems(items []accounts.PayItem) []accounts.PayItem {
 	var out []accounts.PayItem
 	for _, it := range items {
-		if it.Kind == accounts.PayMatched {
+		if it.Match != nil {
 			out = append(out, it)
 		}
 	}
@@ -1014,6 +1069,7 @@ func matchedItems(items []accounts.PayItem) []accounts.PayItem {
 }
 
 func TestStep3ListsMatches(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2027-08-01", 500000)
@@ -1059,7 +1115,7 @@ func TestStep3ListsMatches(t *testing.T) {
 	carOnly(f.financeDay(f.jordan, "2027-08-15"), accounts.MatchDifferent)
 	agree(t, fd)
 	// It sorts with the overdue items, ahead of the coming water bill.
-	if first := f.panelDay(fd, f.jordan).ToPay[0]; first.Kind != accounts.PayMatched {
+	if first := f.panelDay(fd, f.jordan).ToPay[0]; first.Match == nil {
 		t.Fatalf("first item on Sep 1 = %+v", first)
 	}
 
@@ -1082,6 +1138,7 @@ func TestStep3ListsMatches(t *testing.T) {
 // period through today. What is overdue or due before it stays off its list
 // and out of its balance.
 func TestUpcomingFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
@@ -1115,9 +1172,11 @@ func TestUpcomingFinanceDay(t *testing.T) {
 	f.expected(f.everyday, "2026-12-28", -2000, "This period", accounts.RepeatNone)
 	f.expected(f.everyday, "2027-01-04", -6000, "Phone", accounts.RepeatNone)
 	f.expected(f.everyday, "2027-01-15", -7000, "Next period", accounts.RepeatNone)
-	// Casey's bill later this period already has its amount: Jordan's share
-	// still comes off, and has not happened yet.
-	f.bill(f.casey, "2026-12-22", 12000)
+	// Casey's bill later this period is not paid yet: Jordan's share comes off. One
+	// that Casey has paid takes nothing off.
+	f.oneTime(f.casey, accounts.BillInput{Name: "Utility Co", Expected: 12000, FirstOn: day("2026-12-22")},
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.casey})
+	f.bill(f.casey, "2026-12-23", 9000)
 
 	now := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	fd := f.financeDay(f.jordan, "2027-01-01")
@@ -1127,7 +1186,7 @@ func TestUpcomingFinanceDay(t *testing.T) {
 	}
 	p := f.panelDay(fd, f.jordan)
 	want := []payRow{
-		{Kind: accounts.PayExpected, On: "2027-01-04", Name: "Phone", Amount: 6000, Expected: true},
+		{Kind: accounts.PayBill, On: "2027-01-04", Name: "Phone", Amount: 6000, Expected: true},
 		{Kind: accounts.PayDue, On: "2027-01-05", Name: "Car loan", Amount: 25000},
 		{Kind: accounts.PayDue, On: "2027-01-10", Name: "Store card", Amount: 12000},
 		{Kind: accounts.PayDue, On: "2027-01-10", Name: "Visa"},
@@ -1174,6 +1233,7 @@ func TestUpcomingFinanceDay(t *testing.T) {
 // are still to pay; and everything step 3 lists comes off, up to an amount
 // due on the next finance day itself.
 func TestAfterThisFinanceDay(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-22")
 	f.days(f.jordan, 1, 15)
@@ -1205,7 +1265,7 @@ func TestAfterThisFinanceDay(t *testing.T) {
 	f.check(err)
 	p = at()
 	want := []payRow{
-		{Kind: accounts.PayExpected, On: "2026-12-27", Name: "Phone", Amount: 6500, Expected: true},
+		{Kind: accounts.PayBill, On: "2026-12-27", Name: "Phone", Amount: 6500, Expected: true},
 		{Kind: accounts.PayDue, On: "2027-01-01", Name: "Visa", Amount: 5000},
 	}
 	if got := payRows(p.ToPay); !slices.Equal(got, want) {
@@ -1234,6 +1294,7 @@ func TestAfterThisFinanceDay(t *testing.T) {
 // finance day is today's balance, so it holds the charges made since. They
 // come off on its due date only, but After this finance day still counts them.
 func TestCardChargesCountOnce(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.today("2026-12-22")
 	f.days(f.jordan, 1, 15)

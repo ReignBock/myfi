@@ -22,18 +22,16 @@
 
 	// The group's bill types: each with its default percentage per member. Add
 	// and edit in one form below the list; archive after a confirm. Archived
-	// types are read-only and listed in a closed disclosure. types holds the
-	// loaded list for the page (null until it loads), so the recurring bills
-	// can offer the active ones.
+	// types are read-only and listed in a closed disclosure.
 	let {
 		groupId,
-		members,
-		types = $bindable(null)
+		members
 	}: {
 		groupId: number;
 		members: Person[];
-		types?: BillType[] | null;
 	} = $props();
+
+	let types = $state<BillType[] | null>(null);
 
 	const uid = $props.id();
 
@@ -275,13 +273,14 @@
 	title={target ? `Archive ${target.name}?` : ''}
 	confirmLabel="Archive"
 	busyLabel="Archiving"
+	about={target?.name}
 	onconfirm={confirmArchive}
 	onclose={() => (target = null)}
 >
 	{#snippet body()}
 		<p>
-			Bills already entered keep this type. New bills and recurring bills cannot use it, and it
-			cannot be changed or restored.
+			Bills already entered keep this type. New bills cannot use it, and it cannot be changed or
+			restored.
 		</p>
 	{/snippet}
 </ConfirmDialog>
@@ -336,6 +335,7 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.name {
 		font-weight: 600;

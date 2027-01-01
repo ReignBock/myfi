@@ -34,6 +34,7 @@ func (f *dueFixture) one(who money.PersonID, kind string) accounts.Attention {
 }
 
 func TestOverduePaymentIsAnAlert(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-05")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	card := f.card(jordan, "Card", 10)
@@ -66,6 +67,7 @@ func TestOverduePaymentIsAnAlert(t *testing.T) {
 }
 
 func TestMissingDetailsIsAWarning(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-05")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	loan := f.syncedAccount(jordan, accounts.KindLoan, "Car loan")
@@ -80,6 +82,7 @@ func TestMissingDetailsIsAWarning(t *testing.T) {
 }
 
 func TestPredictionsTakeOneItemPerAccount(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-01-05")
 	jordan := f.person("Jordan")
 	loan := f.manualLoan(jordan)
@@ -96,6 +99,7 @@ func TestPredictionsTakeOneItemPerAccount(t *testing.T) {
 // A 0% promotion's warning turns into an alert once its payoff date passes,
 // and its overdue payoff is not listed a second time.
 func TestPromotionPastItsPayoffIsOneAlert(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
 	f.sofa(jordan, func(*accounts.Details) {})
@@ -115,20 +119,22 @@ func TestPromotionPastItsPayoffIsOneAlert(t *testing.T) {
 }
 
 func TestDifferentChargeWaitsUntilAnswered(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
-	exp, tx := f.carInsurance()
+	_, tx := f.carInsurance()
 	a := f.one(f.jordan, accounts.KindAttentionDifference)
 	if a.Level != accounts.LevelWarning || a.TransactionID == nil || *a.TransactionID != tx || *a.AccountID != f.everyday ||
 		a.Name != "Car insurance" || a.Amount != 128400 || a.Expected != 120000 || a.On == nil || !a.On.Equal(day("2027-08-03")) {
-		t.Fatalf("difference item = %+v, expected transaction %d", a, exp.ID)
+		t.Fatalf("difference item = %+v", a)
 	}
-	f.exec(`update expected_matches set acknowledged_at = now(), amount_answer = 'kept' where transaction_id = $1`, tx)
+	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true, Amount: ptr(accounts.AmountKeep)}))
 	if got := kindsOf(f.attention(f.jordan)); slices.Contains(got, "difference warning") {
 		t.Fatalf("after the answer: %v", got)
 	}
 }
 
 func TestFinanceDayQuestionsAreWarnings(t *testing.T) {
+	t.Parallel()
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	f.today("2026-12-19")
@@ -143,9 +149,8 @@ func TestFinanceDayQuestionsAreWarnings(t *testing.T) {
 	// A possible bill payment without a suggestion is listed; one with a
 	// suggestion, open or turned down, is not.
 	internet := f.billType("Internet", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	_, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: internet, Payee: "Internet Co",
-		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
-	f.check(err)
+	f.oneTime(f.casey, accounts.BillInput{Name: "Internet Co", Expected: 9000, FirstOn: day("2026-12-06"), Actual: ptr[money.Cents](9000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: internet, Payer: f.casey})
 	tx := f.tx(f.everyday, "2026-12-08", -9000, "INTERNET CO")
 	if a := f.one(f.jordan, accounts.KindAttentionLink); a.Level != accounts.LevelWarning || *a.TransactionID != tx ||
 		a.Name != "INTERNET CO" || a.Amount != 9000 || a.Panel != "mine" {

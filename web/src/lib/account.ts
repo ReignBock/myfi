@@ -4,11 +4,11 @@
 // person types.
 
 import type { components } from './api/schema';
-import { centsToInput } from './billForm.ts';
-import { exactDollars, showsUndo } from './expectedMatch.ts';
-import { formatBp, formatCents, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
+import { exactMoney, showsUndo } from './expectedMatch.ts';
+import { centsToInput, formatBp, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 import { ordinal } from './financeday.ts';
+import { formatMoney } from './overview.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Rights = components['schemas']['Rights'];
@@ -31,15 +31,15 @@ export function sinceQuery(since: string | null): string {
 	return since ? `?since=${since}` : '';
 }
 
-type Row = { source: Source; pending: boolean; interest?: boolean };
+type Row = { source: Source; pending: boolean; interest?: boolean; billDue?: boolean };
 
 /**
  * The controls a row gets. A synced row has none: the bank's data is never
- * writable. A manually added or expected row can be changed and removed, only
- * with edit rights.
+ * writable. Neither has a bill's due date, which changes on its bill. A manually
+ * added or expected row can be changed and removed, only with edit rights.
  */
 export function rowControls(t: Row, editable: boolean): { edit: boolean; remove: boolean } {
-	if (!editable || t.source === 'synced') return { edit: false, remove: false };
+	if (!editable || t.source === 'synced' || t.billDue) return { edit: false, remove: false };
 	return { edit: true, remove: true };
 }
 
@@ -110,7 +110,8 @@ export function interestAction(
 export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['kind'] | null } {
 	if (l.targetName) return { name: l.targetName, kind: l.kind };
 	const alone = {
-		bill: 'A shared bill',
+		bill: 'Split bill',
+		split: 'A split',
 		payment: 'A payment',
 		transfer: 'A transfer',
 		expected: 'An expected transaction',
@@ -120,13 +121,14 @@ export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['k
 }
 
 /**
- * A link kind's tag word on the transaction's line. A charge linked to an
- * expected transaction was Planned; Expected is the tag of an expected
+ * A link kind's tag word on the transaction's line. A transaction linked to an
+ * expected one was Planned; Expected is the tag of an expected
  * transaction itself, one that has not happened.
  */
 export function kindTag(kind: LinkSummary['kind']): string {
 	return {
 		bill: 'Bill',
+		split: 'Split',
 		payment: 'Payment',
 		transfer: 'Transfer',
 		expected: 'Planned',
@@ -144,7 +146,7 @@ export function linkTags(t: {
 }): { kinds: LinkSummary['kind'][]; automatic: boolean } {
 	const kinds: LinkSummary['kind'][] = [];
 	for (const l of t.links) if (!kinds.includes(l.kind)) kinds.push(l.kind);
-	const matched = t.match?.pay ? 'pay' : 'expected';
+	const matched = t.match?.pay ? 'pay' : t.match?.bill ? 'bill' : 'expected';
 	if (t.match && !kinds.includes(matched)) kinds.push(matched);
 	const automatic = (t.match?.automatic ?? false) || t.links.some((l) => l.automatic);
 	return { kinds, automatic };
@@ -357,7 +359,7 @@ export function undoLinkHelp(
 		return [
 			p('Removes the link between '),
 			v(t.description),
-			p(m.pay ? ' and the pay ' : ' and the expected transaction '),
+			p(m.pay ? ' and the pay ' : m.bill ? ' and the bill ' : ' and the expected transaction '),
 			v(m.description),
 			p('.')
 		];
@@ -375,25 +377,27 @@ export function undoLinkHelp(
 
 function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
 	if (!editable) return false;
-	if (l.kind === 'bill') return l.groupId != null;
+	if (l.kind === 'bill' || l.kind === 'split') return l.groupId != null;
 	return !links.some((x) => x.kind === 'bill');
 }
 
 /**
- * The note under an amount due: its finance day, its planned payment, and
- * whether it was marked paid another way, joined with commas.
+ * The note under an amount due: its finance day and its planned payment, joined
+ * with a comma. currency is the account's.
  */
-export function dueNote(d: {
-	financeDay?: string;
-	plannedCents?: number;
-	handled: boolean;
-	onFinanceDay?: boolean;
-}): string {
+export function dueNote(
+	d: {
+		financeDay?: string;
+		plannedCents?: number;
+		onFinanceDay?: boolean;
+	},
+	currency: string
+): string {
 	const parts: string[] = [];
 	if (d.onFinanceDay) parts.push('Paid in full every finance day');
 	else if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
-	if (d.plannedCents != null) parts.push(`Planned payment ${formatCents(d.plannedCents)}`);
-	if (d.handled) parts.push('Paid another way');
+	if (d.plannedCents != null)
+		parts.push(`Planned payment ${formatMoney(d.plannedCents, currency)}`);
 	return parts.join(', ');
 }
 
@@ -429,18 +433,18 @@ export function entryInput(
 /**
  * Where a transaction typed on an account goes: a manual account takes one
  * dated today or earlier that does not repeat as a transaction (entries);
- * a later or repeating one, and every one on a synced account, is expected.
+ * a later or repeating one, and every one on a synced account, has not happened
+ * yet. Money in is then expected, and money out is a bill paid from the account.
  * today is the viewer's, as YYYY-MM-DD.
  */
 export function entryTarget(
 	input: EntryInput,
 	today: string,
 	manual: boolean
-): 'entries' | 'expected' {
-	if (!manual) return 'expected';
-	if (input.postedOn > today) return 'expected';
-	if (input.repeat && input.repeat !== 'none') return 'expected';
-	return 'entries';
+): 'entries' | 'expected' | 'bills' {
+	const repeats = input.repeat != null && input.repeat !== 'none';
+	if (manual && !repeats && input.postedOn <= today) return 'entries';
+	return input.amountCents < 0 ? 'bills' : 'expected';
 }
 
 /** What an entry form reads about an account that may be on the other side. */
@@ -497,7 +501,7 @@ const zero = /^\$?0*(\.0{0,2})?$/;
 /** Dollars typed as an amount that may be 0. */
 function parseAmountOrZero(s: string): { cents: number } | { error: string } {
 	const t = s.trim();
-	if (t !== '' && t !== '$' && zero.test(t)) return { cents: 0 };
+	if (/\d/.test(t) && zero.test(t)) return { cents: 0 };
 	return parseDollars(t);
 }
 
@@ -526,8 +530,8 @@ export function payoffEntry(a: {
 }
 
 /** A predicted balance as people read it: negative when owed. */
-export function predictionLabel(p: { balanceCents: number }): string {
-	return formatCents(p.balanceCents);
+export function predictionLabel(p: { balanceCents: number }, currency: string): string {
+	return formatMoney(p.balanceCents, currency);
 }
 
 /**
@@ -727,7 +731,10 @@ export function parsePayoffDays(s: string): { days: number } | { error: string }
 	return { days: n };
 }
 
-/** One label and value of an account's details. `unset` marks a value that stands for nothing set. */
+/**
+ * One label and value of an account's details. `unset` marks a value that stands for nothing
+ * set.
+ */
 type DetailRow = { label: string; value: string; unset?: boolean };
 /** A titled group of details rows. */
 type DetailGroup = { title: string; rows: DetailRow[] };
@@ -747,9 +754,9 @@ export const cardPayments: [components['schemas']['CardPayment'], string][] = [
 	['amount', 'A set amount each month']
 ];
 
-function cardPaymentText(d: Details): string {
+function cardPaymentText(d: Details, currency: string): string {
 	if (d.cardPayment === 'amount' && d.paymentCents != null)
-		return `${formatCents(d.paymentCents)} each month`;
+		return `${formatMoney(d.paymentCents, currency)} each month`;
 	return cardPayments.find(([v]) => v === (d.cardPayment ?? 'dueDate'))![1];
 }
 
@@ -763,22 +770,30 @@ function row(label: string, value: string | null | undefined): DetailRow {
  * The saved details of a card, loan or promotion account, as groups of
  * labels and values: Payment first, then Interest, Loan, or Promotion and
  * Payoff. A value that is not set reads "Not set". nameOf names the paying
- * account; when it cannot, the account is not shared with the reader.
+ * account; when it cannot, the account is not shared with the reader. The
+ * amounts are in currency, the account's.
  */
 export function detailGroups(
 	kind: Kind,
 	d: Details,
+	currency: string,
 	nameOf: (id: number) => string | undefined = () => undefined
 ): DetailGroup[] {
 	const payment: DetailRow[] = [{ label: 'Due', value: `${ordinal(d.dueDay)} of each month` }];
-	if (d.minPaymentCents != null) payment.push(row('Minimum', formatCents(d.minPaymentCents)));
+	if (d.minPaymentCents != null)
+		payment.push(row('Minimum', formatMoney(d.minPaymentCents, currency)));
 	if (d.minPaymentBp != null) {
 		const floor =
-			d.minPaymentFloorCents != null ? `, at least ${formatCents(d.minPaymentFloorCents)}` : '';
+			d.minPaymentFloorCents != null
+				? `, at least ${formatMoney(d.minPaymentFloorCents, currency)}`
+				: '';
 		payment.push(row('Minimum', `${formatBp(d.minPaymentBp)} of the balance${floor}`));
 	}
-	if (kind === 'card') payment.push(row('How you pay it', cardPaymentText(d)));
-	else payment.push(row('Payment', d.paymentCents != null ? formatCents(d.paymentCents) : null));
+	if (kind === 'card') payment.push(row('How you pay it', cardPaymentText(d, currency)));
+	else
+		payment.push(
+			row('Payment', d.paymentCents != null ? formatMoney(d.paymentCents, currency) : null)
+		);
 	if (d.paidFromAccountId == null) payment.push(row('Paid from', null));
 	else {
 		const name = nameOf(d.paidFromAccountId);
@@ -796,7 +811,7 @@ export function detailGroups(
 			title: 'Loan',
 			rows: [
 				row('Type', d.loanType ? loanTypeNames[d.loanType] : null),
-				row('Borrowed', d.originalCents != null ? exactDollars(d.originalCents) : null),
+				row('Borrowed', d.originalCents != null ? exactMoney(d.originalCents, currency) : null),
 				row('First payment', d.firstPaymentOn ? formatDate(d.firstPaymentOn) : null),
 				d.payoffOn
 					? row('Paid off by', formatDate(d.payoffOn))
@@ -810,7 +825,10 @@ export function detailGroups(
 				title: 'Promotion',
 				rows: [
 					row('Bought', d.purchaseOn ? formatDate(d.purchaseOn) : null),
-					row('Purchase amount', d.purchaseCents != null ? formatCents(d.purchaseCents) : null),
+					row(
+						'Purchase amount',
+						d.purchaseCents != null ? formatMoney(d.purchaseCents, currency) : null
+					),
 					row('Ends', d.promoEndOn ? formatDate(d.promoEndOn) : null),
 					row('Rate after', d.postPromoRateBp != null ? formatBp(d.postPromoRateBp) : null)
 				]
@@ -837,7 +855,7 @@ type PaidFromCandidate = {
 };
 
 /**
- * The accounts a card, loan, promotion or recurring bill can be paid from:
+ * The accounts a card, loan or promotion can be paid from:
  * US dollar checking and savings accounts the person can edit, not hidden.
  */
 export function paidFromChoices<T extends PaidFromCandidate>(list: T[]): T[] {

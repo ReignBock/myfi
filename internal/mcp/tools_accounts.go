@@ -10,7 +10,6 @@ import (
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // detailsIn is a card, loan or promotion's terms. Each kind takes only its
@@ -250,9 +249,17 @@ type updateAccountOut struct {
 	Removed          bool          `json:"removed,omitempty"`
 }
 
-var updateAccountSchema = enumSchema[updateAccountIn](map[string][]string{
-	"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
-	"kind":   accountKinds})
+var updateAccountActions = actionsOf[updateAccountIn](
+	action{"update", "display_name kind login_link hidden"},
+	action{"set_details", "details"},
+	action{"add_promotion", "promotion"},
+	action{"update_promotion", "promotion_id promotion_update"},
+	action{"set_escrow", "escrow"},
+	action{"remove_escrow", "escrow"},
+	action{"remove", ""},
+)
+
+var updateAccountSchema = updateAccountActions.schema(map[string][]string{"kind": accountKinds})
 
 var updateAccountTool = Tool{Name: "update_account",
 	Ops: []string{"updateAccount", "setAccountDetails", "addPromotion", "updatePromotion", "setEscrow", "removeEscrow",
@@ -260,12 +267,13 @@ var updateAccountTool = Tool{Name: "update_account",
 	Register: registerUpdateAccount}
 
 func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Change an account",
 		InputSchema: updateAccountSchema,
 		Description: "Changes an account (account_id from overview). action update sets any of display_name, login_link, " +
 			"kind and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
-			"create_account; details.paid_from_account_id names the checking or savings account its payments come " +
+			"create_account, from the next due date on: past ones keep their date and amount; " +
+			"details.paid_from_account_id names the checking or savings account its payments come " +
 			"from. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
 			"is the positive amount still owed and purchase the amount of the purchase. action update_promotion " +
 			"changes a promotion inside a card (promotion_id) with promotion_update: any of name, purchase (dollars), " +
@@ -274,7 +282,7 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 			"(dollars); an entry on the same date is replaced. action remove_escrow removes the entry from " +
 			"escrow.from_on. action remove removes the account and all its data " +
 			"from myFi. Amounts are dollar strings such as \"334.30\"; rates are percent strings such as \"6.49\".",
-	}, func(ctx context.Context, in updateAccountIn) (updateAccountOut, error) {
+	}, updateAccountActions, func(ctx context.Context, in updateAccountIn) (updateAccountOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		switch in.Action {
 		case "update":
@@ -361,13 +369,12 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 				return updateAccountOut{}, fieldAs(err, under("escrow."))
 			}
 			return updateAccountOut{EscrowSet: true}, nil
-		case "remove":
+		default: // remove
 			if err := e.d.Accounts.RemoveAccount(ctx, me, id); err != nil {
 				return updateAccountOut{}, err
 			}
 			return updateAccountOut{Removed: true}, nil
 		}
-		return updateAccountOut{}, badAction("update, set_details, add_promotion, update_promotion, set_escrow, remove_escrow, or remove")
 	})
 }
 
@@ -412,39 +419,60 @@ func registerShareAccount(s *sdk.Server, e env, t Tool) {
 
 type planPaymentIn struct {
 	AccountID   int64  `json:"account_id"`
-	Action      string `json:"action" jsonschema:"plan, remove_plan, mark_handled, or dismiss_warning"`
-	DueOn       string `json:"due_on,omitempty" jsonschema:"plan, remove_plan and mark_handled: the due date, YYYY-MM-DD, from get_account's due list"`
+	Action      string `json:"action" jsonschema:"plan, remove_plan, mark_handled, preview_unmark, unmark_handled, or dismiss_warning"`
+	DueOn       string `json:"due_on,omitempty" jsonschema:"every action but dismiss_warning: the due date, YYYY-MM-DD, from get_account's due list"`
 	Amount      string `json:"amount,omitempty" jsonschema:"plan: dollars you plan to pay, positive, such as 150.00"`
-	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning, and mark_handled with payoff: the promotion inside a card; leave it out for a promotion account"`
-	Payoff      bool   `json:"payoff,omitempty" jsonschema:"mark_handled: true marks the payoff due on due_on, not the regular payment"`
+	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning, and mark_handled, preview_unmark and unmark_handled with payoff: the promotion inside a card; leave it out for a promotion account"`
+	Payoff      bool   `json:"payoff,omitempty" jsonschema:"mark_handled, preview_unmark and unmark_handled: true for the payoff due on due_on, not the regular payment"`
 }
 
 type planPaymentOut struct {
-	AccountID int64  `json:"account_id"`
-	DueOn     string `json:"due_on,omitempty"`
-	Planned   string `json:"planned,omitempty" jsonschema:"dollars planned, after plan"`
-	Handled   bool   `json:"handled,omitempty" jsonschema:"true after mark_handled"`
-	Dismissed bool   `json:"dismissed,omitempty" jsonschema:"true after dismiss_warning"`
+	AccountID int64     `json:"account_id"`
+	DueOn     string    `json:"due_on,omitempty"`
+	Planned   string    `json:"planned,omitempty" jsonschema:"dollars planned, after plan"`
+	Handled   bool      `json:"handled,omitempty" jsonschema:"true after mark_handled"`
+	Dismissed bool      `json:"dismissed,omitempty" jsonschema:"true after dismiss_warning"`
+	Moves     []moveOut `json:"moves,omitempty" jsonschema:"preview_unmark: the payments that unmark_handled would move; left out when none moves"`
 }
 
-var planPaymentSchema = enumSchema[planPaymentIn](map[string][]string{"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}})
+type moveOut struct {
+	PostedOn  string   `json:"posted_on" jsonschema:"the day of the payment, YYYY-MM-DD"`
+	Amount    string   `json:"amount" jsonschema:"dollars"`
+	Yours     bool     `json:"yours" jsonschema:"true when it is from an account of yours"`
+	CountsFor []string `json:"counts_for" jsonschema:"the due dates it then counts for, YYYY-MM-DD"`
+}
+
+var planPaymentActions = actionsOf[planPaymentIn](
+	action{"plan", "due_on amount"},
+	action{"remove_plan", "due_on"},
+	action{"mark_handled", "due_on payoff promotion_id"},
+	action{"preview_unmark", "due_on payoff promotion_id"},
+	action{"unmark_handled", "due_on payoff promotion_id"},
+	action{"dismiss_warning", "promotion_id"},
+)
+
+var planPaymentSchema = planPaymentActions.schema(nil)
 
 var planPaymentTool = Tool{Name: "plan_payment",
-	Ops:   []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled", "dismissPromotionWarning"},
+	Ops:   []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled", "previewUnmarkDueHandled", "unmarkDueHandled", "dismissPromotionWarning"},
 	Write: true, Register: registerPlanPayment}
 
 func registerPlanPayment(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Plan a payment",
 		InputSchema: planPaymentSchema,
-		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
+		Description: "Works on one due date, or one 0% promotion, of an account (account_id from overview). Every action but " +
+			"dismiss_warning needs due_on, from get_account. " +
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
-			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
+			"such as \"150.00\". action remove_plan removes that plan. Both are refused once the due date has passed. action mark_handled marks a past due date " +
 			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
-			"(give promotion_id for a promotion inside a card), apart from the regular payment. action dismiss_warning hides " +
+			"(give promotion_id for a promotion inside a card), apart from the regular payment. action unmark_handled takes that back with the same arguments, so the amount is due again; " +
+			"it is refused while a group shares the due date and its month is settled, and for a due date with moved true. It can move a payment to that due date from a later one, " +
+			"which is then unpaid: action preview_unmark lists those payments and changes nothing. Use it first, and when it lists any, " +
+			"ask the person before unmark_handled. mark_handled then puts them back. It is refused when it would change nothing: the due date is paid, and its payment can count for no other one. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
-	}, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
+	}, planPaymentActions, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
 		me := e.p.PersonID
 		out := planPaymentOut{AccountID: in.AccountID, DueOn: in.DueOn}
 		if in.Action == "dismiss_warning" {
@@ -477,8 +505,22 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 				return planPaymentOut{}, err
 			}
 			out.Handled = true
-		default:
-			return planPaymentOut{}, badAction("plan, remove_plan, mark_handled, or dismiss_warning")
+		case "preview_unmark":
+			moves, err := e.d.Accounts.PreviewUnmark(ctx, me, in.AccountID, due, accounts.DueItem{Payoff: in.Payoff, PromotionID: in.PromotionID})
+			if err != nil {
+				return planPaymentOut{}, err
+			}
+			for _, m := range moves {
+				o := moveOut{PostedOn: m.On.Format(dateOnly), Amount: money.FormatDollars(m.Amount), Yours: m.Yours, CountsFor: []string{}}
+				for _, on := range m.For {
+					o.CountsFor = append(o.CountsFor, on.Format(dateOnly))
+				}
+				out.Moves = append(out.Moves, o)
+			}
+		case "unmark_handled":
+			if err := e.d.Accounts.UnmarkHandled(ctx, me, in.AccountID, due, accounts.DueItem{Payoff: in.Payoff, PromotionID: in.PromotionID}); err != nil {
+				return planPaymentOut{}, err
+			}
 		}
 		return out, nil
 	})
@@ -490,9 +532,9 @@ type saveEntryIn struct {
 	OtherAccountID int64  `json:"other_account_id,omitempty" jsonschema:"add only: the account on the other side of the transaction, which money out goes to and money in comes from; leave out for none"`
 	TransactionID  int64  `json:"transaction_id,omitempty" jsonschema:"update, delete and handled: the transaction"`
 	PostedOn       string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
-	Amount         string `json:"amount,omitempty" jsonschema:"add, add_expected and update: dollars with the bank's sign: negative is money out, such as -45.99"`
+	Amount         string `json:"amount,omitempty" jsonschema:"add, add_expected and update: in the account's currency, with the bank's sign: negative is money out, such as -45.99"`
 	Description    string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
-	Repeat         string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; leave out for none when adding and to keep it when changing"`
+	Repeat         string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; add: only none; leave out for none when adding and to keep it when changing"`
 }
 
 type saveEntryOut struct {
@@ -501,8 +543,15 @@ type saveEntryOut struct {
 	Handled     bool            `json:"handled,omitempty" jsonschema:"true after handled"`
 }
 
-var saveEntrySchema = enumSchema[saveEntryIn](map[string][]string{
-	"action": {"add", "add_expected", "update", "delete", "handled"},
+var saveEntryActions = actionsOf[saveEntryIn](
+	action{"add", "account_id other_account_id posted_on amount description repeat"},
+	action{"add_expected", "account_id posted_on amount description repeat"},
+	action{"update", "transaction_id posted_on amount description repeat"},
+	action{"delete", "transaction_id"},
+	action{"handled", "transaction_id"},
+)
+
+var saveEntrySchema = saveEntryActions.schema(map[string][]string{
 	"repeat": {accounts.RepeatNone, accounts.RepeatMonthly, accounts.RepeatYearly},
 })
 
@@ -511,19 +560,20 @@ var saveEntryTool = Tool{Name: "save_entry",
 	Write: true, Register: registerSaveEntry}
 
 func registerSaveEntry(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Save a transaction manually",
 		InputSchema: saveEntrySchema,
 		Description: "action add enters a transaction in a manual account. With other_account_id it also enters the " +
-			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters a transaction " +
-			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
+			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters money " +
+			"you expect to come in, in any account: an expected transaction, which changes no total. Money you expect to pay is a bill: " +
+			"add it with save_bill. Both need account_id, posted_on, amount and " +
 			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
 			"manually added or expected transaction: transaction_id and all of posted_on, amount and description; " +
 			"repeat left out keeps it. action delete removes one: transaction_id. action handled marks an " +
 			"expected transaction paid another way (in cash, or from an account myFi does not track), so no real one will match it: transaction_id; a one-off one is removed and a " +
-			"repeating one moves to its next date. amount is a dollar string with the bank's sign: negative is " +
+			"repeating one moves to its next date. amount is text in the account's currency, with the bank's sign: negative is " +
 			"money out (\"-45.99\"), positive is money in (\"2000.00\"). Transactions synced from a bank cannot be changed.",
-	}, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {
+	}, saveEntryActions, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {
 		me := e.p.PersonID
 		switch in.Action {
 		case "delete":
@@ -536,9 +586,6 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 				return saveEntryOut{}, err
 			}
 			return saveEntryOut{Handled: true}, nil
-		case "add", "add_expected", "update":
-		default:
-			return saveEntryOut{}, badAction("add, add_expected, update, delete, or handled")
 		}
 		ei := accounts.EntryInput{Description: in.Description, Repeat: in.Repeat}
 		var err error
@@ -547,9 +594,6 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		}
 		if ei.Amount, err = signedDollarsArg("amount", in.Amount); err != nil {
 			return saveEntryOut{}, err
-		}
-		if in.OtherAccountID != 0 && in.Action != "add" {
-			return saveEntryOut{}, &accounts.ValidationError{Field: "other_account_id", Message: "Only action add takes other_account_id."}
 		}
 		var tx accounts.Transaction
 		switch in.Action {
@@ -567,7 +611,12 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		if err != nil {
 			return saveEntryOut{}, err
 		}
-		out := toTransactionOut(tx)
+		// The transaction is saved already, so a failed lookup only leaves its currency out.
+		var currency string
+		if a, err := e.d.Accounts.GetAccount(ctx, me, tx.AccountID); err == nil {
+			currency = a.Currency
+		}
+		out := toTransactionOut(tx, currency)
 		return saveEntryOut{Transaction: &out}, nil
 	})
 }
@@ -634,69 +683,92 @@ func registerAddComment(s *sdk.Server, e env, t Tool) {
 }
 
 type linkTransactionIn struct {
-	TransactionID   int64       `json:"transaction_id" jsonschema:"the transaction; for transfer, the money out"`
-	Action          string      `json:"action" jsonschema:"bill, payment, transfer, unlink, create_bill, or match"`
-	GroupID         *int64      `json:"group_id,omitempty" jsonschema:"bill and create_bill: the group"`
-	BillID          *int64      `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
-	TargetAccountID *int64      `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
-	InTransactionID *int64      `json:"in_transaction_id,omitempty" jsonschema:"transfer: the money in on the other account"`
-	BillTypeID      int64       `json:"bill_type_id,omitempty" jsonschema:"create_bill: the bill type"`
-	Payee           string      `json:"payee,omitempty" jsonschema:"create_bill: who was paid"`
-	PayerID         int64       `json:"payer_id,omitempty" jsonschema:"create_bill: the member who paid; leave out for the account's owner"`
-	Date            string      `json:"date,omitempty" jsonschema:"create_bill: the bill's date, YYYY-MM-DD; leave out for the transaction's"`
-	Comment         string      `json:"comment,omitempty" jsonschema:"create_bill: a comment"`
-	Portions        []portionIn `json:"portions,omitempty" jsonschema:"create_bill: each member's share in percent; leave out to use the bill type's"`
-	Acknowledge     bool        `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
-	Amount          string      `json:"amount,omitempty" jsonschema:"match: for a repeating expected transaction, after Got it: change sets its amount to this transaction's amount from now on, keep leaves it"`
+	TransactionID   int64  `json:"transaction_id" jsonschema:"the transaction; for transfer, the money out"`
+	Action          string `json:"action" jsonschema:"bill, entry, payment, transfer, unlink, or match"`
+	BillID          *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill, from list_bills, get_month, get_finance_day, overview, list_transactions or list_suggestions"`
+	ScheduledOn     string `json:"scheduled_on,omitempty" jsonschema:"bill: the due date it pays, by its scheduled_on, YYYY-MM-DD"`
+	GroupID         *int64 `json:"group_id,omitempty" jsonschema:"entry: the group of the payment"`
+	EntryID         *int64 `json:"entry_id,omitempty" jsonschema:"entry: the payment, from get_month with to_link"`
+	TargetAccountID *int64 `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
+	Arrived         string `json:"arrived,omitempty" jsonschema:"payment: what arrived, positive, such as 54.00, in the currency of target_account_id; only when that is another currency than the transaction's"`
+	InTransactionID *int64 `json:"in_transaction_id,omitempty" jsonschema:"transfer: the money in on the other account"`
+	Acknowledge     bool   `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
+	Amount          string `json:"amount,omitempty" jsonschema:"match: for a repeating bill, after Got it: change sets its expected amount to what was paid from now on, keep leaves it"`
 }
 
 type linkTransactionOut struct {
-	TransactionID int64    `json:"transaction_id"`
-	Linked        bool     `json:"linked" jsonschema:"true when the transaction is now linked"`
-	Bill          *billOut `json:"bill,omitempty" jsonschema:"create_bill: the bill made"`
+	TransactionID int64 `json:"transaction_id"`
+	Linked        bool  `json:"linked" jsonschema:"true when the transaction is now linked"`
 }
 
-var linkTransactionSchema = enumSchema[linkTransactionIn](map[string][]string{
-	"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {accounts.AmountChange, accounts.AmountKeep}})
+var linkTransactionActions = actionsOf[linkTransactionIn](
+	action{"bill", "bill_id scheduled_on"},
+	action{"entry", "group_id entry_id"},
+	action{"payment", "target_account_id arrived"},
+	action{"transfer", "in_transaction_id"},
+	action{"unlink", ""},
+	action{"match", "acknowledge amount"},
+)
+
+var linkTransactionSchema = linkTransactionActions.schema(map[string][]string{"amount": {accounts.AmountChange, accounts.AmountKeep}})
 
 var linkTransactionTool = Tool{Name: "link_transaction",
-	Ops: []string{"linkTransaction", "unlinkTransaction", "createBillFromTransaction", "updateMatch"}, Write: true,
+	Ops: []string{"linkTransaction", "unlinkTransaction", "updateMatch"}, Write: true,
 	Register: registerLinkTransaction}
 
 func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Link a transaction",
 		InputSchema: linkTransactionSchema,
 		Description: "Links a transaction (transaction_id from list_transactions) to what it paid. " +
-			"action bill links money out to a shared bill: group_id and bill_id; the bill's amount becomes the total " +
-			"of its links. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
-			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +
-			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links, and undoes " +
-			"a match to an expected transaction. " +
-			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
-			"payer_id, date, comment and portions are optional. action match answers the transaction's match to an " +
-			"expected transaction (match in list_transactions), for everyone who sees the account: acknowledge true " +
+			"action bill links money out to one due date of a bill: bill_id and scheduled_on, both from the same answer of get_bill, list_bills, get_month, get_finance_day, overview, list_transactions or list_suggestions; " +
+			"what was paid becomes the total of its links. The transaction and the due date must be in the same currency; one that a " +
+			"group splits is in US dollars. A transaction that no bill fits becomes one with save_bill add, or is split alone with save_split. " +
+			"action entry links money out to an unpaid payment of a split that ended, on a bill you cannot see: group_id and entry_id from " +
+			"get_month with to_link. action payment links money out to the card, loan or promotion it paid: target_account_id. When that account is in another currency, ask the person what arrived there and " +
+			"send it as arrived. " +
+			"action transfer pairs money out with the money in on another account: in_transaction_id; the dates must be " +
+			"at most 3 days apart, and the amounts must match when both accounts are in one currency. action unlink removes the transaction's links, undoes " +
+			"a match to an expected transaction, makes a bill's due date unpaid again, and deletes the split of the transaction alone. " +
+			"action match answers the transaction's match to a " +
+			"bill's due date (match in list_transactions), for everyone who sees the account: acknowledge true " +
 			"is Got it for a match in state different; amount change or keep answers a match whose amount_offer is true, " +
 			"sent with acknowledge true while its state is different, as the app does. " +
 			"To say why an amount differs, use add_comment.",
-	}, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
+	}, linkTransactionActions, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
 		me, tx := e.p.PersonID, in.TransactionID
 		out := linkTransactionOut{TransactionID: tx, Linked: true}
 		var err error
 		switch in.Action {
 		case "bill":
 			switch {
-			case in.GroupID == nil:
-				return out, toolMessage("group_id: Choose the group.")
 			case in.BillID == nil:
 				return out, toolMessage("bill_id: Choose the bill.")
+			case in.ScheduledOn == "":
+				return out, toolMessage("scheduled_on: Choose the due date.")
 			}
-			err = e.d.Accounts.LinkToBill(ctx, me, tx, *in.GroupID, *in.BillID)
+			var on time.Time
+			if on, err = dateArg("scheduled_on", in.ScheduledOn); err != nil {
+				return out, err
+			}
+			err = e.d.Accounts.LinkToDue(ctx, me, tx, *in.BillID, on)
+		case "entry":
+			switch {
+			case in.GroupID == nil:
+				return out, toolMessage("group_id: Choose the group.")
+			case in.EntryID == nil:
+				return out, toolMessage("entry_id: Choose the payment.")
+			}
+			err = e.d.Accounts.LinkToEntry(ctx, me, tx, *in.GroupID, *in.EntryID)
 		case "payment":
 			if in.TargetAccountID == nil {
 				return out, toolMessage("target_account_id: Choose the card, loan, or promotion.")
 			}
-			err = e.d.Accounts.LinkPayment(ctx, me, tx, *in.TargetAccountID)
+			var arrived *money.Cents
+			if arrived, err = optDollarsArg("arrived", in.Arrived); err != nil {
+				return out, err
+			}
+			err = e.d.Accounts.LinkPayment(ctx, me, tx, *in.TargetAccountID, arrived)
 		case "transfer":
 			if in.InTransactionID == nil {
 				return out, toolMessage("in_transaction_id: Choose the money in on the other account.")
@@ -705,25 +777,8 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 		case "unlink":
 			err = e.d.Accounts.Unlink(ctx, me, tx)
 			out.Linked = false
-		case "create_bill":
-			if in.GroupID == nil {
-				return out, toolMessage("group_id: Choose the group.")
-			}
-			var bi splits.BillInput
-			bi, err = billIn{BillTypeID: in.BillTypeID, Payee: in.Payee, PayerID: in.PayerID, Date: in.Date,
-				Comment: in.Comment, Portions: in.Portions}.input(nil)
-			if err != nil {
-				return out, err
-			}
-			var b splits.Bill
-			if b, err = e.d.Accounts.CreateBillFrom(ctx, me, tx, *in.GroupID, bi); err == nil {
-				bill := toBillOut(b, nil)
-				out.Bill = &bill
-			}
 		case "match":
 			err = e.d.Accounts.UpdateMatch(ctx, me, tx, in.matchUpdate())
-		default:
-			return out, badAction("bill, payment, transfer, unlink, create_bill, or match")
 		}
 		if err != nil {
 			return linkTransactionOut{}, err
@@ -742,18 +797,23 @@ type answerSuggestionOut struct {
 	Accepted     bool  `json:"accepted" jsonschema:"true when the link was made, false when the suggestion was turned down"`
 }
 
-var answerSuggestionSchema = enumSchema[answerSuggestionIn](map[string][]string{"action": {"accept", "reject"}})
+var answerSuggestionActions = actionsOf[answerSuggestionIn](
+	action{"accept", ""},
+	action{"reject", ""},
+)
+
+var answerSuggestionSchema = answerSuggestionActions.schema(nil)
 
 var answerSuggestionTool = Tool{Name: "answer_suggestion", Ops: []string{"acceptSuggestion", "rejectSuggestion"},
 	Write: true, Register: registerAnswerSuggestion}
 
 func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
+	actionTool(s, e, t, &sdk.Tool{
 		Title:       "Answer a link suggestion",
 		InputSchema: answerSuggestionSchema,
 		Description: "action accept makes the link a suggestion proposes (suggestion_id from list_suggestions). " +
 			"action reject turns it down.",
-	}, func(ctx context.Context, in answerSuggestionIn) (answerSuggestionOut, error) {
+	}, answerSuggestionActions, func(ctx context.Context, in answerSuggestionIn) (answerSuggestionOut, error) {
 		me := e.p.PersonID
 		var err error
 		switch in.Action {
@@ -761,8 +821,6 @@ func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
 			err = e.d.Accounts.Accept(ctx, me, in.SuggestionID)
 		case "reject":
 			err = e.d.Accounts.Reject(ctx, me, in.SuggestionID)
-		default:
-			return answerSuggestionOut{}, badAction("accept or reject")
 		}
 		if err != nil {
 			return answerSuggestionOut{}, err
@@ -772,9 +830,9 @@ func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
 }
 
 type setAutoConfirmIn struct {
-	AccountID       *int64 `json:"account_id,omitempty" jsonschema:"a card, loan or promotion: confirm payments to it"`
-	RecurringBillID *int64 `json:"recurring_bill_id,omitempty" jsonschema:"a recurring bill: confirm links to its bills"`
-	On              bool   `json:"on"`
+	AccountID *int64 `json:"account_id,omitempty" jsonschema:"a card, loan or promotion: confirm payments to it"`
+	BillID    *int64 `json:"bill_id,omitempty" jsonschema:"a split bill that repeats, from list_bills: confirm links to its due dates"`
+	On        bool   `json:"on"`
 }
 
 var setAutoConfirmTool = Tool{Name: "set_auto_confirm", Ops: []string{"setAutoConfirm"}, Write: true,
@@ -784,19 +842,19 @@ func registerSetAutoConfirm(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title: "Turn auto-confirm on or off",
 		Description: "Turns your auto-confirm switch on or off for a card, loan or promotion (account_id) or for a " +
-			"recurring bill (recurring_bill_id). Give exactly one. While on, myFi makes the links it suggests for " +
+			"split bill that repeats (bill_id). Give exactly one. While on, myFi makes the links it suggests for " +
 			"that target without asking. It can be turned on only after you accept three suggestions for the " +
 			"target in a row. Returns the switch.",
 	}, func(ctx context.Context, in setAutoConfirmIn) (autoConfirmOut, error) {
 		var kind, arg string
 		var id int64
 		switch {
-		case (in.AccountID == nil) == (in.RecurringBillID == nil):
-			return autoConfirmOut{}, toolMessage("Give account_id or recurring_bill_id, exactly one.")
+		case (in.AccountID == nil) == (in.BillID == nil):
+			return autoConfirmOut{}, toolMessage("Give account_id or bill_id, exactly one.")
 		case in.AccountID != nil:
 			kind, arg, id = accounts.AutoAccount, "account_id", *in.AccountID
 		default:
-			kind, arg, id = accounts.AutoRecurring, "recurring_bill_id", *in.RecurringBillID
+			kind, arg, id = accounts.AutoBill, "bill_id", *in.BillID
 		}
 		me := e.p.PersonID
 		if err := e.d.Accounts.SetAutoConfirm(ctx, me, kind, id, in.On); err != nil {

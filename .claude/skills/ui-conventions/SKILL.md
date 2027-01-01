@@ -32,8 +32,18 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Account Settings, Account History, Rate History | Settings, History | Items in an account's menu. |
 | Paid another way | Mark handled | Closing an amount paid without a transaction myFi can link. The API and MCP use `handled`. |
 | Linked to | Matched | What a transaction belongs to. |
-| Undo link, Unlink | Unmatch | Undo link takes back a link myFi made, and any link to an expected transaction or pay. Unlink removes one a person made. |
-| Split this transaction | Add to a split | Making a shared bill from a transaction. |
+| Undo link, Unlink | Unmatch | Undo link takes back a link myFi made, and any link to an expected deposit or pay. Unlink removes one a person made. |
+| Bill | Recurring bill, Expected bill | What a person pays, once or on a schedule. A card, loan or promotion's payment is a bill too. |
+| Upcoming, Paid | | The two views of Bills: what is still to pay, and what was paid, by the month it was due. |
+| Bills paid, Card payments | | The two totals of Paid. They are never added up. |
+| Stopped bills, Older bills | | The two lists in the menu of Bills. Older ones do not repeat and were due before the first month of Paid. |
+| Paid on this day | | Under a payment of a card that counts toward no due date. |
+| Due date | Occurrence, Instance | One date that a bill is due. |
+| Split | Share, Shared bill | How a group divides a bill, one due date, or one transaction. |
+| Make a bill | New bill, Create bill | Making a bill whose first payment is the transaction. |
+| Split this bill | Share this bill | Splitting a bill with a group from its next due dates on. |
+| Split this transaction | Add to a split | Splitting one transaction alone with a group. It makes no bill. |
+| Edit split | Change split | Changing a split that is there. Its popup from a transaction or from Splits is titled with the name of what is split. |
 | Alert, Warning | Notice, Attention | The two levels of what waits on a person. |
 | Edit | Correct | Changing a saved value. |
 
@@ -53,12 +63,12 @@ Every tag is a coloured bubble, never grey, and has a tip. General words are in 
 | --- | --- | --- |
 | Account facts | `Tags`, from `accountTags` or `accountHeaderTags` | Kind green, bank rose, Synced blue, Manual teal, Shared by violet, other currency orange, Hidden cyan outline |
 | Words about an amount | `WordTag` | Estimate and Expected amber, Overdue red, Not paid yet blue, "$50 paid" teal, Covered green |
-| What a transaction is | `.tag` in `TransactionList` | Expected orange, Promotion green, Pending orange-red, Interest and Pay green, Bill purple, Payment blue, Transfer pink, Planned teal, Automatic cyan |
+| What a transaction is | `.tag` in `TransactionList` | Expected orange, Promotion green, Pending orange-red, Interest and Pay green, Bill and Split purple, Payment blue, Transfer pink, Planned teal, Automatic cyan |
 | Which finance day | `Tags`, by tone | Past, Current, Upcoming |
 | What a history line did | `HistoryList` | One colour per action. Plain words, so no tip |
 
 - In a table a tag sits left of its amount (`WordTag` with `before`), so amounts line up. In a key figure it follows the value.
-- Expected marks an expected transaction, which has not happened. Planned marks a real one linked to an expected one.
+- Expected marks a bill's due date, an expected deposit or an expected transfer, which has not happened. Planned marks a real transaction linked to an expected deposit or transfer. One that pays a bill has Bill.
 - A status in a column of its own, with a heading, is plain text.
 - Colours pass 4.5:1 on their bubble. `tokens.test.ts` checks it, and that `tokens.ts` and `app.css` agree.
 - In e2e tests, read a tag with `useInnerText: true`. Its hidden tip is part of its text content.

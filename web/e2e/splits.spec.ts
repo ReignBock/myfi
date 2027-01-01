@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { signIn } from './helpers';
 import {
 	addBill,
-	addRecurring,
+	addMonthlyBill,
 	closeSeeds,
 	monthBefore,
 	monthName,
@@ -16,11 +16,9 @@ import {
 
 test.afterEach(closeSeeds);
 
-type Bill = { id: number; payee: string; date: string; recurringBillId?: number };
-
 /**
  * A worked example in this month: Jordan pays the 5,000 mortgage
- * and a 212 electric bill (expected 180, from a recurring bill); Casey pays a
+ * and a 212 electric bill (expected 180, from a monthly bill); Casey pays a
  * 10,000 contractor; all 50/50.
  */
 async function seedExampleMonth(
@@ -32,23 +30,11 @@ async function seedExampleMonth(
 	const s = await seedGroup(page, browser, info, name);
 	const jordan = page.request;
 	const month = s.today.slice(0, 7);
-	const recurring = await addRecurring(jordan, s, 'Electric', s.jordanId, 18000, month);
-	const view = await ok<{ bills: Bill[] }>(
-		await jordan.get(`/api/v1/groups/${s.groupId}/months/${month}`)
-	);
-	const electric = view.bills.find((b) => b.recurringBillId === recurring.id);
-	expect(electric, 'the recurring bill made this month').toBeDefined();
+	const electric = await addMonthlyBill(jordan, s, 'Electric', s.jordanId, 18000, month);
 	await ok(
-		await jordan.put(`/api/v1/groups/${s.groupId}/bills/${electric!.id}`, {
+		await jordan.patch(`/api/v1/bills/${electric.id}/dues/${month}-01`, {
 			headers: origin,
-			data: {
-				billTypeId: s.billTypeId,
-				payee: 'Electric',
-				payerId: s.jordanId,
-				date: electric!.date,
-				actualCents: 21200,
-				comment: 'Rate went up this month'
-			}
+			data: { actualCents: 21200, comment: 'Rate went up this month' }
 		})
 	);
 	await addBill(jordan, s, 'Mortgage', s.jordanId, 500000, s.today);
@@ -70,12 +56,12 @@ test('shows who pays whom for the month', async ({ page, browser }, info) => {
 	await expect(
 		page.getByRole('button', { name: `Mark ${monthName(month)} settled` })
 	).toBeEnabled();
-	for (const payee of ['Mortgage', 'Electric', 'Contractor']) {
-		await expect(page.getByRole('link', { name: payee }).filter({ visible: true })).toHaveCount(1);
+	for (const name of ['Mortgage', 'Electric', 'Contractor']) {
+		await expect(page.getByRole('link', { name }).filter({ visible: true })).toHaveCount(1);
 	}
 	await expect(
 		page.getByRole('link', { name: 'Mortgage' }).filter({ visible: true })
-	).toHaveAttribute('href', new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${month}$`));
+	).toHaveAttribute('href', new RegExp(`^/bills/\\d+\\?due=${month}-\\d\\d$`));
 
 	// The person is in other groups too, so Splits lists each one under it,
 	// open, with this one marked.
@@ -108,10 +94,10 @@ test('settle moves overdue bills and locks the month', async ({ page, browser },
 	const jordan = page.request;
 	const thisMonth = s.today.slice(0, 7);
 	const last = monthBefore(s.today);
-	// A bill and a recurring bill in last month: last month's expected bill is
+	// A paid bill and a monthly bill in last month: last month's unpaid bill is
 	// dated the 1st of last month, so it is overdue on every day.
 	await addBill(jordan, s, 'Groceries', s.jordanId, 10000, `${last}-15`);
-	await addRecurring(jordan, s, 'Water', s.caseyId, 4000, last);
+	await addMonthlyBill(jordan, s, 'Water', s.caseyId, 4000, last);
 
 	await page.goto(`/splits?group=${s.groupId}`);
 	await expect(page).toHaveURL(new RegExp(`month=${last}$`));
@@ -147,6 +133,20 @@ test('settle moves overdue bills and locks the month', async ({ page, browser },
 		.click();
 	await expect(page).toHaveURL(new RegExp(`month=${thisMonth}$`));
 	await expect(page.getByRole('link', { name: 'Water' }).filter({ visible: true })).toHaveCount(2);
+});
+
+test('the server says which month overdue bills move to', async ({ page, browser }, info) => {
+	const s = await seedGroup(page, browser, info, 'Move month');
+	const last = monthBefore(s.today);
+	await addMonthlyBill(page.request, s, 'Water', s.caseyId, 4000, last);
+	await page.context().route(`**/api/v1/groups/${s.groupId}/months/${last}`, async (route) => {
+		const response = await route.fetch();
+		const json = { ...((await response.json()) as object), moveTo: '2031-05' };
+		await route.fulfill({ response, json });
+	});
+	await page.goto(`/splits?group=${s.groupId}&month=${last}`);
+	await page.getByRole('button', { name: `Mark ${monthName(last)} settled` }).click();
+	await expect(page.getByRole('dialog').getByText('These move to May')).toBeVisible();
 });
 
 test('stale settle shows the changed message', async ({ page, browser }, info) => {

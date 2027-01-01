@@ -102,34 +102,50 @@ export async function seedGroup(
 	};
 }
 
+/** A bill of the group that is paid once, already, on date. */
 export async function addBill(
 	request: APIRequestContext,
 	s: Seed,
-	payee: string,
+	name: string,
 	payerId: number,
 	cents: number,
-	date: string
+	date: string,
+	portions?: { personId: number; bp: number }[]
 ) {
 	return ok<{ id: number }>(
-		await request.post(`/api/v1/groups/${s.groupId}/bills`, {
+		await request.post('/api/v1/bills', {
 			headers: origin,
-			data: { billTypeId: s.billTypeId, payee, payerId, date, actualCents: cents }
+			data: {
+				name,
+				expectedCents: cents,
+				actualCents: cents,
+				firstOn: date,
+				repeat: 'never',
+				split: { groupId: s.groupId, billTypeId: s.billTypeId, payerId, portions }
+			}
 		})
 	);
 }
 
-export async function addRecurring(
+/** A bill of the group that comes on the 1st of each month, from a month on. */
+export async function addMonthlyBill(
 	request: APIRequestContext,
-	s: Seed,
-	payee: string,
+	s: Pick<Seed, 'groupId' | 'billTypeId'>,
+	name: string,
 	payerId: number,
 	expectedCents: number,
 	startMonth: string
 ) {
 	return ok<{ id: number }>(
-		await request.post(`/api/v1/groups/${s.groupId}/recurring-bills`, {
+		await request.post('/api/v1/bills', {
 			headers: origin,
-			data: { billTypeId: s.billTypeId, payee, payerId, expectedCents, dayOfMonth: 1, startMonth }
+			data: {
+				name,
+				expectedCents,
+				firstOn: `${startMonth}-01`,
+				repeat: 'monthly',
+				split: { groupId: s.groupId, billTypeId: s.billTypeId, payerId }
+			}
 		})
 	);
 }
@@ -139,7 +155,10 @@ export async function closeSeeds(): Promise<void> {
 	await Promise.all(opened.splice(0).map((c) => c.close()));
 }
 
-/** Signs user in on a new browser context, closed by closeSeeds, and returns its API client and person ID. */
+/**
+ * Signs user in on a new browser context, closed by closeSeeds, and returns its API client and
+ * person ID.
+ */
 export async function signInOther(
 	browser: Browser,
 	user: TestUser
@@ -150,4 +169,18 @@ export async function signInOther(
 	await signIn(p, user);
 	const me = await ok<{ person: { id: number } }>(await p.request.get('/api/v1/me'));
 	return { request: p.request, id: me.person.id };
+}
+
+/** A group of the signed-in person alone, with one bill type unless types is false. */
+export async function ownGroup(request: APIRequestContext, name: string, types = true) {
+	const post = async (path: string, data: object) =>
+		ok<{ id: number }>(await request.post(path, { headers: origin, data }));
+	const me = await ok<{ person: { id: number } }>(await request.get('/api/v1/me'));
+	const group = await post('/api/v1/groups', { name });
+	if (types)
+		await post(`/api/v1/groups/${group.id}/bill-types`, {
+			name: 'Household',
+			portions: [{ personId: me.person.id, bp: 10000 }]
+		});
+	return group;
 }

@@ -29,24 +29,15 @@
 			</tr>
 			<tr>
 				<td class="desc">
-					<a href={resolve('/(app)/help/bills')}>Add and change bills</a><span class="note">
-						Add, edit, and delete bills, and see who changed what.
+					<a href={resolve('/(app)/help/bills')}>Bills</a><span class="note">
+						Add, pay, change, and stop a bill.
 					</span>
 				</td>
 			</tr>
 			<tr>
 				<td class="desc">
-					<a href={resolve('/(app)/help/splitting')}>How bills are split</a><span class="note">
-						Bill types, percentages, and cents that do not divide evenly.
-					</span>
-				</td>
-			</tr>
-			<tr>
-				<td class="desc">
-					<a href={resolve('/(app)/help/expected')}>Recurring bills and expected amounts</a><span
-						class="note"
-					>
-						Expected and actual amounts, comments, and overdue bills.
+					<a href={resolve('/(app)/help/splitting')}>Split bills</a><span class="note">
+						Split a bill, a transaction, or a loan payment, and what the group sees.
 					</span>
 				</td>
 			</tr>
@@ -113,7 +104,7 @@
 			<tr>
 				<td class="desc">
 					<a href={resolve('/(app)/help/sharing')}>Share an account</a><span class="note">
-						View and edit rights, and what a shared bill shows.
+						View and edit rights, and what a split bill shows.
 					</span>
 				</td>
 			</tr>

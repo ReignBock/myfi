@@ -1,18 +1,19 @@
 # myFi
 
-myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have, what is due on cards and loans, and where your balances go if you keep to your Spending Budget.
+myFi is a self-hosted finance app for one family. It splits bills between 2 to 4 people and settles them each month. It shows how much money you have, what is due on cards and loans, and where your balances go if you keep to your Spending Budget.
 
 - Put people in split groups, for example "House".
 - Give each bill type a percentage per person, for example 50/50 for the mortgage.
-- Enter bills from a phone. A recurring bill shows its expected amount until someone records the actual amount.
+- Add each bill once, with its Repeat. Bills lists what is due, what is overdue and what is paid, with your card and loan payments.
+- Split a bill, one transaction, or a loan's payment with a group.
 - At month end, myFi shows the fewest transfers that settle the month. Mark the month settled once the money has moved.
 - Every change to a bill is in the group's history.
 - Connect your banks through SimpleFIN Bridge. myFi syncs balances and transactions once a day, and when you tap Sync now.
 - Add manual accounts for banks SimpleFIN Bridge cannot reach. myFi predicts their balances, and you confirm or adjust each prediction.
 - Set your finance days. Overview shows what is due on each one and whether it is covered.
 - On each finance day, work through one checklist per group of accounts: confirm balances, compare spending with the amount you set, see what to pay before the next finance day, and look 12 months ahead to the lowest balance.
-- Enter pay as a schedule and yearly bills as expected transactions that repeat. The look-ahead counts both on their dates.
-- Link bank transactions to shared bills and to card and loan payments.
+- Enter pay as a schedule and yearly bills with their dates. The look-ahead counts both on their dates.
+- Link bank transactions to bills and to card and loan payments. myFi links what is certain and asks about the rest.
 - Every account is private until you share it, with view or edit rights per person.
 - Connect an AI app, such as Claude Code, to read your data, and to make changes if you allow it. Each person has two switches in Profile, both off until turned on. Changes made through an AI app show in history with (AI) after the name.
 

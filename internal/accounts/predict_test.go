@@ -52,6 +52,7 @@ func (f *dueFixture) account(who money.PersonID, acct int64) accounts.Account {
 func (f *dueFixture) today(s string) { f.clk.set(day(s).Add(12 * time.Hour)) }
 
 func TestPredictionAfterDueDate(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	loan := f.manualLoan(jordan)
@@ -95,6 +96,7 @@ func TestPredictionAfterDueDate(t *testing.T) {
 // when the predicted balance owed is less than the payment, so the prediction
 // sets the amount.
 func TestLoanDuePredictedWhenPredictionCapsIt(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	loan := f.manualOf(jordan, accounts.KindLoan, "Small loan", -40000, "2026-11-01")
@@ -116,6 +118,7 @@ func TestLoanDuePredictedWhenPredictionCapsIt(t *testing.T) {
 }
 
 func TestPredictionCountsHandEnteredCharges(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	card := f.manualOf(jordan, accounts.KindCard, "Store card", -10000, "2026-11-01")
@@ -138,6 +141,7 @@ func TestPredictionCountsHandEnteredCharges(t *testing.T) {
 }
 
 func TestPromotionNoInterestBeforeEnd(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-01")
 	jordan := f.person("Jordan")
 
@@ -186,6 +190,7 @@ func TestPromotionNoInterestBeforeEnd(t *testing.T) {
 }
 
 func TestPromotionInsideCardPredicted(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-01")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 10)
@@ -227,6 +232,7 @@ func TestPromotionInsideCardPredicted(t *testing.T) {
 }
 
 func TestConfirmMakesConfirmed(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	loan := f.manualLoan(jordan)
@@ -285,6 +291,7 @@ func TestConfirmMakesConfirmed(t *testing.T) {
 }
 
 func TestAdjustUsesPersonsValue(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	loan := f.manualLoan(jordan)
@@ -306,6 +313,7 @@ func TestAdjustUsesPersonsValue(t *testing.T) {
 }
 
 func TestUnconfirmedNeverUsedAsConfirmed(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
 	loan := f.manualLoan(jordan)
@@ -330,6 +338,7 @@ func TestUnconfirmedNeverUsedAsConfirmed(t *testing.T) {
 }
 
 func TestManualCheckingHasNoPrediction(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 12345, "2026-11-01")
@@ -351,6 +360,7 @@ func TestManualCheckingHasNoPrediction(t *testing.T) {
 }
 
 func TestViewRightsCannotConfirm(t *testing.T) {
+	t.Parallel()
 	f := newDueFixture(t, "2026-11-15")
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	loan := f.manualLoan(jordan)

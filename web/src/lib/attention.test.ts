@@ -52,6 +52,22 @@ describe('attentionWords', () => {
 			})
 		).toEqual({ text: 'Water was $50, not $45 as expected', facts: ['Dec 12, 2026'] });
 	});
+	it('says the amounts of a bill in its currency', () => {
+		const euros = { on: '2026-12-12', amountCents: 6500, currency: 'EUR' };
+		expect(attentionWords({ ...alert, ...euros, kind: 'bill', name: 'Flat' }).facts).toEqual([
+			'Due Dec 12, 2026',
+			'65 EUR left to pay'
+		]);
+		expect(
+			attentionWords({
+				...warning,
+				...euros,
+				kind: 'difference',
+				name: 'Water',
+				expectedCents: 4500
+			}).text
+		).toBe('Water was 65 EUR, not 45 EUR as expected');
+	});
 	it('names pay that has not arrived, and a transaction that may be a link', () => {
 		const at = { on: '2026-12-21', amountCents: 40000 };
 		expect(attentionWords({ ...warning, ...at, kind: 'latePay', name: 'Side work' })).toEqual({
@@ -71,6 +87,20 @@ describe('attentionWords', () => {
 			facts: ['NORTHWIND FIBER', 'Dec 21, 2026', '$400']
 		});
 	});
+	it('names an overdue bill', () => {
+		expect(
+			attentionWords({
+				...alert,
+				kind: 'bill',
+				name: 'City Utilities',
+				on: '2026-12-20',
+				amountCents: 13840
+			})
+		).toEqual({
+			text: 'City Utilities is overdue',
+			facts: ['Due Dec 20, 2026', '$138.40 left to pay']
+		});
+	});
 	it('keeps the message of a bank error', () => {
 		expect(attentionWords({ ...alert, kind: 'error', message: 'Sign in again.' })).toEqual({
 			text: 'Sign in again.'
@@ -83,6 +113,7 @@ describe('the button and the counts', () => {
 		expect(attentionAction({ kind: 'kind' })).toBe('Check');
 		expect(attentionAction({ kind: 'details' })).toBe('Add details');
 		expect(attentionAction({ kind: 'due' })).toBe('Review');
+		expect(attentionAction({ kind: 'bill' })).toBe('Review');
 		expect(attentionAction({ kind: 'error' })).toBe('Open');
 	});
 	it('counts in words', () => {

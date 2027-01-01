@@ -5,7 +5,7 @@
 // heights are fractions.
 
 import type { components } from './api/schema';
-import { exactDollars } from './expectedMatch.ts';
+import { exactDollars, exactMoney } from './expectedMatch.ts';
 import { monthShort, monthName } from './months.ts';
 import { formatDate } from './dates.svelte.ts';
 
@@ -120,12 +120,12 @@ type Bar = {
  * One bar per month, scaled so the largest month is 100. A month without
  * interest, pending or still to come, has a height of 0.
  */
-export function interestBars(months: InterestMonth[]): Bar[] {
+export function interestBars(months: InterestMonth[], currency: string): Bar[] {
 	const max = months.reduce((m, x) => Math.max(m, x.amountCents), 0);
 	return months.map((m) => ({
 		label: monthShort(`2000-${String(m.month).padStart(2, '0')}`),
 		heightPct: max > 0 ? (m.amountCents / max) * 100 : 0,
-		amountText: exactDollars(m.amountCents),
+		amountText: exactMoney(m.amountCents, currency),
 		pending: m.pending,
 		future: m.future
 	}));
@@ -136,11 +136,11 @@ export function interestBars(months: InterestMonth[]): Bar[] {
  * interest: "INTEREST PAID" on Nov 30, $62.10." The latest matching payment
  * gives the date and amount; before one comes, the pick's description alone.
  */
-export function pickText(p: InterestPick): string {
+export function pickText(p: InterestPick, currency: string): string {
 	const start = 'myFi counts transactions like this one as interest:';
 	if (!p.latest) return `${start} "${p.description}".`;
 	const l = p.latest;
-	return `${start} "${l.description}" on ${formatDate(l.on)}, ${exactDollars(l.amountCents)}.`;
+	return `${start} "${l.description}" on ${formatDate(l.on)}, ${exactMoney(l.amountCents, currency)}.`;
 }
 
 type Shortfall = Pick<

@@ -175,13 +175,16 @@ describe('interestBars', () => {
 		...more
 	});
 	it('scales each month to the largest', () => {
-		const bars = interestBars([
-			month(1, 3105),
-			month(2, 6210),
-			month(3, 0),
-			month(4, 0, { pending: true }),
-			month(5, 0, { future: true })
-		]);
+		const bars = interestBars(
+			[
+				month(1, 3105),
+				month(2, 6210),
+				month(3, 0),
+				month(4, 0, { pending: true }),
+				month(5, 0, { future: true })
+			],
+			'USD'
+		);
 		expect(bars.map((b) => b.heightPct)).toEqual([50, 100, 0, 0, 0]);
 		expect(bars[1]).toEqual({
 			label: 'Feb',
@@ -190,33 +193,33 @@ describe('interestBars', () => {
 			pending: false,
 			future: false
 		});
+		expect(interestBars([month(2, 6210)], 'EUR')[0]!.amountText).toBe('62.10 EUR');
 		expect(bars[3]!.pending).toBe(true);
 		expect(bars[4]!.future).toBe(true);
 	});
 	it('draws nothing for a year without interest', () => {
-		expect(interestBars([month(1, 0), month(2, 0)]).map((b) => b.heightPct)).toEqual([0, 0]);
+		expect(interestBars([month(1, 0), month(2, 0)], 'USD').map((b) => b.heightPct)).toEqual([0, 0]);
 	});
 });
 
 describe('pickText', () => {
 	it('names the latest payment like the pick', () => {
-		expect(
-			pickText({
-				description: 'INTEREST PAID',
-				transactionId: 5,
-				latest: {
-					transactionId: 9,
-					on: '2026-11-30',
-					amountCents: 6210,
-					description: 'INTEREST PAID'
-				}
-			})
-		).toBe(
-			'myFi counts transactions like this one as interest: "INTEREST PAID" on Nov 30, 2026, $62.10.'
-		);
+		const pick = {
+			description: 'INTEREST PAID',
+			transactionId: 5,
+			latest: {
+				transactionId: 9,
+				on: '2026-11-30',
+				amountCents: 6210,
+				description: 'INTEREST PAID'
+			}
+		};
+		const start = 'myFi counts transactions like this one as interest: "INTEREST PAID" on';
+		expect(pickText(pick, 'USD')).toBe(`${start} Nov 30, 2026, $62.10.`);
+		expect(pickText(pick, 'EUR')).toBe(`${start} Nov 30, 2026, 62.10 EUR.`);
 	});
 	it('names the pick alone before a payment comes', () => {
-		expect(pickText({ description: 'INTEREST PAID 11/30' })).toBe(
+		expect(pickText({ description: 'INTEREST PAID 11/30' }, 'USD')).toBe(
 			'myFi counts transactions like this one as interest: "INTEREST PAID 11/30".'
 		);
 	});

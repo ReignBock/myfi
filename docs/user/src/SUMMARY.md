@@ -12,9 +12,8 @@
 
 # Bills
 
-- [Add and change bills](bills/bills.md)
-- [How bills are split](bills/splitting.md)
-- [Recurring bills and expected amounts](bills/recurring.md)
+- [Bills](bills/bills.md)
+- [Split bills](bills/splitting.md)
 - [Settle a month](bills/settling.md)
 
 # Accounts

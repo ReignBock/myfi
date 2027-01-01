@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // More history actions.
@@ -23,6 +25,7 @@ const (
 	ActionPlannedSet       = "planned.set"
 	ActionPlannedRemoved   = "planned.removed"
 	ActionHandled          = "due.handled"
+	ActionUnhandled        = "due.unhandled"
 )
 
 // How a card is paid.
@@ -87,6 +90,9 @@ type Details struct {
 	// actor cannot see. Only the account's owner can; for anyone else such an
 	// account stays. It is input only: it is never stored.
 	PaidFromClear bool
+
+	terms schedule     // what its due dates follow from, read with the details
+	kept  []keptPayoff // the payoffs that keep their date and amount
 }
 
 // detailsRecord is Details as account history stores it.
@@ -134,16 +140,11 @@ func dateString(t *time.Time) *string {
 	return &s
 }
 
-// dateOf returns t's calendar date at 00:00 UTC.
-func dateOf(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-}
-
 func dateOfPtr(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
 	}
-	d := dateOf(*t)
+	d := months.DateOf(*t)
 	return &d
 }
 
@@ -175,7 +176,7 @@ func (d Details) validate(kind string) (Details, error) {
 			continue
 		}
 		if c.v != nil && (*c.v < 1 || *c.v > money.MaxBillCents) {
-			return bad(c.field, "Enter an amount from $0.01 to $999,999,999.99.")
+			return bad(c.field, money.AmountRange)
 		}
 	}
 	if d.MinPaymentBP != nil && (*d.MinPaymentBP < 1 || *d.MinPaymentBP > money.Whole) {
@@ -281,10 +282,10 @@ func (d Details) validate(kind string) (Details, error) {
 		if d.PostPromoRateBP == nil {
 			return bad("postPromoRateBp", "Enter the rate after the promotion ends.")
 		}
-		if d.PurchaseOn != nil && !dateOf(*d.PromoEndOn).After(dateOf(*d.PurchaseOn)) {
+		if d.PurchaseOn != nil && !months.DateOf(*d.PromoEndOn).After(months.DateOf(*d.PurchaseOn)) {
 			return bad("promoEndOn", "The end date comes after the purchase date.")
 		}
-		if d.PurchaseOn != nil && payoffBeforePurchase(dateOf(*d.PromoEndOn), d.PayoffDays, dateOf(*d.PurchaseOn)) {
+		if d.PurchaseOn != nil && payoffBeforePurchase(months.DateOf(*d.PromoEndOn), d.PayoffDays, months.DateOf(*d.PurchaseOn)) {
 			return bad("payoffDays", payoffBeforeMessage)
 		}
 	}
@@ -327,7 +328,15 @@ func readDetails(ctx context.Context, q querier, accountID int64) (*Details, err
 		v := money.RateBP(*postRate)
 		d.PostPromoRateBP = &v
 	}
-	return &d, nil
+	terms, err := readTerms(ctx, q, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if d.terms = terms[0]; !slices.ContainsFunc(d.terms, func(t term) bool { return t.dueDay != 0 }) {
+		d.terms = nil
+	}
+	d.kept, err = readKeptPayoffs(ctx, q, accountID)
+	return &d, err
 }
 
 func toCents(v *int64) *money.Cents {
@@ -341,14 +350,16 @@ func toCents(v *int64) *money.Cents {
 // SetDetails sets the details of a card, loan or promotion account. It needs
 // edit rights. A change writes a history row; the same values write nothing.
 func (s *Service) SetDetails(ctx context.Context, actor money.PersonID, accountID int64, in Details) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		return setDetailsTx(ctx, tx, actor, accountID, in)
+	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		return s.setDetailsTx(ctx, tx, actor, accountID, in)
 	})
 }
 
 // setDetailsTx is SetDetails inside the caller's transaction, after the
-// caller has checked the actor's rights.
-func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
+// caller has checked the actor's rights. It makes the bill of the account's
+// payment, or brings it in line. The payer of a split one who changes Paid from
+// changes that of the split too. The past due dates stay as they were: see terms.go.
+func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
 	var kind string
 	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
 		return fmt.Errorf("read account %d: %w", accountID, err)
@@ -411,6 +422,65 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	if before != nil && reflect.DeepEqual(*before, after) {
 		return nil
 	}
+	was := cur
+	if cur != nil {
+		if was, err = s.startOfDay(ctx, tx, actor, accountID, cur); err != nil {
+			return err
+		}
+	}
+	var shown []Due
+	if kind == KindPromotion && cur != nil {
+		if shown, err = s.ownersDue(ctx, tx, accountID); err != nil {
+			return err
+		}
+	}
+	if err := storeDetails(ctx, tx, accountID, d); err != nil {
+		return err
+	}
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	if b, sp, ok, err := accountBill(ctx, tx, accountID); err != nil {
+		return err
+	} else if ok && sp != nil && was != nil {
+		if err := s.noteDetails(ctx, tx, b, *sp, *was); err != nil {
+			return err
+		}
+	}
+	if err := s.startTerm(ctx, tx, termChange{account: a, to: d.term(), shown: shown}); err != nil {
+		return err
+	}
+	if err := s.checkPayoff(ctx, tx, a); err != nil {
+		return err
+	}
+	if err := s.followTerms(ctx, tx, accountID); err != nil {
+		return err
+	}
+	// A new end date makes earlier dismissals of the warning stale: the warning
+	// stays until the new end.
+	if cur == nil || !equalDate(cur.PromoEndOn, d.PromoEndOn) {
+		if _, err := tx.Exec(ctx, `delete from promotion_dismissals where account_id = $1 and promotion_id is null`, accountID); err != nil {
+			return fmt.Errorf("clear dismissed warnings: %w", err)
+		}
+	}
+	if err := record(ctx, tx, accountID, &actor, ActionDetails, before, after); err != nil {
+		return err
+	}
+	if cur != nil && !equalID(cur.PaidFromAccountID, d.PaidFromAccountID) {
+		if _, sp, _, err := accountBill(ctx, tx, accountID); err != nil {
+			return err
+		} else if sp != nil && sp.Payer == actor {
+			if err := storePaying(ctx, tx, sp, d.PaidFromAccountID); err != nil {
+				return err
+			}
+		}
+	}
+	return s.followDetails(ctx, tx, actor, accountID, was)
+}
+
+// storeDetails stores the details d of an account.
+func storeDetails(ctx context.Context, tx pgx.Tx, accountID int64, d Details) error {
 	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
 				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp,
 				paid_from_account_id, purchase_on, purchase_cents, payoff_days,
@@ -430,14 +500,119 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType, d.CardPayment); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
-	// A new end date makes earlier dismissals of the warning stale: the warning
-	// stays until the new end.
-	if cur == nil || !equalDate(cur.PromoEndOn, d.PromoEndOn) {
-		if _, err := tx.Exec(ctx, `delete from promotion_dismissals where account_id = $1 and promotion_id is null`, accountID); err != nil {
-			return fmt.Errorf("clear dismissed warnings: %w", err)
-		}
+	return nil
+}
+
+// startOfDay makes the changes of the details on one day one change. It brings a locked
+// account whose bill a group splits back to how it was before the first of them, while
+// nothing but the details changed since, and returns the details of then. Else it returns
+// cur, the details of now. The caller makes the next change and brings the entries in line.
+func (s *Service) startOfDay(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, cur *Details) (*Details, error) {
+	b, sp, ok, err := accountBill(ctx, tx, accountID)
+	if err != nil || !ok || sp == nil {
+		return cur, err
 	}
-	return record(ctx, tx, accountID, &actor, ActionDetails, before, after)
+	was, err := s.detailsBefore(ctx, tx, b)
+	if err != nil || was == nil {
+		return cur, err
+	}
+	if err := storeDetails(ctx, tx, accountID, was.details); err != nil {
+		return nil, err
+	}
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.startTerm(ctx, tx, termChange{account: a, to: was.details.term()}); err != nil {
+		return nil, err
+	}
+	if err := s.bringDetailsBack(ctx, tx, actor, b, *sp, *was); err != nil {
+		return nil, err
+	}
+	return readDetails(ctx, tx, accountID)
+}
+
+// followDetails is followAccount after the details of a locked account changed from was. The
+// payments that a new amount leaves free go to the due dates still open.
+func (s *Service) followDetails(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, was *Details) error {
+	det, err := readDetails(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	b, sp, ok, err := accountBill(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	if !ok || sp == nil || was == nil {
+		return s.followAccount(ctx, tx, actor, accountID, nil)
+	}
+	if same, err := sameTerms(ctx, tx, accountID); err != nil {
+		return err
+	} else if same {
+		if err := s.followAccount(ctx, tx, actor, accountID, nil); err != nil {
+			return err
+		}
+		return noteDetailsAfter(ctx, tx, b)
+	}
+	if err := s.followAccount(ctx, tx, actor, accountID, s.newDetails(was, det)); err != nil {
+		return err
+	}
+	if b, sp, ok, err = accountBill(ctx, tx, accountID); err != nil || !ok || sp == nil {
+		return err
+	}
+	if err := s.freeForNew(ctx, tx, accountID, sp, was, det); err != nil {
+		return err
+	}
+	if err := s.givePayments(ctx, tx, &actor, b, sp, change{}); err != nil {
+		return err
+	}
+	return noteDetailsAfter(ctx, tx, b)
+}
+
+// freeForNew takes the payments off the due dates that the split sp shares when the new
+// details give this month a due date before them, and the old ones gave it none. So the
+// oldest goes to that one, which nobody shares, and givePayments brings the others back.
+func (s *Service) freeForNew(ctx context.Context, tx pgx.Tx, accountID int64, sp *splits.Split, was, det *Details) error {
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	month := months.Of(s.today())
+	if had, ok := was.dates().on(month); ok && !had.Before(months.DateOf(a.createdAt)) {
+		return nil
+	}
+	on, ok := det.dates().on(month)
+	if !ok || on.Before(s.today()) || !on.Before(sp.FromOn) {
+		return nil
+	}
+	days, err := financeDaysOf(ctx, tx, sp.Payer)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update payment_links l set bill_due_id = null from bill_dues d
+		where d.id = l.bill_due_id and l.target_account_id = $1 and l.snap_posted_on >= $2 and d.scheduled_on >= $3 and d.closed_at is null
+			and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
+				where e.bill_due_id = d.id and e.deleted_at is null)`, accountID, startOf(on, days, det), sp.FromOn); err != nil {
+		return fmt.Errorf("free the payments of account %d: %w", accountID, err)
+	}
+	return nil
+}
+
+// ownersDue returns an account's amounts due as its owner sees them.
+func (s *Service) ownersDue(ctx context.Context, tx pgx.Tx, accountID int64) ([]Due, error) {
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	var owner int64
+	if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, accountID).Scan(&owner); err != nil {
+		return nil, fmt.Errorf("read the owner of account %d: %w", accountID, err)
+	}
+	days, err := financeDaysOf(ctx, tx, money.PersonID(owner))
+	if err != nil {
+		return nil, err
+	}
+	return dueItems(ctx, tx, a, days, s.today())
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who
@@ -531,7 +706,7 @@ type promotionChangeRecord struct {
 // days.
 func checkPromotionSettings(purchase money.Cents, payoffDays *int, purchaseOn, endOn time.Time) error {
 	if purchase < 1 || purchase > money.MaxBillCents {
-		return &ValidationError{Field: "purchaseCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return &ValidationError{Field: "purchaseCents", Message: money.AmountRange}
 	}
 	if payoffDays != nil && (*payoffDays < 1 || *payoffDays > maxPayoffDays) {
 		return &ValidationError{Field: "payoffDays", Message: "Enter 1 to 1095 days."}
@@ -577,18 +752,18 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	if in.PurchaseOn.IsZero() {
 		return Promotion{}, &ValidationError{Field: "purchaseOn", Message: "Enter the purchase date."}
 	}
-	purchase, end := dateOf(in.PurchaseOn), dateOf(in.EndOn)
+	purchase, end := months.DateOf(in.PurchaseOn), months.DateOf(in.EndOn)
 	if !end.After(purchase) {
 		return Promotion{}, &ValidationError{Field: "endOn", Message: "The end date comes after the purchase date."}
 	}
 	if in.PaymentCents < 0 || in.PaymentCents > money.MaxBillCents {
-		return Promotion{}, &ValidationError{Field: "paymentCents", Message: "Enter an amount from $0 to $999,999,999.99."}
+		return Promotion{}, &ValidationError{Field: "paymentCents", Message: money.AmountRangeZero}
 	}
 	if in.PostPromoRateBP < 0 || in.PostPromoRateBP > money.MaxRateBP {
 		return Promotion{}, &ValidationError{Field: "postPromoRateBp", Message: "Enter a rate from 0% to 100%."}
 	}
 	if in.Balance < 1 || in.Balance > money.MaxBillCents {
-		return Promotion{}, &ValidationError{Field: "balanceCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return Promotion{}, &ValidationError{Field: "balanceCents", Message: money.AmountRange}
 	}
 	if err := checkPromotionSettings(in.PurchaseCents, in.PayoffDays, purchase, end); err != nil {
 		return Promotion{}, err
@@ -611,8 +786,14 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	out := Promotion{ID: id, AccountID: accountID, Name: name, PurchaseOn: purchase, EndOn: end,
 		PaymentCents: in.PaymentCents, PostPromoRateBP: in.PostPromoRateBP, Balance: -in.Balance, BalanceOn: today,
 		PurchaseCents: in.PurchaseCents, PayoffDays: in.PayoffDays, TransactionID: in.TransactionID}
-	err := record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, out.record())
-	return out, err
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return Promotion{}, err
+	}
+	if err := s.startTerm(ctx, tx, termChange{account: a, promotion: id, to: term{payoffOn: payoffDate(end, in.PayoffDays)}}); err != nil {
+		return Promotion{}, err
+	}
+	return out, record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, out.record())
 }
 
 // fromTransaction fills in's purchase date, purchase amount and, when empty,
@@ -703,9 +884,20 @@ func (s *Service) UpdatePromotion(ctx context.Context, actor money.PersonID, acc
 		if reflect.DeepEqual(before, after) {
 			return nil
 		}
+		shown, err := s.ownersDue(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `update promotions set name = $2, purchase_cents = $3, payoff_days = $4
 			where id = $1`, promotionID, next.Name, int64(next.PurchaseCents), next.PayoffDays); err != nil {
 			return fmt.Errorf("update promotion: %w", err)
+		}
+		a, err := s.readDueAccount(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
+		if err := s.startTerm(ctx, tx, termChange{account: a, promotion: promotionID, to: term{payoffOn: payoffDate(next.EndOn, next.PayoffDays)}, shown: shown}); err != nil {
+			return err
 		}
 		return record(ctx, tx, accountID, &actor, ActionPromotionChanged, before, after)
 	})

@@ -52,7 +52,7 @@ func TestHistoryNewestFirstAndPaged(t *testing.T) {
 	}
 	first := all[0]
 	if first.Kind != splits.KindBillCreated || first.Actor == nil || first.Actor.ID != b.jordan || first.Actor.Name != "Jordan" ||
-		first.BillID == nil || first.Month == nil || first.Month.String() != "2026-11" || first.Before != nil || first.After == nil || first.At.IsZero() {
+		first.EntryID == nil || first.Month == nil || first.Month.String() != "2026-11" || first.Before != nil || first.After == nil || first.At.IsZero() {
 		t.Fatalf("first entry = %+v", first)
 	}
 	var got []splits.HistoryEntry
@@ -96,13 +96,13 @@ func TestHistoryHidesOtherGroups(t *testing.T) {
 }
 
 func TestSystemEntriesHaveNoActor(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-15")
-	r.insertRecurring("2026-11", 5)
+	r := newMovedGroup(t, "2026-11-15")
+	r.insertRepeating("2026-11", 5)
 	if n := r.generate(t); n == 0 {
 		t.Fatal("no bills generated")
 	}
 	got := billEntries(r.listHistory(t, 0, 50))
-	if len(got) != 1 || got[0].Kind != splits.KindBillCreated || got[0].Actor != nil || got[0].BillID == nil {
+	if len(got) != 1 || got[0].Kind != splits.KindBillCreated || got[0].Actor != nil || got[0].EntryID == nil {
 		t.Fatalf("entries = %+v", got)
 	}
 }
@@ -129,7 +129,7 @@ func TestHistoryKeepsActorWhoLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Riley adds a bill that gives Riley no share and no payment.
-	if _, err := b.f.svc.CreateBill(b.f.ctx, riley, b.group.ID, b.input(t, "2026-11-02")); err != nil {
+	if _, err := b.f.enter(riley, b.group.ID, b.input(t, "2026-11-02")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.f.svc.RemoveMember(b.f.ctx, b.jordan, b.group.ID, riley); err != nil {
@@ -154,7 +154,7 @@ func TestHistoryShowsSettleAndReopen(t *testing.T) {
 	}
 	reopened, settled := got[0], got[1]
 	if reopened.Kind != splits.KindMonthReopened || reopened.Month == nil || *reopened.Month != nov ||
-		reopened.Actor == nil || reopened.Actor.ID != b.casey || reopened.Before == nil || reopened.After != nil || reopened.BillID != nil {
+		reopened.Actor == nil || reopened.Actor.ID != b.casey || reopened.Before == nil || reopened.After != nil || reopened.EntryID != nil {
 		t.Fatalf("reopened = %+v", reopened)
 	}
 	if settled.Kind != splits.KindMonthSettled || settled.Month == nil || *settled.Month != nov ||
@@ -179,7 +179,7 @@ func TestHistoryNamesPeopleInRecords(t *testing.T) {
 	for _, e := range billEntries(all.Entries) {
 		created = e
 	}
-	if created.Kind != splits.KindBillCreated || created.BillID == nil || *created.BillID != bill.ID {
+	if created.Kind != splits.KindBillCreated || created.EntryID == nil || *created.EntryID != bill.ID {
 		t.Fatalf("oldest entry = %+v", created)
 	}
 	one := b.historyPage(t, created.ID+1, 1)

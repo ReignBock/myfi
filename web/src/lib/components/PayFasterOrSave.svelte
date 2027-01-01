@@ -2,7 +2,8 @@
 	import HelpTip from './HelpTip.svelte';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { exactDollars } from '#lib/expectedMatch.ts';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { exactMoney } from '#lib/expectedMatch.ts';
 	import {
 		comparisonChoices,
 		comparisonWinner,
@@ -14,7 +15,7 @@
 		type WhatIfQuery
 	} from '#lib/loan.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { formatMoney } from '#lib/overview.ts';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -36,6 +37,7 @@
 		fastEndOn,
 		baseEndOn,
 		paymentCents,
+		currency,
 		loading,
 		error,
 		choices,
@@ -47,6 +49,8 @@
 		baseEndOn: string | undefined;
 		/** The regular payment: the slider goes up to 10 times it. */
 		paymentCents: number | undefined;
+		/** The account's currency, such as USD. */
+		currency: string;
 		loading: boolean;
 		error: string;
 		/** The savings accounts with a rate, largest balance first. */
@@ -100,12 +104,12 @@
 	const shown = $derived(comparison && fastEndOn && baseEndOn ? comparison : undefined);
 	const winner = $derived(shown ? comparisonWinner(shown) : undefined);
 	const sooner = $derived(shown ? soonerText(shown) : null);
-	const signed = (c: number) => `${c < 0 ? '-' : ''}${exactDollars(c)}`;
+	const signed = (c: number) => `${c < 0 ? '-' : ''}${exactMoney(c, currency)}`;
 </script>
 
 <div class="stack">
 	<div class="extra">
-		<Field label="Extra each month" unit="$" error={errors.extra}>
+		<Field label="Extra each month" unit={moneyUnit(currency)} error={errors.extra}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -127,10 +131,10 @@
 				value={slid}
 				oninput={slide}
 				aria-label="Slide the extra amount"
-				aria-valuetext={exactDollars(Math.round(slid * 100))}
+				aria-valuetext={exactMoney(Math.round(slid * 100), currency)}
 			/>
 			<span class="ends" aria-hidden="true">
-				<span>$0</span><span>{formatCents(max * 100)}</span>
+				<span>{formatMoney(0, currency)}</span><span>{formatMoney(max * 100, currency)}</span>
 			</span>
 		</div>
 	</div>
@@ -193,21 +197,21 @@
 				<p class="total">
 					<strong>{signed(winner.fast)}</strong>
 					{#if winner.side === 'fast'}<span class="more">
-							{exactDollars(winner.byCents)} more
+							{exactMoney(winner.byCents, currency)} more
 						</span>{/if}
 				</p>
 				<dl>
 					<div>
 						<dt>Owed</dt>
-						<dd>{exactDollars(0)}</dd>
+						<dd>{exactMoney(0, currency)}</dd>
 					</div>
 					<div>
 						<dt>In savings</dt>
-						<dd>{exactDollars(shown.fastSavingsCents)}</dd>
+						<dd>{exactMoney(shown.fastSavingsCents, currency)}</dd>
 					</div>
 					<div>
 						<dt>Loan interest saved</dt>
-						<dd>{exactDollars(shown.interestSavedCents)}</dd>
+						<dd>{exactMoney(shown.interestSavedCents, currency)}</dd>
 					</div>
 					<div>
 						<dt>Sooner by</dt>
@@ -232,21 +236,21 @@
 				<p class="total">
 					<strong>{signed(winner.save)}</strong>
 					{#if winner.side === 'save'}<span class="more">
-							{exactDollars(winner.byCents)} more
+							{exactMoney(winner.byCents, currency)} more
 						</span>{/if}
 				</p>
 				<dl>
 					<div>
 						<dt>Owed</dt>
-						<dd>{exactDollars(shown.saveOwedCents)}</dd>
+						<dd>{exactMoney(shown.saveOwedCents, currency)}</dd>
 					</div>
 					<div>
 						<dt>In savings</dt>
-						<dd>{exactDollars(shown.saveSavingsCents)}</dd>
+						<dd>{exactMoney(shown.saveSavingsCents, currency)}</dd>
 					</div>
 					<div>
 						<dt>Savings interest earned</dt>
-						<dd>{exactDollars(shown.interestEarnedCents)}</dd>
+						<dd>{exactMoney(shown.interestEarnedCents, currency)}</dd>
 					</div>
 					<div>
 						<dt>Savings rate</dt>

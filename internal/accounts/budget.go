@@ -334,7 +334,7 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 		return err
 	}
 	if amount != nil && (*amount < 0 || *amount > money.MaxBillCents) {
-		return &ValidationError{Field: "spendingAmountCents", Message: "Enter an amount from $0 to $999,999,999.99."}
+		return &ValidationError{Field: "spendingAmountCents", Message: money.AmountRangeZero}
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requirePerson(ctx, tx, actor); err != nil {
@@ -500,7 +500,12 @@ func (s *Service) BudgetHistory(ctx context.Context, actor money.PersonID, membe
 		if out, err = scanHistory(rows, out); err != nil {
 			return err
 		}
-		return hideHistoryDetails(ctx, tx, actor, out)
+		for i := range out {
+			if err := inDollarsOnly(&out[i].Before, &out[i].After); err != nil {
+				return err
+			}
+		}
+		return s.hideHistoryDetails(ctx, tx, actor, out)
 	})
 	if err != nil {
 		return nil, err

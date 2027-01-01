@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-	billLinks,
+	historyLinks,
 	byDay,
 	historyRow,
 	historyRows,
@@ -32,7 +32,10 @@ const names: HistoryNames = {
 const home = { id: 5, name: 'Home' };
 const everyday = { id: 20, shownName: 'Everyday', kind: 'checking', currency: 'USD' } as const;
 
+/** An entry whose records are in US dollars, unless they say another currency. */
 function entry(over: Partial<HistoryEntry>): HistoryEntry {
+	const inDollars = (r: HistoryEntry['after']) =>
+		r && typeof r === 'object' && !Array.isArray(r) ? { currency: 'USD', ...r } : r;
 	return {
 		source: 'group',
 		id: 1,
@@ -41,7 +44,9 @@ function entry(over: Partial<HistoryEntry>): HistoryEntry {
 		actor: casey,
 		action: 'bill.created',
 		group: home,
-		...over
+		...over,
+		before: inDollars(over.before),
+		after: inDollars(over.after)
 	};
 }
 
@@ -100,6 +105,7 @@ describe('historyRow for a group', () => {
 
 	it.each<Case>([
 		['bill.created', undefined, electric, `Added Electric (Bill): ${electricValues}`],
+		['bill.paid', undefined, electric, `Paid Electric (Bill): ${electricValues}`],
 		['bill.deleted', electric, undefined, `Removed Electric (Bill): ${electricValues}`],
 		[
 			'bill.updated',
@@ -189,25 +195,25 @@ describe('historyRow for a group', () => {
 			'recurring.created',
 			undefined,
 			mortgage,
-			'Added Mortgage (Recurring bill): Expected amount = $1,500; Paid by = Jordan; Day of the month = 1; Starts = December 2026'
+			'Added Mortgage (Bill): Expected amount = $1,500; Paid by = Jordan; Day of the month = 1; Starts = December 2026'
 		],
 		[
 			'recurring.updated',
 			mortgage,
 			{ ...mortgage, expectedCents: 152550, payerId: 2 },
-			'Changed Mortgage (Recurring bill): Expected amount $1,500 > $1,525.50; Paid by Jordan > Casey'
+			'Changed Mortgage (Bill): Expected amount $1,500 > $1,525.50; Paid by Jordan > Casey'
 		],
 		[
 			'recurring.stopped',
 			mortgage,
 			{ ...mortgage, stopped: true },
-			'Changed Mortgage (Recurring bill): Repeats Every month > Stopped'
+			'Changed Mortgage (Bill): Repeats Every month > Stopped'
 		],
 		[
 			'autoconfirm.set',
 			{ on: false, payee: 'Mortgage' },
 			{ on: true, payee: 'Mortgage' },
-			'Changed Mortgage (Recurring bill): Auto-confirm Off > On'
+			'Changed Mortgage (Bill): Auto-confirm Off > On'
 		],
 		// Anything unexpected reads as a generic change.
 		['bill.archived', undefined, electric, generic],
@@ -407,6 +413,18 @@ describe('historyRow for an account', () => {
 			'Paid Payoff due Nov 10, 2026 (Paid another way)'
 		],
 		[
+			'due.unhandled',
+			{ dueOn: '2026-11-10' },
+			undefined,
+			'Changed Payment due Nov 10, 2026: Paid another way Yes > No'
+		],
+		[
+			'due.unhandled',
+			{ dueOn: '2026-11-10', payoff: true, promotionId: 3 },
+			undefined,
+			'Changed Payoff due Nov 10, 2026: Paid another way Yes > No'
+		],
+		[
 			'balance.confirmed',
 			undefined,
 			{ onDay: '2026-12-10', balanceCents: 50000 },
@@ -467,6 +485,8 @@ describe('historyRow for an account', () => {
 			{ answer: 'kept', amountCents: -120000 },
 			'Confirmed Expected amount: Expected amount = -$1,200'
 		],
+		['match.amount', {}, { answer: 'changed' }, 'Changed Expected amount'],
+		['match.amount', {}, { answer: 'kept' }, 'Confirmed Expected amount'],
 		['autoconfirm.set', undefined, { on: true }, 'Changed Auto-confirm: Auto-confirm Off > On'],
 		['comment.added', undefined, { description: 'Electric' }, 'Commented Electric (Transaction)'],
 		[
@@ -488,6 +508,209 @@ describe('historyRow for an account', () => {
 				targetAccountId: 21
 			},
 			'Linked CARD PMT (Payment of $50, Automatic): Pays = Savings'
+		],
+		[
+			'link',
+			undefined,
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			'Linked VISA (Payment of 50 EUR): Amount that arrived = $54'
+		],
+		[
+			'payment.changed',
+			{
+				description: 'VISA',
+				targetAccountId: 21,
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{ description: 'VISA', targetAccountId: 21, amountCents: -6000, currency: 'EUR' },
+			'Changed VISA (Payment to Savings): Amount 50 EUR > 60 EUR; Amount that arrived $54 > -'
+		],
+		[
+			'payment.changed',
+			{
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				description: 'VISA',
+				amountCents: -5500,
+				currency: 'USD',
+				arrivedCents: 5500,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Payment): Amount $50 > $55'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: -5500,
+				currency: 'USD',
+				arrivedCents: 0,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Transfer): Amount $50 > $55; Amount that arrived $50 > $0'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: 5000,
+				currency: 'USD'
+			},
+			'Changed VISA (Payment): Amount $50 > $50 came back'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: 0,
+				currency: 'USD'
+			},
+			'Changed VISA (Payment): Amount $50 > $0'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'transfer',
+				description: 'VISA',
+				amountCents: 5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Transfer): Amount 50 EUR > 50 EUR came back'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			'Changed VISA (Payment): Amount 50 EUR > $50; Amount that arrived $54 > $50'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'EUR'
+			},
+			'Changed VISA (Payment): Amount $50 > 50 EUR; Amount that arrived $50 > -'
+		],
+		[
+			'payment.changed',
+			{ targetAccountId: 21, arrivedCents: 5000, arrivedCurrency: 'USD' },
+			{ targetAccountId: 21, arrivedCents: 5500, arrivedCurrency: 'USD' },
+			'Changed Payment (Savings): Amount that arrived $50 > $55'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'payment',
+				description: 'VISA',
+				amountCents: -5000,
+				currency: 'USD',
+				arrivedCents: 5000,
+				arrivedCurrency: 'USD'
+			},
+			{ kind: 'payment', description: 'VISA', amountCents: -5000, currency: 'USD' },
+			'Changed VISA (Payment): Amount that arrived $50 > -'
+		],
+		[
+			'payment.changed',
+			{
+				kind: 'transfer',
+				description: 'TO THE JAR',
+				amountCents: -5000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			{
+				kind: 'transfer',
+				description: 'TO THE JAR',
+				amountCents: -6000,
+				currency: 'EUR',
+				arrivedCents: 5400,
+				arrivedCurrency: 'USD'
+			},
+			'Changed TO THE JAR (Transfer): Amount 50 EUR > 60 EUR'
+		],
+		[
+			'payment.changed',
+			{ kind: 'transfer', arrivedCents: 5000, arrivedCurrency: 'EUR' },
+			{ kind: 'transfer', arrivedCents: 6000, arrivedCurrency: 'EUR' },
+			'Changed Transfer: Amount that arrived 50 EUR > 60 EUR'
 		],
 		[
 			'link',
@@ -614,7 +837,7 @@ describe('historyRow for a panel and a profile', () => {
 			'recurring.paidfrom',
 			{ recurringBillId: 7, accountId: 20 },
 			{ recurringBillId: 7, accountId: 9 },
-			'Changed Recurring bill: Paid from Everyday > another account'
+			'Changed Bill: Paid from Everyday > another account'
 		],
 		[
 			'financedays.set',
@@ -731,27 +954,290 @@ describe('byDay', () => {
 	});
 });
 
-describe('billLinks', () => {
-	const bill = (id: number, action: string, month: string, billId = 7) =>
-		entry({ id, action, billId, month, after: { ...electric, month } });
+describe('historyLinks', () => {
+	const paid = (id: number, action: string, month: string, entryId = 7, over = {}) =>
+		entry({ id, action, entryId, month, after: { ...electric, month }, ...over });
 
-	it('opens a bill in the newest month seen for it', () => {
-		const links = billLinks([
-			bill(3, 'bill.updated', '2026-12'),
-			bill(2, 'bill.updated', '2026-11'),
-			bill(1, 'bill.created', '2026-10', 8)
+	it('opens a payment in the newest month seen for it', () => {
+		const links = historyLinks([
+			paid(3, 'bill.updated', '2026-12'),
+			paid(2, 'bill.updated', '2026-11'),
+			paid(1, 'bill.created', '2026-10', 8)
 		]);
-		expect(links.get('group-3')).toEqual({ billId: 7, groupId: 5, month: '2026-12' });
-		expect(links.get('group-2')).toEqual({ billId: 7, groupId: 5, month: '2026-12' });
-		expect(links.get('group-1')).toEqual({ billId: 8, groupId: 5, month: '2026-10' });
+		expect(links.get('group-3')).toEqual({ entryId: 7, groupId: 5, month: '2026-12' });
+		expect(links.get('group-2')).toEqual({ entryId: 7, groupId: 5, month: '2026-12' });
+		expect(links.get('group-1')).toEqual({ entryId: 8, groupId: 5, month: '2026-10' });
 	});
 
-	it('opens no deleted bill, and nothing but bills', () => {
-		const links = billLinks([
-			bill(3, 'bill.deleted', '2026-11'),
-			bill(2, 'bill.created', '2026-11'),
+	it('opens the bill or the transaction that the server names', () => {
+		const links = historyLinks([
+			paid(3, 'bill.updated', '2026-12', 7, { billId: 40 }),
+			paid(2, 'bill.updated', '2026-12', 8, { accountId: 20, transactionId: 300 })
+		]);
+		expect(links.get('group-3')).toEqual({ billId: 40 });
+		expect(links.get('group-2')).toEqual({ accountId: 20, transactionId: 300 });
+	});
+
+	it('opens the bill whose payer picked an account', () => {
+		const pick = (id: number, billId?: number) =>
+			entry({ id, source: 'panel', action: 'recurring.paidfrom', after: { accountId: 9, billId } });
+		expect([...historyLinks([pick(2, 7), pick(1)])]).toEqual([['panel-2', { billId: 7 }]]);
+	});
+
+	it('opens no deleted payment, and no month change', () => {
+		const links = historyLinks([
+			paid(3, 'bill.deleted', '2026-11'),
+			paid(2, 'bill.created', '2026-11'),
 			entry({ id: 1, action: 'month.settled', month: '2026-11' })
 		]);
 		expect(links.size).toBe(0);
+	});
+});
+
+describe('a bill', () => {
+	const power = {
+		id: 7,
+		name: 'Power',
+		expectedCents: 6500,
+		repeat: 'monthly',
+		firstOn: '2026-11-21',
+		stopped: false,
+		paidFromAccountId: 20
+	};
+	const shared = {
+		groupId: 5,
+		groupName: 'Home',
+		firstOn: '2026-12-21',
+		billTypeId: 11,
+		billTypeName: 'Household',
+		payerId: 2,
+		portions: [
+			{ personId: 1, bp: 4000 },
+			{ personId: 2, bp: 6000 }
+		]
+	};
+	const due = {
+		billId: 7,
+		name: 'Power',
+		scheduledOn: '2026-12-21',
+		dueOn: '2026-12-21',
+		expectedCents: 6500,
+		actualCents: null,
+		closed: false,
+		comment: ''
+	};
+	const line = (action: string, before?: Rec, after?: Rec) =>
+		say(
+			historyRow(
+				entry({
+					source: 'bill',
+					bill: { id: 7, name: 'Power' },
+					action,
+					before,
+					after
+				}),
+				names
+			)
+		);
+	const cases: Case[] = [
+		[
+			'bill.added',
+			undefined,
+			power,
+			'Added Power (Bill): Expected amount = $65; First due date = Nov 21, 2026; Repeat = Monthly; Paid from = Everyday'
+		],
+		[
+			'bill.changed',
+			power,
+			{ ...power, name: 'Electric', expectedCents: 7000, paidFromAccountId: undefined },
+			'Changed Electric (Bill): Name Power > Electric; Expected amount $65 > $70; Paid from Everyday > -'
+		],
+		[
+			'bill.changed',
+			power,
+			{ ...power, split: shared },
+			'Changed Power (Bill): Split with - > Home; Bill type - > Household; Paid by - > Casey; Percentages - > Jordan 40%, Casey 60%; Split from - > Dec 21, 2026'
+		],
+		[
+			'bill.changed',
+			{ ...power, split: { groupId: 9 } },
+			power,
+			'Changed Power (Bill): Split with a group > -'
+		],
+		[
+			'bill.stopped',
+			power,
+			{ ...power, stopped: true },
+			'Changed Power (Bill): Repeat Monthly > Stopped'
+		],
+		[
+			'bill.due',
+			due,
+			{ ...due, dueOn: '2026-12-28', actualCents: 6400, comment: 'Late' },
+			'Changed Power (Due Dec 21, 2026): Due date Dec 21, 2026 > Dec 28, 2026; Actual amount - > $64; Comment - > Late'
+		],
+		[
+			'bill.due',
+			due,
+			{ ...due, closed: true },
+			'Changed Power (Due Dec 21, 2026): Paid another way No > Yes'
+		],
+		[
+			'bill.due',
+			{ ...due, split: shared },
+			{ ...due, split: { ...shared, billTypeId: 12, billTypeName: 'Travel' } },
+			'Changed Power (Due Dec 21, 2026): Bill type Household > Travel'
+		],
+		[
+			'bill.due',
+			{ ...due, split: shared },
+			{ ...due, split: { ...shared, payerId: 1 } },
+			'Changed Power (Due Dec 21, 2026): Paid by Casey > Jordan'
+		],
+		[
+			'bill.dueremoved',
+			{ ...due, split: { ...shared, portions: undefined } },
+			undefined,
+			'Removed Power (Due Dec 21, 2026): Expected amount = $65; Bill type = Household; Paid by = Casey'
+		],
+		[
+			'bill.dueremoved',
+			{ ...due, comment: 'Skipped' },
+			undefined,
+			'Removed Power (Due Dec 21, 2026): Expected amount = $65; Comment = Skipped'
+		],
+		['bill.due', undefined, due, generic],
+		['bill.added', undefined, {}, generic],
+		['bill.new', power, power, generic]
+	];
+	it.each(cases)('%s', (action, before, after, said) => {
+		expect(line(action, before, after)).toBe(said);
+	});
+
+	it('names the group in a record without a split of its own', () => {
+		const flat = { ...power, paidFromAccountId: undefined, billTypeId: 11, payerId: 2 };
+		const row = historyRow(entry({ action: 'bill.added', after: flat }), names);
+		expect(say(row)).toContain('Bill type = Household; Paid by = Casey');
+		expect(row.place).toBe('Home');
+	});
+
+	it('is a place of its own', () => {
+		const e = entry({
+			source: 'bill',
+			bill: { id: 7, name: 'Power' },
+			action: 'bill.added'
+		});
+		expect(historyRow(e, names).place).toBe('Power');
+	});
+
+	it('shows each amount in the currency that its record names', () => {
+		const euros = { ...power, currency: 'EUR', expectedCents: 6000 };
+		expect(line('bill.changed', power, euros)).toBe(
+			'Changed Power (Bill): Expected amount $65 > 60 EUR'
+		);
+		// The same number in another currency is a change.
+		expect(line('bill.changed', power, { ...power, currency: 'EUR' })).toBe(
+			'Changed Power (Bill): Expected amount $65 > 65 EUR'
+		);
+		expect(line('bill.due', due, { ...due, currency: 'EUR' })).toBe(
+			'Changed Power (Due Dec 21, 2026): Expected amount $65 > 65 EUR'
+		);
+	});
+
+	it('says that the currency of an older record is not known', () => {
+		const older = { ...power, currency: undefined };
+		expect(line('bill.changed', older, { ...older, expectedCents: 125050 })).toBe(
+			'Changed Power (Bill): Expected amount 65 (currency not known) > 1,250.50 (currency not known)'
+		);
+		// One record alone without a currency does not say that the amount changed.
+		const flat = { ...power, name: 'Flat power' };
+		const renamed = 'Changed Flat power (Bill): Name Power > Flat power';
+		expect(line('bill.changed', power, { ...flat, currency: undefined })).toBe(renamed);
+		expect(line('bill.changed', older, flat)).toBe(renamed);
+	});
+
+	it('opens the bill alone for a due date that was removed', () => {
+		const of = (id: number, action: string, before: Rec, after?: Rec) =>
+			entry({ id, action, billId: 7, before, after });
+		const links = historyLinks([
+			of(
+				3,
+				'bill.due',
+				{ ...due, scheduledOn: '2027-01-21' },
+				{ ...due, scheduledOn: '2027-01-21' }
+			),
+			of(2, 'bill.dueremoved', due),
+			of(1, 'bill.due', due, due)
+		]);
+		expect([...links.values()]).toEqual([
+			{ billId: 7, due: '2027-01-21' },
+			{ billId: 7 },
+			{ billId: 7 }
+		]);
+	});
+
+	it('opens the bill until it is removed', () => {
+		const of = (id: number, action: string, over: Partial<HistoryEntry>) =>
+			entry({ id, action, after: power, ...over });
+		const links = historyLinks([
+			of(5, 'bill.changed', { source: 'bill', bill: { id: 7, name: 'Power' } }),
+			of(4, 'bill.due', { billId: 7, after: due }),
+			of(3, 'bill.changed', { billId: 7 }),
+			of(2, 'bill.removed', { billId: 8, before: { ...power, id: 8 }, after: undefined }),
+			of(1, 'bill.added', { billId: 8, after: { ...power, id: 8 } })
+		]);
+		expect([...links]).toEqual([
+			['bill-5', { billId: 7 }],
+			['group-4', { billId: 7, due: '2026-12-21' }],
+			['group-3', { billId: 7 }]
+		]);
+	});
+});
+
+describe('the currency of the amounts of an account', () => {
+	const line = (action: string, before?: Rec, after?: Rec) =>
+		say(historyRow(entry({ source: 'account', account: everyday, action, before, after }), names));
+	const link = { kind: 'payment', description: 'LENDER', amountCents: -5000 };
+	const mark = {
+		transactionId: 12,
+		postedOn: '2026-11-03',
+		amountCents: 1000,
+		description: 'INTEREST',
+		interest: true
+	};
+
+	it('is that of the record, not of the account', () => {
+		expect(line('link', undefined, { ...link, currency: 'EUR' })).toBe(
+			'Linked LENDER (Payment of 50 EUR)'
+		);
+		expect(line('interest.marked', undefined, { ...mark, currency: 'EUR' })).toContain(
+			'(10.00 EUR on Nov 3, 2026)'
+		);
+		expect(
+			line('balance.confirmed', undefined, {
+				onDay: '2026-12-10',
+				balanceCents: -50000,
+				currency: 'EUR'
+			})
+		).toBe('Confirmed Balance (On Dec 10, 2026): Balance = -500 EUR');
+	});
+
+	it('is not known in an older record', () => {
+		const older = { currency: undefined };
+		expect(line('link', undefined, { ...link, ...older })).toBe(
+			'Linked LENDER (Payment of 50 (currency not known))'
+		);
+		expect(line('interest.marked', undefined, { ...mark, ...older })).toContain(
+			'(10.00 (currency not known) on Nov 3, 2026)'
+		);
+		expect(
+			line(
+				'planned.set',
+				{ dueOn: '2026-12-10', amountCents: 20000, ...older },
+				{ dueOn: '2026-12-10', amountCents: 25000, ...older }
+			)
+		).toBe(
+			'Changed Planned payment (Due Dec 10, 2026): Planned payment 200 (currency not known) > 250 (currency not known)'
+		);
 	});
 });

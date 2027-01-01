@@ -4,13 +4,14 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dueNote, paidAnotherWayHelp, sinceQuery, type HelpPart } from '#lib/account.ts';
-	import { centsToInput } from '#lib/billForm.ts';
-	import { formatCents, parseDollars } from '#lib/money.ts';
-	import { dueKey, dueStatus } from '#lib/overview.ts';
-	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
+	import { moneyUnit } from '#lib/bills.ts';
+	import { centsToInput, parseDollars } from '#lib/money.ts';
+	import { dueKey, dueStatus, formatMoney } from '#lib/overview.ts';
+	import { canMarkHandled, canUndoHandled, dueWhen } from '#lib/promoPlan.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import RowMenu from './RowMenu.svelte';
+	import UndoPaidAnotherWay from './UndoPaidAnotherWay.svelte';
 	import { dueToOpen } from '#lib/openDue.svelte.ts';
 	import { tick } from 'svelte';
 
@@ -19,12 +20,14 @@
 
 	// An account's amounts due as a table: when (a link to the transactions
 	// since the one before), its note, the amount, and its status. A card's
-	// coming payment can be planned; a past one marked paid another way. Both sit in
-	// the row's menu, and the plan form opens in a row under it. onchanged
-	// runs after a change, so the page loads again.
+	// coming payment can be planned; a past one marked paid another way, and
+	// that taken back. The first two sit in the row's menu, Undo in its place, and
+	// the plan form opens in a row under it. onchanged runs after a change, so the
+	// page loads again.
 	let {
 		accountId,
 		kind,
+		currency,
 		due,
 		hasDetails,
 		editable,
@@ -33,6 +36,8 @@
 	}: {
 		accountId: number;
 		kind: Kind;
+		/** The account's currency, such as USD. */
+		currency: string;
 		due: Due[];
 		hasDetails: boolean;
 		editable: boolean;
@@ -77,30 +82,50 @@
 		);
 	}
 
-	// A payoff is marked apart from the regular payment on the same day.
-	function handled(d: Due) {
-		const query = d.payoff ? { payoff: true, promotionId: d.promotionId } : {};
+	// Marks an amount due Paid another way. A payoff is marked apart from the regular
+	// payment on the same day.
+	function markHandled(d: Due) {
+		const params = {
+			path: { accountId, dueOn: d.dueOn },
+			query: d.payoff ? { payoff: true, promotionId: d.promotionId } : {}
+		};
 		return act(dueKey(d), () =>
-			call(
-				api.POST('/accounts/{accountId}/handled/{dueOn}', {
-					params: { path: { accountId, dueOn: d.dueOn }, query }
-				})
-			)
+			call(api.POST('/accounts/{accountId}/handled/{dueOn}', { params }))
 		);
 	}
 
+	// Takes the mark back, or asks first when that moves a payment.
+	let undoing = $state<UndoPaidAnotherWay>();
+	let asked = '';
+
+	function undo(d: Due, from: HTMLElement) {
+		asked = dueKey(d);
+		return act(asked, () => undoing!.undo({ ...d, accountId }, from));
+	}
+
+	const notChanged = 'The amount due could not be changed. Try again.';
+
+	/** Runs a change of a row and loads the page again, unless fn returns false: it changed nothing. */
 	async function act(key: string, fn: () => Promise<unknown>) {
 		busy = key;
 		failed = null;
 		try {
-			await fn();
+			if ((await fn()) === false) return;
 			planning = null;
 			await onchanged();
 		} catch (e) {
-			failed = { key, text: problemText(e, 'The amount due could not be changed. Try again.') };
+			failed = { key, text: problemText(e, notChanged) };
 		} finally {
 			busy = null;
 		}
+		await refocus(key);
+	}
+
+	/** The button that was pressed is gone when the row now offers another. */
+	async function refocus(key: string) {
+		await tick();
+		if (document.activeElement === document.body)
+			document.getElementById(`act-${key}`)?.querySelector('button')?.focus();
 	}
 
 	// A prompt's Review opens its row's menu: scrolled into view, then open.
@@ -134,13 +159,13 @@
 					planError = '';
 				}
 			});
-		if (canMarkHandled(d, today))
+		if (!d.handled && canMarkHandled(d, today))
 			items.push({
 				label: 'Paid another way',
 				needsConnection: true,
 				disabled: busy !== null,
 				help: paidAnotherWayHelp(d.payoff ? 'payoff' : 'due'),
-				onclick: () => void handled(d)
+				onclick: () => void markHandled(d)
 			});
 		return items;
 	}
@@ -160,8 +185,8 @@
 		</thead>
 		<tbody>
 			{#each due as d (dueKey(d))}
-				{const note = $derived(dueNote(d))}
-				{const status = $derived(dueStatus(d))}
+				{const note = $derived(dueNote(d, currency))}
+				{const status = $derived(dueStatus(d, currency))}
 				<tr id="due-{dueKey(d)}">
 					<td class="desc">
 						<a
@@ -173,17 +198,30 @@
 						</a>{#if note}<span class="note">{note}</span>{/if}
 					</td>
 					<td class="amt">
-						{#if d.predicted}<WordTag tag="Estimate" before />{/if}{#if d.overdue}<span
-								class="needs"
-								aria-hidden="true"
-							>
-								!
-							</span>{/if}{formatCents(d.amountCents)}
+						{#if d.predicted}<WordTag tag="Estimate" before />{/if}
+						<span class="sum">
+							{#if d.overdue}<span class="needs" aria-hidden="true">!</span>{/if}{formatMoney(
+								d.amountCents,
+								currency
+							)}
+						</span>
 					</td>
 					<td class={{ warn: d.overdue }}>
-						{[status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
+						{d.handled
+							? 'Paid another way'
+							: [status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
 					</td>
-					<td class="act">
+					<td class="act" id="act-{dueKey(d)}">
+						{#if editable && canUndoHandled(d)}
+							<Button
+								variant="quiet"
+								needsConnection
+								disabled={busy !== null}
+								onclick={(e) => undo(d, e.currentTarget as HTMLElement)}
+							>
+								Undo<span class="visually-hidden"> Paid another way, {dueWhen(d)}</span>
+							</Button>
+						{/if}
 						<RowMenu
 							bind:this={menus[dueKey(d)]}
 							label={`Actions for ${dueWhen(d)}`}
@@ -196,7 +234,7 @@
 						<td colspan="4">
 							{#if planning === dueKey(d)}
 								<form onsubmit={(e) => plan(e, d)} novalidate>
-									<Field label="Planned payment" unit="$" error={planError}>
+									<Field label="Planned payment" unit={moneyUnit(currency)} error={planError}>
 										{#snippet input({ id, describedby, invalid })}
 											<input
 												{id}
@@ -235,6 +273,13 @@
 	</table>
 {/if}
 
+<UndoPaidAnotherWay
+	bind:this={undoing}
+	onundone={onchanged}
+	onfailed={(e) => problemText(e, notChanged)}
+	onclose={() => void refocus(asked)}
+/>
+
 <style>
 	.muted {
 		margin: 0;
@@ -242,6 +287,19 @@
 	}
 	.warn {
 		color: var(--attention);
+	}
+	.sum {
+		white-space: nowrap;
+	}
+	/* On a phone, or a small screen beside the sidebar, a tag goes above its amount,
+	   so the row's menu stays on the screen. */
+	@media (max-width: 1023px) {
+		table .amt {
+			white-space: normal;
+		}
+		.desc {
+			overflow-wrap: anywhere;
+		}
 	}
 	/* An overdue amount waits on the person: a red circle with a "!" before it. */
 	.needs {

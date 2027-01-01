@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -30,7 +31,8 @@ type fdTxBody struct {
 }
 
 type budgetBillBody struct {
-	ID          *int64 `json:"id"`
+	EntryID     *int64 `json:"entryId"`
+	BillID      *int64 `json:"billId"`
 	GroupID     int64  `json:"groupId"`
 	Payee       string `json:"payee"`
 	PayerID     int64  `json:"payerId"`
@@ -38,7 +40,6 @@ type budgetBillBody struct {
 	Expected    *bool  `json:"expected"`
 	ExpectedC   *int64 `json:"expectedCents"`
 	ActualCents *int64 `json:"actualCents"`
-	Recurring   *int64 `json:"recurringBillId"`
 }
 
 type payItemBody struct {
@@ -57,7 +58,9 @@ type payItemBody struct {
 	Expected    *bool           `json:"expected"`
 	RefKind     string          `json:"refKind"`
 	RefID       *int64          `json:"refId"`
-	Recurring   *int64          `json:"recurringBillId"`
+	BillID      *int64          `json:"billId"`
+	ScheduledOn string          `json:"scheduledOn"`
+	AccountID   *int64          `json:"accountId"`
 }
 
 type lookAheadItemBody struct {
@@ -67,7 +70,7 @@ type lookAheadItemBody struct {
 	Label     string `json:"label"`
 	Kind      string `json:"kind"`
 	RefID     *int64 `json:"refId"`
-	Recurring *int64 `json:"recurringBillId"`
+	BillID    *int64 `json:"billId"`
 	Expected  *bool  `json:"expected"`
 	Predicted *bool  `json:"predicted"`
 }
@@ -208,11 +211,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 		"spendingAmountCents": 50000, "defaultAccountId": checking}), 204)
 	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/pay-sources", checking), map[string]any{"name": "Salary",
 		"amountCents": 250000, "schedule": "monthly", "day1": 1, "startOn": "2026-11-01", "closedDay": "keep"}), 201)
-	res := e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-11-20",
-		"amountCents": -12000, "description": "Car insurance", "repeat": "yearly"})
-	wantStatus(t, res, 201)
-	var insurance fdTxBody
-	res.Decode(&insurance)
+	insurance := newBill(t, e, jordan, billFrom(checking, "Car insurance", "2026-11-20", 12000, "yearly"))
 
 	fd := financeDay(t, e, jordan, "")
 	if !fd.FinanceDaysSet || fd.On != "2026-11-15" || fd.PeriodStartOn != "2026-11-01" || fd.PeriodEndOn != "2026-11-14" ||
@@ -234,10 +233,10 @@ func TestFinanceDayEndpoint(t *testing.T) {
 	if len(p.ToPay) != 1 {
 		t.Fatalf("to pay = %+v", p.ToPay)
 	}
-	if it := p.ToPay[0]; it.Kind != "expected" || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != 12000 ||
+	if it := p.ToPay[0]; it.Kind != "bill" || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != 12000 ||
 		!isTrue(it.Expected) || !isFalse(it.Predicted) || !isFalse(it.Covered) || !isFalse(it.Overdue) ||
-		it.RefKind != "expected" || it.RefID == nil || *it.RefID != insurance.ID || it.Recurring != nil ||
-		it.Transaction == nil || it.Transaction.Repeat != "yearly" || it.Share != nil || it.Bill != nil || it.Due != nil {
+		it.RefKind != "bill" || it.RefID != nil || it.BillID == nil ||
+		*it.BillID != insurance.ID || it.AccountID == nil || *it.AccountID != checking || it.Transaction != nil || it.Share != nil || it.Bill != nil || it.Due != nil {
 		t.Fatalf("to pay = %+v", it)
 	}
 
@@ -265,7 +264,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 			t.Fatalf("item %+v is not labeled expected", it)
 		}
 	}
-	if slices.Sort(kinds); !slices.Equal(kinds, []string{"expected", "pay", "spending"}) {
+	if slices.Sort(kinds); !slices.Equal(kinds, []string{"bill", "pay", "spending"}) {
 		t.Fatalf("second point items = %v", kinds)
 	}
 	if la.Accounts[0].Points[1].Items != nil || la.Lowest.On == "" || !isTrue(la.Lowest.Expected) || la.Lowest.Items != nil {
@@ -490,7 +489,7 @@ func TestExpectedRepeatRoundTrip(t *testing.T) {
 	jordan := e.Person("Jordan")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
 	res := e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-12-01",
-		"amountCents": -150000, "description": "Rent", "repeat": "monthly"})
+		"amountCents": 150000, "description": "Allowance", "repeat": "monthly"})
 	wantStatus(t, res, 201)
 	var tx fdTxBody
 	res.Decode(&tx)
@@ -498,13 +497,13 @@ func TestExpectedRepeatRoundTrip(t *testing.T) {
 		t.Fatalf("added = %+v", tx)
 	}
 	one := at("/entries/%d", tx.ID)
-	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": -155000, "description": "Rent"})
+	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": 155000, "description": "Allowance"})
 	wantStatus(t, res, 200)
 	res.Decode(&tx)
-	if tx.Repeat != "monthly" || tx.Amount != -155000 {
+	if tx.Repeat != "monthly" || tx.Amount != 155000 {
 		t.Fatalf("changed without a repeat = %+v", tx)
 	}
-	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": -155000, "description": "Rent",
+	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": 155000, "description": "Allowance",
 		"repeat": "yearly"})
 	wantStatus(t, res, 200)
 	res.Decode(&tx)
@@ -520,13 +519,13 @@ func TestExpectedRepeatRoundTrip(t *testing.T) {
 	}
 	// One-off by default.
 	res = e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-12-03",
-		"amountCents": -2000, "description": "Plumber"})
+		"amountCents": 2000, "description": "Refund"})
 	res.Decode(&tx)
 	if res.Status != 201 || tx.Repeat != "none" {
 		t.Fatalf("no repeat = %d %+v", res.Status, tx)
 	}
 	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-12-03",
-		"amountCents": -2000, "description": "Plumber", "repeat": "weekly"}), 422); p.Field != "repeat" {
+		"amountCents": 2000, "description": "Refund", "repeat": "weekly"}), 422); p.Field != "repeat" {
 		t.Fatalf("weekly = %+v", p)
 	}
 	cash := createManual(t, e, jordan, "Cash box", "checking", 5000, "2026-11-01")
@@ -544,7 +543,7 @@ func TestMarkExpectedHandled(t *testing.T) {
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
 	add := func(on, repeat string) int64 {
 		res := e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": on,
-			"amountCents": -4000, "description": "Gym", "repeat": repeat})
+			"amountCents": 4000, "description": "Refund", "repeat": repeat})
 		wantStatus(t, res, 201)
 		var tx fdTxBody
 		res.Decode(&tx)
@@ -580,9 +579,9 @@ func TestMarkExpectedHandled(t *testing.T) {
 	}
 }
 
-// TestRecurringPaidFrom: only a recurring bill's payer picks the account it
-// is paid from; the pick moves the bill into that account's panel.
-func TestRecurringPaidFrom(t *testing.T) {
+// TestSplitPaidFrom: only a split bill's payer picks the account it is paid
+// from; the pick moves the bill into that account's panel.
+func TestSplitPaidFrom(t *testing.T) {
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	setDays(t, e, jordan, 1, 15)
@@ -593,43 +592,36 @@ func TestRecurringPaidFrom(t *testing.T) {
 	g := createHouse(t, e, jordan, casey)
 	var bt billTypeBody
 	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Power", int64(jordan), int64(casey))).Decode(&bt)
-	res := e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/recurring-bills", g.ID), map[string]any{"billTypeId": bt.ID,
-		"payee": "Power Co", "payerId": int64(jordan), "expectedCents": 10000, "dayOfMonth": 20, "startMonth": "2026-12"})
-	wantStatus(t, res, 201)
-	var r recurringBody
-	res.Decode(&r)
-	pick := at("/recurring-bills/%d/paid-from", r.ID)
+	r := newBill(t, e, jordan, map[string]any{"name": "Power Co", "expectedCents": 10000, "firstOn": "2026-12-20", "repeat": "monthly",
+		"split": map[string]any{"groupId": g.ID, "billTypeId": bt.ID, "payerId": int64(jordan)}})
+	pick := at("/bills/%d/split/paid-from", r.ID)
 
-	wantProblem(t, e.As(casey).Do("PUT", pick, map[string]any{"accountId": joint}), 403)
-	wantProblem(t, e.As(riley).Do("PUT", pick, map[string]any{"accountId": joint}), 404)
-	if p := wantProblem(t, e.As(jordan).Do("PUT", pick, map[string]any{"accountId": card}), 422); p.Field != "accountId" {
+	wantProblem(t, e.As(casey).Do("PUT", pick, map[string]any{"paidFromAccountId": joint}), 403)
+	wantProblem(t, e.As(riley).Do("PUT", pick, map[string]any{"paidFromAccountId": joint}), 404)
+	if p := wantProblem(t, e.As(jordan).Do("PUT", pick, map[string]any{"paidFromAccountId": card}), 422); p.Field != "paidFromAccountId" {
 		t.Fatalf("a card = %+v", p)
 	}
-	var read struct {
-		AccountID *int64 `json:"accountId"`
+	read := func() *int64 {
+		t.Helper()
+		var b oneBillBody
+		e.As(jordan).Do("GET", at("/bills/%d", r.ID), nil).Decode(&b)
+		return b.PaidFrom
 	}
-	wantProblem(t, e.As(casey).Do("GET", pick, nil), 403)
-	wantProblem(t, e.As(riley).Do("GET", pick, nil), 404)
-	res = e.As(jordan).Do("GET", pick, nil)
-	wantStatus(t, res, 200)
-	res.Decode(&read)
-	if read.AccountID != nil {
-		t.Fatalf("before a pick = %d", *read.AccountID)
+	if got := read(); got != nil {
+		t.Fatalf("before a pick = %d", *got)
 	}
-	wantStatus(t, e.As(jordan).Do("PUT", pick, map[string]any{"accountId": joint}), 204)
-	e.As(jordan).Do("GET", pick, nil).Decode(&read)
-	if read.AccountID == nil || *read.AccountID != joint {
-		t.Fatalf("after a pick = %v", read.AccountID)
+	wantStatus(t, e.As(jordan).Do("PUT", pick, map[string]any{"paidFromAccountId": joint}), 204)
+	if got := read(); got == nil || *got != joint {
+		t.Fatalf("after a pick = %v", got)
 	}
 
-	// The unmade December bill lands in the joint panel, named by its
-	// recurring bill.
+	// The December due date lands in the joint panel, named by its bill.
 	fd := financeDay(t, e, jordan, "")
 	var found bool
 	for _, pt := range panelWith(t, fd, jordan, casey).LookAhead.Points {
 		for _, it := range pt.Items {
 			if it.Kind == "bill" && it.On == "2026-12-20" {
-				found = it.RefID == nil && it.Recurring != nil && *it.Recurring == r.ID && it.Amount == -10000 &&
+				found = it.BillID != nil && *it.BillID == r.ID && it.RefID == nil && it.Amount == -10000 &&
 					it.AccountID != nil && *it.AccountID == joint
 			}
 		}
@@ -640,11 +632,10 @@ func TestRecurringPaidFrom(t *testing.T) {
 
 	// An omitted account never clears the pick: it answers 400.
 	wantProblem(t, e.As(jordan).Do("PUT", pick, map[string]any{}), 400)
-	e.As(jordan).Do("GET", pick, nil).Decode(&read)
-	if read.AccountID == nil || *read.AccountID != joint {
-		t.Fatalf("after an empty body = %v", read.AccountID)
+	if got := read(); got == nil || *got != joint {
+		t.Fatalf("after an empty body = %v", got)
 	}
-	wantStatus(t, e.As(jordan).Do("PUT", pick, map[string]any{"accountId": nil}), 204)
+	wantStatus(t, e.As(jordan).Do("PUT", pick, map[string]any{"paidFromAccountId": nil}), 204)
 	var h budgetHistoryBody
 	e.As(jordan).Do("GET", at("/budgets/history?members=%d&members=%d", jordan, casey), nil).Decode(&h)
 	if len(h.Entries) != 2 || h.Entries[0].Action != "recurring.paidfrom" || h.Entries[0].After != nil ||
@@ -753,5 +744,87 @@ func TestBudgetHistoryEndpoint(t *testing.T) {
 	res.Decode(&h)
 	if len(h.Entries) != 0 || h.Entries == nil {
 		t.Fatalf("Riley's history = %+v", h)
+	}
+}
+
+// TestOverdueBillAttention: the alert of an overdue bill names what its button
+// opens: the account of a private one, and the split bill of a shared one.
+func TestOverdueBillAttention(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
+	phone := newBill(t, e, jordan, billFrom(checking, "Phone", "2026-11-10", 6500, "never"))
+	g := createHouse(t, e, jordan, casey)
+	var bt billTypeBody
+	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Power", int64(jordan), int64(casey))).Decode(&bt)
+	power := newBill(t, e, casey, map[string]any{"name": "Power Co", "expectedCents": 10000, "firstOn": "2026-11-05", "repeat": "monthly",
+		"split": map[string]any{"groupId": g.ID, "billTypeId": bt.ID, "payerId": int64(casey)}})
+
+	type item struct {
+		Kind      string `json:"kind"`
+		Level     string `json:"level"`
+		Name      string `json:"name"`
+		On        string `json:"on"`
+		Scheduled string `json:"scheduledOn"`
+		Amount    int64  `json:"amountCents"`
+		AccountID *int64 `json:"accountId"`
+		BillID    *int64 `json:"billId"`
+		GroupID   *int64 `json:"groupId"`
+		EntryID   *int64 `json:"entryId"`
+	}
+	bills := func(who money.PersonID) []item {
+		t.Helper()
+		var all []item
+		e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
+		return slices.DeleteFunc(all, func(a item) bool { return a.Kind != "bill" })
+	}
+	if got := bills(jordan); len(got) != 1 || got[0].Level != "alert" || got[0].Name != "Phone" || got[0].On != "2026-11-10" || got[0].Scheduled != "2026-11-10" ||
+		got[0].Amount != 6500 || got[0].AccountID == nil || *got[0].AccountID != checking || *got[0].BillID != phone.ID ||
+		got[0].GroupID != nil || got[0].EntryID != nil {
+		t.Fatalf("Jordan's = %+v", got)
+	}
+	if got := bills(casey); len(got) != 1 || got[0].Name != "Power Co" || got[0].On != "2026-11-05" || got[0].Amount != 10000 ||
+		got[0].AccountID != nil || *got[0].BillID != power.ID || got[0].GroupID == nil || *got[0].GroupID != g.ID || got[0].EntryID == nil {
+		t.Fatalf("Casey's = %+v", got)
+	}
+}
+
+// TestBillAmountsNameTheirCurrency: what waits for a bill paid in euros, and a payment
+// suggested for it, say that the amounts are in euros.
+func TestBillAmountsNameTheirCurrency(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	euros := syncedAccount(t, e, jordan, "Lisbon", "checking", 100000)
+	scalar(t, e, `update accounts set currency = 'EUR' where id = $1 returning 0`, euros)
+	newBill(t, e, jordan, billFrom(euros, "Flat", "2026-11-10", 6500, "never"))
+	water := newBill(t, e, jordan, billFrom(euros, "Water", "2026-11-12", 4500, "never"))
+	phone := newBill(t, e, jordan, billFrom(euros, "Phone", "2026-11-14", 2000, "never"))
+	paid := syncedTx(t, e, euros, "2026-11-12", -5500, "WATER CO")
+	wantStatus(t, e.As(jordan).Do("POST", at("/transactions/%d/links", paid),
+		map[string]any{"kind": "bill", "billId": water.ID, "scheduledOn": "2026-11-12"}), 204)
+	scalar(t, e, `insert into suggestions (transaction_id, person_id, target_kind, target_id, score)
+		select $1, $2, 'bill', id, 90 from bill_dues where bill_id = $3 returning 0`,
+		syncedTx(t, e, euros, "2026-11-14", -2100, "PHONE CO"), int64(jordan), phone.ID)
+
+	var waiting []struct {
+		Kind     string `json:"kind"`
+		Name     string `json:"name"`
+		Currency string `json:"currency"`
+	}
+	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&waiting)
+	got := map[string]string{}
+	for _, a := range waiting {
+		got[a.Kind+" "+a.Name] = a.Currency
+	}
+	if want := map[string]string{"bill Flat": "EUR", "bill Phone": "EUR", "difference Water": "EUR"}; !maps.Equal(got, want) {
+		t.Errorf("attention = %v, want %v", got, want)
+	}
+	var suggested []struct {
+		TargetName string `json:"targetName"`
+		Currency   string `json:"currency"`
+	}
+	e.As(jordan).Do("GET", at("/suggestions"), nil).Decode(&suggested)
+	if len(suggested) != 1 || suggested[0].TargetName != "Phone" || suggested[0].Currency != "EUR" {
+		t.Errorf("suggestions = %+v", suggested)
 	}
 }

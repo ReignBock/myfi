@@ -4,6 +4,7 @@
 import type { components } from './api/schema';
 import { formatCents } from './money.ts';
 import { rateWarningQuery } from './savings.ts';
+import { entryQuery } from './splitEntry.ts';
 import { formatDate } from './dates.svelte.ts';
 
 type Kind = components['schemas']['AccountKind'];
@@ -201,11 +202,15 @@ export type StatusWord = 'Covered' | 'Overdue' | 'Part paid' | 'Not paid yet';
 
 /**
  * Where an amount due stands: its tag's word, the text the tag shows when it
- * is not the word ("$50 paid"), and what is paid of an overdue one.
+ * is not the word ("$50 paid"), and what is paid of an overdue one. currency is
+ * the account's.
  */
-export function dueStatus(d: Due): { word: StatusWord; text?: string; paid?: string } {
+export function dueStatus(
+	d: Due,
+	currency: string
+): { word: StatusWord; text?: string; paid?: string } {
 	if (d.covered) return { word: 'Covered' };
-	const paid = d.paidCents > 0 ? `${formatCents(d.paidCents)} paid` : undefined;
+	const paid = d.paidCents > 0 ? `${formatMoney(d.paidCents, currency)} paid` : undefined;
 	if (d.overdue) return paid ? { word: 'Overdue', paid } : { word: 'Overdue' };
 	return paid ? { word: 'Part paid', text: paid } : { word: 'Not paid yet' };
 }
@@ -253,8 +258,9 @@ export function landingPath(
 
 /**
  * A key for a Needs attention item: its kind, its account (or connection),
- * promotion and interest payment, its code and its time. Two items never
- * share them all.
+ * promotion, interest payment, and bill with the due date's scheduled date, its
+ * code and its time. Two items never share them all: two due dates of a bill can
+ * be moved to one day.
  */
 export function attentionKey(a: {
 	kind: string;
@@ -262,11 +268,13 @@ export function attentionKey(a: {
 	connectionId?: number;
 	promotionId?: number;
 	transactionId?: number;
+	billId?: number;
+	scheduledOn?: string;
 	code: string;
 	at: string;
 }): string {
 	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
-	return `${a.kind} ${about} p${a.promotionId ?? ''} t${a.transactionId ?? ''} ${a.code} ${a.at}`;
+	return `${a.kind} ${about} p${a.promotionId ?? ''} t${a.transactionId ?? ''} b${a.billId ?? ''} ${a.scheduledOn ?? ''} ${a.code} ${a.at}`;
 }
 
 /**
@@ -305,6 +313,8 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 type AttentionTarget =
 	| { to: 'account'; id: number; query?: string }
 	| { to: 'finance-day'; query: string }
+	| { to: 'bill'; id: number; query: string }
+	| { to: 'splits'; query: string }
 	| { to: 'profile' };
 
 /**
@@ -314,7 +324,8 @@ type AttentionTarget =
  * promotion warning opens the account with the promotion, a rate warning
  * opens Change rate filled in), else Profile, where the connection is. The
  * shortfall warning opens the savings account the server names, in every
- * view; without one, the short payoff's account.
+ * view; without one, the short payoff's account. An overdue bill opens its due
+ * date on the bill, or its payment in Splits when the person cannot open the bill.
  */
 export function attentionHref(a: {
 	kind?: string;
@@ -328,11 +339,19 @@ export function attentionHref(a: {
 	panel?: string;
 	on?: string;
 	payoff?: boolean;
+	billId?: number;
+	scheduledOn?: string;
+	groupId?: number;
+	entryId?: number;
 }): AttentionTarget {
 	if (a.kind === 'latePay' || a.kind === 'link')
 		return { to: 'finance-day', query: `?tab=${encodeURIComponent(a.panel ?? 'mine')}` };
 	if (a.kind === 'shortfall' && a.savingsAccountId != null)
 		return { to: 'account', id: a.savingsAccountId };
+	if (a.kind === 'bill' && a.billId != null)
+		return { to: 'bill', id: a.billId, query: `?due=${a.scheduledOn ?? a.on}` };
+	if (a.kind === 'bill' && a.groupId != null && a.entryId != null)
+		return { to: 'splits', query: entryQuery(a.groupId, a.entryId) };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')

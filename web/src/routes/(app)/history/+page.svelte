@@ -219,6 +219,7 @@
 			title={target ? `Reopen ${monthLabel(target)}?` : ''}
 			confirmLabel="Reopen"
 			busyLabel="Reopening"
+			about={group.name}
 			onconfirm={confirmReopen}
 			onclose={(returned) => {
 				target = null;

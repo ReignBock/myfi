@@ -13,7 +13,7 @@
 	import PayFasterOrSave from '#lib/components/PayFasterOrSave.svelte';
 	import PaymentSplitBar from '#lib/components/PaymentSplitBar.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { exactDollars } from '#lib/expectedMatch.ts';
+	import { exactMoney } from '#lib/expectedMatch.ts';
 	import type { WhatIfQuery } from '#lib/loan.ts';
 
 	type Loan = components['schemas']['Loan'];
@@ -26,6 +26,7 @@
 	// with the typed extra and rate; nothing is saved.
 	let {
 		accountId,
+		currency,
 		loan,
 		loanError,
 		details,
@@ -39,6 +40,7 @@
 		transactions
 	}: {
 		accountId: number;
+		currency: string;
 		loan: Loan | undefined;
 		loanError: unknown;
 		details: Details | undefined;
@@ -96,7 +98,7 @@
 
 {#if loan && details}
 	<Figures>
-		{#each loanFigures(loan, details) as f (f.label)}
+		{#each loanFigures(loan, details, currency) as f (f.label)}
 			<Figure {...f} />
 		{/each}
 	</Figures>
@@ -104,10 +106,10 @@
 		<section class="latest" aria-label="Latest payment, {formatDate(latest.on)}">
 			<p>
 				<span class="muted">Latest payment, {formatDate(latest.on)}</span>
-				<strong>{exactDollars(latest.paidCents)}</strong>
+				<strong>{exactMoney(latest.paidCents, currency)}</strong>
 				{#if latest.estimated}<WordTag tag="Estimate" />{/if}
 			</p>
-			<PaymentSplitBar split={latest} legend />
+			<PaymentSplitBar split={latest} {currency} legend />
 		</section>
 	{/if}
 {:else if details && loanError}
@@ -120,27 +122,37 @@
 
 <section class="panel" aria-label={tabLabel}>
 	{#if tab === 'due'}
-		<DueTable {accountId} kind="loan" {due} hasDetails={!!details} {editable} {today} {onchanged} />
+		<DueTable
+			{accountId}
+			kind="loan"
+			{currency}
+			{due}
+			hasDetails={!!details}
+			{editable}
+			{today}
+			{onchanged}
+		/>
 	{:else if tab === 'schedule' || tab === 'compare'}
 		{#if !loan}
 			<p class="muted">Add the details to see the whole loan.</p>
 		{:else if loan.neverPaid}
 			<p class="muted">At this payment the loan is never paid off.</p>
 		{:else if tab === 'schedule'}
-			<LoanSchedule payments={loan.payments} withTable />
+			<LoanSchedule payments={loan.payments} {currency} withTable />
 		{:else}
 			<PayFasterOrSave
 				comparison={whatIfLoan?.comparison}
 				fastEndOn={whatIfLoan?.endOn}
 				baseEndOn={loan.endOn}
 				paymentCents={details?.paymentCents}
+				{currency}
 				loading={whatIfBusy}
 				error={whatIfError}
 				choices={loan.savingsChoices}
 				onchange={loadWhatIf}
 			/>
 			<div class={{ updating: whatIfBusy }} aria-busy={whatIfBusy}>
-				<LoanSchedule payments={(whatIfLoan ?? loan).payments} />
+				<LoanSchedule payments={(whatIfLoan ?? loan).payments} {currency} />
 			</div>
 		{/if}
 	{:else}

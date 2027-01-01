@@ -7,10 +7,14 @@
 	import Field from '#lib/components/Field.svelte';
 	import Page from '#lib/components/Page.svelte';
 	import { maxName, nameError } from '#lib/groupSettings.ts';
+	import { lateAnswers } from '#lib/late.ts';
+	import { onScreen } from '#lib/onScreen.ts';
 
 	let name = $state('');
 	let error = $state('');
 	let saving = $state(false);
+	const here = onScreen();
+	const late = lateAnswers();
 	let formEl = $state<HTMLElement>();
 
 	async function create(e: SubmitEvent) {
@@ -27,12 +31,14 @@
 			const group = await call(api.POST('/groups', { body: { name: name.trim() } }));
 			// The sidebar and Splits list the new group.
 			await invalidateAll();
-			await goto(resolve('/(app)/groups/[id]/settings', { id: String(group.id) }));
+			if (here()) await goto(resolve('/(app)/groups/[id]/settings', { id: String(group.id) }));
 		} catch (err) {
-			error =
+			const text =
 				err instanceof ApiError && err.status === 422
 					? (err.problem.detail ?? err.problem.title)
 					: 'The group could not be created. Try again.';
+			if (late.said(text, name.trim())) return;
+			error = text;
 			await tick();
 			formEl?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
 		} finally {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 )
 
@@ -21,9 +22,10 @@ type shareRecord struct {
 
 // Share gives person view or edit rights on an account, or removes them when
 // r is empty. Only the owner shares. The person must exist, must still have
-// access, and must not be the owner.
+// access, and must not be the owner. A person who loses edit rights has the
+// account cleared as the one their own bills are paid from.
 func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, person money.PersonID, r Rights) error {
-	return s.writeAccount(ctx, actor, id, RightsOwner, func(tx pgx.Tx, _ Rights) error {
+	return s.writePaying(ctx, actor, id, RightsOwner, func(tx pgx.Tx, _ Rights) error {
 		if r != "" && r != RightsView && r != RightsEdit {
 			return &ValidationError{Field: "rights", Message: "Choose view or edit."}
 		}
@@ -45,6 +47,9 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 				return fmt.Errorf("remove share: %w", err)
 			}
 			if err := record(ctx, tx, id, &actor, ActionShareRemoved, before, nil); err != nil {
+				return err
+			}
+			if err := clearBillAccounts(ctx, tx, id); err != nil {
 				return err
 			}
 			return clearMovedDefaults(ctx, tx, actor, id)
@@ -70,7 +75,38 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 		if err := record(ctx, tx, id, &actor, ActionShareSet, before, shareRecord{person, r}); err != nil {
 			return err
 		}
+		if err := clearBillAccounts(ctx, tx, id); err != nil {
+			return err
+		}
 		return clearMovedDefaults(ctx, tx, actor, id)
+	})
+}
+
+// clearBillAccounts clears the account from the bills whose owner cannot edit
+// it, after a change to who can: a bill is never paid from an account its owner
+// does not see. writePaying has locked the bills.
+func clearBillAccounts(ctx context.Context, tx pgx.Tx, accountID int64) error {
+	return clearPaying(ctx, tx, `select b.id from bills b join accounts a on a.id = b.paid_from_account_id
+		where a.id = $1 and b.owner_id <> a.owner_id and (a.hidden or not exists (select 1 from account_shares s
+			where s.account_id = a.id and s.person_id = b.owner_id and s.rights = $2))`, accountID, string(RightsEdit))
+}
+
+// clearPaying takes the account they are paid from off the bills of a query, which
+// stay in its currency.
+func clearPaying(ctx context.Context, tx pgx.Tx, sql string, args ...any) error {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return fmt.Errorf("list the bills of a paying account: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return fmt.Errorf("list the bills of a paying account: %w", err)
+	}
+	return bills.Revalue(ctx, tx, ids, func() error {
+		if _, err := tx.Exec(ctx, `update bills set paid_from_account_id = null, revision = revision + 1 where id = any($1)`, ids); err != nil {
+			return fmt.Errorf("clear bill paying accounts: %w", err)
+		}
+		return nil
 	})
 }
 

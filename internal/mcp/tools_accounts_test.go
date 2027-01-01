@@ -13,6 +13,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/oidctest"
 	"github.com/ReignBock/myfi/internal/simplefin"
@@ -304,7 +305,12 @@ func TestPlanPaymentTool(t *testing.T) {
 	if !out.Handled {
 		t.Errorf("handled = %+v", out)
 	}
-	h.wantAI("account_history", "planned.set", "planned.removed", "due.handled")
+	out = result{}
+	decode(t, call(cs, map[string]any{"action": "unmark_handled", "due_on": "2026-11-10"}), &out)
+	if out.Handled || out.DueOn != "2026-11-10" {
+		t.Errorf("unmarked = %+v", out)
+	}
+	h.wantAI("account_history", "planned.set", "planned.removed", "due.handled", "due.unhandled")
 
 	wantError(t, call(cs, map[string]any{"action": "plan", "due_on": "2026-12-11", "amount": "150"}),
 		"due_on: Choose one of the card's due dates.")
@@ -364,6 +370,36 @@ func TestSaveEntryTool(t *testing.T) {
 	}
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "transaction.removed")
 
+	// Its amount is in the account's currency.
+	euros := h.manual(jordan, "Lisbon", accounts.KindChecking, 0)
+	h.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	var saved saveEntryOut
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": euros,
+		"posted_on": "2026-11-10", "amount": "-5", "description": "Tram"}), &saved)
+	if saved.Transaction.Amount != "-5.00" || saved.Transaction.Currency != "EUR" {
+		t.Errorf("in euros = %+v", saved.Transaction)
+	}
+	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
+		"posted_on": "2026-11-20", "amount": "-80", "description": "Phone"}), "amount: Money out is a bill. Add a bill for it.")
+	// The due date of a bill is in the list and has no comments.
+	if _, err := h.Accounts.CreateBill(context.Background(), jordan, accounts.BillInput{Name: "Phone", Expected: 8000, FirstOn: day("2026-11-20"),
+		Repeat: bills.Never, PaidFrom: &checking}); err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Transactions []struct {
+			ID          int64  `json:"id"`
+			BillID      int64  `json:"bill_id"`
+			ScheduledOn string `json:"scheduled_on"`
+			Comments    []any  `json:"comments"`
+		} `json:"transactions"`
+	}
+	decode(t, callTool(t, h.writer(oidctest.Jordan), "list_transactions", map[string]any{"account_id": checking, "include_comments": true}), &list)
+	if len(list.Transactions) != 2 || list.Transactions[0].ID != 0 || list.Transactions[0].BillID == 0 ||
+		list.Transactions[0].ScheduledOn != "2026-11-20" || list.Transactions[0].Comments != nil || list.Transactions[1].Comments == nil {
+		t.Fatalf("list = %+v", list.Transactions)
+	}
+
 	fund := h.manual(jordan, "Fund", accounts.KindSavings, 0)
 	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking, "other_account_id": fund,
 		"posted_on": "2026-11-10", "amount": "-20", "description": "Save"}), &out)
@@ -372,11 +408,11 @@ func TestSaveEntryTool(t *testing.T) {
 	}
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking, "other_account_id": fund,
 		"posted_on": "2026-11-30", "amount": "-20", "description": "Save"}),
-		"other_account_id: Only action add takes other_account_id.")
+		"other_account_id: Action add_expected does not take this argument. It is for add.")
 
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "0", "description": "Nothing"}),
-		"amount: Enter an amount from $0.01 to $999,999,999.99.")
+		"amount: Enter an amount from 0.01 to 999,999,999.99.")
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "--5", "description": "Typo"}),
 		"amount: Write the amount in dollars, like 1234.56 or -1234.56.")
@@ -456,17 +492,16 @@ func TestLinkTransactionTool(t *testing.T) {
 	cardPay := h.entry(f.jordan, checking, "2026-11-09", -5000, "Card payment")
 	moveOut := h.entry(f.jordan, checking, "2026-11-12", -10000, "To savings")
 	moveIn := h.entry(f.jordan, savings, "2026-11-12", 10000, "From checking")
-	hardware := h.entry(f.jordan, checking, "2026-11-13", -6000, "Hardware store")
 	cs := h.writer(oidctest.Jordan)
 	type result struct {
-		TransactionID int64       `json:"transaction_id"`
-		Linked        bool        `json:"linked"`
-		Bill          *billResult `json:"bill"`
+		TransactionID int64 `json:"transaction_id"`
+		Linked        bool  `json:"linked"`
 	}
 	link := func(args map[string]any) *sdk.CallToolResult { return callTool(t, cs, "link_transaction", args) }
 
 	var out result
-	decode(t, link(map[string]any{"action": "bill", "transaction_id": power, "group_id": f.group, "bill_id": f.bill}), &out)
+	decode(t, link(map[string]any{"action": "bill", "transaction_id": power, "bill_id": f.bill,
+		"scheduled_on": "2026-11-05"}), &out)
 	if out.TransactionID != power || !out.Linked {
 		t.Errorf("linked to bill = %+v", out)
 	}
@@ -481,20 +516,26 @@ func TestLinkTransactionTool(t *testing.T) {
 		t.Errorf("transfer = %+v", out)
 	}
 	h.wantAI("account_history", "link")
-	var made struct {
-		Bill *struct {
-			Payee  string `json:"payee"`
-			Actual string `json:"actual"`
-		} `json:"bill"`
-	}
-	decode(t, link(map[string]any{"action": "create_bill", "transaction_id": hardware, "group_id": f.group,
-		"bill_type_id": f.billType, "payee": "Hardware"}), &made)
-	if made.Bill == nil || made.Bill.Payee != "Hardware" || made.Bill.Actual != "60.00" {
-		t.Errorf("bill from transaction = %+v", made.Bill)
-	}
-	h.wantAI("history", "bill.created")
 
-	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "group_id": f.group}), "bill_id: Choose the bill.")
+	// A card in another currency counts what arrived there.
+	abroad := h.card(f.jordan)
+	if _, err := h.DB.Exec(context.Background(), `update accounts set currency = 'EUR' where id = $1`, abroad); err != nil {
+		t.Fatal(err)
+	}
+	toEuros := map[string]any{"action": "payment", "transaction_id": h.entry(f.jordan, checking, "2026-11-13", -5400, "Card payment"), "target_account_id": abroad}
+	wantError(t, link(toEuros), "arrived: Enter the amount that arrived, in EUR.")
+	toEuros["arrived"] = "50.00"
+	decode(t, link(toEuros), &out)
+	var counted int64
+	if err := h.DB.QueryRow(context.Background(), `select counted_cents from payment_links where target_account_id = $1`, abroad).Scan(&counted); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Linked || counted != 5000 {
+		t.Errorf("payment in euros = %+v, counts for %d", out, counted)
+	}
+
+	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "scheduled_on": "2026-11-05"}), "bill_id: Choose the bill.")
+	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "bill_id": f.bill}), "scheduled_on: Choose the due date.")
 	wantError(t, link(map[string]any{"action": "payment", "transaction_id": moveIn, "target_account_id": card}),
 		"transaction_id: Only money out of an account can be a payment.")
 	wantEnum(t, link(map[string]any{"action": "pair", "transaction_id": power}),
@@ -524,7 +565,7 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 			map[string]any{"account_id": s.checking}), &out)
 		for _, x := range out.Transactions {
 			if x.ID == paid {
-				if len(x.Links) != 1 || x.Links[0].Kind != "expected" || x.Links[0].TargetName != "Car insurance" {
+				if len(x.Links) != 1 || x.Links[0].Kind != "bill" || x.Links[0].TargetName != "Car insurance" {
 					t.Errorf("links = %+v", x.Links)
 				}
 				return x.Match
@@ -567,13 +608,13 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 	wantEnum(t, link(map[string]any{"amount": "maybe"}), "amount", "maybe")
 	decode(t, link(map[string]any{"amount": "change"}), &out)
 	var n int64
-	if err := h.DB.QueryRow(context.Background(), `select amount_cents from transactions where id = $1`, s.insurance).Scan(&n); err != nil {
+	if err := h.DB.QueryRow(context.Background(), `select expected_cents from bills where id = $1`, s.insurance).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != -13000 {
-		t.Errorf("expected amount = %d, want -13000", n)
+	if n != 13000 {
+		t.Errorf("expected amount = %d, want 13000", n)
 	}
-	wantError(t, link(map[string]any{"amount": "keep"}), "This match is already answered.")
+	wantError(t, link(map[string]any{"amount": "keep"}), "This payment is already answered.")
 	if m := matchOf(); m.State != "done" {
 		t.Fatalf("answered = %+v", m)
 	}
@@ -639,23 +680,23 @@ func TestSetAutoConfirmTool(t *testing.T) {
 	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "on": true}),
 		"Confirm three suggestions in a row first.")
 	h.exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values ($1, 'account', $2, false, 3),
-		($1, 'recurring', $3, false, 3)`, int64(f.jordan), card, f.recur)
+		($1, 'bill', $3, false, 3)`, int64(f.jordan), card, f.water)
 	var out result
 	decode(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "on": true}), &out)
 	if !out.On || out.Streak != 3 || !out.Offered {
 		t.Errorf("account switch = %+v", out)
 	}
 	h.wantAI("account_history", "autoconfirm.set")
-	decode(t, callTool(t, cs, "set_auto_confirm", map[string]any{"recurring_bill_id": f.recur, "on": true}), &out)
+	decode(t, callTool(t, cs, "set_auto_confirm", map[string]any{"bill_id": f.water, "on": true}), &out)
 	if !out.On {
-		t.Errorf("recurring switch = %+v", out)
+		t.Errorf("bill switch = %+v", out)
 	}
 	h.wantAI("history", "autoconfirm.set")
 
 	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": checking, "on": true}),
 		"account_id: Auto-confirm is for a card, loan, or promotion.")
-	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "recurring_bill_id": f.recur,
-		"on": false}), "Give account_id or recurring_bill_id, exactly one.")
+	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "bill_id": f.water,
+		"on": false}), "Give account_id or bill_id, exactly one.")
 	h.person(oidctest.Riley, true, true)
 	wantError(t, callTool(t, h.writer(oidctest.Riley), "set_auto_confirm", map[string]any{"account_id": card,
 		"on": false}), notFound)
@@ -725,12 +766,12 @@ func TestWriteToolHints(t *testing.T) {
 		t.Fatal(err)
 	}
 	addOnly := []string{"create_group", "create_account", "add_comment", "sync_now"}
-	writes := []string{"create_group", "update_group", "save_bill_type", "save_recurring_bill", "save_bill",
-		"set_month_settled", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
+	writes := []string{"create_group", "update_group", "save_bill_type",
+		"set_month_settled", "save_bill", "save_split", "save_split_entry", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
 		"confirm_balance", "add_comment", "link_transaction", "answer_suggestion", "set_auto_confirm",
 		"set_finance_days", "sync_now", "save_budget", "save_savings"}
-	if len(registry) != 31 {
-		t.Errorf("%d tools in the registry, want 31", len(registry))
+	if len(registry) != 34 {
+		t.Errorf("%d tools in the registry, want 34", len(registry))
 	}
 	if len(res.Tools) != len(readTools)+len(writes) {
 		t.Errorf("%d tools listed, want %d", len(res.Tools), len(readTools)+len(writes))
@@ -756,21 +797,24 @@ func TestWriteToolHints(t *testing.T) {
 
 	// Every choice argument lists its values in the input schema.
 	enums := map[string]map[string][]any{
-		"update_group":        {"action": {"rename", "add_member", "remove_member"}},
-		"save_bill_type":      {"action": {"create", "update", "archive"}},
-		"save_recurring_bill": {"action": {"create", "update", "stop"}},
-		"save_bill":           {"action": {"create", "update", "delete"}},
-		"set_month_settled":   {"action": {"settle", "reopen"}},
-		"create_account":      {"kind": {"checking", "savings", "card", "loan", "promotion"}},
+		"update_group":      {"action": {"rename", "add_member", "remove_member"}},
+		"save_bill_type":    {"action": {"create", "update", "archive"}},
+		"set_month_settled": {"action": {"settle", "reopen"}},
+		"save_bill": {"action": {"add", "change", "change_due", "remove_due", "stop", "delete", "move_to_account"},
+			"repeat": {"never", "monthly", "yearly"}},
+		"save_split": {"action": {"split_bill", "end_bill_split", "set_paid_from", "split_transaction",
+			"unsplit_transaction"}},
+		"save_split_entry": {"action": {"change", "remove"}},
+		"create_account":   {"kind": {"checking", "savings", "card", "loan", "promotion"}},
 		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
 		"share_account": {"rights": {"view", "edit", "none"}},
-		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}},
+		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "preview_unmark", "unmark_handled", "dismiss_warning"}},
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
-		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
+		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay"},
 			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}, "closed_day": {"before", "after", "keep"}},
-		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
+		"link_transaction":  {"action": {"bill", "entry", "payment", "transfer", "unlink", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
 		"save_savings": {"action": {"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
 			"clear_interest_mark", "dismiss_rate_warning", "dismiss_shortfall_warning"}},
@@ -817,14 +861,11 @@ func descriptions(path string, schema any, out map[string]string) {
 	}
 }
 
-// A finance day is when a person does their finances, not a payday. The tool
-// text says so, in the help page's words, and never ties finance days to being
-// paid.
-func TestFinanceDaysAreNotPaydays(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.person(oidctest.Jordan, true, true)
-	res, err := h.writer(oidctest.Jordan).ListTools(context.Background(), nil)
+// toolTexts has the description of every tool, by its name, and of every field that it
+// takes and returns, by path.
+func toolTexts(t *testing.T, cs *sdk.ClientSession) map[string]string {
+	t.Helper()
+	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -843,6 +884,44 @@ func TestFinanceDaysAreNotPaydays(t *testing.T) {
 			descriptions(tool.Name+"."+name, s, texts)
 		}
 	}
+	return texts
+}
+
+// TestHistorySaysNotKnown: every tool that returns history says what to do with an older
+// amount whose currency is not known.
+func TestHistorySaysNotKnown(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.person(oidctest.Jordan, true, true)
+	texts := toolTexts(t, h.writer(oidctest.Jordan))
+	seen := map[string]bool{}
+	for path := range texts {
+		tool, field, _ := strings.Cut(path, ".output.")
+		if !strings.HasSuffix(field, ".via_ai") {
+			continue
+		}
+		seen[tool] = true
+		for _, name := range []string{"before", "after"} {
+			if d := texts[strings.TrimSuffix(path, "via_ai")+name]; !strings.Contains(d, `"not known"`) || !strings.Contains(d, "never guess it") {
+				t.Errorf("%s: %s = %q", tool, name, d)
+			}
+		}
+	}
+	for _, tool := range []string{"get_history", "get_bill"} {
+		if !seen[tool] {
+			t.Errorf("%s has no history", tool)
+		}
+	}
+}
+
+// A finance day is when a person does their finances, not a payday. The tool
+// text says so, in the help page's words, and never ties finance days to being
+// paid.
+func TestFinanceDaysAreNotPaydays(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.person(oidctest.Jordan, true, true)
+	texts := toolTexts(t, h.writer(oidctest.Jordan))
 	const meaning = "sit down and do your finances"
 	for _, path := range []string{"set_finance_days", "set_finance_days.input.properties.days"} {
 		if !strings.Contains(texts[path], meaning) {

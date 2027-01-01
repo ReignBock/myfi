@@ -9,6 +9,7 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import Tags from '#lib/components/Tags.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
+	import ViewSwitch from '#lib/components/ViewSwitch.svelte';
 	import { accountGroups } from '#lib/accountList.ts';
 	import {
 		accountTags,
@@ -112,17 +113,13 @@
 
 {#snippet actions()}
 	{#if showViews(data.view, accounts)}
-		<nav class="views" aria-label="View">
-			<a
-				href={resolve('/(app)/accounts?view=mine')}
-				aria-current={data.view === 'mine' ? 'page' : undefined}
-			>
-				Personal
-			</a>
-			<a href={resolve('/(app)/accounts')} aria-current={data.view === 'ours' ? 'page' : undefined}>
-				Shared
-			</a>
-		</nav>
+		<ViewSwitch
+			current={data.view}
+			views={[
+				{ id: 'mine', label: 'Personal', href: resolve('/(app)/accounts?view=mine') },
+				{ id: 'ours', label: 'Shared', href: resolve('/(app)/accounts') }
+			]}
+		/>
 	{/if}
 	{#if conn}
 		<SyncNowControl {conn} onsynced={synced} limit={false} actions={add} />
@@ -182,23 +179,6 @@
 	}
 	thead th.amt {
 		font-variant-numeric: tabular-nums;
-	}
-	.views {
-		display: flex;
-		align-self: flex-start;
-		gap: var(--space-1);
-	}
-	.views a {
-		padding: var(--space-2) var(--space-3);
-		border-radius: var(--radius);
-		color: var(--muted);
-		text-decoration: none;
-		font-size: var(--text-sm);
-	}
-	.views a[aria-current='page'] {
-		background: var(--surface2);
-		color: var(--text);
-		font-weight: 600;
 	}
 	.stack {
 		display: grid;

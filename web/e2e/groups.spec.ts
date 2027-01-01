@@ -6,18 +6,7 @@ test.afterEach(closeSeeds);
 
 type Group = { id: number; members: { id: number; name: string }[] };
 type BillType = { name: string; portions: { personId: number; bp: number }[] };
-type Recurring = {
-	billTypeId: number;
-	payee: string;
-	payerId: number;
-	expectedCents: number;
-	dayOfMonth: number;
-};
-
-test('create group, add Casey, add Mortgage 50/50, add recurring mortgage', async ({
-	page,
-	browser
-}, info) => {
+test('create group, add Casey, add Mortgage 50/50', async ({ page, browser }, info) => {
 	// Casey must have signed in once to be offered.
 	const casey = await signInOther(browser, 'Casey');
 	await signIn(page, 'Jordan', '/groups/new');
@@ -49,19 +38,6 @@ test('create group, add Casey, add Mortgage 50/50, add recurring mortgage', asyn
 		'Jordan 50%'
 	);
 
-	const recurring = page.getByRole('region', { name: 'Recurring bills' });
-	await recurring.getByRole('button', { name: 'Add recurring bill' }).click();
-	await recurring.getByLabel('Bill type').selectOption({ label: 'Mortgage' });
-	await recurring.getByLabel('Payee').fill('Lakeside Lending');
-	await recurring.getByLabel('Usual payer').selectOption({ label: 'Jordan' });
-	await recurring.getByLabel('Expected amount').fill('1,850');
-	await recurring.getByLabel('Day of month').fill('15');
-	await expect(recurring.getByText('Months without this day use their last day')).toBeVisible();
-	await recurring.getByRole('button', { name: 'Save recurring bill' }).click();
-	const row = recurring.getByRole('listitem').filter({ hasText: 'Lakeside Lending' });
-	await expect(row).toContainText('Day 15 each month');
-	await expect(row).toContainText('$1,850');
-
 	const group = await ok<Group>(await page.request.get(`/api/v1/groups/${groupId}`));
 	expect(group.members.map((m) => m.id).sort()).toEqual([jordanId, casey.id].sort());
 	const billTypes = await ok<BillType[]>(
@@ -69,16 +45,6 @@ test('create group, add Casey, add Mortgage 50/50, add recurring mortgage', asyn
 	);
 	const mortgage = billTypes.find((t) => t.name === 'Mortgage');
 	expect(mortgage?.portions.map((p) => p.bp)).toEqual([5000, 5000]);
-	const bills = await ok<Recurring[]>(
-		await page.request.get(`/api/v1/groups/${groupId}/recurring-bills`)
-	);
-	expect(bills).toHaveLength(1);
-	expect(bills[0]).toMatchObject({
-		payee: 'Lakeside Lending',
-		payerId: jordanId,
-		expectedCents: 185000,
-		dayOfMonth: 15
-	});
 });
 
 test('new member shows 0% and a prompt to update bill types', async ({ page, browser }, info) => {
@@ -150,7 +116,6 @@ test('a person in a group creates another from Profile', async ({ page, browser 
 		// With two groups, Splits lists each one under it.
 		const nav = page.getByRole('navigation', { name: 'Main' });
 		await expect(nav.getByRole('link', { name: 'New group' })).toHaveCount(0);
-		await nav.getByRole('button', { name: 'Splits links' }).click();
 		await expect(nav.getByRole('link', { name: s.name })).toBeVisible();
 		await nav.getByRole('link', { name }).click();
 		await expect(page).toHaveURL(/\/splits\?group=\d+/);

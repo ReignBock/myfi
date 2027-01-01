@@ -163,6 +163,7 @@
 	title="Disconnect SimpleFIN Bridge?"
 	confirmLabel="Disconnect"
 	busyLabel="Disconnecting"
+	about="SimpleFIN Bridge"
 	onconfirm={disconnect}
 >
 	{#snippet body()}

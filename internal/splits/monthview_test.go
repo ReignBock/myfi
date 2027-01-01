@@ -24,10 +24,10 @@ func (b billGroup) halfType(t *testing.T, name string) splits.BillType {
 func (b billGroup) expectedBill(t *testing.T, bt splits.BillType, payer money.PersonID, date string, expected int64, actual *int64) int64 {
 	t.Helper()
 	f := b.f
-	id := f.scalar(`insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents)
+	id := f.scalar(`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents)
 		values ($1, $2, 'Utility Co', $3, $4::date, date_trunc('month', $4::date), $5, $6) returning id`,
 		b.group.ID, bt.ID, int64(payer), date, expected, actual)
-	f.exec(`insert into bill_portions (bill_id, person_id, bp) values ($1, $2, 5000), ($1, $3, 5000)`, id, int64(b.jordan), int64(b.casey))
+	f.exec(`insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, 5000), ($1, $3, 5000)`, id, int64(b.jordan), int64(b.casey))
 	return id
 }
 
@@ -109,9 +109,7 @@ func TestVersionChangesOnEdit(t *testing.T) {
 	if v := b.month(t, b.casey, nov).Version; v != v1 {
 		t.Fatal("a read changed the version")
 	}
-	in := b.input(t, "2026-11-03")
-	in.Actual = cents(13000)
-	if _, err := b.f.svc.UpdateBill(b.f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
+	if _, err := b.f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Payer: &b.casey}); err != nil {
 		t.Fatal(err)
 	}
 	v2 := b.month(t, b.jordan, nov).Version
@@ -132,7 +130,7 @@ func TestVersionChangesOnEdit(t *testing.T) {
 	if v := b.month(t, b.jordan, nov).Version; v != v3 {
 		t.Fatal("reopening did not restore the version")
 	}
-	if err := b.f.svc.DeleteBill(b.f.ctx, b.jordan, b.group.ID, bill.ID); err != nil {
+	if err := b.f.drop(b.jordan, b.group.ID, bill.ID); err != nil {
 		t.Fatal(err)
 	}
 	if v := b.month(t, b.jordan, nov).Version; v == v3 {
@@ -167,7 +165,7 @@ func TestSettleBlockedByEarlierMonth(t *testing.T) {
 	b2 := newBillGroup(t)
 	gone := b2.create(t, b2.input(t, "2026-10-03"))
 	b2.create(t, b2.input(t, "2026-11-03"))
-	if err := b2.f.svc.DeleteBill(b2.f.ctx, b2.jordan, b2.group.ID, gone.ID); err != nil {
+	if err := b2.f.drop(b2.jordan, b2.group.ID, gone.ID); err != nil {
 		t.Fatal(err)
 	}
 	if v := b2.month(t, b2.jordan, nov); !v.CanSettle {
@@ -204,9 +202,9 @@ func TestRemovedMemberStaysInBalances(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = g
-	id := b.f.scalar(`insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
+	id := b.f.scalar(`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
 		values ($1, $2, 'Utility Co', $3, '2026-11-02', '2026-11-01', 3000) returning id`, b.group.ID, b.electric.ID, int64(riley))
-	b.f.exec(`insert into bill_portions (bill_id, person_id, bp) values ($1, $2, 5000), ($1, $3, 5000)`, id, int64(riley), int64(b.jordan))
+	b.f.exec(`insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, 5000), ($1, $3, 5000)`, id, int64(riley), int64(b.jordan))
 	b.f.exec(`delete from group_members where group_id = $1 and person_id = $2`, b.group.ID, int64(riley))
 	v := b.month(t, b.jordan, nov)
 	if len(v.Balances) != 3 || v.Balances[2].Person != riley || v.Balances[2].Net != 1500 || v.Balances[0].Net != -1500 {
@@ -234,7 +232,7 @@ func TestCanReopenOnlyLatestSettled(t *testing.T) {
 func TestMonthViewOrdering(t *testing.T) {
 	b := newBillGroup(t)
 	bt := b.halfType(t, "Rent")
-	// The clock reads 2026-11-15, so the expected bill dated the 2nd is overdue.
+	// The clock reads 2026-11-15, so the unpaid bill dated the 2nd is overdue.
 	old := b.expectedBill(t, bt, b.jordan, "2026-11-02", 5000, nil)
 	later := b.create(t, b.input(t, "2026-11-20")).ID
 	mid := b.create(t, b.input(t, "2026-11-10")).ID
@@ -260,7 +258,7 @@ func TestListMonthsNewestFirst(t *testing.T) {
 	b.expectedBill(t, bt, b.jordan, "2026-11-02", 5000, nil)
 	b.expectedBill(t, bt, b.jordan, "2026-12-20", 5000, nil)
 	gone := b.create(t, b.input(t, "2026-11-04"))
-	if err := b.f.svc.DeleteBill(b.f.ctx, b.jordan, b.group.ID, gone.ID); err != nil {
+	if err := b.f.drop(b.jordan, b.group.ID, gone.ID); err != nil {
 		t.Fatal(err)
 	}
 	b.settleSQL("2026-09-01")
@@ -302,7 +300,7 @@ func TestMonthViewNonMemberGets404(t *testing.T) {
 // rileyLeaves adds Riley to the group, enters a November bill Riley paid
 // and shares with Jordan, has Riley settle November, and then removes
 // Riley. It returns Riley and the bill.
-func rileyLeaves(t *testing.T) (billGroup, money.PersonID, splits.Bill) {
+func rileyLeaves(t *testing.T) (billGroup, money.PersonID, splits.Entry) {
 	t.Helper()
 	b := newBillGroup(t)
 	riley := b.f.person("Riley")

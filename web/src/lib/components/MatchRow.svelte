@@ -12,14 +12,15 @@
 		type MatchPlace
 	} from '#lib/expectedMatch.ts';
 	import { undoLinkHelp } from '#lib/account.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
-	import TagTip from './TagTip.svelte';
 	import HelpTip from './HelpTip.svelte';
+	import WordTag from './WordTag.svelte';
 
 	type ExpectedMatch = components['schemas']['ExpectedMatch'];
 	type MatchUpdate = components['schemas']['MatchUpdateInput'];
 
-	// A transaction's match to an expected transaction, on the account screen
+	// A transaction's match to a bill or an expected transaction, on the account screen
 	// or in step 3: what it matched, the expected and actual
 	// amounts and the difference, and the Automatic mark. With edit rights, one
 	// answer while the difference waits: Expect or Keep for a repeating
@@ -33,6 +34,8 @@
 		name,
 		charge,
 		match,
+		currency,
+		href,
 		place,
 		editable,
 		onchanged
@@ -42,6 +45,10 @@
 		/** The matched transaction's own description, from the bank. */
 		charge: string;
 		match: ExpectedMatch;
+		/** What the transaction's account is in. */
+		currency: string;
+		/** The bill it pays, for someone who can open it. */
+		href?: string;
 		place: MatchPlace;
 		editable: boolean;
 		onchanged: () => void | Promise<void>;
@@ -49,6 +56,7 @@
 
 	let busy = $state<'ack' | 'change' | 'keep' | 'undo' | null>(null);
 	let error = $state('');
+	const late = lateAnswers(() => name);
 	let amounts = $state<HTMLElement>();
 	const uid = $props.id();
 
@@ -70,7 +78,8 @@
 				})
 			);
 		} catch (e) {
-			error = problemText(e, 'The link could not be saved. Try again.');
+			const unsaved = 'The link could not be saved. Try again.';
+			if (!late.lost(e, unsaved)) error = problemText(e, unsaved);
 			busy = null;
 			return;
 		}
@@ -90,7 +99,7 @@
 		void save(amount, { acknowledge: match.state === 'different', amount });
 	}
 
-	// Undo link removes the match: the expected transaction comes back.
+	// Undo link removes the match: what it paid is unpaid again.
 	async function unlink() {
 		if (busy) return;
 		busy = 'undo';
@@ -103,7 +112,8 @@
 			);
 			await onchanged();
 		} catch (e) {
-			error = problemText(e, 'The link could not be undone. Try again.');
+			const kept = 'The link could not be undone. Try again.';
+			if (!late.lost(e, kept)) error = problemText(e, kept);
 		} finally {
 			busy = null;
 		}
@@ -113,18 +123,17 @@
 <div class="match">
 	<dl class="figures">
 		<!-- What it is matched to, with Undo link beside it: the account screen
-			names the expected transaction, step 3 the bank's charge. -->
+			names what it paid, step 3 the bank's charge. -->
 		<div>
 			<dt>Linked to</dt>
 			<dd class="matched">
 				{#if place === 'account'}
 					<!-- The account screen tags the transaction's own line. -->
-					{match.description}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
+					{#if href}<a {href}>{match.description}</a>{:else}{match.description}{/if}
 				{:else}
 					{charge}
-					{#if match.automatic}<TagTip tag="Automatic">
-							<span class="tag">Automatic</span>
-						</TagTip>{/if}
+					{#if match.automatic}<WordTag tag="Automatic" />{/if}
 				{/if}
 				{#if undo}
 					<span class="undo">
@@ -154,7 +163,7 @@
 				<dd>{charge}</dd>
 			</div>
 		{/if}
-		{#each matchFigures(match) as f (f.term)}
+		{#each matchFigures(match, currency) as f (f.term)}
 			<div class={{ waiting: f.term === 'Difference' && waiting }}>
 				<dt>{f.term}</dt>
 				{#if f.term === 'Difference'}
@@ -177,7 +186,7 @@
 					disabled={busy !== null}
 					onclick={() => answerAmount('change')}
 				>
-					{busy === 'change' ? 'Saving' : expectLabel(match)}
+					{busy === 'change' ? 'Saving' : expectLabel(match, currency)}
 				</Button>
 				<Button
 					variant="secondary"
@@ -185,7 +194,7 @@
 					disabled={busy !== null}
 					onclick={() => answerAmount('keep')}
 				>
-					{busy === 'keep' ? 'Saving' : keepLabel(match)}
+					{busy === 'keep' ? 'Saving' : keepLabel(match, currency)}
 				</Button>
 			</div>
 		</div>
@@ -252,24 +261,22 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		column-gap: var(--space-2);
+		gap: var(--space-1) var(--space-2);
 	}
-	.matched .tag {
+	.matched :global(.tag) {
 		margin-left: 0;
 	}
+	/* The button's own side space stays out, so its words line up when they wrap. */
 	.undo {
 		display: inline-flex;
 		align-items: center;
-		margin-left: var(--space-2);
+		margin-left: calc(-1 * var(--space-1));
 	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
+	/* On a phone a long name breaks, so the row stays on the screen. */
+	@media (max-width: 1023px) {
+		.match {
+			overflow-wrap: anywhere;
+		}
 	}
 	.buttons {
 		display: flex;

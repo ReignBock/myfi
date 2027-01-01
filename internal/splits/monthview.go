@@ -31,19 +31,21 @@ const (
 // Balances count only bills with an actual amount. Version changes when any
 // bill of the month changes or the month is settled or reopened.
 // SettleBlocker is "" when CanSettle is true. CanReopen is true only for the
-// latest settled month. People names every person the view refers to: the
+// latest settled month. MoveTo is where its bills without an actual amount go when
+// it is settled, nil for a settled month. People names every person the view refers to: the
 // current members and anyone in the balances, transfers, bills, or
 // settlement, including people who have left the group. It is ordered by ID.
 type MonthView struct {
 	Month         months.Month
 	Settled       *Settlement
-	Bills         []Bill
+	Bills         []Entry
 	Balances      []money.Balance
 	Transfers     []money.Transfer
 	Version       string
 	CanSettle     bool
 	SettleBlocker string
 	CanReopen     bool
+	MoveTo        *months.Month
 	People        []Member
 }
 
@@ -124,9 +126,9 @@ func decodeTransfers(b []byte) ([]money.Transfer, error) {
 // version it had when first settled. That is accepted: the bills and the
 // recorded figures are the same, so a person who reviewed that version saw
 // what is there now.
-func monthVersion(m months.Month, settled bool, bills []Bill) string {
+func monthVersion(m months.Month, settled bool, bills []Entry) string {
 	sorted := slices.Clone(bills)
-	slices.SortFunc(sorted, func(a, b Bill) int { return cmpInt64(a.ID, b.ID) })
+	slices.SortFunc(sorted, func(a, b Entry) int { return cmpInt64(a.ID, b.ID) })
 	parts := make([]string, 0, len(sorted))
 	for _, b := range sorted {
 		parts = append(parts, strconv.FormatInt(b.ID, 10)+":"+strconv.FormatInt(b.Revision, 10))
@@ -165,7 +167,7 @@ func (s *Service) GetMonth(ctx context.Context, actor money.PersonID, groupID in
 // snapshot; SettleMonth and ReopenMonth call it in their write transaction,
 // so what they check and record is what the view shows.
 func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m months.Month) (MonthView, error) {
-	v := MonthView{Month: m, Bills: []Bill{}, Balances: []money.Balance{}, Transfers: []money.Transfer{}}
+	v := MonthView{Month: m, Bills: []Entry{}, Balances: []money.Balance{}, Transfers: []money.Transfer{}}
 	bills, err := s.monthBills(ctx, tx, groupID, m)
 	if err != nil {
 		return v, err
@@ -219,7 +221,7 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 
 	var earlier, later bool
 	if err := tx.QueryRow(ctx, `
-		select exists (select 1 from bills b where b.group_id = $1 and b.deleted_at is null and b.month < $2
+		select exists (select 1 from split_entries b where b.group_id = $1 and b.deleted_at is null and b.month < $2
 			and not exists (select 1 from settled_months sm where sm.group_id = b.group_id and sm.month = b.month)),
 			exists (select 1 from settled_months where group_id = $1 and month > $2)`,
 		groupID, m.FirstDay()).Scan(&earlier, &later); err != nil {
@@ -235,6 +237,14 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 	}
 	v.CanSettle = v.SettleBlocker == ""
 	v.CanReopen = settled && !later
+	if !settled {
+		all, err := settledMonths(ctx, tx, groupID)
+		if err != nil {
+			return v, err
+		}
+		to := nextOpen(m, all)
+		v.MoveTo = &to
+	}
 	v.Version = monthVersion(m, settled, bills)
 
 	ids := slices.Clone(people)
@@ -256,16 +266,16 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 			ids = append(ids, t.From, t.To)
 		}
 	}
-	if v.People, err = loadPeople(ctx, tx, ids); err != nil {
+	if v.People, err = LoadPeople(ctx, tx, ids); err != nil {
 		return v, err
 	}
 	return v, nil
 }
 
-// loadPeople loads the people with the given IDs, whether or not they are
+// LoadPeople loads the people with the given IDs, whether or not they are
 // still in any group, ordered by ID. A repeated ID gives one entry. It never
 // returns nil.
-func loadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member, error) {
+func LoadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member, error) {
 	raw := make([]int64, 0, len(ids))
 	for _, id := range ids {
 		raw = append(raw, int64(id))
@@ -289,8 +299,8 @@ func loadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member,
 
 // monthBills loads the bills of a month that are not deleted: overdue
 // first, then by date descending, then by ID.
-func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m months.Month) ([]Bill, error) {
-	rows, err := q.Query(ctx, `select id from bills where group_id = $1 and month = $2 and deleted_at is null order by id`,
+func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m months.Month) ([]Entry, error) {
+	rows, err := q.Query(ctx, `select id from split_entries where group_id = $1 and month = $2 and deleted_at is null order by id`,
 		groupID, m.FirstDay())
 	if err != nil {
 		return nil, fmt.Errorf("list month bills: %w", err)
@@ -299,15 +309,15 @@ func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m mo
 	if err != nil {
 		return nil, fmt.Errorf("list month bills: %w", err)
 	}
-	out := make([]Bill, 0, len(ids))
+	out := make([]Entry, 0, len(ids))
 	for _, id := range ids {
-		b, err := s.loadBillIn(ctx, q, groupID, id)
+		b, err := s.loadEntryIn(ctx, q, groupID, id)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, b)
 	}
-	slices.SortStableFunc(out, func(a, b Bill) int {
+	slices.SortStableFunc(out, func(a, b Entry) int {
 		switch {
 		case a.Overdue != b.Overdue:
 			if a.Overdue {
@@ -347,7 +357,7 @@ func (s *Service) ListMonths(ctx context.Context, actor money.PersonID, groupID 
 				select month, bool_or(settled) as settled, sum(bills)::int as bills, sum(overdue)::int as overdue from (
 					select month, false as settled, count(*) as bills,
 						count(*) filter (where actual_cents is null and bill_date < $2) as overdue
-					from bills where group_id = $1 and deleted_at is null group by month
+					from split_entries where group_id = $1 and deleted_at is null group by month
 					union all
 					select month, true, 0, 0 from settled_months where group_id = $1
 				) u group by month
@@ -391,7 +401,7 @@ func (s *Service) ListMonths(ctx context.Context, actor money.PersonID, groupID 
 		if len(ids) == 0 {
 			return nil
 		}
-		people, err := loadPeople(ctx, tx, ids)
+		people, err := LoadPeople(ctx, tx, ids)
 		if err != nil {
 			return err
 		}

@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
 	billChoiceText,
-	billFormFromTransaction,
-	billFromTransactionInput,
-	billLinkControl,
+	billToSplit,
 	canLink,
+	canMakeBill,
 	canSplit,
 	linkGroups,
+	dueChoiceText,
+	entryChoiceText,
+	linkBills,
+	linkDues,
 	linkKinds,
+	nearestBill,
+	nearestDue,
 	transferSince,
 	transferMatches
 } from './links.ts';
@@ -47,21 +52,161 @@ describe('canLink', () => {
 
 describe('canSplit', () => {
 	it('offers it on unlinked money out when there is a group to split with', () => {
-		expect(canSplit(row(1, -500), true, 1)).toBe(true);
-		expect(canSplit(row(1, -500), true, 0)).toBe(false);
+		expect(canSplit(row(1, -500), true, 1, 'USD')).toBe(true);
+		expect(canSplit(row(1, -500), true, 0, 'USD')).toBe(false);
+	});
+
+	it('never offers it on another currency: groups count in US dollars', () => {
+		expect(canSplit(row(1, -500), true, 1, 'EUR')).toBe(false);
 	});
 
 	it('never offers it on money in, or on a row that cannot be linked', () => {
-		expect(canSplit(row(1, 500), true, 1)).toBe(false);
-		expect(canSplit(row(1, -500), false, 1)).toBe(false);
-		expect(canSplit(row(1, -500, '2026-12-05', 'synced', true), true, 1)).toBe(false);
+		expect(canSplit(row(1, 500), true, 1, 'USD')).toBe(false);
+		expect(canSplit(row(1, -500), false, 1, 'USD')).toBe(false);
+		expect(canSplit(row(1, -500, '2026-12-05', 'synced', true), true, 1, 'USD')).toBe(false);
 	});
 });
 
 describe('linkKinds', () => {
 	it('offers money out every kind of link, money in only a transfer', () => {
-		expect(linkKinds(-500)).toEqual(['bill', 'newBill', 'payment', 'transfer']);
+		expect(linkKinds(-500)).toEqual(['bill', 'payment', 'transfer']);
 		expect(linkKinds(500)).toEqual(['transfer']);
+		expect(linkKinds(-500, true)).toEqual(['expected', 'bill', 'payment', 'transfer']);
+		expect(linkKinds(500, true)).toEqual(['expected', 'transfer']);
+	});
+});
+
+describe('canMakeBill', () => {
+	it('offers it on unlinked money out', () => {
+		expect(canMakeBill(row(1, -500), true)).toBe(true);
+		expect(canMakeBill(row(1, 500), true)).toBe(false);
+		expect(canMakeBill(row(1, -500), false)).toBe(false);
+		expect(canMakeBill(row(1, -500, '2026-12-05', 'expected'), true)).toBe(false);
+	});
+});
+
+describe('billToSplit', () => {
+	it('is the bill that the server says can be split', () => {
+		expect(billToSplit([{}, { billId: 7, canSplit: true }])).toBe(7);
+		expect(billToSplit([{ billId: 7 }])).toBeNull();
+		expect(billToSplit([])).toBeNull();
+	});
+});
+
+describe('the bills a transaction can pay', () => {
+	type Bill = Parameters<typeof linkBills>[0][number];
+	type Due = Parameters<typeof linkDues>[0][number];
+	const bill = (id: number, name: string, over: object = {}) =>
+		({
+			id,
+			name,
+			kind: 'bill',
+			currency: 'USD',
+			dueCurrencies: ['USD'],
+			can: { change: true },
+			...over
+		}) as unknown as Bill;
+	const due = (on: string, status: string, over: object = {}) =>
+		({
+			scheduledOn: on,
+			dueOn: on,
+			currency: 'USD',
+			status,
+			settled: false,
+			...over
+		}) as unknown as Due;
+	const groups = [
+		{ id: 1, members: [{ id: 10 }, { id: 11 }] },
+		{ id: 2, members: [{ id: 11 }] }
+	];
+
+	it('lists by name those the person can change, or that a group with the owner splits', () => {
+		const list = [
+			bill(1, 'Water'),
+			bill(2, 'Phone'),
+			bill(3, 'Shared', { split: { groupId: 1 }, can: { change: false } }),
+			bill(4, 'Other group', { split: { groupId: 2 } }),
+			bill(5, 'Seen only', { can: { change: false } }),
+			bill(6, 'Split bill', { nameHidden: true }),
+			bill(7, 'Loan', { kind: 'loan' }),
+			bill(8, 'Euro', { currency: 'EUR', dueCurrencies: ['EUR'] })
+		];
+		expect(linkBills(list, groups, 10, 'USD').map((b) => b.id)).toEqual([2, 3, 1]);
+	});
+
+	it('starts on the bill nearest in amount and its unpaid due date nearest in time', () => {
+		const list = [bill(1, 'A', { expectedCents: 9000 }), bill(2, 'B', { expectedCents: 5100 })];
+		expect(nearestBill({ amountCents: -5000 }, list)?.id).toBe(2);
+		expect(nearestBill({ amountCents: -5000 }, [])).toBeNull();
+		// One with something left to pay comes before a nearer one that is paid.
+		const open = bill(3, 'C', { expectedCents: 9000, next: { expectedCents: 8000 } });
+		expect(nearestBill({ amountCents: -5000 }, [...list, open])?.id).toBe(3);
+		expect(linkBills([...list, open], groups, 10, 'USD').map((b) => b.id)).toEqual([3, 1, 2]);
+		const dues = [
+			due('2026-10-05', 'overdue', { settled: true }),
+			due('2026-11-05', 'overdue'),
+			due('2026-12-05', 'paid'),
+			due('2027-01-05', 'notPaid')
+		];
+		expect(linkDues(dues, 'USD').map((d) => d.dueOn)).toEqual([
+			'2027-01-05',
+			'2026-12-05',
+			'2026-11-05'
+		]);
+		expect(nearestDue({ postedOn: '2026-12-06' }, linkDues(dues, 'USD'))?.dueOn).toBe('2027-01-05');
+		expect(nearestDue({ postedOn: '2026-12-06' }, [dues[2]!])?.dueOn).toBe('2026-12-05');
+	});
+
+	it('offers a due date only to money in its own currency', () => {
+		const dues = [due('2026-10-05', 'overdue'), due('2026-11-05', 'overdue', { currency: 'EUR' })];
+		expect(linkDues(dues, 'USD').map((d) => d.dueOn)).toEqual(['2026-10-05']);
+		expect(linkDues(dues, 'EUR').map((d) => d.dueOn)).toEqual(['2026-11-05']);
+	});
+
+	it('offers no payment of a card as a due date', () => {
+		const dues = [due('2026-11-18', 'paid', { paymentNumber: 1 }), due('2026-11-20', 'paid')];
+		expect(linkDues(dues, 'USD').map((d) => d.dueOn)).toEqual(['2026-11-20']);
+	});
+
+	it('lists a bill in another currency that kept a due date in this one', () => {
+		const list = [
+			// Its next due date is not in dollars.
+			bill(1, 'Once in dollars', {
+				currency: 'EUR',
+				dueCurrencies: ['EUR', 'USD'],
+				next: { currency: 'EUR' }
+			}),
+			bill(2, 'Euros', { currency: 'EUR', dueCurrencies: ['EUR'] }),
+			bill(3, 'Dollars only', { currency: 'EUR', dueCurrencies: ['USD'] })
+		];
+		expect(linkBills(list, groups, 10, 'USD').map((b) => b.id)).toEqual([1, 3]);
+		expect(linkBills(list, groups, 10, 'EUR').map((b) => b.id)).toEqual([1, 2]);
+	});
+
+	it('names an entry of an ended split by its group', () => {
+		const e = { groupName: 'Home', name: 'Power', date: '2026-12-05', expectedCents: 12000 };
+		expect(entryChoiceText(e)).toBe('Power, Home, Dec 5, 2026, expected $120');
+		expect(entryChoiceText({ ...e, expectedCents: undefined })).toBe('Power, Home, Dec 5, 2026');
+	});
+
+	it('tells bills of one name apart by when they are due', () => {
+		const once = bill(1, 'Water', { repeat: 'never', firstOn: '2026-11-20' });
+		const monthly = bill(2, 'Water', { repeat: 'monthly', firstOn: '2026-12-20' });
+		const list = [once, monthly, bill(3, 'Phone')];
+		expect(list.map((b) => billChoiceText(b, list))).toEqual([
+			'Water, Nov 20, 2026',
+			'Water, monthly on the 20th',
+			'Phone'
+		]);
+	});
+
+	it('names a due date by its day, amount and status', () => {
+		expect(dueChoiceText(due('2026-12-05', 'overdue', { expectedCents: 12000 }))).toBe(
+			'Dec 5, 2026, expected $120, overdue'
+		);
+		expect(dueChoiceText(due('2026-12-05', 'paid', { actualCents: 12450 }))).toBe(
+			'Dec 5, 2026, $124.50, paid'
+		);
 	});
 });
 
@@ -97,7 +242,16 @@ describe('transferMatches', () => {
 			row(6, 49999, '2026-12-05'),
 			row(7, -50000, '2026-12-05')
 		];
-		expect(transferMatches(out, rows).map((r) => r.id)).toEqual([2, 3]);
+		expect(transferMatches(out, rows, true).map((r) => r.id)).toEqual([2, 3]);
+	});
+
+	it('takes any money the other way between two currencies', () => {
+		const rows = [
+			row(2, 54000, '2026-12-05'),
+			row(3, -54000, '2026-12-05'),
+			row(4, 54000, '2026-12-09')
+		];
+		expect(transferMatches(out, rows, false).map((r) => r.id)).toEqual([2]);
 	});
 
 	it('leaves out pending, expected, and rows in a transfer or bill already', () => {
@@ -108,99 +262,11 @@ describe('transferMatches', () => {
 			row(5, 50000, '2026-12-05', 'synced', false, [{ kind: 'bill', automatic: false }]),
 			row(6, 50000, '2026-12-05', 'manual', false, [{ kind: 'payment', automatic: false }])
 		];
-		expect(transferMatches(out, rows).map((r) => r.id)).toEqual([6]);
+		expect(transferMatches(out, rows, true).map((r) => r.id)).toEqual([6]);
 	});
 
 	it('works from the money in side too', () => {
-		expect(transferMatches(row(1, 700), [row(2, -700)]).map((r) => r.id)).toEqual([2]);
-	});
-});
-
-describe('billChoiceText', () => {
-	it('names the payee, date, and amount or expected amount', () => {
-		const base = { payee: 'City Electric', date: '2026-12-01' };
-		expect(billChoiceText({ ...base, actualCents: 12450 })).toBe(
-			'City Electric, Dec 1, 2026, $124.50'
-		);
-		expect(billChoiceText({ ...base, expectedCents: 12000 })).toBe(
-			'City Electric, Dec 1, 2026, expected $120'
-		);
-		expect(billChoiceText(base)).toBe('City Electric, Dec 1, 2026');
-	});
-});
-
-describe('billFormFromTransaction', () => {
-	const group = {
-		id: 3,
-		name: 'House',
-		currentMonth: '2026-12',
-		members: [
-			{ id: 10, name: 'A' },
-			{ id: 11, name: 'B' }
-		]
-	};
-	const types = [
-		{
-			id: 5,
-			groupId: 3,
-			name: 'Household',
-			archived: false,
-			useCount: 2,
-			portions: [
-				{ personId: 10, bp: 5000 },
-				{ personId: 11, bp: 5000 }
-			]
-		}
-	];
-
-	it('fills the amount, date and payee from the transaction, the owner as payer', () => {
-		const t = { amountCents: -4567, postedOn: '2026-12-03', description: '  HARDWARE STORE ' };
-		const f = billFormFromTransaction(t, group, types, 11, '2026-12-14');
-		expect(f.amount).toBe('45.67');
-		expect(f.date).toBe('2026-12-03');
-		expect(f.payee).toBe('HARDWARE STORE');
-		expect(f.payerId).toBe(11);
-		expect(f.billTypeId).toBe(5);
-		expect(f.today).toBe('2026-12-14');
-	});
-
-	it('cuts a long description to the longest payee', () => {
-		const t = { amountCents: -100, postedOn: '2026-12-03', description: 'x'.repeat(100) };
-		expect(billFormFromTransaction(t, group, types, 10, '2026-12-14').payee).toHaveLength(80);
-	});
-});
-
-describe('billFromTransactionInput', () => {
-	it('sends the form without an amount: the transaction sets it', () => {
-		const form = {
-			amount: '45.67',
-			payee: ' Hardware ',
-			billTypeId: 5,
-			payerId: 10,
-			date: '2026-12-03',
-			comment: '',
-			overrideSplit: false,
-			portions: [],
-			today: '2026-12-14'
-		};
-		expect(billFromTransactionInput(form, [], 3)).toEqual({
-			groupId: 3,
-			billTypeId: 5,
-			payee: 'Hardware',
-			payerId: 10,
-			date: '2026-12-03',
-			comment: ''
-		});
-	});
-});
-
-describe('billLinkControl', () => {
-	it('gives Undo on an automatic link and Unlink on another, only with the transaction', () => {
-		const base = { postedOn: '2026-12-01', amountCents: 100, description: 'X', accountName: 'A' };
-		expect(billLinkControl({ ...base, automatic: true, transactionId: 4 })).toBe('Undo');
-		expect(billLinkControl({ ...base, automatic: false, transactionId: 4 })).toBe('Unlink');
-		expect(billLinkControl({ ...base, automatic: true })).toBeNull();
-		expect(billLinkControl({ ...base, automatic: false })).toBeNull();
+		expect(transferMatches(row(1, 700), [row(2, -700)], true).map((r) => r.id)).toEqual([2]);
 	});
 });
 

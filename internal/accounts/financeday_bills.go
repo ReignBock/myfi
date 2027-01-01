@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -12,28 +13,40 @@ import (
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
-// placedBill is a split bill with the panel it lands in for the viewer.
+// placedBill is a bill's due date with the panel it lands in for the viewer. A
+// private one has no ID and no group, and its owner is its payer.
 type placedBill struct {
 	splits.PersonBill
-	linked bool
+	private bool
+	// paidFrom is a private bill's Paid from, nil for none.
+	paidFrom *int64
+	linked   bool
+	// loan marks the split payment of a loan or promotion account. It is linked
+	// once it is paid: its payments can pay it in parts.
+	loan bool
 	// anon marks a bill of a group the viewer is not in, paid from an account
 	// they see: it shows without names.
 	anon bool
+	// closed marks a bill that the viewer cannot open, though their group has this
+	// due date: it shows without the bill.
+	closed bool
 	// panel is the index of the panel the bill lands in, -1 for none.
 	panel int
-	// account is the bill's paying account when the panel holds it, else 0.
+	// account is the bill's paying account when the panel holds it, else 0. A
+	// private bill's can be a card.
 	account int64
 	// pays is what the panel pays: the whole bill, or the viewer's share.
 	pays money.Cents
-	// share is the panel members' share, counted in Summary.Bills.
+	// share is the panel members' share of a split bill, counted in
+	// Summary.Bills. The payments of a private bill count there instead.
 	share money.Cents
 	// kind is budget.ItemBill when the panel pays the whole bill, else
 	// budget.ItemShare.
 	kind string
 }
 
-// ref is the bill's ID as items name it: 0 for a bill not made yet or one
-// shown without names.
+// ref is the split entry's ID as items name it: 0 for one not made yet, for a
+// private bill, and for a bill shown without names.
 func (pl placedBill) ref() int64 {
 	if pl.anon {
 		return 0
@@ -41,37 +54,46 @@ func (pl placedBill) ref() int64 {
 	return pl.ID
 }
 
-// recurring is the recurring bill the bill comes from as items name it: 0
-// for none or for a bill shown without names.
-func (pl placedBill) recurring() int64 {
-	if pl.anon || pl.RecurringBillID == nil {
+// group is the group of the split entry that ref names, 0 without one.
+func (pl placedBill) group() int64 {
+	if pl.ref() == 0 {
 		return 0
 	}
-	return *pl.RecurringBillID
+	return pl.GroupID
 }
 
-// owing reports whether the panel still owes the bill: nothing is linked to it,
-// and it is dated on or after the finance day, or it has no actual amount yet.
-// A bill with an actual amount dated before the finance day is taken to be in
-// today's cash; the finance day before it listed it. On the upcoming finance
-// day the current one decides: what is dated after it is not in today's cash
-// yet.
-func (b *dayBuilder) owing(pl placedBill) bool {
-	from := b.fd.On
-	if from.After(b.current) {
-		from = b.current
+// billID is the bill the due date is of as items name it: 0 for a transaction
+// split alone, and for a bill that the viewer cannot open.
+func (pl placedBill) billID() int64 {
+	if pl.anon || pl.closed || pl.BillID == nil {
+		return 0
 	}
-	return !pl.linked && (!pl.Date.Before(from) || pl.Actual == nil)
+	return *pl.BillID
 }
 
-// pickedRecurring returns the recurring bills whose payer picked an account the
-// person can see to pay them from. Their bills may land in the person's panels
-// though the person is not in them.
-func pickedRecurring(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
+// shown is the split entry as items show it: with the bill only for a viewer who
+// can open it.
+func (pl placedBill) shown() splits.Entry {
+	e := pl.Entry
+	if pl.closed {
+		e.BillID, e.DueID, e.ScheduledOn = nil, nil, nil
+	}
+	return e
+}
+
+// paid reports whether the bill is paid: it has a payment, or a person marked it
+// paid with a typed amount or Paid another way. The panel owes any other bill.
+func (pl placedBill) paid() bool {
+	return pl.linked || pl.Actual != nil
+}
+
+// pickedBills returns the bills for which the payer of a split, running or
+// ended, picked an account the person owns or that is shared with them, hidden or
+// not. Their due dates may land in the person's panels though the person is not in
+// them.
+func pickedBills(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
 	var out []int64
-	err := collect(ctx, q, `select distinct p.recurring_bill_id from recurring_paid_from p
-			join recurring_bills r on r.id = p.recurring_bill_id and r.payer_id = p.person_id
-			join accounts a on a.id = p.account_id
+	err := collect(ctx, q, `select distinct sp.bill_id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
 		where a.removed_at is null
 		  and (a.owner_id = $1 or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $1))
 		order by 1`, int64(person), func(r pgx.Rows) error {
@@ -81,7 +103,7 @@ func pickedRecurring(ctx context.Context, q querier, person money.PersonID) ([]i
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read picked recurring bills: %w", err)
+		return nil, fmt.Errorf("read picked bills: %w", err)
 	}
 	return out, nil
 }
@@ -95,14 +117,57 @@ func usablePaying(person string) string {
 			where s.account_id = a.id and s.person_id = ` + person + ` and s.rights = 'edit'))`
 }
 
+// splitPicks returns the account that the payer of the running split of each of the
+// bills picked for it, by bill, without those that can no longer pay.
+func splitPicks(ctx context.Context, q querier, billIDs []int64) (map[int64]int64, error) {
+	out, err := readPicks(ctx, q, `select sp.bill_id, a.id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
+		where sp.ended_on is null and sp.bill_id = any($1) and `+usablePaying("sp.payer_id"), billIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read picked paying accounts: %w", err)
+	}
+	return out, nil
+}
+
+// entryPicks returns the account that the payer of each of the split entries picked
+// for its split, by entry, without those that can no longer pay. The split is the one
+// in the entry's group that covers its due date, the running one first, then the
+// newest.
+func entryPicks(ctx context.Context, q querier, entryIDs []int64) (map[int64]int64, error) {
+	out, err := readPicks(ctx, q, `select x.entry, a.id
+		from (select distinct on (e.id) e.id as entry, sp.payer_id, sp.paid_from_account_id
+			from split_entries e join bill_dues d on d.id = e.bill_due_id
+			join bill_splits sp on sp.bill_id = d.bill_id and sp.group_id = e.group_id and sp.payer_id = e.payer_id
+			where e.id = any($1)
+			order by e.id, sp.from_on <= d.scheduled_on desc, sp.ended_on is null desc, sp.id desc) x
+		join accounts a on a.id = x.paid_from_account_id
+		where `+usablePaying("x.payer_id"), entryIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read picked paying accounts of split entries: %w", err)
+	}
+	return out, nil
+}
+
+// readPicks reads rows of an ID and an account.
+func readPicks(ctx context.Context, q querier, sql string, ids []int64) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	err := collect(ctx, q, sql, ids, func(r pgx.Rows) error {
+		var id, acct int64
+		err := r.Scan(&id, &acct)
+		out[id] = acct
+		return err
+	})
+	return out, err
+}
+
 // placeBills finds each bill's paying account and the panel it lands in for the
 // viewer.
 //
 // The paying account is the account of the bill's first linked transaction,
-// else the payer's pick for its recurring bill, else the payer's Mine default
-// paying account. A pick or default that can no longer pay is read as none: the
-// account must be checking or savings the payer can still edit, and a default
-// must still be in the payer's Mine panel.
+// else the payer's pick for the split, else the payer's Mine default
+// paying account. A split entry made by a split that has ended keeps that split's
+// pick. A pick or default that can no longer pay is read as none: the account
+// must be checking or savings the payer can still edit, and a default must still
+// be in the payer's Mine panel.
 //
 // When the viewer sees the paying account, the bill lands in its panel: the
 // panel pays the whole bill, and its members' shares are its bills.
@@ -111,71 +176,117 @@ func usablePaying(person string) string {
 // panel gets one with no accounts for this (addMine). Other people's shares
 // then land in panels of theirs the viewer does not see.
 //
-// others are bills of recurring bills whose payer picked an account the viewer
-// sees. Those the viewer neither pays nor has a share in land in the panel of
-// that account without names; the rest are in bills.
-func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill) error {
+// others are split bills whose payer picked an account the viewer sees. Those the
+// viewer neither pays nor has a share in land in the panel of that account
+// without names; the rest are in bills.
+//
+// private are the open due dates of private bills. The payer is the owner, and
+// the pick is the bill's own Paid from, on any kind of account in the panels (load
+// reads no others).
+func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill, private []privateDue) error {
 	type unmade struct {
-		recurring int64
-		on        string
+		bill int64
+		on   string
 	}
+	unmadeOf := func(pb splits.PersonBill) unmade { return unmade{*pb.BillID, pb.Date.Format("2006-01-02")} }
 	have, haveUnmade := map[int64]bool{}, map[unmade]bool{}
-	all := make([]placedBill, 0, len(bills)+len(others))
+	all := make([]placedBill, 0, len(bills)+len(others)+len(private))
+	opens := b.svc.billOpener(q, b.actor)
 	for _, pb := range bills {
-		all = append(all, placedBill{PersonBill: pb})
+		pl := placedBill{PersonBill: pb}
+		if pb.BillID != nil {
+			ok, err := opens(ctx, *pb.BillID)
+			if err != nil {
+				return err
+			}
+			pl.closed = !ok
+		}
+		all = append(all, pl)
 		if pb.ID != 0 {
 			have[pb.ID] = true
-		} else if pb.RecurringBillID != nil {
-			haveUnmade[unmade{*pb.RecurringBillID, pb.Date.Format("2006-01-02")}] = true
+		} else {
+			haveUnmade[unmadeOf(pb)] = true
 		}
 	}
 	for _, pb := range others {
-		if have[pb.ID] || (pb.ID == 0 && pb.RecurringBillID != nil && haveUnmade[unmade{*pb.RecurringBillID, pb.Date.Format("2006-01-02")}]) {
+		if have[pb.ID] || pb.ID == 0 && haveUnmade[unmadeOf(pb)] {
 			continue
 		}
 		all = append(all, placedBill{PersonBill: pb, anon: true})
 	}
+	for _, d := range private {
+		all = append(all, placedBill{private: true, paidFrom: d.bill.PaidFrom, PersonBill: splits.PersonBill{
+			Entry:  splits.Entry{Payee: d.bill.Name, Payer: d.bill.Owner, Date: d.due.On, Expected: d.due.Expected, BillID: &d.bill.ID, ScheduledOn: &d.due.ScheduledOn},
+			Shares: []money.Share{{Person: d.bill.Owner, Amount: *d.due.Expected}}}})
+	}
 
-	var billIDs, recurringIDs, payers []int64
+	var entryIDs, dueIDs, billIDs, payers []int64
 	for _, pl := range all {
 		if pl.ID != 0 {
-			billIDs = append(billIDs, pl.ID)
+			entryIDs = append(entryIDs, pl.ID)
+		} else if pl.DueID != nil {
+			dueIDs = append(dueIDs, *pl.DueID)
 		}
-		if pl.RecurringBillID != nil {
-			recurringIDs = append(recurringIDs, *pl.RecurringBillID)
+		if pl.BillID != nil {
+			billIDs = append(billIDs, *pl.BillID)
 		}
 		payers = append(payers, int64(pl.Payer))
 	}
-	linked, linkAccount := map[int64]bool{}, map[int64]int64{}
-	err := collect(ctx, q, `select l.bill_id, t.account_id from bill_links l left join transactions t on t.id = l.transaction_id
-		where l.bill_id = any($1) order by l.id`, billIDs, func(r pgx.Rows) error {
-		var bill int64
-		var acct *int64
-		if err := r.Scan(&bill, &acct); err != nil {
-			return err
+	// A due date with no entry yet can have a payment too.
+	type target struct{ entry, due int64 }
+	targetOf := func(pl placedBill) target {
+		if pl.ID == 0 && pl.DueID != nil {
+			return target{due: *pl.DueID}
 		}
-		linked[bill] = true
-		if _, ok := linkAccount[bill]; !ok && acct != nil {
-			linkAccount[bill] = *acct
-		}
-		return nil
-	})
+		return target{entry: pl.ID}
+	}
+	linked, linkAccount := map[target]bool{}, map[target]int64{}
+	rows, err := q.Query(ctx, `select x.entry, x.due, t.account_id from (
+			select l.id, l.transaction_id, e.id as entry, 0::bigint as due from bill_links l join split_entries e on `+linkOfEntry+` where e.id = any($1)
+			union all
+			select l.id, l.transaction_id, 0, l.bill_due_id from bill_links l where l.bill_due_id = any($2)
+			union all
+			select l.id, l.transaction_id, e.id, 0 from payment_links l join split_entries e on e.bill_due_id = l.bill_due_id
+				where e.id = any($1)
+			union all
+			select l.id, l.transaction_id, 0, l.bill_due_id from payment_links l where l.bill_due_id = any($2)
+		) x left join transactions t on t.id = x.transaction_id order by x.id`, entryIDs, dueIDs)
 	if err != nil {
 		return fmt.Errorf("read bill links: %w", err)
 	}
-	type pickKey struct{ recurring, person int64 }
-	picks := map[pickKey]int64{}
-	err = collect(ctx, q, `select f.recurring_bill_id, f.person_id, f.account_id
-		from recurring_paid_from f join accounts a on a.id = f.account_id
-		where f.recurring_bill_id = any($1) and `+usablePaying("f.person_id"), recurringIDs, func(r pgx.Rows) error {
-		var k pickKey
-		var acct int64
-		err := r.Scan(&k.recurring, &k.person, &acct)
-		picks[k] = acct
+	var to target
+	var acct *int64
+	if _, err := pgx.ForEachRow(rows, []any{&to.entry, &to.due, &acct}, func() error {
+		linked[to] = true
+		if _, ok := linkAccount[to]; !ok && acct != nil {
+			linkAccount[to] = *acct
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("read bill links: %w", err)
+	}
+	loans := map[int64]int64{} // the account of each bill that is a payment of one
+	if err := collect(ctx, q, `select id, account_id from bills where account_id is not null and id = any($1)`, billIDs, func(r pgx.Rows) error {
+		var id, acct int64
+		err := r.Scan(&id, &acct)
+		loans[id] = acct
 		return err
-	})
+	}); err != nil {
+		return fmt.Errorf("read the accounts of bills: %w", err)
+	}
+	// What is paid of their due dates, by their payer.
+	type payment struct {
+		account int64
+		payer   money.PersonID
+	}
+	paidOf := map[payment]map[string]money.Cents{}
+	billPicks, err := splitPicks(ctx, q, billIDs)
 	if err != nil {
-		return fmt.Errorf("read recurring paying accounts: %w", err)
+		return err
+	}
+	picks, err := entryPicks(ctx, q, entryIDs)
+	if err != nil {
+		return err
 	}
 	defaults := map[money.PersonID]int64{}
 	err = collect(ctx, q, `select b.members[1], b.default_account_id
@@ -196,9 +307,19 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	paying := make([]int64, len(all))
 	needMine := false
 	for k, pl := range all {
-		acct, ok := linkAccount[pl.ID]
-		if !ok && pl.RecurringBillID != nil {
-			acct, ok = picks[pickKey{*pl.RecurringBillID, int64(pl.Payer)}]
+		var acct int64
+		var ok bool
+		switch {
+		case !pl.private:
+			if acct, ok = linkAccount[targetOf(pl)]; !ok && pl.BillID != nil {
+				if pl.ID != 0 {
+					acct, ok = picks[pl.ID]
+				} else {
+					acct, ok = billPicks[*pl.BillID]
+				}
+			}
+		case pl.paidFrom != nil:
+			acct, ok = *pl.paidFrom, true
 		}
 		if !ok {
 			acct, ok = defaults[pl.Payer]
@@ -216,18 +337,32 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}
 
 	for k, pl := range all {
-		pl.linked, pl.panel, pl.kind = linked[pl.ID], -1, budget.ItemBill
+		pl.linked, pl.panel, pl.kind = linked[targetOf(pl)], -1, budget.ItemBill
 		var whole money.Cents
 		shares := map[money.PersonID]money.Cents{}
 		for _, s := range pl.Shares {
 			whole += s.Amount
 			shares[s.Person] = s.Amount
 		}
+		// What is paid of a loan or promotion payment that still waits for the rest.
+		var less money.Cents
+		if pl.BillID != nil && loans[*pl.BillID] != 0 {
+			pl.loan, pl.linked = true, pl.Actual != nil
+			if !pl.linked {
+				key := payment{loans[*pl.BillID], pl.Payer}
+				if paidOf[key] == nil {
+					if paidOf[key], err = b.svc.sharedPaid(ctx, q, key.account, key.payer); err != nil {
+						return err
+					}
+				}
+				less = min(paidOf[key][pl.Date.Format(time.DateOnly)], whole)
+			}
+		}
 		switch acct := paying[k]; {
 		case acct != 0:
 			i := b.panelOf[acct]
-			pl.panel, pl.account, pl.pays = i, acct, whole
-			if !pl.anon {
+			pl.panel, pl.account, pl.pays = i, acct, whole-less
+			if !pl.anon && !pl.private {
 				for _, m := range b.panels[i].Members {
 					pl.share += shares[m]
 				}
@@ -235,9 +370,12 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		case pl.anon:
 			continue
 		case b.mine >= 0:
-			pl.panel, pl.share, pl.pays = b.mine, shares[b.actor], shares[b.actor]
+			pl.panel, pl.pays = b.mine, shares[b.actor]
+			if !pl.private {
+				pl.share = shares[b.actor]
+			}
 			if pl.Payer == b.actor {
-				pl.pays = whole
+				pl.pays = whole - less
 			} else {
 				pl.kind = budget.ItemShare
 			}

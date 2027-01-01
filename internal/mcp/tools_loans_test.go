@@ -138,7 +138,7 @@ func TestGetLoanTool(t *testing.T) {
 	wantError(t, callTool(t, cs, "get_loan", map[string]any{"account_id": long, "extra": "0.01", "savings_rate": "100"}),
 		"savings_rate: The savings grow too large to count at this rate. Enter a lower rate.")
 	wantError(t, callTool(t, cs, "get_loan", map[string]any{"account_id": loan, "extra": "0"}),
-		"extra: Enter an amount from $0.01 to $999,999,999.99.")
+		"extra: Enter an amount from 0.01 to 999,999,999.99.")
 	wantErrorPrefix(t, callTool(t, cs, "get_loan", map[string]any{"account_id": loan, "extra": "fifty"}), "extra: ")
 	wantErrorPrefix(t, callTool(t, cs, "get_loan", map[string]any{"account_id": loan, "savings_rate": "lots"}), "savings_rate: ")
 
@@ -223,7 +223,7 @@ func TestUpdateAccountSetsEscrow(t *testing.T) {
 	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": card, "action": "set_escrow",
 		"escrow": map[string]any{"from_on": "2027-01-01", "amount": "10"}}), "escrow.from_on: Only a loan has escrow.")
 	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": loan, "action": "set_escrow",
-		"escrow": map[string]any{"from_on": "2027-01-01"}}), "escrow.amount: Enter an amount from $0.01 to $999,999,999.99.")
+		"escrow": map[string]any{"from_on": "2027-01-01"}}), "escrow.amount: Enter an amount from 0.01 to 999,999,999.99.")
 	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": loan, "action": "set_escrow"}),
 		"escrow: Give the escrow entry.")
 	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": loan, "action": "remove_escrow",

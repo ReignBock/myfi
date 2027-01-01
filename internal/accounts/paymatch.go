@@ -13,6 +13,7 @@ import (
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Pay matches: a deposit linked to the pay date it fits.
@@ -397,8 +398,8 @@ func checkAutomaticPay(ctx context.Context, tx pgx.Tx, t Transaction, source int
 		return time.Time{}, errNotAutomatic
 	}
 	d := claims[0]
-	var undone bool
-	if _, err := readUndone(ctx, tx, t.AccountID, t.ID, &undone); err != nil {
+	undone, err := readUndone(ctx, tx, t.AccountID, t.ID)
+	if err != nil {
 		return time.Time{}, err
 	}
 	var no bool
@@ -486,15 +487,20 @@ func matchPay(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, acct,
 	if err := clearSuggestions(ctx, tx, txID); err != nil {
 		return err
 	}
-	return record(ctx, tx, acct, actor, ActionPayMatched, payDateRecord{Name: p.Name, On: on.Format("2006-01-02"), Amount: p.Amount},
-		matchedRecord{TransactionID: txID})
+	return record(ctx, tx, acct, actor, ActionPayMatched, payDateRecordOf(p, on), matchedRecord{TransactionID: txID})
 }
 
-// payDateRecord is a pay date as history stores it.
+// payDateRecord is a pay date as history stores it. Pay is in US dollars, whatever its
+// account is in since.
 type payDateRecord struct {
-	Name   string      `json:"name"`
-	On     string      `json:"payOn"`
-	Amount money.Cents `json:"amountCents"`
+	Name     string      `json:"name"`
+	On       string      `json:"payOn"`
+	Amount   money.Cents `json:"amountCents"`
+	Currency string      `json:"currency"`
+}
+
+func payDateRecordOf(p PaySource, on time.Time) payDateRecord {
+	return payDateRecord{Name: p.Name, On: on.Format("2006-01-02"), Amount: p.Amount, Currency: usd}
 }
 
 // PayAnswer says what happened to one date of a pay source: the deposit it
@@ -512,7 +518,7 @@ type PayAnswer struct {
 // is matched, or already not coming, is a ConflictError, and a date the
 // schedule does not have a ValidationError on "on".
 func (s *Service) AnswerPay(ctx context.Context, actor money.PersonID, id int64, in PayAnswer) error {
-	on := dateOf(in.On)
+	on := months.DateOf(in.On)
 	return s.writePay(ctx, actor, id, func(tx pgx.Tx, p PaySource) error {
 		if len(p.PayDates().Dates(on, on)) == 0 {
 			return &ValidationError{Field: "on", Message: "This pay has no such date."}
@@ -547,7 +553,7 @@ func (s *Service) AnswerPay(ctx context.Context, actor money.PersonID, id int64,
 		if err != nil {
 			return err
 		}
-		return recordBudget(ctx, tx, set, actor, ActionPayMissed, nil, payDateRecord{Name: p.Name, On: on.Format("2006-01-02"), Amount: p.Amount})
+		return recordBudget(ctx, tx, set, actor, ActionPayMissed, nil, payDateRecordOf(p, on))
 	})
 }
 

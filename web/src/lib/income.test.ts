@@ -92,7 +92,7 @@ describe('paySourceInput', () => {
 			errors: {
 				accountId: 'Choose the account the pay arrives in.',
 				name: 'Enter a name.',
-				amount: 'The amount must be more than $0.',
+				amount: 'The amount must be more than 0.',
 				startOn: 'Enter the first pay date.'
 			}
 		});

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
-	import { centsToInput } from '#lib/billForm.ts';
+	import { centsToInput } from '#lib/money.ts';
 	import { spendingInput } from '#lib/financeDayScreen.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -15,6 +16,7 @@
 		defaultAccountId,
 		cash,
 		onsaved,
+		ondone,
 		oncancel
 	}: {
 		members: number[];
@@ -23,6 +25,8 @@
 		/** The panel's checking and savings accounts, the choices for the default. */
 		cash: { id: number; shownName: string }[];
 		onsaved: () => Promise<void>;
+		/** Closes the form after that, while it still shows. */
+		ondone: () => void;
 		oncancel: () => void;
 	} = $props();
 
@@ -32,6 +36,7 @@
 	let account = $state(untrack(() => (defaultAccountId != null ? String(defaultAccountId) : '')));
 	let amountError = $state('');
 	let message = $state('');
+	const late = lateAnswers(() => 'Panel settings');
 	let busy = $state(false);
 
 	async function save(e: SubmitEvent) {
@@ -56,8 +61,10 @@
 				})
 			);
 			await onsaved();
+			if (late.shown()) ondone();
 		} catch (err) {
-			message = problemText(err, 'The settings could not be saved. Try again.');
+			const unsaved = 'The settings could not be saved. Try again.';
+			if (!late.lost(err, unsaved)) message = problemText(err, unsaved);
 		} finally {
 			busy = false;
 		}

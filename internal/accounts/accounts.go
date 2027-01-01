@@ -276,7 +276,7 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 			return err
 		}
 		if in.Details != nil {
-			if err := setDetailsTx(ctx, tx, actor, id, *in.Details); err != nil {
+			if err := s.setDetailsTx(ctx, tx, actor, id, *in.Details); err != nil {
 				return prefixField(err, "details.")
 			}
 		}
@@ -319,7 +319,7 @@ type createdRecord struct {
 // kind's history row names what went.
 func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id int64, in AccountUpdate) (Account, error) {
 	var out Account
-	err := s.writeAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
+	err := s.writePaying(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
 		if (in.DisplayName != nil || in.LoginLink != nil) && !have.atLeast(RightsEdit) {
 			return ErrForbidden
 		}
@@ -391,6 +391,11 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 				return err
 			}
 		}
+		if in.Kind != nil && *in.Kind != cur.kind || in.DisplayName != nil && !equalPtr(cur.display, name) {
+			if err := s.followAccount(ctx, tx, actor, id, nil); err != nil {
+				return err
+			}
+		}
 		if in.Hidden != nil && *in.Hidden != cur.hidden {
 			if _, err := tx.Exec(ctx, `update accounts set hidden = $2 where id = $1`, id, *in.Hidden); err != nil {
 				return fmt.Errorf("set hidden: %w", err)
@@ -400,6 +405,9 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			}
 			if *in.Hidden {
 				if err := clearDefaults(ctx, tx, actor, id, nil); err != nil {
+					return err
+				}
+				if err := clearBillAccounts(ctx, tx, id); err != nil {
 					return err
 				}
 			}
@@ -432,11 +440,11 @@ type kindRecord struct {
 }
 
 // dropForKind removes what an account of kind to would not take, when its
-// kind changes from from: details the new kind refuses, and a card's
-// promotions, their balances and its planned payments when it stops being a
-// card, a loan's escrow when it stops being a loan, and a savings account's
-// rates, interest pick and interest marks when it stops being savings. It
-// adds what it removed to rec.
+// kind changes from from: its due dates so far with their marks, details the new
+// kind refuses, a card's promotions, their balances and its planned payments
+// when it stops being a card, a loan's escrow when it stops being a loan, and a
+// savings account's rates, interest pick and interest marks when it stops being
+// savings. It adds what it removed to rec.
 func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec *kindRecord) error {
 	det, err := readDetails(ctx, tx, id)
 	if err != nil {
@@ -448,6 +456,21 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 			rec.Details = &r
 			if _, err := tx.Exec(ctx, `delete from account_details where account_id = $1`, id); err != nil {
 				return fmt.Errorf("remove details: %w", err)
+			}
+		}
+	}
+	if from != to {
+		// The new kind has no due date before its details.
+		for _, sql := range []string{
+			`delete from due_terms where account_id = $1`,
+			`delete from past_payoffs where account_id = $1`,
+			`delete from due_handled where account_id = $1`,
+			`delete from undone_marks where account_id = $1`,
+			`delete from changed_details where account_id = $1`,
+			`insert into due_terms (account_id) values ($1)`,
+		} {
+			if _, err := tx.Exec(ctx, sql, id); err != nil {
+				return fmt.Errorf("remove the due dates of account %d: %w", id, err)
 			}
 		}
 	}
@@ -514,43 +537,64 @@ func equalPtr(a, b *string) bool {
 	return *a == *b
 }
 
+// removeSteps are the statements of RemoveAccount that take away the data of account $1.
+var removeSteps = []struct{ what, sql string }{
+	{"refresh bill links", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1),
+		owner_sees = exists (select 1 from bill_dues d join bills b on b.id = d.bill_id join accounts a on a.id = $1
+			where d.id = bill_due_id and (a.owner_id = b.owner_id or (not a.hidden
+				and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = b.owner_id))))
+		where transaction_id in (select id from transactions where account_id = $1)`},
+	{"refresh payment links", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1),
+		owner_sees = exists (select 1 from accounts target join accounts a on a.id = $1
+			where target.id = target_account_id and (a.owner_id = target.owner_id or (not a.hidden
+				and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = target.owner_id))))
+		where transaction_id in (select id from transactions where account_id = $1)`},
+	{"delete payment links to the account", `delete from payment_links where target_account_id = $1 and bill_due_id is null`},
+	{"delete suggestions to the account", `delete from suggestions where (target_kind = 'payment' and target_id = $1)
+		or (target_kind in ('transfer', 'expected') and target_id in (select id from transactions where account_id = $1))`},
+	{"delete pay suggestions", `delete from suggestions where target_kind = 'pay' and target_id in (select id from pay_sources where account_id = $1)`},
+	{"delete transactions", `delete from transactions where account_id = $1`},
+	{"delete balances", `delete from account_balances where account_id = $1`},
+	{"delete shares", `delete from account_shares where account_id = $1`},
+	{"delete details", `delete from account_details where account_id = $1`},
+	{"delete confirmed balances", `delete from confirmed_balances where account_id = $1`},
+	{"delete promotions", `delete from promotions where account_id = $1`},
+	{"delete planned payments", `delete from planned_payments where account_id = $1`},
+	{"delete handled dues", `delete from due_handled where account_id = $1`},
+	{"delete changed details", `delete from changed_details where account_id = $1`},
+	{"delete terms", `delete from due_terms where account_id = $1`},
+	{"delete past payoffs", `delete from past_payoffs where account_id = $1`},
+	{"delete undone marks", `delete from undone_marks where account_id = $1`},
+	{"delete payment states", `delete from payment_states where account_id = $1`},
+	{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},
+	{"delete escrow", `delete from loan_escrow where account_id = $1`},
+	{"delete savings rates", `delete from savings_rates where account_id = $1`},
+	{"delete interest pick", `delete from savings_interest where account_id = $1`},
+	{"delete connection errors", `delete from connection_errors where account_id = $1`},
+	{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
+	{"delete pay sources", `delete from pay_sources where account_id = $1`},
+	{"clear moved bills", `update bills set moved_to_account_id = null where moved_to_account_id = $1`},
+	{"clear split paying accounts", `update bill_splits set paid_from_account_id = null where paid_from_account_id = $1`},
+	{"clear default paying accounts", `update budgets set default_account_id = null where default_account_id = $1`},
+	{"clear paid-from accounts", `update account_details set paid_from_account_id = null where paid_from_account_id = $1`},
+	{"delete history", `delete from account_history where account_id = $1`},
+}
+
 // RemoveAccount removes an account from myFi. Only the owner can. The account
 // row stays as a tombstone, so a later sync does not make it again. Its
 // transactions, balances, shares, details, and the rest of its data go. A bill
 // or payment link keeps the record of its transaction: date, amount,
-// description, and the account's shown name at this moment.
+// description, and the account's shown name at this moment. The split of a loan's
+// or promotion's payment ends: its paid entries stay, with their payments.
 func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id int64) error {
-	return s.writeAccount(ctx, actor, id, RightsOwner, func(tx pgx.Tx, _ Rights) error {
-		steps := []struct{ what, sql string }{
-			{"refresh bill link names", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
-				where transaction_id in (select id from transactions where account_id = $1)`},
-			{"refresh payment link names", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
-				where transaction_id in (select id from transactions where account_id = $1)`},
-			{"delete payment links to the account", `delete from payment_links where target_account_id = $1`},
-			{"delete suggestions to the account", `delete from suggestions where (target_kind = 'payment' and target_id = $1)
-				or (target_kind in ('transfer', 'expected') and target_id in (select id from transactions where account_id = $1))`},
-			{"delete pay suggestions", `delete from suggestions where target_kind = 'pay' and target_id in (select id from pay_sources where account_id = $1)`},
-			{"delete transactions", `delete from transactions where account_id = $1`},
-			{"delete balances", `delete from account_balances where account_id = $1`},
-			{"delete shares", `delete from account_shares where account_id = $1`},
-			{"delete details", `delete from account_details where account_id = $1`},
-			{"delete confirmed balances", `delete from confirmed_balances where account_id = $1`},
-			{"delete promotions", `delete from promotions where account_id = $1`},
-			{"delete planned payments", `delete from planned_payments where account_id = $1`},
-			{"delete handled dues", `delete from due_handled where account_id = $1`},
-			{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},
-			{"delete escrow", `delete from loan_escrow where account_id = $1`},
-			{"delete savings rates", `delete from savings_rates where account_id = $1`},
-			{"delete interest pick", `delete from savings_interest where account_id = $1`},
-			{"delete connection errors", `delete from connection_errors where account_id = $1`},
-			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
-			{"delete pay sources", `delete from pay_sources where account_id = $1`},
-			{"delete recurring paying accounts", `delete from recurring_paid_from where account_id = $1`},
-			{"clear default paying accounts", `update budgets set default_account_id = null where default_account_id = $1`},
-			{"clear paid-from accounts", `update account_details set paid_from_account_id = null where paid_from_account_id = $1`},
-			{"delete history", `delete from account_history where account_id = $1`},
+	remove := func(tx pgx.Tx, _ Rights) error {
+		if err := s.endAccountBill(ctx, tx, actor, id); err != nil {
+			return err
 		}
-		for _, st := range steps {
+		if err := clearPaying(ctx, tx, `select id from bills where paid_from_account_id = $1`, id); err != nil {
+			return err
+		}
+		for _, st := range removeSteps {
 			if _, err := tx.Exec(ctx, st.sql, id); err != nil {
 				return fmt.Errorf("remove account %d: %s: %w", id, st.what, err)
 			}
@@ -559,5 +603,6 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			return fmt.Errorf("remove account %d: mark removed: %w", id, err)
 		}
 		return nil
-	})
+	}
+	return s.writePaying(ctx, actor, id, RightsOwner, remove)
 }

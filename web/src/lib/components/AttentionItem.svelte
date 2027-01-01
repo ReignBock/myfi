@@ -42,6 +42,8 @@
 		const t = attentionHref(item);
 		if (t.to === 'profile') return resolve('/(app)/profile');
 		if (t.to === 'finance-day') return `${resolve('/(app)/finance-day')}${t.query}`;
+		if (t.to === 'splits') return `${resolve('/(app)/splits')}?${t.query}`;
+		if (t.to === 'bill') return `${resolve('/(app)/bills/[id]', { id: String(t.id) })}${t.query}`;
 		return `${resolve('/(app)/accounts/[id]', { id: String(t.id) })}${t.query ?? ''}`;
 	});
 	const promotion = $derived(item.promotionName ?? item.message);

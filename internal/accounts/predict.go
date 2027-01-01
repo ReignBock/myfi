@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // ActionConfirmed records a confirmed or adjusted balance.
@@ -36,23 +36,6 @@ type Prediction struct {
 // a manual card, loan or promotion account with details.
 func predicts(manual bool, kind string, det *Details) bool {
 	return manual && det != nil && (kind == KindCard || kind == KindLoan || kind == KindPromotion)
-}
-
-// dueDatesIn returns the due dates after the day after, up to and including
-// through, oldest first.
-func dueDatesIn(dueDay int, after, through time.Time) []time.Time {
-	var out []time.Time
-	year, month := after.Year(), after.Month()
-	for {
-		d := financeday.OnDate(dueDay, year, month)
-		if d.After(through) {
-			return out
-		}
-		if d.After(after) {
-			out = append(out, d)
-		}
-		year, month, _ = time.Date(year, month+1, 1, 0, 0, 0, 0, time.UTC).Date()
-	}
 }
 
 // earlier returns the earlier of two days.
@@ -85,7 +68,7 @@ func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow,
 	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions
 			where account_id = $1 and source = 'manual' and posted_on > $2 and posted_on <= $3
 		union all
-		select l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
+		select l.snap_posted_on, l.counted_cents from payment_links l
 			left join transactions t on t.id = l.transaction_id
 			where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 			  and l.snap_posted_on > $2 and l.snap_posted_on <= $3
@@ -128,12 +111,14 @@ func latestConfirmed(ctx context.Context, q querier, accountID int64, day time.T
 }
 
 // manualBalance is a manual account's balance on one day. Balance keeps the
-// bank's sign. On is the day of the confirmed balance or the latest
-// prediction it builds on. Known is false when there is no confirmed balance
-// on or before the day. Steps are the predictions from the confirmed balance
-// through the day, never past today. Predicted is true when there are any.
+// bank's sign, and so does confirmed, the balance it starts from. On is the day of
+// the confirmed balance or the latest prediction it builds on. Known is false when
+// there is no confirmed balance on or before the day. Steps are the predictions from
+// the confirmed balance through the day, never past today. Predicted is true when
+// there are any.
 type manualBalance struct {
 	balance   money.Cents
+	confirmed money.Cents
 	on        time.Time
 	known     bool
 	predicted bool
@@ -167,11 +152,11 @@ func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind strin
 	if err != nil {
 		return manualBalance{}, err
 	}
-	out := manualBalance{balance: conf, on: confOn, known: true}
+	out := manualBalance{balance: conf, confirmed: conf, on: confOn, known: true}
 	if predicts(true, kind, det) {
 		owed := -conf
 		accrues := kind != KindPromotion && det.RateBP > 0
-		for _, due := range dueDatesIn(det.DueDay, confOn, earlier(day, today)) {
+		for _, due := range det.dates().in(confOn, earlier(day, today)) {
 			var charges, payments money.Cents
 			for len(moves) > 0 && !moves[0].on.After(due) {
 				if moves[0].amount < 0 {
@@ -181,7 +166,7 @@ func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind strin
 				}
 				moves = moves[1:]
 			}
-			if owed, err = predictStep(owed, charges, payments, det.RateBP, accrues, kind, promos, det.DueDay, due, today); err != nil {
+			if owed, err = predictStep(owed, charges, payments, det.RateBP, accrues, kind, promos, det.dates(), due, today); err != nil {
 				return manualBalance{}, fmt.Errorf("predict account %d: %w", accountID, err)
 			}
 			out.steps = append(out.steps, Prediction{AccountID: accountID, OnDay: due, Balance: -owed,
@@ -200,7 +185,7 @@ func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind strin
 // predictStep predicts the amount owed on a due date from the amount owed at
 // the previous step. On a card holding promotions, interest is on the amount
 // owed less what the promotions still owe on the due date.
-func predictStep(owed, charges, payments money.Cents, rate money.RateBP, accrues bool, kind string, promos []promoInfo, dueDay int, due, today time.Time) (money.Cents, error) {
+func predictStep(owed, charges, payments money.Cents, rate money.RateBP, accrues bool, kind string, promos []promoInfo, dates schedule, due, today time.Time) (money.Cents, error) {
 	if !accrues || kind != KindCard || len(promos) == 0 {
 		return money.PredictBalance(owed, charges, payments, rate, accrues)
 	}
@@ -213,7 +198,7 @@ func predictStep(owed, charges, payments money.Cents, rate money.RateBP, accrues
 		if p.purchase.After(due) {
 			continue
 		}
-		if left, _, ok := p.remainingOn(dueDay, due, today); ok {
+		if left, _, ok := p.remainingOn(dates, due, today); ok {
 			inPromos += left
 		}
 	}
@@ -237,6 +222,25 @@ type promoInfo struct {
 	payoffDays    *int
 	rate          money.RateBP
 	balances      []promotionBalance // oldest first
+	terms         schedule           // its payoff dates, each from a month on
+}
+
+// promosAt returns the promotions that the due date on of their card counts, each with the
+// payoff date it has for that.
+func promosAt(promos []promoInfo, on time.Time) []promoInfo {
+	var out []promoInfo
+	for _, p := range promos {
+		if t, ok := p.terms.at(months.Of(on)); ok {
+			if p.payoffDays = nil; t.payoffOn != nil {
+				days := int(p.end.Sub(*t.payoffOn).Hours() / 24)
+				p.payoffDays = &days
+			}
+		} else if len(p.terms) > 0 {
+			continue // it was added later
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // payoffOn is the promotion's payoff date, nil without payoff days.
@@ -277,6 +281,13 @@ func readPromoInfos(ctx context.Context, q querier, accountID int64) ([]promoInf
 	if err != nil {
 		return nil, fmt.Errorf("read promotions: %w", err)
 	}
+	terms, err := readTerms(ctx, q, accountID)
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range out {
+		out[i].terms = terms[p.id]
+	}
 	return out, nil
 }
 
@@ -287,7 +298,7 @@ func readPromoInfos(ctx context.Context, q querier, accountID int64) ([]promoInf
 // today, never below 0: no interest, before or after the end date, in this
 // phase. predicted is true when a payment was taken off. ok is false when the
 // promotion has no balance.
-func (p promoInfo) remainingOn(dueDay int, day, today time.Time) (owed money.Cents, predicted, ok bool) {
+func (p promoInfo) remainingOn(dates schedule, day, today time.Time) (owed money.Cents, predicted, ok bool) {
 	if len(p.balances) == 0 {
 		return 0, false, false
 	}
@@ -301,7 +312,7 @@ func (p promoInfo) remainingOn(dueDay int, day, today time.Time) (owed money.Cen
 	if b.on.After(day) {
 		return owed, false, true
 	}
-	for range dueDatesIn(dueDay, b.on, earlier(day, today)) {
+	for range dates.in(b.on, earlier(day, today)) {
 		if owed == 0 {
 			break
 		}
@@ -313,14 +324,14 @@ func (p promoInfo) remainingOn(dueDay int, day, today time.Time) (owed money.Cen
 
 // predictions lists a promotion's predictions: from its latest confirmed
 // balance, one at each due date after it up to today, until it reaches 0.
-func (p promoInfo) predictions(dueDay int, today time.Time) []Prediction {
+func (p promoInfo) predictions(dates schedule, today time.Time) []Prediction {
 	if len(p.balances) == 0 {
 		return nil
 	}
 	b := p.balances[len(p.balances)-1]
 	owed := owedOf(b.balance)
 	var out []Prediction
-	for _, due := range dueDatesIn(dueDay, b.on, today) {
+	for _, due := range dates.in(b.on, today) {
 		if owed == 0 {
 			break
 		}
@@ -375,7 +386,7 @@ func predictionsOf(ctx context.Context, q querier, accountID int64, today time.T
 		out = append(out, mb.steps...)
 	}
 	for _, p := range promos {
-		out = append(out, p.predictions(det.DueDay, today)...)
+		out = append(out, p.predictions(det.dates(), today)...)
 	}
 	slices.SortStableFunc(out, func(a, b Prediction) int {
 		if c := a.OnDay.Compare(b.OnDay); c != 0 {
@@ -409,36 +420,36 @@ type confirmRecord struct {
 // With promotionID it is the remaining balance of that promotion, which must
 // be inside this account, and is 0 or owed. onDay must not be in the future.
 func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID int64, promotionID *int64, onDay time.Time, balance money.Cents) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+	return s.writeOwed(ctx, actor, accountID, RightsEdit, typedBalance, func(tx pgx.Tx) (bool, error) {
 		var manual bool
 		if err := tx.QueryRow(ctx, `select manual from accounts where id = $1`, accountID).Scan(&manual); err != nil {
-			return fmt.Errorf("read account %d: %w", accountID, err)
+			return false, fmt.Errorf("read account %d: %w", accountID, err)
 		}
 		if promotionID == nil && !manual {
-			return &ValidationError{Field: "accountId", Message: "Synced balances come from the bank."}
+			return false, &ValidationError{Field: "accountId", Message: "Synced balances come from the bank."}
 		}
 		if promotionID != nil {
 			var ok bool
 			if err := tx.QueryRow(ctx, `select exists (select 1 from promotions where id = $1 and account_id = $2)`,
 				*promotionID, accountID).Scan(&ok); err != nil {
-				return fmt.Errorf("find promotion: %w", err)
+				return false, fmt.Errorf("find promotion: %w", err)
 			}
 			if !ok {
-				return ErrNotFound
+				return false, ErrNotFound
 			}
 		}
 		if onDay.IsZero() {
-			return &ValidationError{Field: "onDay", Message: "Enter the date of the balance."}
+			return false, &ValidationError{Field: "onDay", Message: "Enter the date of the balance."}
 		}
-		on := dateOf(onDay)
+		on := months.DateOf(onDay)
 		if on.After(s.today()) {
-			return &ValidationError{Field: "onDay", Message: "The date cannot be in the future."}
+			return false, &ValidationError{Field: "onDay", Message: "The date cannot be in the future."}
 		}
 		if balance < -money.MaxBillCents || balance > money.MaxBillCents {
-			return &ValidationError{Field: "balanceCents", Message: "Enter an amount up to $999,999,999.99."}
+			return false, &ValidationError{Field: "balanceCents", Message: "Enter an amount up to 999,999,999.99."}
 		}
 		if promotionID != nil && balance > 0 {
-			return &ValidationError{Field: "balanceCents", Message: "Enter what the promotion still owes."}
+			return false, &ValidationError{Field: "balanceCents", Message: "Enter what the promotion still owes."}
 		}
 		var before *confirmRecord
 		var prev int64
@@ -450,13 +461,13 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 		case err == nil:
 			before = &confirmRecord{promotionID, prevOn.Format("2006-01-02"), money.Cents(prev)}
 		case !errors.Is(err, pgx.ErrNoRows):
-			return fmt.Errorf("read confirmed balance: %w", err)
+			return false, fmt.Errorf("read confirmed balance: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `insert into confirmed_balances (account_id, promotion_id, on_day, balance_cents, confirmed_by)
 			values ($1, $2, $3, $4, $5)`, accountID, promotionID, on, int64(balance), int64(actor)); err != nil {
-			return fmt.Errorf("store confirmed balance: %w", err)
+			return false, fmt.Errorf("store confirmed balance: %w", err)
 		}
-		return record(ctx, tx, accountID, &actor, ActionConfirmed, before, confirmRecord{promotionID, on.Format("2006-01-02"), balance})
+		return true, record(ctx, tx, accountID, &actor, ActionConfirmed, before, confirmRecord{promotionID, on.Format("2006-01-02"), balance})
 	})
 }
 

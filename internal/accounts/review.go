@@ -3,13 +3,16 @@ package accounts
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // How urgent an Attention is. An
@@ -28,6 +31,7 @@ const (
 	KindAttentionDetails     = "details"
 	KindAttentionLatePay     = "latePay"
 	KindAttentionLink        = "link"
+	KindAttentionBill        = "bill"
 )
 
 // setLevels sets each item's level. A due item brings its own.
@@ -59,8 +63,8 @@ func waitsForPerson(d Due, today time.Time) bool {
 // answers lists what waits for the actor's answer on the accounts they can
 // edit, hidden ones left out: per account its missing details, its past
 // amounts due, oldest first, and its predictions as one item; then the
-// matched charges whose difference has no answer, newest first. A payoff that
-// one of warnings already names is left out.
+// matched charges whose difference has no answer, newest first; then the overdue
+// bills (overdueBills). A payoff that one of warnings already names is left out.
 func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, warnings []Attention) ([]Attention, error) {
 	today := s.today()
 	accts, err := listAccounts(ctx, q, actor, ViewOurs, false, today)
@@ -80,13 +84,13 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 		return false
 	}
 	out := []Attention{}
-	names := map[int64]string{}
+	names, currencies := map[int64]string{}, map[int64]string{}
 	ids := []int64{}
 	for _, a := range accts {
 		if !a.Rights.atLeast(RightsEdit) {
 			continue
 		}
-		names[a.ID] = a.ShownName()
+		names[a.ID], currencies[a.ID] = a.ShownName(), a.Currency
 		ids = append(ids, a.ID)
 		if !paymentKind(a.Kind) {
 			continue
@@ -106,12 +110,14 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 			return nil, err
 		}
 		for _, d := range dues {
-			if !waitsForPerson(d, today) || (d.Payoff && warned(d)) {
+			// A shared due date alerts the payer alone (overdueBills).
+			if !waitsForPerson(d, today) || (d.Payoff && warned(d)) || d.shared {
 				continue
 			}
 			it := item
 			it.Kind, it.At, it.On, it.Name = KindAttentionDue, d.DueOn, &d.DueOn, d.PromotionName
 			it.Payoff, it.PromotionID, it.Amount, it.Predicted = d.Payoff, d.PromotionID, max(0, d.Amount-d.Paid), d.Predicted
+			it.Currency = a.Currency
 			it.Level, it.Message = LevelAlert, "This amount due is overdue."
 			if !d.Overdue {
 				it.Level, it.Message = LevelWarning, "This payoff date has passed. Check that the promotion is paid off."
@@ -129,9 +135,12 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	}
 	// The state of a match is derived, so the query only narrows the list.
 	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on
-		from expected_matches m join transactions t on t.id = m.transaction_id
-		where t.account_id = any($1) and m.expected_cents < 0
-		  and (m.acknowledged_at is null or m.amount_answer is null)
+		from (select transaction_id, acknowledged_at, amount_answer from expected_matches where expected_cents < 0
+			union all
+			select l.transaction_id, l.acknowledged_at, l.amount_answer from bill_links l join bill_dues d on d.id = l.bill_due_id
+			where not `+sharedDue+`) m
+		join transactions t on t.id = m.transaction_id
+		where t.account_id = any($1) and (m.acknowledged_at is null or m.amount_answer is null)
 		order by t.posted_on desc, t.id desc`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list open matches: %w", err)
@@ -151,16 +160,138 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	for i, a := range open {
 		txs[i] = *a.TransactionID
 	}
-	matches, err := readMatches(ctx, q, txs)
+	matches, err := s.readMatches(ctx, q, actor, txs)
 	if err != nil {
 		return nil, err
 	}
 	for _, a := range open {
-		if m := matches[*a.TransactionID]; matchOpen(&m) {
-			a.Name, a.Amount, a.Expected = m.Description, abs(m.Actual), abs(m.Expected)
+		if m, ok := matches[*a.TransactionID]; ok && matchOpen(&m) {
+			a.Name, a.Amount, a.Expected, a.Currency = m.Description, abs(m.Actual), abs(m.Expected), currencies[*a.AccountID]
 			out = append(out, a)
 		}
 	}
+	overdue, err := s.overdueBills(ctx, q, actor)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, overdue...), nil
+}
+
+// overdueBills lists the overdue due dates of bills that the
+// actor is to pay, oldest first. A private one is for its owner and the people who
+// can edit the account it is paid from, and a split one for its payer alone. One
+// on a hidden account is left out, as everything about that account is. The
+// payments of cards, loans and promotions are amounts due, which answers lists,
+// but for those a group splits.
+func (s *Service) overdueBills(ctx context.Context, q querier, actor money.PersonID) ([]Attention, error) {
+	if s.splits == nil {
+		return nil, nil
+	}
+	today := s.today()
+	yesterday := today.AddDate(0, 0, -1)
+	// Only bills the actor owns, pays or can edit, with a due date that waits: a
+	// stored one, or one still to make since the bill was last made.
+	rows, err := q.Query(ctx, `select b.id, coalesce(a.hidden, false) from bills b left join accounts a on a.id = b.paid_from_account_id
+		where (b.account_id is null or exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null))
+		  and (b.owner_id = $2 or a.owner_id = $2
+			or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $2 and s.rights = $3)
+			or exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null and sp.payer_id = $2)
+			or exists (select 1 from split_entries e join bill_dues d on d.id = e.bill_due_id
+				where d.bill_id = b.id and e.deleted_at is null and e.payer_id = $2))
+		  and (`+splits.MakesDues+` and b.made_through < $1
+			or exists (select 1 from bill_dues d where d.bill_id = b.id and d.due_on <= $1 and `+waiting+`))
+		order by b.id`, yesterday, int64(actor), string(RightsEdit))
+	if err != nil {
+		return nil, fmt.Errorf("list overdue bills: %w", err)
+	}
+	type row struct {
+		id     int64
+		hidden bool
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		err := r.Scan(&x.id, &x.hidden)
+		return x, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list overdue bills: %w", err)
+	}
+	out := []Attention{}
+	opens := s.billOpener(q, actor)
+	for _, x := range list {
+		b, sp, r, err := s.readBill(ctx, q, actor, x.id)
+		if err != nil {
+			return nil, err
+		}
+		dues, err := bills.Dues(ctx, q, b, today, time.Time{}, yesterday)
+		if err != nil {
+			return nil, err
+		}
+		dues = slices.DeleteFunc(dues, func(d bills.Due) bool { return statusOf(d, false, today) != BillOverdue || d.Expected == nil })
+		if len(dues) == 0 {
+			continue
+		}
+		entries, err := s.splits.EntriesOf(ctx, q, b.ID)
+		if err != nil {
+			return nil, err
+		}
+		currency, err := currencyOf(ctx, q, b, sp)
+		if err != nil {
+			return nil, err
+		}
+		paidOn := map[string]money.Cents{}
+		if b.AccountID != nil && sp != nil {
+			if paidOn, err = s.sharedPaid(ctx, q, *b.AccountID, sp.Payer); err != nil {
+				return nil, err
+			}
+		}
+		for _, d := range dues {
+			paid := paidOn[d.On.Format(time.DateOnly)]
+			if b.AccountID != nil && paid >= *d.Expected {
+				continue // the rest is on its way, or nothing is owed
+			}
+			open, err := opens(ctx, b.ID)
+			if err != nil {
+				return nil, err
+			}
+			a := Attention{Kind: KindAttentionBill, Level: LevelAlert, Message: "This bill is overdue.", Name: b.Name, On: &d.On, At: d.On,
+				Amount: *d.Expected - paid}
+			if open {
+				a.BillID, a.ScheduledOn = &b.ID, &d.ScheduledOn
+			}
+			e, made := entries[d.ID]
+			a.Currency = dueCurrency(d, made || sp.Covers(d), currency)
+			switch {
+			case made:
+				if e.Payer != actor {
+					continue
+				}
+				a.Name, a.GroupID, a.EntryID = e.Payee, &e.GroupID, &e.ID
+			case sp.Covers(d):
+				if sp.Payer != actor {
+					continue
+				}
+				a.GroupID = &sp.GroupID
+			default:
+				if !r.Edit || seesPart(actor, b, sp) || x.hidden {
+					continue
+				}
+				if a.AccountID, a.AccountName, err = seenPaying(ctx, q, actor, b, nil); err != nil {
+					return nil, err
+				}
+			}
+			if a.GroupID != nil {
+				// Someone who left the group no longer sees its bills.
+				if member, err := inGroup(ctx, q, actor, *a.GroupID); err != nil {
+					return nil, err
+				} else if !member {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Attention) int { return a.At.Compare(b.At) })
 	return out, nil
 }
 
@@ -197,7 +328,7 @@ func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) ([]Atten
 		for _, l := range p.LatePay {
 			if editable[l.Source.AccountID] {
 				out = append(out, Attention{Kind: KindAttentionLatePay, AccountID: &l.Source.AccountID, AccountName: names[l.Source.AccountID],
-					Name: l.Source.Name, Message: "This pay has not arrived.", On: &l.On, At: l.On, Amount: l.Source.Amount, Panel: panel})
+					Name: l.Source.Name, Message: "This pay has not arrived.", On: &l.On, At: l.On, Amount: l.Source.Amount, Currency: usd, Panel: panel})
 			}
 		}
 		link := func(t Transaction, message string) {
@@ -206,7 +337,7 @@ func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) ([]Atten
 			}
 			suggested[t.ID] = true
 			out = append(out, Attention{Kind: KindAttentionLink, AccountID: &t.AccountID, AccountName: names[t.AccountID],
-				TransactionID: &t.ID, Name: t.Description, Message: message, On: &t.PostedOn, At: t.PostedOn, Amount: abs(t.Amount), Panel: panel})
+				TransactionID: &t.ID, Name: t.Description, Message: message, On: &t.PostedOn, At: t.PostedOn, Amount: abs(t.Amount), Currency: usd, Panel: panel})
 		}
 		for _, t := range p.PossibleTransfers {
 			if !suggested[t.In.ID] {

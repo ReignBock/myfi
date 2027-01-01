@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { centsToInput } from '#lib/billForm.ts';
+	import { centsToInput } from '#lib/money.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { closedDayHelp } from '#lib/help.ts';
 	import {

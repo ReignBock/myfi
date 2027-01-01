@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/oidctest"
@@ -17,7 +18,7 @@ import (
 // historyTables are the history tables and the column naming each row's
 // action.
 var historyTables = map[string]string{"history": "kind", "account_history": "action", "person_history": "action",
-	"budget_history": "action"}
+	"budget_history": "action", "bill_history": "action"}
 
 // writer is u's session with every scope. u's AI access and Allow changes
 // must be on. The first call marks where the test's setup ends: wantAI
@@ -223,119 +224,6 @@ func TestSaveBillTypeTool(t *testing.T) {
 		"action": "create", "name": "Mine", "portions": split("50", "50")}), notFound)
 }
 
-type recurringResult struct {
-	RecurringBill *struct {
-		ID         int64  `json:"id"`
-		Payee      string `json:"payee"`
-		PayerID    int64  `json:"payer_id"`
-		Expected   string `json:"expected"`
-		DayOfMonth int    `json:"day_of_month"`
-		StartMonth string `json:"start_month"`
-	} `json:"recurring_bill"`
-	Stopped bool `json:"stopped"`
-}
-
-func TestSaveRecurringBillTool(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	f := h.splitsFixture()
-	h.setAI(f.jordan, true, true)
-	h.person(oidctest.Riley, true, true)
-	cs := h.writer(oidctest.Jordan)
-	bill := func(action, expected string) map[string]any {
-		return map[string]any{"group_id": f.group, "action": action, "bill_type_id": f.billType, "payee": "Trash Co",
-			"payer_id": f.casey, "expected": expected, "day_of_month": 3, "start_month": "2026-12"}
-	}
-
-	var out recurringResult
-	decode(t, callTool(t, cs, "save_recurring_bill", bill("create", "30.25")), &out)
-	r := out.RecurringBill
-	if r == nil || r.Payee != "Trash Co" || r.PayerID != int64(f.casey) || r.Expected != "30.25" || r.DayOfMonth != 3 ||
-		r.StartMonth != "2026-12" {
-		t.Fatalf("created = %+v", r)
-	}
-	args := bill("update", "$1,030.25")
-	args["recurring_bill_id"] = r.ID
-	decode(t, callTool(t, cs, "save_recurring_bill", args), &out)
-	if out.RecurringBill.Expected != "1030.25" {
-		t.Errorf("updated = %+v", out.RecurringBill)
-	}
-	decode(t, callTool(t, cs, "save_recurring_bill", map[string]any{"group_id": f.group, "action": "stop",
-		"recurring_bill_id": r.ID}), &out)
-	if !out.Stopped {
-		t.Errorf("stopped = %+v", out)
-	}
-	h.wantAI("history", "recurring.created", "recurring.updated", "recurring.stopped")
-
-	wantError(t, callTool(t, cs, "save_recurring_bill", bill("create", "-5")),
-		"expected: Write the amount in dollars, like 1234.56, without a sign.")
-	args = bill("create", "5")
-	args["start_month"] = "December"
-	wantError(t, callTool(t, cs, "save_recurring_bill", args), "start_month: Enter a month as YYYY-MM.")
-	wantError(t, callTool(t, h.writer(oidctest.Riley), "save_recurring_bill", bill("create", "5")), notFound)
-}
-
-type billResult struct {
-	Bill *struct {
-		ID       int64  `json:"id"`
-		Payee    string `json:"payee"`
-		PayerID  int64  `json:"payer_id"`
-		Date     string `json:"date"`
-		Month    string `json:"month"`
-		Actual   string `json:"actual"`
-		Comment  string `json:"comment"`
-		Portions []struct {
-			PersonID int64  `json:"person_id"`
-			Percent  string `json:"percent"`
-		} `json:"portions"`
-	} `json:"bill"`
-	Deleted bool `json:"deleted"`
-}
-
-func TestSaveBillTool(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	f := h.splitsFixture()
-	h.setAI(f.jordan, true, true)
-	h.person(oidctest.Riley, true, true)
-	cs := h.writer(oidctest.Jordan)
-	bill := func(action string) map[string]any {
-		return map[string]any{"group_id": f.group, "action": action, "bill_type_id": f.billType, "payee": "Gas Co",
-			"payer_id": f.casey, "date": "2026-11-08", "actual": "80.10"}
-	}
-
-	var out billResult
-	decode(t, callTool(t, cs, "save_bill", bill("create")), &out)
-	b := out.Bill
-	if b == nil || b.Payee != "Gas Co" || b.PayerID != int64(f.casey) || b.Date != "2026-11-08" || b.Month != "2026-11" ||
-		b.Actual != "80.10" || len(b.Portions) != 2 || b.Portions[0].Percent != "50.00" {
-		t.Fatalf("created = %+v", b)
-	}
-	args := bill("update")
-	args["bill_id"], args["actual"], args["comment"] = b.ID, "81.10", "Meter fixed"
-	args["portions"] = []map[string]any{{"person_id": f.jordan, "percent": "75"}, {"person_id": f.casey, "percent": "25"}}
-	decode(t, callTool(t, cs, "save_bill", args), &out)
-	if out.Bill.Actual != "81.10" || out.Bill.Comment != "Meter fixed" || out.Bill.Portions[0].Percent != "75.00" {
-		t.Errorf("updated = %+v", out.Bill)
-	}
-	decode(t, callTool(t, cs, "save_bill", map[string]any{"group_id": f.group, "action": "delete", "bill_id": b.ID}), &out)
-	if !out.Deleted || out.Bill != nil {
-		t.Errorf("deleted = %+v", out)
-	}
-	h.wantAI("history", "bill.created", "bill.updated", "bill.deleted")
-
-	args = bill("create")
-	args["date"] = "11/08/2026"
-	wantError(t, callTool(t, cs, "save_bill", args), "date: Enter a date as YYYY-MM-DD.")
-	args = bill("create")
-	delete(args, "actual")
-	wantError(t, callTool(t, cs, "save_bill", args), "actual: The amount is required.")
-	args = bill("create")
-	args["actual"] = "80.105"
-	wantError(t, callTool(t, cs, "save_bill", args), "actual: Write the amount in dollars, like 1234.56, without a sign.")
-	wantError(t, callTool(t, h.writer(oidctest.Riley), "save_bill", bill("create")), notFound)
-}
-
 func TestSetMonthSettledTool(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -351,11 +239,18 @@ func TestSetMonthSettledTool(t *testing.T) {
 	type monthResult struct {
 		MonthView *struct {
 			Month   string `json:"month"`
+			MoveTo  string `json:"move_to"`
 			Settled *struct {
 				ByID int64 `json:"by_id"`
 			} `json:"settled"`
 			CanReopen bool `json:"can_reopen"`
 		} `json:"month_view"`
+	}
+
+	var open monthResult
+	decode(t, callTool(t, h.connect(h.token(oidctest.Jordan, "read:splits")), "get_month", map[string]any{"group_id": f.group, "month": "2026-11"}), &open)
+	if open.MonthView.MoveTo != "2026-12" {
+		t.Errorf("open month = %+v", open.MonthView)
 	}
 
 	wantError(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
@@ -369,7 +264,7 @@ func TestSetMonthSettledTool(t *testing.T) {
 	decode(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
 		"action": "settle", "version": v.Version}), &out)
 	if out.MonthView == nil || out.MonthView.Month != "2026-11" || out.MonthView.Settled == nil ||
-		out.MonthView.Settled.ByID != int64(f.jordan) || !out.MonthView.CanReopen {
+		out.MonthView.Settled.ByID != int64(f.jordan) || !out.MonthView.CanReopen || out.MonthView.MoveTo != "" {
 		t.Fatalf("settled = %+v", out.MonthView)
 	}
 	decode(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
@@ -384,6 +279,52 @@ func TestSetMonthSettledTool(t *testing.T) {
 	}
 	wantEnum(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
 		"action": "close"}), "action", "close")
+}
+
+// TestMonthReadBeforeSaving: set_month_settled saves nothing when it cannot answer
+// with the month.
+func TestMonthReadBeforeSaving(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	tx := h.entry(f.jordan, h.manual(f.jordan, "Everyday", accounts.KindChecking, 0), "2026-11-12", -6000, "THAI PALACE")
+	if _, err := h.Accounts.SplitTransaction(t.Context(), f.jordan, tx, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.billType}); err != nil {
+		t.Fatal(err)
+	}
+	cs := h.writer(oidctest.Jordan)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := h.DB.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settled := func() (n int) {
+		t.Helper()
+		if err := h.DB.QueryRow(t.Context(), `select count(*) from settled_months`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for i, action := range []string{"settle", "reopen"} {
+		v, err := h.Splits.GetMonth(t.Context(), f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"group_id": f.group, "month": "2026-11", "action": action, "version": v.Version}
+		if action == "reopen" {
+			delete(args, "version")
+		}
+		exec(`alter table account_shares rename to away`)
+		res := callTool(t, cs, "set_month_settled", args)
+		exec(`alter table away rename to account_shares`)
+		if !res.IsError || settled() != i {
+			t.Fatalf("a failed %s leaves %d settled months, want %d", action, settled(), i)
+		}
+		if res := callTool(t, cs, "set_month_settled", args); res.IsError || settled() != 1-i {
+			t.Fatalf("%s leaves %d settled months", action, settled())
+		}
+	}
 }
 
 // wantEnum fails unless res is the SDK's refusal of value for argument arg,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Transaction sources.
@@ -56,6 +58,12 @@ type Transaction struct {
 	// Interest is true for an interest payment of a savings account; only the
 	// list readers fill it in.
 	Interest bool
+	// BillDue marks a bill's due date that waits for a payment. It is shown among
+	// the account's transactions as an expected one with ID 0 (billRows), and changes
+	// only on its bill, which BillID and ScheduledOn name for people who can open it.
+	BillDue     bool
+	BillID      *int64
+	ScheduledOn *time.Time
 }
 
 // EntryInput is a manually added or expected transaction. Amount keeps the
@@ -75,13 +83,13 @@ func (in EntryInput) validate() (EntryInput, error) {
 		return in, &ValidationError{Field: "postedOn", Message: "Enter the date."}
 	}
 	if in.Amount == 0 || in.Amount < -money.MaxBillCents || in.Amount > money.MaxBillCents {
-		return in, &ValidationError{Field: "amountCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+		return in, &ValidationError{Field: "amountCents", Message: money.AmountRange}
 	}
 	in.Description = strings.TrimSpace(in.Description)
 	if n := utf8.RuneCountInString(in.Description); n < 1 || n > maxDescription {
 		return in, &ValidationError{Field: "description", Message: "A description is 1 to 200 characters."}
 	}
-	in.PostedOn = dateOf(in.PostedOn)
+	in.PostedOn = months.DateOf(in.PostedOn)
 	return in, nil
 }
 
@@ -142,6 +150,7 @@ func (s *Service) AddEntry(ctx context.Context, actor money.PersonID, accountID 
 		return Transaction{}, err
 	}
 	s.suggestQuietly(ctx, t.ID)
+	s.askAbout(ctx, accountID)
 	return t, nil
 }
 
@@ -169,9 +178,9 @@ func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID 
 			return err
 		}
 		if source == SourceManual && paymentKind(kind) && out.Amount > 0 {
-			return pairLinkedPayment(ctx, tx, actor, out)
+			_, _, err = pairLinkedPayment(ctx, tx, actor, out, 0)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return Transaction{}, err
@@ -200,13 +209,17 @@ func insertEntry(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID
 // A manual other account gets the opposite amount on the same day, and the
 // two are linked as a transfer, and as a payment when the money goes into a
 // card, loan or promotion. A synced checking or savings account gets it as
-// an expected transaction, which the bank's own replaces (otherside.go). A
+// an expected transaction, which the bank's own replaces (otherside.go), unless the
+// bank's is linked as the payment already: the two are then linked as a transfer. A
 // synced card, loan or promotion only receives money: the transaction is
 // linked to it as a payment, and the bank reports the rest. All of it is
 // stored, or none.
 func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, accountID, otherID int64, in EntryInput) (Transaction, error) {
 	var out, expected Transaction
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err := fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockAccountBills(ctx, tx, accountID, otherID); err != nil {
+			return err
+		}
 		if err := lockForEdit(ctx, tx, actor, accountID, otherID); err != nil {
 			return err
 		}
@@ -248,84 +261,128 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 			if err != nil {
 				return err
 			}
-			if err := linkSides(ctx, tx, actor, out, half, false); err != nil {
+			if err := s.linkSides(ctx, tx, actor, out, half, false); err != nil {
 				return err
 			}
 		case paymentKind(other.kind):
-			if err := linkPaymentTx(ctx, tx, actor, out.ID, accountID, otherID, false); err != nil {
+			if err := s.linkPaymentTx(ctx, tx, actor, out.ID, accountID, otherID, nil, false); err != nil {
 				return err
 			}
 		default:
-			if expected, err = insertOtherSide(ctx, tx, actor, otherID, out); err != nil {
-				return err
+			paired := false
+			if v.Amount > 0 && paymentKind(acct.kind) {
+				if out, paired, err = pairLinkedPayment(ctx, tx, actor, out, otherID); err != nil {
+					return err
+				}
+			}
+			if !paired {
+				if expected, err = insertOtherSide(ctx, tx, actor, otherID, out); err != nil {
+					return err
+				}
 			}
 		}
 		filled := []Transaction{out}
-		if err := fillLinks(ctx, tx, actor, filled); err != nil {
+		if err := s.fillLinks(ctx, tx, actor, filled); err != nil {
 			return err
 		}
 		out = filled[0]
 		return nil
-	})
+	}))
 	if err != nil {
 		return Transaction{}, err
 	}
+	s.followSplitsQuietly(ctx, ofAccounts, []int64{accountID, otherID})
 	if expected.ID != 0 {
 		// The bank may have reported it already.
 		s.matchAfterExpected(ctx, expected)
+		s.askAbout(ctx, accountID)
 	}
 	return out, nil
 }
 
+// Around the day that a person types for a payment from a named account, how far the
+// bank's record can be: a bank posts on or after the day a person pays.
+const (
+	recordDaysAfter  = expectedDays
+	recordDaysBefore = transferDays
+)
+
 // pairLinkedPayment pairs a manually added payment into a manual card, loan or
 // promotion with the payment linked to that account, as LinkPayment does the
-// other way round: exactly one linked payment of the opposite amount, posted at
-// most 3 days apart and in no transfer pair. The account then counts the
-// payment once, whichever is entered first. The pair takes the payment link's
-// automatic flag. It needs edit rights on the payment's account; without them
-// the entry stays unpaired.
-func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction) error {
+// other way round: one that is in no transfer pair. The account then counts the payment
+// once, whichever is entered first.
+//
+// from is the account the person says it is from. The payment is then one from there,
+// posted up to recordDaysAfter after the typed day or recordDaysBefore before it. One
+// that counts for the typed amount comes first, the nearest day and then the lower ID.
+// Else it is the only one within nearBP of that amount, in one currency, and the typed
+// payment gets its amount. With 0 for no account it is the only one of the typed amount
+// from any account, at most transferDays apart.
+//
+// The pair takes the payment link's automatic flag. It needs edit rights on the payment's
+// account; without them the entry stays unpaired. What stays unpaired is a question for a
+// person (askAbout). It returns the entry as it is now, and
+// whether it paired.
+func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction, from int64) (Transaction, bool, error) {
 	type match struct {
-		id, acct  int64
-		automatic bool
+		ID, Acct  int64
+		Automatic bool
+		Counted   money.Cents
 	}
-	rows, err := tx.Query(ctx, `select t.id, t.account_id, pl.automatic from payment_links pl join transactions t on t.id = pl.transaction_id
-		where pl.target_account_id = $1 and t.amount_cents = $2 and abs(t.posted_on - $3::date) <= $4
+	after, before := transferDays, transferDays
+	if from != 0 {
+		after, before = recordDaysAfter, recordDaysBefore
+	}
+	rows, err := tx.Query(ctx, `select t.id, t.account_id, pl.automatic, pl.counted_cents from payment_links pl join transactions t on t.id = pl.transaction_id
+		where pl.target_account_id = $1 and t.posted_on - $3::date between -$5::int and $4::int and $6::bigint in (0, t.account_id)
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		order by t.id limit 2`, in.AccountID, -int64(in.Amount), in.PostedOn, transferDays)
+		order by pl.counted_cents <> $2, abs(t.posted_on - $3::date), t.id`, in.AccountID, int64(in.Amount), in.PostedOn, after, before, from)
 	if err != nil {
-		return fmt.Errorf("find the linked payment: %w", err)
+		return in, false, fmt.Errorf("find the linked payment: %w", err)
 	}
-	found, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (match, error) {
-		var m match
-		err := r.Scan(&m.id, &m.acct, &m.automatic)
-		return m, err
-	})
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[match])
 	if err != nil {
-		return fmt.Errorf("find the linked payment: %w", err)
+		return in, false, fmt.Errorf("find the linked payment: %w", err)
 	}
-	if len(found) != 1 {
-		return nil
+	exact := slices.DeleteFunc(slices.Clone(found), func(m match) bool { return m.Counted != in.Amount })
+	var m match
+	switch {
+	case len(exact) == 1 || len(exact) > 1 && from != 0:
+		m = exact[0]
+	case len(exact) == 0 && from != 0:
+		nearly := slices.DeleteFunc(found, func(m match) bool { return !near(in.Amount, -m.Counted) })
+		if len(nearly) != 1 {
+			return in, false, nil
+		}
+		if one, err := sameCurrency(ctx, tx, nearly[0].Acct, in.AccountID); err != nil || !one {
+			return in, false, err
+		}
+		m = nearly[0]
+	default:
+		return in, false, nil
 	}
-	m := found[0]
 	// Pairing writes on the payment's account, so it needs edit rights there
 	// too. Without them the entry stays unpaired.
-	have, err := rightsOn(ctx, tx, actor, m.acct)
+	have, err := rightsOn(ctx, tx, actor, m.Acct)
 	if errors.Is(err, ErrNotFound) || (err == nil && !have.atLeast(RightsEdit)) {
-		return nil
+		return in, false, nil
 	}
 	if err != nil {
-		return err
+		return in, false, err
 	}
-	return pairTransfer(ctx, tx, actor, m.id, m.acct, in.ID, in.AccountID, m.automatic)
+	if in, err = followOtherSide(ctx, tx, &actor, in, -m.Counted); err != nil {
+		return in, false, err
+	}
+	return in, true, pairTransfer(ctx, tx, actor, m.ID, m.Acct, in.ID, in.AccountID, m.Automatic)
 }
 
 // UpdateEntry changes a manually added or expected transaction. It needs edit
 // rights on its account. A synced transaction is never changed. A transaction
 // linked to a bill, a payment or a transfer, or matched to an expected
-// transaction, must be unlinked first: a ConflictError. A changed expected
-// transaction may match a synced charge at once, as after AddExpected. The
-// expected other side of a manually added one changes with it.
+// transaction, must be unlinked first: a ConflictError. An expected deposit does
+// not become money out, and expected money out does not start to repeat, since
+// either is a bill: a ValidationError. The expected other side of a manually added
+// one changes with it.
 func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID int64, in EntryInput) (Transaction, error) {
 	var out Transaction
 	var other *Transaction
@@ -337,6 +394,12 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 		repeat, err := repeatFor(v.Repeat, cur.Repeat, cur.Source)
 		if err != nil {
 			return err
+		}
+		if cur.Source == SourceExpected && cur.Amount > 0 && v.Amount < 0 {
+			return &ValidationError{Field: "amountCents", Message: "Add money out as a new expected transaction."}
+		}
+		if cur.Source == SourceExpected && v.Amount < 0 && repeat != RepeatNone && cur.Repeat == RepeatNone {
+			return &ValidationError{Field: "repeat", Message: "To repeat money out, add it as a new expected transaction."}
 		}
 		out = cur
 		out.PostedOn, out.Amount, out.Description, out.Repeat = v.PostedOn, v.Amount, v.Description, repeat
@@ -370,6 +433,9 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 	}
 	if other != nil {
 		s.matchAfterExpected(ctx, *other)
+	}
+	if out.Source == SourceManual {
+		s.askAbout(ctx, out.AccountID)
 	}
 	return out, nil
 }
@@ -448,21 +514,33 @@ func scanTransaction(row pgx.Row) (Transaction, error) {
 
 // Transactions lists an account's transactions, newest first: synced,
 // pending, manually added and expected, each with its Source and its links as
-// the actor sees them. since, when set, keeps only those posted on or after
-// that day. Anyone who can see the account can read them.
+// the actor sees them. Among them are the due dates of billRows, each last on its
+// day. since, when set, keeps only those posted on or after that day. Anyone who can see
+// the account can read them.
 func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time) ([]Transaction, error) {
 	var out []Transaction
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
 		if out, err = listTransactions(ctx, tx, accountID, since, nil, nil, 0); err != nil {
 			return err
 		}
-		if err := fillMatches(ctx, tx, out); err != nil {
+		if err := s.fillMatches(ctx, tx, actor, out); err != nil {
 			return err
 		}
 		if err := fillInterest(ctx, tx, accountID, out); err != nil {
 			return err
 		}
-		return fillLinks(ctx, tx, actor, out)
+		if err := s.fillLinks(ctx, tx, actor, out); err != nil {
+			return err
+		}
+		due, err := s.billRows(ctx, tx, actor, accountID)
+		if err != nil {
+			return err
+		}
+		if since != nil {
+			due = slices.DeleteFunc(due, func(t Transaction) bool { return t.PostedOn.Before(months.DateOf(*since)) })
+		}
+		out = mergeRows(out, due)
+		return nil
 	})
 	if err != nil {
 		return nil, err

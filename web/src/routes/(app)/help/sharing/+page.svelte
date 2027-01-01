@@ -17,12 +17,15 @@
 	<p>Only the account's owner sees Sharing.</p>
 
 	<h2>What each right allows</h2>
-	<p>View lets a person see the account, its transactions and details, and add comments.</p>
+	<p>
+		View lets a person see the account, its transactions, its details, and the bills paid from it,
+		and add comments.
+	</p>
 	<p>Edit also lets them:</p>
 	<ul>
 		<li>Rename the account and save its login page.</li>
 		<li>Edit card, loan, and promotion details, and plan payments.</li>
-		<li>Add, change, and remove expected transactions.</li>
+		<li>Add and change expected transactions, and bills paid from the account.</li>
 		<li>Link transactions and accept suggestions.</li>
 		<li>On a manual account, add transactions and confirm or adjust predictions.</li>
 	</ul>
@@ -54,22 +57,22 @@
 	</ol>
 	<p>Everyone who can see the account reads the comments.</p>
 
-	<h2>Bills share one transaction only</h2>
+	<h2>A split shares one transaction only</h2>
 	<p>
-		A transaction linked to a shared bill is visible to everyone in that bill's group, even from a
-		private account. They see its date, amount, description, and account name. Nothing else from the
-		account is shared.
+		A transaction that a group splits, or that pays a split bill, is visible to everyone in the
+		group, even from a private account. They see its date, amount, description, and account name.
+		Nothing else from the account is shared.
 	</p>
 
 	<h2>Hide or remove an account</h2>
 	<p>Open the account, tap the menu button at the top right, then Account Settings.</p>
 	<ul>
 		<li>
-			Hide account keeps it, but only you see it and it counts in no total. Tap Show account to undo
-			it.
+			Hide account keeps it, but only you see it and it counts in no total. It shows with a Hidden
+			tag on Overview and under Hidden on Accounts. Tap Show account to undo it.
 		</li>
 		<li>
-			Remove account deletes it and its transactions. Transactions linked to shared bills stay on
+			Remove account deletes it and its transactions. Transactions linked to split bills stay on
 			their bills.
 		</li>
 	</ul>

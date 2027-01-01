@@ -10,9 +10,9 @@ Build in this order. Each step has its tests before the next step starts. Use th
 ## Server
 
 1. **Migration.** Add `internal/db/migrations/<next number>_<name>.sql`, five digits, starting with `-- +goose Up`. Write no `-- +goose Down`, and never edit a committed migration. Raise the expected version in `internal/db/migrate_test.go`. Add constraint tests to `internal/db/constraints_test.go` when the migration adds checks.
-2. **Service.** Shared bills are in `internal/splits`, and accounts, finance days and links in `internal/accounts`. Each is a `Service`, and only a service touches the tables.
-   - Every request method takes `(ctx, actor money.PersonID, ...)`. Background jobs, such as making expected bills, have no actor.
-   - Wrap a write in `s.write(ctx, actor, groupID, func(tx pgx.Tx) error {...})`. It locks the group's `split_groups` row and checks membership, so writes to one group are serialized.
+2. **Service.** Groups, bill types, split entries and settling are in `internal/splits`. Accounts, bills, finance days and links are in `internal/accounts` (bills in `bills*.go`). `internal/bills` holds the bill records, their schedule and their currency. Each is a `Service`, and only a service touches the tables.
+   - Every request method takes `(ctx, actor money.PersonID, ...)`. Background jobs, such as making due dates, have no actor.
+   - Wrap a write in `s.write(ctx, actor, groupID, func(tx pgx.Tx) error {...})`. It locks the group's `split_groups` row and checks membership, so writes to one group are serialized. A write that needs more locks the group first, then the bill, then the accounts.
    - Wrap a read in `s.read(...)`: one read-only REPEATABLE READ snapshot with the membership check. Use `s.snapshot(...)` when no group is involved.
    - In `internal/accounts`, use `s.writeAccount(ctx, actor, accountID, rights, fn)` and `s.readAccount(...)`. They check the actor's rights. Too few rights on a visible account is `accounts.ErrForbidden`.
    - Return `splits.ErrNotFound` (missing or not a member), `*splits.ValidationError` (422), or `*splits.ConflictError` (409).
@@ -40,7 +40,7 @@ Harness rules:
 - Add `test.afterEach(closeSeeds)` in a spec that uses `seedGroup` or `signInOther`.
 - Sign in with `signIn(page, user)` from `./helpers`. Test users: `Jordan`, `Casey`, `Riley`, `Sam`, `Admin Avery`, `Outsider`.
 - A test that changes one person's own data (a bank connection, finance days) signs in with `signInNew(page, info, '<test name>')`: a new family member named for the test, the project, and the retry. The fake Bridge on `simplefinURL` (`./constants`) hands out setup tokens at `GET /setup-token`, served from `web/e2e/simplefin-seed.json`.
-- Seed through the API with `addBill`, `addRecurring`, and `ok(...)` from `./seed`. Send `headers: origin` on unsafe requests.
+- Seed through the API with `addBill`, `addMonthlyBill`, and `ok(...)` from `./seed`. Send `headers: origin` on unsafe requests.
 - Skip a test on a project only when the behavior differs by layout: `test.skip(!info.project.name.startsWith('phone'), '<why>')`.
 - `@playwright/test` must equal the flake's Playwright version. `just e2e` checks this with `scripts/check-playwright.sh`.
 

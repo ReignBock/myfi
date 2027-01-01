@@ -18,11 +18,14 @@
 	// view), and throws on any other failure.
 	let {
 		view,
+		group,
 		people,
 		moveTo,
 		onsettle
 	}: {
 		view: MonthView;
+		/** The group's name, for what fails after the dialog closed. */
+		group: string;
 		people: Map<number, Person>;
 		moveTo: string;
 		onsettle: () => Promise<'done' | 'stale'>;
@@ -127,6 +130,7 @@
 	title="Mark {name} settled?"
 	confirmLabel="Settle"
 	busyLabel="Settling"
+	about={group}
 	onconfirm={settle}
 	onclose={(returned) => {
 		if (!returned) focusHeading();
@@ -136,9 +140,9 @@
 		{#if overdue.length > 0}
 			<h3>These move to {moveTo}</h3>
 			<ul>
-				{#each overdue as b (b.id)}
+				{#each overdue as b (b.entryId)}
 					<li>
-						<span>{b.payee}</span>
+						<span>{b.name}</span>
 						{#if b.expectedCents != null}
 							<span class="muted">expected {formatCents(b.expectedCents)}</span>
 						{/if}

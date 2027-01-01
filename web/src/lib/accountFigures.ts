@@ -4,7 +4,7 @@ import type { HelpPart } from './account.ts';
 import type { components } from './api/schema';
 import { dueWhen } from './promoPlan.ts';
 import { formatDate } from './dates.svelte.ts';
-import { exactDollars } from './expectedMatch.ts';
+import { exactMoney } from './expectedMatch.ts';
 import {
 	afterAllocationHelp,
 	allocatedHelp,
@@ -36,8 +36,7 @@ export type FigureData = {
  * "$45.00", "-$12.50", or "1,234.56 EUR" in another currency.
  */
 export function money(c: number, currency = 'USD'): string {
-	const s = (c < 0 ? '-' : '') + exactDollars(c);
-	return currency === 'USD' ? s : `${s.replace('$', '')} ${currency}`;
+	return (c < 0 ? '-' : '') + exactMoney(c, currency);
 }
 
 /** "2029-07-05" becomes "Jul 2029". */
@@ -53,15 +52,15 @@ function plural(n: number, one: string, many: string): string {
  * A loan's figures: Owed, Next payment, Rate, Paid off and Interest to come.
  * A balance owed is negative; Owed shows it as a positive amount.
  */
-export function loanFigures(loan: Loan, details: Details): FigureData[] {
+export function loanFigures(loan: Loan, details: Details, currency: string): FigureData[] {
 	const coming = loan.payments.filter((p) => p.future);
 	const next = coming[0];
-	const owed: FigureData = { label: 'Owed', value: money(-loan.balanceCents) };
+	const owed: FigureData = { label: 'Owed', value: money(-loan.balanceCents, currency) };
 	if (loan.balancePredicted) owed.tag = 'Estimate';
 	if (details.originalCents != null)
-		owed.note = `of ${exactDollars(details.originalCents)} borrowed`;
+		owed.note = `of ${exactMoney(details.originalCents, currency)} borrowed`;
 
-	const payment: FigureData = { label: 'Next payment', value: money(loan.paymentCents) };
+	const payment: FigureData = { label: 'Next payment', value: money(loan.paymentCents, currency) };
 	if (next) payment.note = `Due ${formatDate(next.on)}`;
 
 	const rate: FigureData = { label: 'Rate', value: formatBp(loan.rateBp) };
@@ -78,8 +77,8 @@ export function loanFigures(loan: Loan, details: Details): FigureData[] {
 
 	const interest: FigureData = {
 		label: 'Interest',
-		value: money(loan.interestToComeCents),
-		note: `${exactDollars(loan.interestPaidCents)} paid`
+		value: money(loan.interestToComeCents, currency),
+		note: `${exactMoney(loan.interestPaidCents, currency)} paid`
 	};
 	return [owed, payment, rate, end, interest];
 }
@@ -138,7 +137,11 @@ export function savingsFigures(a: Account, s: Savings): FigureData[] {
 				note: `Since ${formatDate(s.current.fromOn)}`
 			}
 		: { label: 'Rate', value: 'None' };
-	return [bal, rate, { label: `Interest in ${s.year}`, value: money(s.yearTotalCents) }];
+	return [
+		bal,
+		rate,
+		{ label: `Interest in ${s.year}`, value: money(s.yearTotalCents, a.currency) }
+	];
 }
 
 /**
@@ -150,7 +153,7 @@ export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): Fi
 	const nextFig: FigureData = next
 		? {
 				label: 'Next due',
-				value: money(next.amountCents),
+				value: money(next.amountCents, a.currency),
 				note: next.overdue ? `Overdue since ${formatDate(next.dueOn)}` : dueWhen(next),
 				overdue: next.overdue || undefined
 			}
@@ -163,7 +166,7 @@ export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): Fi
 	const lastFig: FigureData = last
 		? {
 				label: 'Last payment',
-				value: money(last.amountCents),
+				value: money(last.amountCents, a.currency),
 				note: `${formatDate(last.postedOn)}, from ${last.accountName}`
 			}
 		: { label: 'Last payment', value: 'None yet' };
@@ -186,7 +189,7 @@ export function promotionFigures(
 		balance(a, 'Owed', -a.balanceCents),
 		{ label: 'Ends', value: plan ? formatDate(plan.endOn) : 'Not set' },
 		next
-			? { label: 'Pay each month', value: money(next.amountCents) }
+			? { label: 'Pay each month', value: money(next.amountCents, a.currency) }
 			: { label: 'Pay each month', value: 'Nothing due' }
 	];
 	if (cover)

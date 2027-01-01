@@ -1,11 +1,11 @@
 // Money is integer cents and percentages are basis points. Parsing reads the
 // digit string. No floating point touches an amount.
 
-/** The server's largest bill, $999,999,999.99. */
+/** The server's largest bill. The errors name no currency: the field shows its own. */
 const maxCents = 99_999_999_999;
 
 const moneyHint = 'Enter an amount like 12.50.';
-const tooBig = 'The largest amount is $999,999,999.99.';
+const tooBig = 'The largest amount is 999,999,999.99.';
 const percentHint = 'Enter a percentage from 0 to 100, like 33.33.';
 
 function group(digits: string): string {
@@ -33,7 +33,7 @@ export function parseDollars(s: string): { cents: number } | { error: string } {
 	// integer parse exact.
 	if (whole.length > 11) return { error: tooBig };
 	const cents = parseInt(whole || '0', 10) * 100 + parseInt(frac.padEnd(2, '0'), 10);
-	if (cents < 1) return { error: 'The amount must be more than $0.' };
+	if (cents < 1) return { error: 'The amount must be more than 0.' };
 	if (cents > maxCents) return { error: tooBig };
 	return { cents };
 }
@@ -86,4 +86,9 @@ export function formatDifference(actual?: number | null, expected?: number | nul
 /** Portions as a split: 5000 and 5000 become "50/50". */
 export function formatSplit(portions: { bp: number }[]): string {
 	return portions.map((p) => formatBp(p.bp).slice(0, -1)).join('/');
+}
+
+/** Cents as an amount field shows them: 21250 is "212.50" and 21200 is "212.00". */
+export function centsToInput(c: number): string {
+	return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 }

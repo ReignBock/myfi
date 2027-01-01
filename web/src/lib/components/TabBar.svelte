@@ -1,22 +1,20 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { lastGroup } from '#lib/lastGroup.ts';
 	import { alertCount, waitingCount, waitingLabel } from '#lib/waiting.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { isActive, tabs } from './nav';
 
-	// The phone tab bar: Overview, Accounts, Add, Finance day, Splits, each an
+	// The phone tab bar: Overview, Accounts, Add, Finance day, Bills, each an
 	// icon over its label. Add is the round accent button in the middle and
-	// opens the bill form for the group last shown on Splits. Overview carries
-	// the number waiting, red when any is an alert.
+	// opens the bill form. Bills is the current place on Splits too. Overview
+	// carries the number waiting, red when any is an alert.
 	let { path }: { path: string } = $props();
 
 	const waiting = $derived(waitingCount());
 	const alerts = $derived(alertCount());
 
-	function href(item: (typeof tabs)[number]): string {
-		const base = resolve(item.route);
-		return item.path === '/add' && $lastGroup ? `${base}?group=${$lastGroup}` : base;
+	function current(item: (typeof tabs)[number]): boolean {
+		return isActive(path, item.path) || (item.path === '/bills' && isActive(path, '/splits'));
 	}
 
 	function name(item: (typeof tabs)[number]): string | undefined {
@@ -28,13 +26,12 @@
 </script>
 
 <nav class="tabbar" aria-label="Main">
-	<!-- eslint-disable svelte/no-navigation-without-resolve -- href() resolves the route -->
 	{#each tabs as item (item.path)}
 		<a
-			href={href(item)}
+			href={resolve(item.route)}
 			class={{ add: item.path === '/add' }}
 			aria-label={name(item)}
-			aria-current={isActive(path, item.path) ? 'page' : undefined}
+			aria-current={current(item) ? 'page' : undefined}
 		>
 			<span class="icon"><Icon name={item.icon!} /></span>
 			{#if item.path !== '/add'}<span class="label">{item.label}</span>{/if}
@@ -43,7 +40,6 @@
 			{/if}
 		</a>
 	{/each}
-	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 </nav>
 
 <style>

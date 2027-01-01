@@ -1,7 +1,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { changeLine } from './history';
-import { openRow, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
+import { longDay, openRow, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as people of its own, named for the test and the
@@ -332,14 +332,15 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 		})
 	);
 	await ok(
-		await page.request.post(`/api/v1/groups/${group.id}/bills`, {
+		await page.request.post('/api/v1/bills', {
 			headers: origin,
 			data: {
-				billTypeId: billType.id,
-				payee: 'Internet Co',
-				payerId: ownerPerson.id,
-				date: yesterday,
-				actualCents: 9000
+				name: 'Internet Co',
+				expectedCents: 9000,
+				actualCents: 9000,
+				firstOn: yesterday,
+				repeat: 'never',
+				split: { groupId: group.id, billTypeId: billType.id, payerId: ownerPerson.id }
 			}
 		})
 	);
@@ -413,7 +414,7 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	).toHaveCount(0);
 });
 
-test('adding a yearly expected bill moves the lowest point', async ({ page }, info) => {
+test('adding a yearly bill moves the lowest point', async ({ page }, info) => {
 	await signInNew(page, info, 'Finance day lowest');
 	const { today } = await me(page.request);
 	await setFinanceDays(page.request, [dayOf(today)]);
@@ -441,9 +442,15 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 
 	const due = addDays(today, 30);
 	await ok(
-		await page.request.post(`/api/v1/accounts/${checking.id}/expected`, {
+		await page.request.post('/api/v1/bills', {
 			headers: origin,
-			data: { postedOn: due, amountCents: -120000, description: 'Car insurance', repeat: 'yearly' }
+			data: {
+				name: 'Car insurance',
+				expectedCents: 120000,
+				firstOn: due,
+				repeat: 'yearly',
+				paidFromAccountId: checking.id
+			}
 		})
 	);
 	await page.reload();
@@ -459,6 +466,56 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	await expect(points.getByText('Car insurance')).toBeVisible();
 });
 
+test('an overdue bill is on the finance day and opens from its alert', async ({ page }, info) => {
+	await signInNew(page, info, 'Overdue bill');
+	const { today } = await me(page.request);
+	await setFinanceDays(page.request, [dayOf(today)]);
+	const due = addDays(today, -3);
+	const checking = await manualAccount(
+		page.request,
+		'Bill checking',
+		'checking',
+		100000,
+		addDays(today, -10)
+	);
+	await ok(
+		await page.request.post('/api/v1/bills', {
+			headers: origin,
+			data: {
+				name: 'Phone',
+				expectedCents: 6500,
+				firstOn: due,
+				repeat: 'never',
+				paidFromAccountId: checking.id
+			}
+		})
+	);
+
+	await page.goto('/finance-day');
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
+	const row = mine.getByRole('row').filter({ has: page.getByRole('link', { name: 'Phone' }) });
+	await expect(row).toHaveCount(1);
+	await expect(row).toContainText('Overdue');
+	await expect(row).toContainText('$65');
+
+	await page.goto('/overview');
+	const alert = page
+		.getByRole('region', { name: 'Alerts' })
+		.locator('.prompt')
+		.filter({ hasText: 'Phone is overdue' });
+	await expect(alert).toHaveCount(1);
+	await expect(alert).toContainText(`Due ${shownDay(due)}`);
+	await expect(alert).toContainText('$65 left to pay');
+	await alert.getByRole('link', { name: 'Review' }).click();
+	// The bill opens with the due date the alert is about.
+	await expect(page).toHaveURL(/\/bills\/\d+\?due=/);
+	await expect(page.getByRole('heading', { name: 'Phone', level: 1 })).toBeVisible();
+	await expect(page.getByRole('button', { name: `Details for ${longDay(due)}` })).toHaveAttribute(
+		'aria-expanded',
+		'true'
+	);
+});
+
 /** The same day a year later; Feb 29 becomes Feb 28. */
 function nextYear(d: string): string {
 	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
@@ -466,7 +523,7 @@ function nextYear(d: string): string {
 	return `${y + 1}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
 }
 
-test('a yearly expected transaction repeats after it is marked paid another way', async ({
+test('a yearly expected deposit repeats after it is marked paid another way', async ({
 	page
 }, info) => {
 	const who = await signInNew(page, info, 'Expected repeat');
@@ -483,47 +540,63 @@ test('a yearly expected transaction repeats after it is marked paid another way'
 	// On a manual account, a repeating one dated today goes in as expected.
 	await page.getByRole('button', { name: 'Add a transaction' }).click();
 	const add = page.getByRole('region', { name: 'Add a transaction' });
-	await add.getByLabel('Description').fill('Car insurance');
+	await add.getByLabel('Description').fill('Bonus');
 	await add.getByLabel('Amount').fill('1200');
+	await add.getByLabel('Direction').selectOption('in');
 	await add.getByLabel('Date').fill(today);
 	await add.getByLabel('Repeat').selectOption('yearly');
-	await add.getByRole('button', { name: 'Add transaction' }).click();
+	await add.getByRole('button', { name: 'Add expected transaction' }).click();
 
 	const list = page.getByRole('region', { name: 'Transactions' });
-	const row = transactionRow(list, 'Car insurance');
+	const row = transactionRow(list, 'Bonus');
 	const date = row.getByRole('cell').first();
 	await expect(date).toContainText(shownDay(today));
 	// How often it repeats shows when the row opens.
-	const opened = await openRow(list, 'Car insurance');
+	const opened = await openRow(list, 'Bonus');
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
+
+	// The tip of Paid another way says when to use it. The tip of a tag that the mouse
+	// crossed can still be open for a moment.
+	const tip = page.getByRole('tooltip').filter({ hasText: /^Use this when/ });
+	if (info.project.name.startsWith('desktop')) {
+		await opened.getByRole('button', { name: 'Paid another way', exact: true }).hover();
+	} else {
+		await opened.getByRole('button', { name: 'About Paid another way' }).click();
+	}
+	await expect(tip).toHaveText(
+		'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track. A repeating one moves to its next date. A one-off one is removed.'
+	);
+	if (info.project.name.startsWith('desktop')) await page.mouse.move(0, 0);
+	else await page.keyboard.press('Escape');
+	await expect(tip).toBeHidden();
 
 	// Paid another way on today's row moves it to the same day next year at
 	// once, and history says so.
-	await rowAction(list, 'Car insurance', 'Paid another way');
+	await rowAction(list, 'Bonus', 'Paid another way');
 	await expect(date).toContainText(shownDay(nextYear(today)));
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
 	const paid = history.getByRole('listitem').first();
-	await expect(paid).toContainText(/Paid\s+Car insurance\s+Expected transaction, paid another way/);
+	await expect(paid).toContainText(/Paid\s+Bonus\s+Expected transaction, paid another way/);
 	await expect(paid).toContainText(`Next date ${shownDay(nextYear(today))}`);
 	await expect(paid).toContainText(who);
 
 	await page.keyboard.press('Escape');
 
 	// Next year's row has not happened yet, so it asks first. Cancel keeps it.
-	await rowAction(list, 'Car insurance', 'Paid another way');
+	await rowAction(list, 'Bonus', 'Paid another way');
 	const ask = page.getByRole('dialog', { name: 'Paid another way?' });
 	await expect(ask).toContainText(
-		`Car insurance, -$1,200 on ${shownDay(nextYear(today))}, has not happened yet. It moves to its next date. This cannot be undone.`
+		`Bonus, $1,200 on ${shownDay(nextYear(today))}, has not happened yet. It moves to its next date. This cannot be undone.`
 	);
 	await ask.getByRole('button', { name: 'Cancel' }).click();
 	await expect(ask).toBeHidden();
 	await expect(date).toContainText(shownDay(nextYear(today)));
 
 	// Edit changes the repeat.
-	await rowAction(list, 'Car insurance', 'Edit');
+	await rowAction(list, 'Bonus', 'Edit');
 	const editing = rowBelow(row);
 	await expect(editing.getByLabel('Repeat')).toHaveValue('yearly');
 	await editing.getByLabel('Repeat').selectOption('monthly');
@@ -564,52 +637,6 @@ test('paid-from appears on card details', async ({ page }, info) => {
 	await details.getByRole('button', { name: 'Save details' }).click();
 	await expect(details.getByText('20th of each month', { exact: true })).toBeVisible();
 	await expect(details.getByRole('definition').filter({ hasText: 'Not set' })).toBeVisible();
-});
-
-test('the payer picks the account a recurring bill is paid from', async ({ page }, info) => {
-	await signInNew(page, info, 'Recurring paid from');
-	const { person, today } = await me(page.request);
-	await manualAccount(page.request, 'Rent checking', 'checking', 100000, addDays(today, -10));
-	const group = await ok<{ id: number }>(
-		await page.request.post('/api/v1/groups', {
-			headers: origin,
-			data: { name: `Paid from ${info.project.name} ${info.retry}` }
-		})
-	);
-	const type = await ok<{ id: number }>(
-		await page.request.post(`/api/v1/groups/${group.id}/bill-types`, {
-			headers: origin,
-			data: { name: 'Home', portions: [{ personId: person.id, bp: 10000 }] }
-		})
-	);
-	await ok(
-		await page.request.post(`/api/v1/groups/${group.id}/recurring-bills`, {
-			headers: origin,
-			data: {
-				billTypeId: type.id,
-				payee: 'Landlord',
-				payerId: person.id,
-				expectedCents: 90000,
-				dayOfMonth: 1,
-				startMonth: today.slice(0, 7)
-			}
-		})
-	);
-
-	await page.goto(`/groups/${group.id}/settings`);
-	const bill = page
-		.getByRole('region', { name: 'Recurring bills' })
-		.getByRole('listitem')
-		.filter({ hasText: 'Landlord' });
-	const from = bill.getByLabel('Paid from');
-	await expect(from).toHaveValue('');
-	await from.selectOption({ label: 'Rent checking' });
-	await bill.getByRole('button', { name: 'Save Landlord paid from', exact: true }).click();
-	await expect(bill.getByText('Saved.', { exact: true })).toBeVisible();
-
-	await page.reload();
-	await expect(bill.getByLabel('Paid from')).not.toHaveValue('');
-	await expect(bill.getByLabel('Paid from').locator('option:checked')).toHaveText('Rent checking');
 });
 
 test('a panel shows its history, and Profile does not', async ({ page }, info) => {

@@ -3,7 +3,7 @@
 // server decides what is suggested; the page groups, names and drops them.
 
 import type { components } from './api/schema';
-import { exactDollars } from './expectedMatch.ts';
+import { exactMoney } from './expectedMatch.ts';
 import { daysBetween } from './promoPlan.ts';
 
 type Suggestion = components['schemas']['Suggestion'];
@@ -15,6 +15,7 @@ export type SuggestionGroup = {
 	accountName: string;
 	postedOn: string;
 	amountCents: number;
+	currency: string;
 	description: string;
 	targets: Suggestion[];
 };
@@ -32,6 +33,7 @@ export function groupSuggestions(list: Suggestion[]): SuggestionGroup[] {
 				accountName: s.accountName,
 				postedOn: s.postedOn,
 				amountCents: s.amountCents,
+				currency: s.currency,
 				description: s.description,
 				targets: []
 			};
@@ -59,14 +61,16 @@ export function waitingText(n: number): string {
 }
 
 /** What a suggestion links the transaction to. */
-export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): string {
+export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName' | 'linked'>): string {
 	switch (s.targetKind) {
 		case 'bill':
 			return `Bill: ${s.targetName}`;
 		case 'payment':
 			return `Payment to ${s.targetName}`;
 		case 'transfer':
-			return `Transfer with ${s.targetName}`;
+			return s.linked
+				? `Payment added manually to ${s.targetName}`
+				: `Transfer with ${s.targetName}`;
 		case 'expected':
 			return `Expected transaction: ${s.targetName}`;
 		case 'pay':
@@ -95,17 +99,14 @@ export function afterReject(list: Suggestion[], rejected: Suggestion): Suggestio
 }
 
 /**
- * The auto-confirm switch an accepted suggestion counts toward: a bill's
- * recurring bill, or the card, loan or promotion paid. A one-off bill, a
- * transfer and an expected transaction have none.
+ * The auto-confirm switch an accepted suggestion counts toward: the bill's, or
+ * that of the card, loan or promotion paid. A bill that the person cannot open,
+ * a transfer and an expected transaction have none.
  */
 export function autoConfirmKey(
-	s: Pick<Suggestion, 'targetKind' | 'targetId'>,
-	recurringBillId?: number
-): { kind: 'recurring' | 'account'; id: number } | null {
-	if (s.targetKind === 'bill') {
-		return recurringBillId != null ? { kind: 'recurring', id: recurringBillId } : null;
-	}
+	s: Pick<Suggestion, 'targetKind' | 'targetId' | 'billId'>
+): { kind: 'bill' | 'account'; id: number } | null {
+	if (s.targetKind === 'bill') return s.billId != null ? { kind: 'bill', id: s.billId } : null;
 	if (s.targetKind === 'payment') return { kind: 'account', id: s.targetId };
 	return null;
 }
@@ -132,14 +133,18 @@ const questionAround: Record<Suggestion['targetKind'], [string, string]> = {
  * The question a suggestion asks, such as "Is this your City Electric bill?",
  * in three parts: the words before the target's name, the name,
  * and the words after it. The page colors the name, so a name that reads like
- * part of a sentence still stands out.
+ * part of a sentence still stands out. A transaction already linked as a payment is
+ * asked about that payment as someone added it.
  */
-export function questionParts(s: Pick<Suggestion, 'targetKind' | 'targetName'>): {
+export function questionParts(s: Pick<Suggestion, 'targetKind' | 'targetName' | 'linked'>): {
 	before: string;
 	name: string;
 	after: string;
 } {
-	const [before, after] = questionAround[s.targetKind];
+	const [before, after] =
+		s.linked && s.targetKind === 'transfer'
+			? ['Is this the payment added manually to ', '?']
+			: questionAround[s.targetKind];
 	return { before, name: s.targetName, after };
 }
 
@@ -164,7 +169,13 @@ const comparedWith: Record<Suggestion['targetKind'], string> = {
 export function differenceText(
 	s: Pick<
 		Suggestion,
-		'targetKind' | 'amountCents' | 'postedOn' | 'targetOn' | 'targetAmountCents' | 'paidCents'
+		| 'targetKind'
+		| 'amountCents'
+		| 'currency'
+		| 'postedOn'
+		| 'targetOn'
+		| 'targetAmountCents'
+		| 'paidCents'
 	>
 ): string | null {
 	if (s.targetOn == null || s.targetAmountCents == null) return null;
@@ -172,7 +183,9 @@ export function differenceText(
 	const what = paid > 0 ? 'what is left to pay' : comparedWith[s.targetKind];
 	const diff = Math.abs(s.amountCents) - (s.targetAmountCents - paid);
 	const amount =
-		diff === 0 ? 'Same amount' : `${exactDollars(diff)} ${diff < 0 ? 'less' : 'more'} than ${what}`;
+		diff === 0
+			? 'Same amount'
+			: `${exactMoney(diff, s.currency)} ${diff < 0 ? 'less' : 'more'} than ${what}`;
 	const n = Math.abs(daysBetween(s.postedOn, s.targetOn));
 	const days = n === 0 ? 'same day' : n === 1 ? '1 day apart' : `${n} days apart`;
 	return `${amount}, ${days}`;
