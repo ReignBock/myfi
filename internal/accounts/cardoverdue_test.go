@@ -220,8 +220,8 @@ func TestLateCardIsOneBillDueDateAndOneAlert(t *testing.T) {
 	}
 }
 
-// A payment dated on the day a balance is read is in that balance, and so is one the bank
-// dates a few days after the card credited it.
+// A payment dated on the day a balance is read is in that balance. The card's balances say
+// when it credited one that the bank dates a few days earlier or later.
 func TestCardPaymentOnTheBalanceDay(t *testing.T) {
 	t.Parallel()
 	paid := []cardRow{{On: "2026-12-10", Amount: 300000, Paid: 300000, Status: "covered"}, {On: "2027-01-10", Amount: 20000}}
@@ -236,6 +236,7 @@ func TestCardPaymentOnTheBalanceDay(t *testing.T) {
 		{"on the due date, no finance days", nil, "2026-12-10", "2026-12-10", 300000, 20000, paid},
 		{"on the due date, a finance day", []int{10}, "2026-12-10", "2026-12-10", 300000, 20000, paid},
 		{"dated a day after the credit", []int{10}, "2026-12-11", "2026-12-10", 300000, 20000, paid},
+		{"credited a day after the date", nil, "2026-12-10", "2026-12-11", 300000, 0, paid[:1]},
 		{"a part on the due date", nil, "2026-12-10", "2026-12-10", 100000, 200000, part},
 		{"a part on the next finance day", []int{1, 15}, "2026-12-15", "2026-12-15", 100000, 200000, part},
 	} {
@@ -322,5 +323,65 @@ func TestNewRateLeavesALateManualCard(t *testing.T) {
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, terms))
 	if after := f.cardRows(card); after[0] != before[0] {
 		t.Fatalf("after the new rate %+v, want %+v", after[0], before[0])
+	}
+}
+
+// A card paid in full just after the finance day owes nothing, whatever its balance did before.
+func TestLateCardPaidAfterTheFinanceDay(t *testing.T) {
+	t.Parallel()
+	for name, owed := range map[string]money.Cents{"a refund": 290000, "December paid without a link": 250000, "and few new charges": 20000} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+			f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+			f.balance(visa, "2027-01-01", -owed)
+			f.balance(visa, "2027-01-04", 0)
+			for _, today := range []string{"2027-01-06", "2027-01-12", "2027-01-16"} {
+				f.today(today)
+				if today == "2027-01-06" {
+					f.payCard(visa, "2027-01-03", owed)
+				}
+				for _, d := range f.cardRows(visa) {
+					if d.Status != "covered" {
+						t.Errorf("on %s: %+v is not covered", today, d)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Set amounts in the one line of a card that is paid in full now follow its balance too.
+func TestSetAmountsInALateCard(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	for _, table := range []string{"account_details", "due_terms"} {
+		f.exec(`update `+table+` set card_payment = 'amount', payment_cents = 20000 where account_id = $1`, visa)
+	}
+	f.exec(`update due_terms set entered_on = null where account_id = $1`, visa)
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, visa, accounts.Details{DueDay: 10, RateBP: 2000, MinPaymentCents: ptr[money.Cents](2500), CardPayment: accounts.CardPaymentDueDate}))
+	f.today("2027-01-11")
+	f.wantCard(visa, cardRow{On: "2027-01-10", Since: "2026-09-10", Amount: 300000, Status: "overdue"})
+	f.balance(visa, "2027-01-12", 0) // paid without a link
+	f.today("2027-01-16")
+	f.wantCard(visa)
+}
+
+// A payment that the months before a payoff no longer need counts for the payoff.
+func TestPartPaidPayoffInsideALateCard(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 120000, 120000, 120000, 120000)
+	_, err := f.svc.AddPromotion(f.ctx, f.jordan, visa, accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-08-01"),
+		EndOn: day("2027-01-19"), PaymentCents: 2000, PostPromoRateBP: 2000, Balance: 120000, PurchaseCents: 120000, PayoffDays: ptr(30)})
+	f.check(err)
+	f.payCard(visa, "2027-01-03", 50000)
+	f.balance(visa, "2027-01-03", -70000)
+	f.today("2027-01-12")
+	var left money.Cents
+	for _, d := range f.cardRows(visa) {
+		left += d.Amount - d.Paid
+	}
+	if left != 70000 {
+		t.Fatalf("left to pay %d, want 70000 of %+v", left, f.cardRows(visa))
 	}
 }

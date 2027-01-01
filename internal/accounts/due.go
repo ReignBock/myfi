@@ -219,11 +219,12 @@ func dueDates(dates schedule, created, today, through time.Time, days financeday
 // says that the bank has yet to report its other side: id is then that of the
 // transaction on the account, else that of the link.
 type paymentLink struct {
-	id     int64
-	on     time.Time
-	amount money.Cents
-	dueID  int64
-	onWay  bool
+	id       int64
+	credited time.Time // the day a card's balance has it from: see creditLinks
+	on       time.Time
+	amount   money.Cents
+	dueID    int64
+	onWay    bool
 }
 
 // promotionBalance is one confirmed balance of a promotion inside a card.
@@ -364,6 +365,13 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
 			return nil, nil, err
 		}
+		var balances []balanceDrop
+		if !a.manual { // a manual card's balance has what was paid through its day
+			if balances, err = readDrops(ctx, q, a.id); err != nil {
+				return nil, nil, err
+			}
+		}
+		creditLinks(links, balances)
 	}
 	var escrow []Escrow
 	if a.kind == KindLoan {
@@ -395,6 +403,20 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		}
 		return d, d.window(days, det)
 	}
+	// take gives d the payments it still needs. They go to the oldest item they fit, each cent
+	// once. A handled item takes none.
+	take := func(d *Due, window payWindow) {
+		for i := range links {
+			if a.kind != KindCard || d.Handled || d.Paid >= d.Amount { // others: countPayments
+				return
+			}
+			if links[i].amount > 0 && window.has(links[i].on) {
+				amount := min(links[i].amount, d.Amount-d.Paid)
+				d.count(links[i], amount)
+				links[i].amount -= amount
+			}
+		}
+	}
 	// add applies the payments to d and lists it, unless its amount is 0 and no
 	// group shares it. A past one of a card's whole balance can take earlier ones (rollCard).
 	add := func(d Due, window payWindow) {
@@ -405,18 +427,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		if !d.OnFinanceDay {
 			d.Moved, d.Handled = handled[keyOf(d.DueOn, DueItem{Payoff: d.Payoff, PromotionID: d.PromotionID})]
 		}
-		// Payments go to the oldest item they fit, each cent once. A handled
-		// item takes none.
-		for i := range links {
-			if a.kind != KindCard || d.Handled || d.Paid >= d.Amount { // others: countPayments
-				break
-			}
-			if links[i].amount > 0 && window.has(links[i].on) {
-				take := min(links[i].amount, d.Amount-d.Paid)
-				d.count(links[i], take)
-				links[i].amount -= take
-			}
-		}
+		take(&d, window)
 		d.setAmount(d.Amount, today)
 		if rolls && d.Handled {
 			out = rollInto(&d, out, today)
@@ -469,7 +480,19 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 			return err
 		}
 		outside, payments, _ := cardAmount(owed, held, dates, day, due, today)
-		capCard(out, outside+payments, day, due, today)
+		capCard(out, outside+payments, day, due, today, func(l paymentLink, amount money.Cents) {
+			for i := range links {
+				if links[i].id == l.id && links[i].onWay == l.onWay {
+					links[i].amount += amount
+				}
+			}
+			for i := range out {
+				if d := &out[i]; d.left() > 0 {
+					take(d, d.window(days, det))
+					d.setAmount(d.Amount, today)
+				}
+			}
+		})
 		return nil
 	}
 

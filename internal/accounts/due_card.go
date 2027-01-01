@@ -1,8 +1,13 @@
 package accounts
 
 import (
+	"cmp"
+	"context"
+	"fmt"
 	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
 )
@@ -24,37 +29,64 @@ func (d Due) inCard(day, due time.Time) bool {
 	return d.Payoff && !d.Handled && !d.older && (!day.Before(d.DueOn) || d.promoEnd.Before(due))
 }
 
-// creditedDays is how many days after a card credits a payment the bank can date it.
+// leftOn is what was left to pay of d at the end of day, when the payments that the account
+// had by then are in its balance.
+func (d Due) leftOn(day time.Time) money.Cents {
+	left := d.Amount
+	for _, c := range d.counted {
+		if !c.credited.After(day) {
+			left -= c.amount
+		}
+	}
+	return max(0, left)
+}
+
+// creditedDays is how many days apart the bank and a card can date one payment.
 const creditedDays = 5
 
-// leftOn returns what the items that count reports had left to pay on day, when the card owed
-// outside. A payment of that day is in its balance. When the card owed less than they had
-// left, a payment the bank dates a few days later is in it too.
-func leftOn(items []Due, outside money.Cents, day time.Time, count func(Due) bool) money.Cents {
-	var sum money.Cents
-	var later []countedPayment
-	for _, d := range items {
-		if !count(d) {
-			continue
-		}
-		left := d.Amount
-		for _, c := range d.counted {
-			if !c.on.After(day) {
-				left -= c.amount
-			} else if !c.on.After(day.AddDate(0, 0, creditedDays)) {
-				later = append(later, c)
+// balanceDrop is how much less an account owed on a day than on the one before it that has a
+// balance.
+type balanceDrop struct {
+	on   time.Time
+	drop money.Cents
+}
+
+// creditLinks sets the day a card credited each payment: of the days near the payment's own
+// on which the card came to owe less by at least half of it, the one that fits its amount best,
+// then the nearest. Without one it is the payment's own day.
+func creditLinks(links []paymentLink, balances []balanceDrop) {
+	apart := func(a, b time.Time) time.Duration { return a.Sub(b).Abs() }
+	for i := range links {
+		l := &links[i]
+		var best *balanceDrop
+		for j := range balances {
+			b := &balances[j]
+			if apart(b.on, l.on) > creditedDays*24*time.Hour || b.drop <= 0 || b.drop < l.amount/2 {
+				continue
+			}
+			if best == nil || cmp.Or(cmp.Compare(abs(b.drop-l.amount), abs(best.drop-l.amount)), cmp.Compare(apart(b.on, l.on), apart(best.on, l.on))) < 0 {
+				best = b
 			}
 		}
-		sum += max(0, left)
-	}
-	slices.SortStableFunc(later, func(a, b countedPayment) int { return a.on.Compare(b.on) })
-	for _, c := range later {
-		if sum <= outside {
-			break
+		if l.credited = l.on; best != nil {
+			l.credited = best.on
 		}
-		sum -= min(sum, c.amount)
 	}
-	return sum
+}
+
+// readDrops returns how a synced account's balance changed on each day it has one, oldest first.
+func readDrops(ctx context.Context, q querier, accountID int64) ([]balanceDrop, error) {
+	var out []balanceDrop
+	if err := collect(ctx, q, `select day, coalesce(balance_cents - lag(balance_cents) over (order by day), 0)
+		from account_balances where account_id = $1 order by day`, accountID, func(r pgx.Rows) error {
+		var b balanceDrop
+		err := r.Scan(&b.on, &b.drop)
+		out = append(out, b)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("read the balances of account %d: %w", accountID, err)
+	}
+	return out, nil
 }
 
 // setAmount sets the amount of d, and what follows from it.
@@ -68,27 +100,64 @@ func (d *Due) setAmount(amount money.Cents, today time.Time) {
 // left from its earlier amounts due items. inFull says that the next amount due, on due, is
 // the whole balance; a set amount only leaves out those that are.
 func inBalance(items []Due, outside money.Cents, inFull bool, day, due time.Time) money.Cents {
-	return min(outside, leftOn(items, outside, day, func(d Due) bool {
-		return d.carries() && (inFull || d.inFull) || d.inCard(day, due)
-	}))
+	var sum money.Cents
+	for _, d := range items {
+		if d.carries() && (inFull || d.inFull) || d.inCard(day, due) {
+			sum += d.leftOn(day)
+		}
+	}
+	return min(sum, outside)
 }
 
-// capCard lowers what is left to pay of the past amounts due items of a card's whole balance
-// to owed, what it owed on day by the rules of due, oldest first. Something paid the rest that
-// is not linked.
-func capCard(items []Due, owed money.Cents, day, due, today time.Time) {
-	over := leftOn(items, owed, day, func(d Due) bool {
-		return d.carries() && d.inFull && !d.OnFinanceDay || d.inCard(day, due)
-	}) - owed
+// capCard lowers what was left to pay on day of a card's past amounts due items to owed, what
+// it owed that day by the rules of due, oldest first. Something paid the rest that is not
+// linked. Set amounts after the last one of the whole balance stay as they are. A payment
+// credited after day then pays no more than what is left: release takes back the rest, and
+// gives it to the other items.
+func capCard(items []Due, owed money.Cents, day, due, today time.Time, release func(l paymentLink, amount money.Cents)) {
+	last := -1
+	for i, d := range items {
+		if d.inFull && d.carries() && !d.OnFinanceDay {
+			last = i
+		}
+	}
+	capped := func(i int) bool {
+		d := items[i]
+		return i <= last && d.carries() && !d.OnFinanceDay && d.DueOn.Before(today)
+	}
+	over := -owed
+	for i, d := range items {
+		if capped(i) || d.inCard(day, due) {
+			over += d.leftOn(day)
+		}
+	}
 	for i := range items {
-		d := &items[i]
 		if over <= 0 {
 			return
 		}
-		if d.carries() && d.inFull && !d.OnFinanceDay && d.DueOn.Before(today) {
-			cut := min(over, d.left())
-			d.setAmount(d.Amount-cut, today)
-			over -= cut
+		if !capped(i) {
+			continue
+		}
+		d := &items[i]
+		left := d.leftOn(day)
+		cut := min(over, left)
+		over -= cut
+		amount := d.Amount - cut
+		var free []countedPayment
+		for k := len(d.counted) - 1; k >= 0 && d.Paid > amount; k-- {
+			c := &d.counted[k]
+			if !c.credited.After(day) {
+				continue
+			}
+			back := min(c.amount, d.Paid-amount)
+			free = append(free, countedPayment{c.paymentLink, back})
+			c.amount -= back
+			d.Paid -= back
+		}
+		d.counted = slices.DeleteFunc(d.counted, func(c countedPayment) bool { return c.amount == 0 })
+		d.setAmount(max(amount, d.Paid), today)
+		for _, c := range free {
+			release(c.paymentLink, c.amount)
 		}
 	}
 }
