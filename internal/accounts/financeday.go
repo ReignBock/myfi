@@ -306,33 +306,29 @@ func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time
 
 // dayBuilder holds what one finance day reads once for all its panels.
 type dayBuilder struct {
-	svc       *Service
-	actor     money.PersonID
-	fd        FinanceDay
-	days      financeday.Days
-	current   time.Time // the current finance day
-	today     time.Time
-	end       time.Time // the last day of the look-ahead
-	loc       *time.Location
-	panels    []Panel
-	panelOf   map[int64]int // account ID to panel index
-	mine      int           // the index of the actor's Mine panel, or -1
-	txs       []dayTx
-	expected  []Transaction
-	matched   []Transaction
-	paid      []paidBill
-	bills     []placedBill
-	details   map[int64]*Details
-	editable  map[int64]bool
-	dueByAcct map[int64][]Due
-	// upcomingDue is dueByAcct on through the upcoming finance day, for its
+	svc      *Service
+	actor    money.PersonID
+	fd       FinanceDay
+	days     financeday.Days
+	current  time.Time // the current finance day
+	today    time.Time
+	end      time.Time // the last day of the look-ahead
+	loc      *time.Location
+	panels   []Panel
+	panelOf  map[int64]int // account ID to panel index
+	mine     int           // the index of the actor's Mine panel, or -1
+	txs      []dayTx
+	expected []Transaction
+	matched  []Transaction
+	paid     []paidBill
+	bills    []placedBill
+	editable map[int64]bool
+	// toCome is what the payments to come of each card, loan and promotion follow from.
+	// The due dates that a group shares are among the bills.
+	toCome map[int64]toComeInput
+	// upcomingDue is their amounts due on through the upcoming finance day, for its
 	// step 3 only: the look-ahead works out later payments itself.
 	upcomingDue map[int64][]Due
-	// shared are the due dates of loan and promotion payments that a group shares:
-	// they are among the bills, not the amounts due.
-	shared map[int64]sharedDues
-	plans  map[int64][]PromoPlan
-	escrow map[int64][]Escrow
 	// pay is the pay still expected, and latePay what waits for an answer, by
 	// panel index.
 	pay     map[int][]payDate
@@ -391,10 +387,7 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 		return err
 	}
 	b.panelOf, b.mine = map[int64]int{}, -1
-	b.details, b.editable, b.dueByAcct = map[int64]*Details{}, map[int64]bool{}, map[int64][]Due{}
-	b.upcomingDue = map[int64][]Due{}
-	b.shared = map[int64]sharedDues{}
-	b.plans, b.escrow = map[int64][]PromoPlan{}, map[int64][]Escrow{}
+	b.editable, b.toCome, b.upcomingDue = map[int64]bool{}, map[int64]toComeInput{}, map[int64][]Due{}
 	var ids []int64
 	for i, p := range b.panels {
 		if len(p.Members) == 1 && p.Members[0] == b.actor {
@@ -407,27 +400,13 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 			if !paymentKind(a.Kind) {
 				continue
 			}
-			if b.details[a.ID], err = readDetails(ctx, q, a.ID); err != nil {
+			in, err := b.svc.readToCome(ctx, q, a, b.days, b.today, b.end)
+			if err != nil {
 				return err
 			}
-			if b.dueByAcct[a.ID], err = dueItems(ctx, q, dueAccountOf(a, b.loc), b.days, b.today); err != nil {
-				return err
-			}
+			b.toCome[a.ID] = in
 			if b.fd.Upcoming {
 				if b.upcomingDue[a.ID], err = dueItemsThrough(ctx, q, dueAccountOf(a, b.loc), b.days, b.today, b.fd.On); err != nil {
-					return err
-				}
-			}
-			if b.plans[a.ID], err = readPlans(ctx, q, dueAccountOf(a, b.loc), b.days, b.today); err != nil {
-				return err
-			}
-			if a.Kind != KindCard {
-				if b.shared[a.ID], err = readShared(ctx, q, a.ID); err != nil {
-					return err
-				}
-			}
-			if a.Kind == KindLoan {
-				if b.escrow[a.ID], err = readEscrow(ctx, q, a.ID); err != nil {
 					return err
 				}
 			}
@@ -739,12 +718,13 @@ func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 // one.
 func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 	out := []PayItem{}
-	dues, earlier := b.dueByAcct, true
-	if b.fd.Upcoming {
-		dues, earlier = b.upcomingDue, false
-	}
+	earlier := !b.fd.Upcoming
 	for _, a := range p.Accounts {
-		for _, d := range dues[a.ID] {
+		dues := b.toCome[a.ID].dues
+		if b.fd.Upcoming {
+			dues = b.upcomingDue[a.ID]
+		}
+		for _, d := range dues {
 			listed := d.FinanceDay.Equal(b.fd.On) || (earlier && d.Overdue && d.FinanceDay.Before(b.fd.On))
 			if d.Handled || !listed || d.shared {
 				continue
@@ -844,7 +824,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 
 // cardPayment is how account id is paid when it is a card with the setting.
 func (b *dayBuilder) cardPayment(id int64) string {
-	if det := b.details[id]; det != nil {
+	if det := b.toCome[id].details; det != nil {
 		return det.CardPayment
 	}
 	return ""
