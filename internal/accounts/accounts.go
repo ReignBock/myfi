@@ -272,7 +272,7 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 			values ($1, $2, $3, $4)`, id, on, int64(in.StartingBalance), int64(actor)); err != nil {
 			return fmt.Errorf("store starting balance: %w", err)
 		}
-		if err := record(ctx, tx, id, &actor, ActionCreated, nil, createdRecord{name, in.Kind, in.StartingBalance, on.Format("2006-01-02")}); err != nil {
+		if err := record(ctx, tx, id, &actor, ActionCreated, nil, createdRecord{name, in.Kind, in.StartingBalance, on.Format(time.DateOnly)}); err != nil {
 			return err
 		}
 		if in.Details != nil {
@@ -508,7 +508,7 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 			return err
 		}
 		c := money.Cents(amount)
-		rec.PlannedPayments = append(rec.PlannedPayments, plannedRecord{on.Format("2006-01-02"), &c})
+		rec.PlannedPayments = append(rec.PlannedPayments, plannedRecord{on.Format(time.DateOnly), &c})
 		return nil
 	})
 	if err != nil {
@@ -541,13 +541,11 @@ func equalPtr(a, b *string) bool {
 var removeSteps = []struct{ what, sql string }{
 	{"refresh bill links", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1),
 		owner_sees = exists (select 1 from bill_dues d join bills b on b.id = d.bill_id join accounts a on a.id = $1
-			where d.id = bill_due_id and (a.owner_id = b.owner_id or (not a.hidden
-				and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = b.owner_id))))
+			where d.id = bill_due_id and ` + openTo("b.owner_id") + `)
 		where transaction_id in (select id from transactions where account_id = $1)`},
 	{"refresh payment links", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1),
 		owner_sees = exists (select 1 from accounts target join accounts a on a.id = $1
-			where target.id = target_account_id and (a.owner_id = target.owner_id or (not a.hidden
-				and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = target.owner_id))))
+			where target.id = target_account_id and ` + openTo("target.owner_id") + `)
 		where transaction_id in (select id from transactions where account_id = $1)`},
 	{"delete payment links to the account", `delete from payment_links where target_account_id = $1 and bill_due_id is null`},
 	{"delete suggestions to the account", `delete from suggestions where (target_kind = 'payment' and target_id = $1)

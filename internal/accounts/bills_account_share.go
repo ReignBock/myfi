@@ -149,8 +149,8 @@ func (a shareAmount) early(links []paymentLink) money.Cents {
 
 // same reports whether two amounts are stored alike.
 func (a shareAmount) same(b shareAmount) bool {
-	return a.amount == b.amount && equalCents(a.owed, b.owed) && equalDate(a.lowerOn, b.lowerOn) && equalDate(a.higherOn, b.higherOn) &&
-		equalCents(a.highest, b.highest) && equalDate(a.highestOn, b.highestOn) && equalCents(a.unraised, b.unraised)
+	return a.amount == b.amount && money.Same(a.owed, b.owed) && equalDate(a.lowerOn, b.lowerOn) && equalDate(a.higherOn, b.higherOn) &&
+		money.Same(a.highest, b.highest) && equalDate(a.highestOn, b.highestOn) && money.Same(a.unraised, b.unraised)
 }
 
 // runs reports whether the running split covers the due date on on, which the
@@ -424,8 +424,7 @@ func (s *Service) newDetails(was, det *Details) shareChange {
 			listed = append(listed, *payoff)
 		}
 		_, err := tx.Exec(ctx, `update bill_dues d set highest_cents = null, highest_on = null, unraised_cents = null, lower_on = null, higher_on = null,
-				actual_cents = case when d.scheduled_on < $2 or exists (select 1 from split_entries e
-					join settled_months m on m.group_id = e.group_id and m.month = e.month where e.bill_due_id = d.id and e.deleted_at is null) then d.actual_cents end
+				actual_cents = case when d.scheduled_on < $2 or `+splits.DueSettledSQL("d.id")+` then d.actual_cents end
 			from bill_splits sp where (d.scheduled_on >= $2 or d.actual_cents is null and d.scheduled_on <> all($3))
 				and d.scheduled_on is distinct from $4 and `+sharedNow, billID, today, listed, same)
 		return err

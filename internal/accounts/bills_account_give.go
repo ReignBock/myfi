@@ -68,7 +68,7 @@ func accountPayments(ctx context.Context, q querier, accountID, group int64) ([]
 				array_agg(p.how order by p.seq desc) as how
 			from payment_dues p join bill_dues d on d.id = p.bill_due_id join bills b on b.id = d.bill_id
 			where p.transaction_id = l.transaction_id and b.account_id = l.target_account_id) h on true
-		where l.target_account_id = $1 and l.counted_cents > 0 and (t.id is null or t.source <> 'expected')
+		where l.target_account_id = $1 and l.counted_cents > 0 and `+paymentCounts+`
 		order by l.snap_posted_on, l.transaction_id, l.id`, accountID, group, unknownPayer)
 	if err != nil {
 		return nil, fmt.Errorf("list the payments of account %d: %w", accountID, err)
@@ -206,7 +206,7 @@ func stateOf(ctx context.Context, q querier, b bills.Bill, p takenOff, was bool)
 			(select string_agg(concat_ws(' ', d.id, d.scheduled_on, d.due_on, d.expected_cents, d.owed_cents, d.closed_at is not null, d.deleted_at is not null, d.unshared,
 					e.group_id, e.bill_type_id, coalesce(e.payer_before_id, e.payer_id),
 					(select string_agg(concat_ws(':', p.person_id, p.bp), '/' order by p.person_id) from split_entry_portions p where p.entry_id = e.id),
-					exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)), ', ' order by d.id)
+					`+splits.SettledSQL+`), ', ' order by d.id)
 				from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.bill_id = $7),
 			'; ', (select string_agg(concat_ws(' ', l.tx, l.day, l.cents, coalesce(l.due, 0)), ', ' order by l.tx, l.id) from `+linkedRows+` l))`,
 		append(linkedArgs(b, p, was), b.ID)...).Scan(&out); err != nil {

@@ -70,7 +70,7 @@ func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow,
 		union all
 		select l.snap_posted_on, l.counted_cents from payment_links l
 			left join transactions t on t.id = l.transaction_id
-			where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
+			where l.target_account_id = $1 and `+paymentCounts+`
 			  and l.snap_posted_on > $2 and l.snap_posted_on <= $3
 			  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id
 				where p.out_transaction_id = l.transaction_id and e.account_id = $1 and e.source = 'manual')
@@ -459,7 +459,7 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 			order by on_day desc, id desc limit 1`, accountID, promotionID).Scan(&prev, &prevOn)
 		switch {
 		case err == nil:
-			before = &confirmRecord{promotionID, prevOn.Format("2006-01-02"), money.Cents(prev)}
+			before = &confirmRecord{promotionID, prevOn.Format(time.DateOnly), money.Cents(prev)}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return false, fmt.Errorf("read confirmed balance: %w", err)
 		}
@@ -467,7 +467,7 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 			values ($1, $2, $3, $4, $5)`, accountID, promotionID, on, int64(balance), int64(actor)); err != nil {
 			return false, fmt.Errorf("store confirmed balance: %w", err)
 		}
-		return true, record(ctx, tx, accountID, &actor, ActionConfirmed, before, confirmRecord{promotionID, on.Format("2006-01-02"), balance})
+		return true, record(ctx, tx, accountID, &actor, ActionConfirmed, before, confirmRecord{promotionID, on.Format(time.DateOnly), balance})
 	})
 }
 

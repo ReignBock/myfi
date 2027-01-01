@@ -108,8 +108,7 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 				union all
 				select 3, h.id, h.at, h.actor_id, h.action, h.via_ai, h.before, h.after, null, h.account_id, null, null, null, null
 				from account_history h join accounts a on a.id = h.account_id
-				where a.removed_at is null and (a.owner_id = $1 or (not a.hidden and exists (
-					select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)))
+				where `+seenAccount("$1")+`
 				union all
 				select 4, h.id, h.at, h.actor_id, h.kind, h.via_ai, h.before, h.after, h.group_id, null, null, h.entry_id, h.month, null
 				from history h join group_members m on m.group_id = h.group_id and m.person_id = $1
@@ -118,7 +117,7 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 				from bill_history h join bills b on b.id = h.bill_id
 				where (b.owner_id = $1 or (
 						not exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null)
-						and exists (select 1 from accounts a where a.id = b.paid_from_account_id and `+seenAccount+`)
+						and exists (select 1 from accounts a where a.id = b.paid_from_account_id and `+seenAccount("$1")+`)
 						and `+tellsOutsiders+`))
 				  and not `+hiddenPick+` and not `+inGroupHistory+`
 			) h

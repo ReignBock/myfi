@@ -24,7 +24,7 @@ type typedPair struct {
 }
 
 // typedPairs selects them, unless a settled month holds the payment.
-const typedPairs = `select o.id, o.account_id, i.account_id, coalesce(l.target_account_id, i.account_id),
+var typedPairs = `select o.id, o.account_id, i.account_id, coalesce(l.target_account_id, i.account_id),
 		case when o.source = 'synced' then i.id else o.id end,
 		case when o.source = 'synced' then o.amount_cents else i.amount_cents end, o.source = 'synced', l.id is not null
 	from transfer_pairs x
@@ -35,8 +35,7 @@ const typedPairs = `select o.id, o.account_id, i.account_id, coalesce(l.target_a
 	left join payment_links l on l.transaction_id = o.id
 	where o.amount_cents <> -i.amount_cents
 	  and (o.source, i.source) in (('synced', 'manual'), ('manual', 'synced'))
-	  and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
-		where e.bill_due_id = l.bill_due_id and e.deleted_at is null)`
+	  and not ` + splits.DueSettledSQL("l.bill_due_id")
 
 func scanTypedPair(r pgx.CollectableRow) (typedPair, error) {
 	var p typedPair

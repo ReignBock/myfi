@@ -669,7 +669,7 @@ func storeNext(ctx context.Context, tx pgx.Tx, b Bill, expected *money.Cents, ne
 // newAmount returns the amount a due date expects after that of the bill b
 // changes to expected: its own, if it has one.
 func newAmount(d Due, b Bill, expected *money.Cents) *money.Cents {
-	if sameCents(d.Expected, b.Expected) {
+	if money.Same(d.Expected, b.Expected) {
 		return expected
 	}
 	return d.Expected
@@ -795,10 +795,6 @@ func addDue(ctx context.Context, tx pgx.Tx, b Bill, on time.Time) (int64, error)
 		return 0, fmt.Errorf("add a due date of bill %d: %w", b.ID, err)
 	}
 	return id, nil
-}
-
-func sameCents(a, b *money.Cents) bool {
-	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // Stop stops a locked bill on the day on, today or later. Its unpaid due dates

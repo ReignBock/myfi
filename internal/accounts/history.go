@@ -285,9 +285,9 @@ func (st *billState) record() *billRecord {
 	}
 	b := st.bill
 	r := &billRecord{ID: b.ID, Name: b.Name, ExpectedCents: b.Expected, Currency: st.currency, Repeat: b.Schedule.Repeat,
-		FirstOn: b.Schedule.First.Format("2006-01-02"), Stopped: b.Schedule.StoppedOn != nil, PaidFromAccountID: b.PaidFrom}
+		FirstOn: b.Schedule.First.Format(time.DateOnly), Stopped: b.Schedule.StoppedOn != nil, PaidFromAccountID: b.PaidFrom}
 	if sp := st.split; sp != nil {
-		r.Split = &splitRecord{GroupID: sp.GroupID, GroupName: st.group, FirstOn: st.first.Format("2006-01-02"), BillTypeID: sp.BillTypeID,
+		r.Split = &splitRecord{GroupID: sp.GroupID, GroupName: st.group, FirstOn: st.first.Format(time.DateOnly), BillTypeID: sp.BillTypeID,
 			BillTypeName: st.billType, PayerID: int64(sp.Payer), Portions: portionRecords(sp.Portions)}
 	}
 	return r
@@ -416,9 +416,18 @@ const inGroupHistory = `exists (select 1 from history g
 	join group_members m on m.group_id = g.group_id and m.person_id = $1
 	where g.at = h.at)`
 
-// seenAccount is the SQL test that the person $1 sees the account a.
-const seenAccount = `a.removed_at is null and (a.owner_id = $1 or (not a.hidden and exists (
-	select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)))`
+// seenAccount returns the SQL test that the person whom the SQL expression person names sees
+// the account a.
+func seenAccount(person string) string {
+	return `(a.removed_at is null and ` + openTo(person) + `)`
+}
+
+// openTo returns the SQL test that the person whom the SQL expression person names sees the
+// account a, or saw it until it was removed.
+func openTo(person string) string {
+	return `(a.owner_id = ` + person + ` or (not a.hidden and exists (
+		select 1 from account_shares s where s.account_id = a.id and s.person_id = ` + person + `)))`
+}
 
 // tellsOutsiders is the SQL test that row h of bill_history says nothing of a
 // split to the person $1: no group split the bill then but one they are in.
@@ -433,8 +442,8 @@ const tellsMembers = `exists (select 1 from (values (h.before), (h.after)) v (r)
 
 // hiddenPick is the SQL test that row h of bill_history is only a new paying
 // account, and the person $1 sees neither the old one nor the new one.
-const hiddenPick = `((h.before - 'paidFromAccountId') = (h.after - 'paidFromAccountId') and not exists (
-	select 1 from accounts a where a.id in ((h.before->>'paidFromAccountId')::bigint, (h.after->>'paidFromAccountId')::bigint) and ` + seenAccount + `)) is true`
+var hiddenPick = `((h.before - 'paidFromAccountId') = (h.after - 'paidFromAccountId') and not exists (
+	select 1 from accounts a where a.id in ((h.before->>'paidFromAccountId')::bigint, (h.after->>'paidFromAccountId')::bigint) and ` + seenAccount("$1") + `)) is true`
 
 // BillHistory returns a bill's changes, newest first. The owner reads every
 // one. A member of the group that splits it reads those made while the group

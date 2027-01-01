@@ -85,7 +85,7 @@ func (s *Service) fillLinks(ctx context.Context, q querier, actor money.PersonID
 				exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2) in_group,
 				coalesce(b.owner_id = $2, false) owner,
 				null::bigint account_id, ''::text account_name, b.id bill_id, d.scheduled_on, false private, 1 ord
-			from bill_links l join split_entries e on `+linkOfEntry+` and e.deleted_at is null
+			from bill_links l join split_entries e on `+linkOfSplitEntry+` and e.deleted_at is null
 			left join bill_dues d on d.id = e.bill_due_id left join bills b on b.id = d.bill_id
 			where l.transaction_id = any($1)
 			union all
@@ -336,7 +336,7 @@ func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accoun
 		}
 		rows, err := tx.Query(ctx, `select l.snap_posted_on, l.counted_cents, l.snap_description,
 				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, t.account_id,
-				target.connection_id is null and (t.id is null or t.source <> 'expected')
+				target.connection_id is null and `+paymentCounts+`
 				  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id
 					where p.out_transaction_id = l.transaction_id and e.account_id = $1 and e.source = 'manual')
 			from payment_links l

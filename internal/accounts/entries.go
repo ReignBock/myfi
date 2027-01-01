@@ -172,7 +172,7 @@ func (s *Service) changeEntry(ctx context.Context, actor money.PersonID, groupID
 		if err != nil {
 			return err
 		}
-		if !equalID(bill, st.entry.BillID) {
+		if !money.Same(bill, st.entry.BillID) {
 			return splits.ErrSplitChanged
 		}
 		if st.governed() {
@@ -192,7 +192,7 @@ func (s *Service) ChangeEntry(ctx context.Context, actor money.PersonID, groupID
 	var out EntryView
 	err := s.changeEntry(ctx, actor, groupID, id, func(tx pgx.Tx, st entryState) error {
 		e := st.entry
-		dated := in.On != nil && !months.DateOf(*in.On).Equal(e.Date) || in.Actual != nil && !equalCents(in.Actual, e.Actual) ||
+		dated := in.On != nil && !months.DateOf(*in.On).Equal(e.Date) || in.Actual != nil && !money.Same(in.Actual, e.Actual) ||
 			in.ClearActual && e.Actual != nil
 		if dated {
 			links, err := splits.EntryLinks(ctx, tx, id)
@@ -352,7 +352,7 @@ func (s *Service) EntriesToLink(ctx context.Context, actor money.PersonID) ([]En
 			join group_members m on m.group_id = e.group_id and m.person_id = $1
 			join bill_dues d on d.id = e.bill_due_id join bills b on b.id = d.bill_id and b.account_id is null
 			where e.deleted_at is null and `+waiting+`
-			  and not exists (select 1 from settled_months s where s.group_id = e.group_id and s.month = e.month)
+			  and not `+splits.SettledSQL+`
 			order by e.bill_date, e.id`, int64(actor))
 		if err != nil {
 			return fmt.Errorf("list entries to link: %w", err)

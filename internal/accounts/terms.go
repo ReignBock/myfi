@@ -42,7 +42,7 @@ type term struct {
 
 // same reports whether two terms say the same of a due date.
 func (t term) same(o term) bool {
-	return t.dueDay == o.dueDay && t.rate == o.rate && equalCents(t.payment, o.payment) && t.cardPayment == o.cardPayment && equalDate(t.payoffOn, o.payoffOn)
+	return t.dueDay == o.dueDay && t.rate == o.rate && money.Same(t.payment, o.payment) && t.cardPayment == o.cardPayment && equalDate(t.payoffOn, o.payoffOn)
 }
 
 // schedule has the terms of an account, or of a promotion inside a card, oldest first.

@@ -640,7 +640,7 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	expected money.Cents, next bills.Schedule, picked bool) (bills.Bill, *splits.Split, error) {
 	moved := !next.First.Equal(old.Schedule.First) || next.Repeat != old.Schedule.Repeat
 	changed := moved || old.Expected == nil || *old.Expected != expected
-	if !changed && !picked && b.Name == old.Name && equalID(b.PaidFrom, old.PaidFrom) && b.Currency == old.Currency {
+	if !changed && !picked && b.Name == old.Name && money.Same(b.PaidFrom, old.PaidFrom) && b.Currency == old.Currency {
 		return b, sp, nil
 	}
 	b.Expected = &expected
@@ -811,7 +811,7 @@ func (s *Service) removeUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 // which it reports. A bill without an account stays in the currency it was in.
 func changePaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, b *bills.Bill, sp *splits.Split, account *int64) (bool, error) {
 	shown, _, err := seenPaying(ctx, tx, actor, *b, sp)
-	if err != nil || equalID(shown, account) {
+	if err != nil || money.Same(shown, account) {
 		return false, err
 	}
 	if sp != nil {
@@ -948,7 +948,7 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 				exists (select 1 from bill_links l where l.bill_due_id = d.id and l.transaction_id is not null) as present, d.actual_cents is not null as typed,
 				d.closed_at is not null as closed, d.id = any($4::bigint[]) as hidden, e.id is not null as made,
 				m.person_id is not null as member, b.repeat = 'never' and d.scheduled_on = b.first_on as only,
-				m.person_id is not null and not exists (select 1 from settled_months s where s.group_id = e.group_id and s.month = e.month) as free
+				m.person_id is not null and not `+splits.SettledSQL+` as free
 			from bill_dues d join bills b on b.id = d.bill_id
 			left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 			left join group_members m on m.group_id = e.group_id and m.person_id = $2
@@ -1481,7 +1481,7 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 			return &ConflictError{Reason: reasonCannotChange}
 		}
 		if changed {
-			typed := in.Expected != nil && !equalCents(in.Expected, d.Expected)
+			typed := in.Expected != nil && !money.Same(in.Expected, d.Expected)
 			if b, sp, next, err = s.changeDue(ctx, tx, actor, b, sp, next); err != nil {
 				return err
 			}
@@ -1674,14 +1674,7 @@ func (s *Service) dueToChange(ctx context.Context, tx pgx.Tx, actor money.Person
 
 // sameDue reports whether two states of a due date are the same.
 func sameDue(a, b bills.Due) bool {
-	return a.On.Equal(b.On) && equalCents(a.Expected, b.Expected) && equalCents(a.Actual, b.Actual) && a.Comment == b.Comment && a.Closed == b.Closed
-}
-
-func equalCents(a, b *money.Cents) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
+	return a.On.Equal(b.On) && money.Same(a.Expected, b.Expected) && money.Same(a.Actual, b.Actual) && a.Comment == b.Comment && a.Closed == b.Closed
 }
 
 // moveOnly gives a bill that does not repeat the date of its one due date d, for

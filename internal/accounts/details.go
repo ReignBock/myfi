@@ -136,7 +136,7 @@ func dateString(t *time.Time) *string {
 	if t == nil {
 		return nil
 	}
-	s := t.Format("2006-01-02")
+	s := t.Format(time.DateOnly)
 	return &s
 }
 
@@ -387,7 +387,7 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if cur != nil {
 		curFrom = cur.PaidFromAccountID
 	}
-	if d.PaidFromAccountID != nil && !equalID(curFrom, d.PaidFromAccountID) {
+	if d.PaidFromAccountID != nil && !money.Same(curFrom, d.PaidFromAccountID) {
 		if err := checkPaidFrom(ctx, tx, actor, *d.PaidFromAccountID, "paidFromAccountId"); err != nil {
 			return err
 		}
@@ -467,7 +467,7 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if err := record(ctx, tx, accountID, &actor, ActionDetails, before, after); err != nil {
 		return err
 	}
-	if cur != nil && !equalID(cur.PaidFromAccountID, d.PaidFromAccountID) {
+	if cur != nil && !money.Same(cur.PaidFromAccountID, d.PaidFromAccountID) {
 		if _, sp, _, err := accountBill(ctx, tx, accountID); err != nil {
 			return err
 		} else if sp != nil && sp.Payer == actor {
@@ -591,8 +591,7 @@ func (s *Service) freeForNew(ctx context.Context, tx pgx.Tx, accountID int64, sp
 	}
 	if _, err := tx.Exec(ctx, `update payment_links l set bill_due_id = null from bill_dues d
 		where d.id = l.bill_due_id and l.target_account_id = $1 and l.snap_posted_on >= $2 and d.scheduled_on >= $3 and d.closed_at is null
-			and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
-				where e.bill_due_id = d.id and e.deleted_at is null)`, accountID, startOf(on, days, det), sp.FromOn); err != nil {
+			and not `+splits.DueSettledSQL("d.id"), accountID, startOf(on, days, det), sp.FromOn); err != nil {
 		return fmt.Errorf("free the payments of account %d: %w", accountID, err)
 	}
 	return nil
@@ -689,7 +688,7 @@ type promotionRecord struct {
 }
 
 func (p Promotion) record() promotionRecord {
-	return promotionRecord{p.ID, p.Name, p.PurchaseOn.Format("2006-01-02"), p.EndOn.Format("2006-01-02"),
+	return promotionRecord{p.ID, p.Name, p.PurchaseOn.Format(time.DateOnly), p.EndOn.Format(time.DateOnly),
 		p.PaymentCents, p.PostPromoRateBP, p.Balance, p.PurchaseCents, p.PayoffDays, p.TransactionID}
 }
 

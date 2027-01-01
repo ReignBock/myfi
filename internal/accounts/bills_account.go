@@ -516,7 +516,7 @@ func startOf(on time.Time, days financeday.Days, det *Details) time.Time {
 func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, error) {
 	rows, err := q.Query(ctx, `select d.id, d.bill_id, d.scheduled_on, d.due_on, d.expected_cents, d.actual_cents, d.comment,
 			d.closed_at is not null, d.name, coalesce(e.id, 0), coalesce(e.group_id, 0),
-			exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month),
+			`+splits.SettledSQL+`,
 			(select count(*) from payment_links l where l.bill_due_id = d.id and l.counted_cents > 0),
 			(select coalesce(min(coalesce(l.payer_id, $2)), 0) from payment_links l where l.bill_due_id = d.id and l.counted_cents > 0),
 			(select coalesce(sum(l.counted_cents), 0)::bigint from payment_links l where l.bill_due_id = d.id),

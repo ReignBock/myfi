@@ -236,9 +236,9 @@ func billSource(ctx context.Context, q querier, t Transaction) error {
 	return nil
 }
 
-// linkOfEntry is the SQL test that link l is one of split entry e: to its due
+// linkOfSplitEntry is the SQL test that link l is one of split entry e: to its due
 // date, or to the entry itself when a transaction was split alone.
-const linkOfEntry = `(l.entry_id = e.id or l.bill_due_id = e.bill_due_id)`
+const linkOfSplitEntry = `(l.entry_id = e.id or l.bill_due_id = e.bill_due_id)`
 
 // insertBillLink links t to a due date, or to the entry of a split transaction.
 // A nil actor is myFi.

@@ -422,7 +422,7 @@ func balanceOnDay(ctx context.Context, q querier, a dueAccount, day time.Time) (
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("read balance of account %d on %s: %w", a.id, day.Format("2006-01-02"), err)
+		return 0, false, fmt.Errorf("read balance of account %d on %s: %w", a.id, day.Format(time.DateOnly), err)
 	}
 	return money.Cents(b), true, nil
 }

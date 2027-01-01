@@ -225,10 +225,7 @@ func (s *Service) suggestAfterSync(ctx context.Context, connID int64) error {
 	rows, err := s.db.Query(ctx, `select t.id from transactions t join accounts a on a.id = t.account_id
 		where a.connection_id = $1 and a.removed_at is null and t.source = 'synced' and not t.pending
 		  and t.posted_on >= $2
-		  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-		  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
-		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
+		  and `+noLinks+`
 		order by t.posted_on, t.id`, connID, from)
 	if err != nil {
 		return fmt.Errorf("list transactions to suggest for: %w", err)
@@ -655,9 +652,7 @@ func transferCandidates(ctx context.Context, q querier, p money.PersonID, t Tran
 		where t.account_id <> $1 and t.amount_cents = $2 and not t.pending and t.source <> 'expected'
 		  and abs(t.posted_on - $3::date) <= $4 and a.removed_at is null
 		  and a.currency = (select o.currency from accounts o where o.id = $1)
-		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
+		  and `+noOtherLinks+`
 		order by t.id`, t.AccountID, -int64(t.Amount), t.PostedOn, transferDays)
 	if err != nil {
 		return nil, fmt.Errorf("list transfer candidates: %w", err)
@@ -832,9 +827,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 				`+otherSideSQL+` other_side, exists (select 1 from payment_links l where l.transaction_id = t.id)
 			from suggestions s join transactions t on t.id = s.transaction_id join accounts a on a.id = t.account_id
 			where s.person_id = $1 and s.state = 'open' and not t.pending and t.source <> 'expected'
-			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
+			  and `+noOtherLinks+`
 			order by t.posted_on desc, t.id desc, other_side desc, s.score desc, s.id`, int64(actor))
 		if err != nil {
 			return fmt.Errorf("list suggestions: %w", err)
@@ -911,9 +904,7 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 		err = q.QueryRow(ctx, `select t.account_id, coalesce(a.display_name, a.name), t.posted_on, t.amount_cents
 			from transactions t join accounts a on a.id = t.account_id
 			where t.id = $1 and a.currency = $2 and not t.pending and t.source <> 'expected'
-			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID, g.Currency).
+			  and `+noOtherLinks, g.TargetID, g.Currency).
 			Scan(&acct, &g.TargetName, &on, &amount)
 		if err == nil {
 			var ok bool
@@ -1187,24 +1178,6 @@ func oneCurrency(ctx context.Context, tx pgx.Tx, a, b int64) error {
 	return err
 }
 
-// sameCurrency reports whether two accounts are in one currency.
-func sameCurrency(ctx context.Context, q querier, a, b int64) (bool, error) {
-	var n int
-	if err := q.QueryRow(ctx, `select count(distinct currency) from accounts where id in ($1, $2)`, a, b).Scan(&n); err != nil {
-		return false, fmt.Errorf("compare the currencies of accounts %d and %d: %w", a, b, err)
-	}
-	return n <= 1, nil
-}
-
-// lockAccounts locks accounts in ID order. It checks no rights. One that is gone or
-// removed is no error.
-func lockAccounts(ctx context.Context, tx pgx.Tx, ids ...int64) error {
-	if _, err := tx.Exec(ctx, `select 1 from accounts where id = any($1) order by id for update`, ids); err != nil {
-		return fmt.Errorf("lock accounts %v: %w", ids, err)
-	}
-	return nil
-}
-
 // matchedRecord is what an expected transaction's match records.
 type matchedRecord struct {
 	TransactionID int64   `json:"transactionId"`
@@ -1225,19 +1198,6 @@ type autoConfirmRecord struct {
 	On     bool   `json:"on"`
 	BillID int64  `json:"recurringBillId,omitempty"`
 	Payee  string `json:"payee,omitempty"`
-}
-
-// lockAccount locks an account for a change myFi makes by itself.
-func lockAccount(ctx context.Context, tx pgx.Tx, acct int64) error {
-	var locked int64
-	err := tx.QueryRow(ctx, `select id from accounts where id = $1 and removed_at is null for update`, acct).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("lock account %d: %w", acct, err)
-	}
-	return nil
 }
 
 // matchExpected matches txID, a real transaction of acct, to expID, an expected

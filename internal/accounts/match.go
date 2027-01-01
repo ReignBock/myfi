@@ -204,10 +204,7 @@ func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 		rows, err := s.db.Query(ctx, `select t.id from transactions t
 			where t.account_id = $1 and t.source = 'synced' and not t.pending
 			  and t.posted_on >= $2 and abs(t.posted_on - $3::date) <= $4
-			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
+			  and `+noLinks+`
 			order by t.posted_on, t.id`, e.AccountID, s.today().AddDate(0, 0, -suggestDays), e.PostedOn, expectedDays)
 		if err != nil {
 			return fmt.Errorf("list transactions to match: %w", err)
