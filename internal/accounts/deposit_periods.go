@@ -91,9 +91,87 @@ func depositStateOf(ctx context.Context, q querier, accountID int64, today time.
 }
 
 // ownDeposit is a deposit of one person that counts today, with the names of its accounts.
+// typed are the transfers into the savings account that wait for the bank. Only the finance
+// day reads them.
 type ownDeposit struct {
 	depositState
 	name, from string
+	typed      []typedTransfer
+}
+
+// typedTransfer is one date of a transfer that a person typed in one account, while the
+// bank has yet to report its other side in another. The other side is an expected
+// transaction. in is the half that reaches the savings account.
+type typedTransfer struct {
+	typed, expected, in transferHalf
+}
+
+type transferHalf struct {
+	account int64
+	on      time.Time
+	amount  money.Cents
+}
+
+// typedInto adds up the typed transfers that reach the savings account after today in the
+// period of the finance day on. What was to arrive by today is on its way, and allocated
+// leaves it out already.
+func (d ownDeposit) typedInto(on, today time.Time) money.Cents {
+	var sum money.Cents
+	for _, t := range d.typed {
+		if d.arrivesIn(t, on, today) {
+			sum += t.in.amount
+		}
+	}
+	return sum
+}
+
+func (d ownDeposit) arrivesIn(t typedTransfer, on, today time.Time) bool {
+	p, ok := budget.PeriodOf(on, d.Days)
+	return ok && t.in.on.After(today) && !t.in.on.Before(p.Start) && !t.in.on.After(p.End)
+}
+
+// move is what the deposit itself moves on today or on a later finance day: what is still to
+// set aside for that period, less the typed transfers of it.
+func (d ownDeposit) move(on, today time.Time) money.Cents {
+	amount := d.Amount
+	if on.Equal(today) {
+		amount = d.allocated()
+	}
+	return max(0, amount-d.typedInto(on, today))
+}
+
+// typedTransfers lists the typed transfers into a savings account through end, whichever of
+// the two accounts they were typed in. The expected side can repeat: each later date is a
+// transfer on that day. Once the bank reports a date, the next one is an expected transaction
+// of its own and no transfer (closeExpected).
+func typedTransfers(ctx context.Context, q querier, accountID int64, today, end time.Time) ([]typedTransfer, error) {
+	rows, err := q.Query(ctx, `select e.account_id, e.posted_on, e.amount_cents, e.repeat, e.repeat_anchor, h.account_id, h.posted_on, h.amount_cents
+		from transactions e join transactions h on h.id = e.other_side_id
+		where e.account_id = $1 and e.amount_cents > 0 or h.account_id = $1 and h.amount_cents > 0 order by e.posted_on, e.id`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("list the typed transfers into account %d: %w", accountID, err)
+	}
+	var out []typedTransfer
+	var side Transaction
+	var half transferHalf
+	if _, err := pgx.ForEachRow(rows, []any{&side.AccountID, &side.PostedOn, &side.Amount, &side.Repeat, &side.RepeatAnchor,
+		&half.account, &half.on, &half.amount}, func() error {
+		for _, on := range expectedDates(side, today, end) {
+			t := typedTransfer{typed: half, expected: transferHalf{side.AccountID, on, side.Amount}}
+			if !on.Equal(side.PostedOn) {
+				t.typed.on = on
+			}
+			t.in = t.expected
+			if t.typed.amount > 0 {
+				t.in = t.typed
+			}
+			out = append(out, t)
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("list the typed transfers into account %d: %w", accountID, err)
+	}
+	return out, nil
 }
 
 // step is the deposit as a step of the current finance day.

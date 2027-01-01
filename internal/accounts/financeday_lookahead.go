@@ -33,7 +33,9 @@ import (
 // A savings deposit of the viewer leaves its From account and reaches the savings account,
 // each in its own panel: what is still allocated today, and the whole amount on each later
 // finance day. A typed transfer on its way has left the From account, and its other side is
-// among the expected transactions.
+// among the expected transactions. One typed for a later day stands for that much of the
+// deposit of its period (ownDeposit.move). Its expected side is among the expected
+// transactions too, and the side a person typed, which no balance has yet, moves on its day.
 //
 // A card paid in full every finance day pays its next amount due on that
 // amount's finance day. A card paid a set amount goes on at each later due
@@ -138,10 +140,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		from, to := b.inPanel(d.FromAccountID, i), b.inPanel(d.AccountID, i)
 		move := budget.Item{Label: labelDeposit + d.name, Inside: from && to, Kind: budget.ItemDeposit, RefID: d.AccountID}
 		for k, on := range fdays {
-			amount := d.Amount
-			if k == 0 {
-				amount = d.allocated()
-			}
+			amount := d.move(on, b.today)
 			if amount == 0 {
 				continue
 			}
@@ -152,6 +151,13 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 			}
 			if to {
 				move.AccountID, move.Amount = d.AccountID, amount
+				items = append(items, move)
+			}
+		}
+		move.Inside, move.Expected = false, true
+		for _, t := range d.typed {
+			if t.typed.on.After(b.today) && cash(&t.typed.account) {
+				move.On, move.AccountID, move.Amount = t.typed.on, t.typed.account, t.typed.amount
 				items = append(items, move)
 			}
 		}
@@ -215,11 +221,10 @@ func (b *dayBuilder) spentThisPeriod(p Panel, i int) periodSpending {
 // afterFinanceDay is the balance once everything step 3 lists is paid: first,
 // the look-ahead's first point, which has taken off what is overdue or due
 // today and the spending, less each later item to pay and the card charges a
-// later amount due holds. Pay still to come is not in it. Nor is arriving, what the savings
-// deposits still to make today bring into the panel: that money is set aside, wherever it
-// comes from.
-func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later, arriving money.Cents) AfterDay {
-	out := AfterDay{Balance: first.Balance - later - arriving, Expected: first.Expected || later > 0, Predicted: first.Predicted}
+// later amount due holds, and less aside, what the savings deposits
+// set aside (setAside). Pay still to come is not in it.
+func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later, aside money.Cents) AfterDay {
+	out := AfterDay{Balance: first.Balance - later - aside, Expected: first.Expected || later > 0, Predicted: first.Predicted}
 	for _, it := range toPay {
 		if it.Covered || !it.On.After(b.today) {
 			continue
@@ -234,16 +239,45 @@ func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later,
 	return out
 }
 
-// arrivingToday is what the look-ahead moves today into the savings accounts of panel i. A
-// move inside the panel leaves the first point as it is, so this takes it off once.
-func (b *dayBuilder) arrivingToday(i int) money.Cents {
-	var sum money.Cents
+// setAside is what the savings deposits take off the cash of panel i on top of the
+// look-ahead's first point and step 3. They take off what is still to set aside in the
+// panel (toSetAside), and bring nothing in, whatever the first point has of their moves.
+func (b *dayBuilder) setAside(i int) money.Cents {
+	out := b.toSetAside(i)
 	for _, d := range b.deposits {
+		move := d.move(b.today, b.today)
+		if b.inPanel(d.FromAccountID, i) {
+			out -= move
+		}
 		if b.inPanel(d.AccountID, i) {
-			sum += d.allocated()
+			out += move
 		}
 	}
-	return sum
+	return out
+}
+
+// toSetAside is what the savings deposits in the steps of panel i still take. A typed
+// transfer whose expected side is money out of the panel is in step 3 already, so it takes
+// off that much of its deposit.
+func (b *dayBuilder) toSetAside(i int) money.Cents {
+	var out money.Cents
+	for _, d := range b.deposits {
+		if !b.inPanel(d.FromAccountID, i) {
+			continue
+		}
+		left := d.allocated()
+		if b.fd.Upcoming {
+			left = d.Amount
+		}
+		for _, t := range d.typed {
+			listed := t.expected.on.Before(b.fd.Next) && (!b.fd.Upcoming || !t.expected.on.Before(b.fd.On))
+			if t.expected.amount < 0 && listed && b.inPanel(t.expected.account, i) && d.arrivesIn(t, b.fd.On, b.today) {
+				left = max(0, left+t.expected.amount)
+			}
+		}
+		out += left
+	}
+	return out
 }
 
 // itemsAtDays groups the look-ahead items by the finance-day point they lead

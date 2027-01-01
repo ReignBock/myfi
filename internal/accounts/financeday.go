@@ -141,7 +141,7 @@ type AfterDay struct {
 // UpcomingDay is what a panel expects on the upcoming finance day. Balance is
 // the look-ahead's point that day, so it takes everything before it as paid,
 // overdue items included. ToPay is what is left to pay of the ToPay items
-// whose amounts are known and the Deposits, and Unknown counts the others. Predicted and
+// whose amounts are known and of the Deposits (toSetAside), and Unknown counts the others. Predicted and
 // Expected tell whether an amount in ToPay is.
 //
 // Pay is the panel's pay still expected (expectedPayOf) that counts toward
@@ -454,6 +454,12 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 		if b.deposits, err = depositsOf(ctx, q, b.actor, b.today); err != nil {
 			return err
 		}
+		for k := range b.deposits {
+			d := &b.deposits[k]
+			if d.typed, err = typedTransfers(ctx, q, d.AccountID, b.today, b.end); err != nil {
+				return err
+			}
+		}
 	}
 	if err := b.loadTransactions(ctx, q, ids); err != nil {
 		return err
@@ -653,14 +659,15 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	pd.ToPay = b.toPay(i)
 	if b.fd.LookAheadShown {
 		pd.LookAhead, pd.LookAheadItems = b.lookAhead(p, i, amounts)
-		pd.After = b.afterFinanceDay(pd.LookAhead.Points[0], pd.ToPay, b.spentThisPeriod(p, i).later, b.arrivingToday(i))
+		pd.After = b.afterFinanceDay(pd.LookAhead.Points[0], pd.ToPay, b.spentThisPeriod(p, i).later, b.setAside(i))
 	} else {
 		pd.LookAhead = budget.Result{Points: []budget.Point{}, ByAccount: map[int64][]budget.Point{}, LowestByAccount: map[int64]budget.Point{}}
 		pd.LookAheadItems = [][]budget.Item{}
 	}
 	if b.fd.Upcoming {
 		la, _ := b.lookAhead(p, i, amounts)
-		pd.Upcoming = upcomingDay(la.Points, b.fd.On, pd.ToPay, pd.Deposits)
+		pd.Upcoming = upcomingDay(la.Points, b.fd.On, pd.ToPay)
+		pd.Upcoming.ToPay += b.toSetAside(i)
 		pd.Upcoming.Pay = payItems(b.pay[i], b.current.AddDate(0, 0, 1), b.fd.On)
 		for _, it := range pd.Upcoming.Pay {
 			pd.Upcoming.PayTotal += it.Amount
@@ -678,8 +685,8 @@ func (b *dayBuilder) budgetTx(t dayTx, i int) budget.Tx {
 }
 
 // upcomingDay sums up the upcoming finance day on from the look-ahead's
-// points, and the items to pay and the savings deposits from then on.
-func upcomingDay(points []budget.Point, on time.Time, items []PayItem, deposits []DepositStep) *UpcomingDay {
+// points and the items to pay from then on.
+func upcomingDay(points []budget.Point, on time.Time, items []PayItem) *UpcomingDay {
 	u := &UpcomingDay{}
 	for _, p := range points {
 		if p.On.Equal(on) {
@@ -700,9 +707,6 @@ func upcomingDay(points []budget.Point, on time.Time, items []PayItem, deposits 
 		}
 		u.Predicted = u.Predicted || it.Predicted
 		u.Expected = u.Expected || it.Expected
-	}
-	for _, d := range deposits {
-		u.ToPay += d.Left
 	}
 	return u
 }

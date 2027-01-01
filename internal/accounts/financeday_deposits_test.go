@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -424,4 +425,180 @@ func TestSharedPayoffLeavesItsPayoffAccount(t *testing.T) {
 		f.wantPlaces("Casey sees it", f.casey, desk, "2027-01-28", []placed{{"JC", rainy}}, "JC")
 		f.wantPlaces("Casey sees it, Jordan", f.jordan, desk, "2027-01-28", []placed{{"JC", rainy}}, "JC")
 	})
+}
+
+// typedAhead is a deposit fixture whose Rainy day holds $500.00 and only Jordan sees.
+func typedAhead(t *testing.T) *depositFixture {
+	t.Helper()
+	f := newDepositFixture(t)
+	f.share(f.savings, f.casey, "")
+	f.balance(f.savings, "2027-01-15", 50000)
+	return f
+}
+
+// typeAhead adds a transfer out of Wallet, as typed there.
+func (f *depositFixture) typeAhead(on string, amount money.Cents) {
+	f.t.Helper()
+	f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, f.savings, accounts.EntryInput{PostedOn: day(on), Amount: -amount, Description: "To savings"}))
+}
+
+// wantMoves checks the items of a look-ahead on an account through a day, each as
+// "date kind amount".
+func wantMoves(t *testing.T, when string, p accounts.PanelDay, acct int64, through string, want ...string) {
+	t.Helper()
+	var got []string
+	for _, group := range p.LookAheadItems {
+		for _, it := range group {
+			if it.AccountID == acct && !it.On.After(day(through)) {
+				got = append(got, fmt.Sprintf("%s %s %d", it.On.Format(time.DateOnly), it.Kind, it.Amount))
+			}
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s: items = %v, want %v", when, got, want)
+	}
+}
+
+// TestTypedForALaterDay: a transfer into the savings account that is typed for a later day
+// of this period stands for that much of the deposit, on both accounts.
+func TestTypedForALaterDay(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name            string
+		typed           money.Cents
+		wallet, savings []string
+	}{
+		{"all of it", 20000,
+			[]string{"2027-01-20 deposit -20000", "2027-02-01 deposit -20000"},
+			[]string{"2027-01-20 expected 20000", "2027-02-01 deposit 20000"}},
+		{"a part", 15000,
+			[]string{"2027-01-16 deposit -5000", "2027-01-20 deposit -15000", "2027-02-01 deposit -20000"},
+			[]string{"2027-01-16 deposit 5000", "2027-01-20 expected 15000", "2027-02-01 deposit 20000"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := typedAhead(t)
+			read := func() accounts.PanelDay { return f.panelDay(f.financeDay(f.jordan, ""), f.jordan) }
+			before := read()
+			f.typeAhead("2027-01-20", c.typed)
+			p := read()
+			wantMoves(t, "Wallet", p, f.wallet, "2027-02-01", c.wallet...)
+			wantMoves(t, "Rainy day", p, f.savings, "2027-02-01", c.savings...)
+			for _, acct := range []int64{f.wallet, f.savings} {
+				for i, pt := range p.LookAhead.ByAccount[acct] {
+					if want := before.LookAhead.ByAccount[acct][i]; i > 0 && pt.Balance != want.Balance {
+						t.Fatalf("account %d on %s holds %d, want %d as without the typed one", acct, pt.On.Format(time.DateOnly), pt.Balance, want.Balance)
+					}
+				}
+			}
+			for i, pt := range p.LookAhead.Points {
+				if pt.Balance != before.LookAhead.Points[i].Balance {
+					t.Fatalf("combined point %d = %+v, want %+v", i, pt, before.LookAhead.Points[i])
+				}
+			}
+			if p.After.Balance != 130000 || before.After.Balance != 130000 {
+				t.Fatalf("after = %+v, and %+v without the typed one, want 130000", p.After, before.After)
+			}
+			wantSteps(t, "typed", p.Deposits, before.Deposits)
+			if o := f.overview(f.jordan, accounts.ViewMine); o.LeftAfter != o.Cash-20000 {
+				t.Fatalf("overview: %d of %d left", o.LeftAfter, o.Cash)
+			}
+		})
+	}
+}
+
+// TestTypedInTheSavingsAccount: the bank's side of a transfer typed in the savings account is
+// expected money out of the From account, which Finance day lists. It leaves once.
+func TestTypedInTheSavingsAccount(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name            string
+		typed, after    money.Cents
+		everyday, saved []string
+	}{
+		{"all of it", 20000, 180000,
+			[]string{"2027-01-20 expected -20000", "2027-02-01 deposit -20000"},
+			[]string{"2027-01-20 deposit 20000", "2027-02-01 deposit 20000"}},
+		{"a part", 15000, 180000,
+			[]string{"2027-01-16 deposit -5000", "2027-01-20 expected -15000", "2027-02-01 deposit -20000"},
+			[]string{"2027-01-16 deposit 5000", "2027-01-20 deposit 15000", "2027-02-01 deposit 20000"}},
+		{"more", 30000, 170000,
+			[]string{"2027-01-20 expected -30000", "2027-02-01 deposit -20000"},
+			[]string{"2027-01-20 deposit 30000", "2027-02-01 deposit 20000"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			f.today("2027-01-16")
+			f.days(f.jordan, 1, 15)
+			f.balance(f.everyday, "2027-01-16", 100000)
+			jar := f.savings(f.jordan, "Jar")
+			f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, jar, 20000, f.everyday))
+			typed := func(on string) {
+				f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, jar, f.everyday, accounts.EntryInput{PostedOn: day(on), Amount: c.typed, Description: "From checking"}))
+			}
+			typed("2027-01-20")
+			fd := f.financeDay(f.jordan, "")
+			agree(t, fd)
+			p := f.panelDay(fd, f.jordan)
+			wantMoves(t, "Everyday", p, f.everyday, "2027-02-01", c.everyday...)
+			wantMoves(t, "Jar", p, jar, "2027-02-01", c.saved...)
+			if p.After.Balance != c.after {
+				t.Fatalf("after = %+v, want %d", p.After, c.after)
+			}
+
+			typed("2027-02-05")
+			if u := f.panelDay(f.financeDay(f.jordan, "2027-02-01"), f.jordan).Upcoming; u.ToPay != max(20000, c.typed) {
+				t.Fatalf("upcoming = %+v, want %d to pay", u, max(20000, c.typed))
+			}
+		})
+	}
+}
+
+// TestTypedTransferThatRepeats: each date of a transfer that repeats stands for the deposit
+// of its own period. A plain expected deposit stands for none.
+func TestTypedTransferThatRepeats(t *testing.T) {
+	t.Parallel()
+	f := typedAhead(t)
+	f.typeAhead("2027-01-20", 20000)
+	side := f.scalar(`select id from transactions where other_side_id is not null`)
+	f.must(f.svc.UpdateEntry(f.ctx, f.jordan, side, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: 20000, Description: "To savings", Repeat: accounts.RepeatMonthly}))
+	f.expected(f.savings, "2027-02-03", 7000, "Gift", accounts.RepeatNone)
+	p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	wantMoves(t, "Wallet", p, f.wallet, "2027-03-01", "2027-01-20 deposit -20000", "2027-02-01 deposit -20000",
+		"2027-02-20 deposit -20000", "2027-03-01 deposit -20000")
+	wantMoves(t, "Rainy day", p, f.savings, "2027-03-01", "2027-01-20 expected 20000", "2027-02-01 deposit 20000",
+		"2027-02-03 expected 7000", "2027-02-20 expected 20000", "2027-03-01 deposit 20000")
+}
+
+// TestTypedFromAnAccountNotSeen: a transfer from an account that the viewer does not see
+// stands for the deposit too, and nothing shows of that account.
+func TestTypedFromAnAccountNotSeen(t *testing.T) {
+	t.Parallel()
+	f := newStepFixture(t)
+	f.share(f.rainy, f.casey, accounts.RightsEdit)
+	hidden := f.checking(f.casey, "Casey's wallet")
+	f.must(f.svc.AddEntryBetween(f.ctx, f.casey, hidden, f.rainy, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: -20000, Description: "To savings"}))
+	fd := f.financeDay(f.jordan, "")
+	mine, both := f.panelDay(fd, f.jordan), f.panelDay(fd, f.jordan, f.casey)
+	wantMoves(t, "Everyday", mine, f.everyday, "2027-02-01", "2027-02-01 deposit -20000")
+	wantMoves(t, "Rainy Day", both, f.rainy, "2027-02-01", "2027-01-20 expected 20000", "2027-02-01 deposit 20000")
+	for _, p := range fd.Panels {
+		wantMoves(t, "Casey's wallet", p, hidden, "2028-01-16")
+	}
+	wantSteps(t, "From", mine.Deposits, f.step(20000, false, false))
+	if mine.After.Balance != 80000 || both.After.Balance != 50000 {
+		t.Fatalf("after = %+v and %+v, want 80000 and 50000", mine.After, both.After)
+	}
+}
+
+// TestTypedForToday: a transfer on its way has lowered what is still to set aside, and does
+// not lower the move again.
+func TestTypedForToday(t *testing.T) {
+	t.Parallel()
+	f := typedAhead(t)
+	f.typeAhead("2027-01-16", 15000)
+	p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	wantMoves(t, "Wallet", p, f.wallet, "2027-02-01", "2027-01-16 deposit -5000", "2027-02-01 deposit -20000")
+	wantMoves(t, "Rainy day", p, f.savings, "2027-02-01", "2027-01-16 expected 15000", "2027-01-16 deposit 5000", "2027-02-01 deposit 20000")
 }
