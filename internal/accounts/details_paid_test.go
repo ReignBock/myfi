@@ -745,6 +745,60 @@ func TestOnePayoffAmount(t *testing.T) {
 	}
 }
 
+// TestMarkedPaymentLeavesOnePayoffAmount: a payment that is marked Paid another way comes off
+// the payoff on every screen, whether the balance has it yet or not. What else happens to the
+// balance still shows.
+func TestMarkedPaymentLeavesOnePayoffAmount(t *testing.T) {
+	t.Parallel()
+	for name, split := range map[string]bool{"nobody shares it": false, "a group shares all": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			f.moveTo("2027-02-01")
+			f.days(f.jordan, 1, 15)
+			f.manualOf(f.jordan, accounts.KindSavings, "Savings", 1000000, "2027-02-01")
+			sofa, _ := f.sofaPromo("2027-02-01", 10, 30000, "2027-02-17")
+			owes := func(on string, owed money.Cents) {
+				t.Helper()
+				_, err := f.db.Exec(f.ctx, `insert into account_balances (account_id, day, balance_cents) values ($1, $2, $3)
+					on conflict (account_id, day) do update set balance_cents = excluded.balance_cents`, sofa, day(on), -int64(owed))
+				f.check(err)
+			}
+			owes("2027-02-01", 60000)
+			if split {
+				f.split(f.jordan, f.billOf(sofa), f.halves("2027-02-10"))
+			}
+			f.moveTo("2027-02-12")
+			owes("2027-02-12", 60000)
+			f.wantPayoff(sofa, "2027-02-14", 30000, 30000)
+			f.check(f.svc.MarkHandled(f.ctx, f.jordan, sofa, day("2027-02-10"), accounts.DueItem{}))
+			f.wantPayoff(sofa, "2027-02-14", 30000, 0)
+			if w := f.warnings(f.jordan)[0]; !w.Predicted {
+				t.Errorf("warning = %+v, want an estimate: the balance does not have the payment", w)
+			}
+			f.moveTo("2027-02-15") // after the payoff date
+			owes("2027-02-15", 60000)
+			f.wantPayoff(sofa, "2027-02-14", 30000, 0)
+			owes("2027-02-15", 45000) // a part of it arrived
+			f.wantPayoff(sofa, "2027-02-14", 30000, 0)
+			owes("2027-02-15", 30000)
+			f.wantPayoff(sofa, "2027-02-14", 30000, 0)
+			owes("2027-02-15", 95000) // a purchase
+			want := money.Cents(65000)
+			if split { // a shared payoff follows the balance
+				want = 95000
+			}
+			if p := f.plans(f.jordan, sofa)[0]; p.PayoffAmount != want {
+				t.Errorf("payoff = %d after a purchase, want %d", p.PayoffAmount, want)
+			}
+			owes("2027-02-15", 0)
+			if w := f.warnings(f.jordan); len(w) != 0 {
+				t.Errorf("warnings = %+v once nothing is owed, want none", w)
+			}
+		})
+	}
+}
+
 // TestSplitOfANewDueDateStays: what a member changes on a due date that today's first change
 // of the details made stays when they change again.
 func TestSplitOfANewDueDateStays(t *testing.T) {

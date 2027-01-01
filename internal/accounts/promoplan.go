@@ -270,7 +270,9 @@ func purchaseLeft(ctx context.Context, q querier, a dueAccount, det *Details, da
 
 // promoAccountPlan returns what a promotion account owes today, and what its payoff comes to:
 // that less what is left to pay of each amount due before the payoff, overdue or to come. The
-// payoff in the amounts due is worked out the same way: see leavePayoffs.
+// payoff in the amounts due is worked out the same way: see leavePayoffs. Its balance is from
+// its finance day, before the payments marked Paid another way since. Today's balance may not
+// have those yet, so the plan takes them off down to the listed payoff.
 func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details, t promoTerms, days financeday.Days, today time.Time) (owedToday, error) {
 	owed, predicted, unknown, asOf, err := promoAccountOwed(ctx, q, a, det, today, today)
 	if err != nil {
@@ -288,12 +290,32 @@ func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details
 			before = p.order
 		}
 	}
+	payoffListed, listedLeft := false, money.Cents(0)
+	if i := slices.IndexFunc(items, func(d Due) bool { return d.Payoff && d.DueOn.Equal(until) }); i >= 0 {
+		payoffListed, listedLeft = true, max(0, items[i].Amount-items[i].Paid)
+	}
 	items = slices.DeleteFunc(items, func(d Due) bool { return d.Payoff || !d.order.Before(before) })
 	left := leftToPay(items, links, today, asOf)
 	atPayoff, taken := t.leftBefore(max(0, owed-left), today, until, items)
+	marked := markedAfter(items, earlier(startOf(until, days, det), today), today)
+	if lower := max(listedLeft, atPayoff-marked); payoffListed && lower < atPayoff {
+		atPayoff, taken = lower, true
+	}
 	overdue := leftToPay(slices.DeleteFunc(items, func(d Due) bool { return !d.DueOn.Before(today) }), links, today, asOf)
 	return owedToday{all: owed, atPayoff: atPayoff, overdue: min(overdue, owed), predicted: predicted,
 		payoffPredicted: left > 0 || taken, unknown: unknown, clears: left > overdue || taken}, nil
+}
+
+// markedAfter sums the amounts due marked Paid another way whose date is after one day, through
+// another. The balance of the first day cannot have them.
+func markedAfter(items []Due, after, through time.Time) money.Cents {
+	var marked money.Cents
+	for _, d := range items {
+		if d.Handled && d.DueOn.After(after) && !d.DueOn.After(through) {
+			marked += d.Amount
+		}
+	}
+	return marked
 }
 
 // plansOf returns the payoff plans of an account for a viewer with finance
