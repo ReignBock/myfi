@@ -515,6 +515,23 @@ func TestCoverWhoseWalkFails(t *testing.T) {
 	}
 }
 
+// TestFailedWalkKeepsTheDismissal: no plan fails here, only a split bill without shares.
+func TestFailedWalkKeepsTheDismissal(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2027-01-05")
+	rainy := f.savings(f.jordan, "Rainy day")
+	f.promotion(f.jordan, "Desk", "2027-02-01", 150000)
+	f.addBill(f.jordan, f.shared(f.paidFrom(utilities("2027-01-10"), rainy)))
+	f.moveTo("2027-01-10")
+	f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
+	f.exec(`delete from split_entry_portions`)
+	wantUnknown(t, f.cover(f.jordan, rainy).Payoffs[0], "Desk", "2027-02-01")
+	if n := f.scalar(`select count(*) from shortfall_dismissals`); n != 1 {
+		t.Fatalf("%d dismissals, want it kept", n)
+	}
+}
+
 // TestCoverOfASplitPromotion: the payer of the split pays the payoff, so it counts only on
 // an account that the payer sees. Else it leaves the payer's own Paid from account.
 func TestCoverOfASplitPromotion(t *testing.T) {
