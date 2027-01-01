@@ -252,6 +252,6 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 - Go tests with the race detector and a real PostgreSQL. Money math has table tests and property tests, written before the screen that shows it.
 - Vitest for page logic. Playwright on phone and desktop sizes, dark and light.
 - Generated code matches `api/openapi.yaml`. Every API operation has an MCP tool or a reason.
-- CodeQL, `govulncheck` on the binary in the image, `npm audit` on the shipped packages, and Trivy on the image.
+- CodeQL, `govulncheck` on the source and on the binary in the image, `npm audit` on the shipped packages, and Trivy on the image.
 - The check and end-to-end jobs run inside `nix develop`, so their tools match the development shell. The npm Playwright version matches the browsers from nixpkgs.
 - Pull requests are squash merged. The title decides the release, which publishes a tag, the image and the documentation site.
