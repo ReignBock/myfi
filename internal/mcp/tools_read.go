@@ -101,7 +101,7 @@ type attentionOut struct {
 
 	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion's name"`
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion inside a card; missing for a promotion account"`
-	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, once the payoff date has passed or without one, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
+	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
 	Currency      string `json:"currency,omitempty" jsonschema:"due, difference, latePay, link and bill: the currency of amount and expected; they are dollars only when it is USD"`
 	AmountUnknown bool   `json:"amount_unknown,omitempty" jsonschema:"promotion: true when the promotion has neither a balance nor a purchase amount, so amount is not known"`
 	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate. shortfall: true when the first short payoff's result rests on a predicted figure"`
@@ -1518,7 +1518,7 @@ type promoPlanOut struct {
 	PayoffOn           string `json:"payoff_on,omitempty" jsonschema:"the end date less payoff_days, YYYY-MM-DD; missing to pay it off by the end date"`
 	PayoffDays         *int   `json:"payoff_days,omitempty"`
 	Remaining          string `json:"remaining" jsonschema:"dollars owed today, positive"`
-	PayoffAmount       string `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the regular payments before it, positive; once the payoff date has passed, the same as remaining"`
+	PayoffAmount       string `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the amounts due before it, which on a promotion account include overdue ones, positive"`
 	AmountUnknown      bool   `json:"amount_unknown" jsonschema:"true when the promotion has neither a balance nor a purchase amount: remaining and payoff_amount are 0 and not known"`
 	RemainingPredicted bool   `json:"remaining_predicted" jsonschema:"true when remaining is an estimate: from a predicted balance, or the purchase less the payments since"`
 	PayoffPredicted    bool   `json:"payoff_predicted" jsonschema:"true when payoff_amount is an estimate: scheduled payments were taken off, or remaining is an estimate"`

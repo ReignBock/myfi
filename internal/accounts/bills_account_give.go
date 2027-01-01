@@ -195,13 +195,18 @@ func linkedArgs(b bills.Bill, p takenOff, was bool) []any {
 }
 
 // stateOf returns the running split, due dates and payments of an account's bill b as one
-// text to compare. The payment p is left out, or with was set it counts as still linked.
+// text to compare. It has all that a person can set on them: how the bill and each due date
+// are split. The payer of a due date is the one a person gave it, whoever pays it. The payment p is left out, or with was set it counts as still linked.
 func stateOf(ctx context.Context, q querier, b bills.Bill, p takenOff, was bool) (string, error) {
 	var out string
 	if err := q.QueryRow(ctx, `select concat((select `+bills.NameSQL+` from bills b where b.id = $7), '; ',
-			(select s.id from bill_splits s where s.bill_id = $7 and s.ended_on is null), '; ',
+			(select concat_ws(' ', s.id, s.from_on, s.bill_type_id, s.payer_id,
+					(select string_agg(concat_ws(':', p.person_id, p.bp), '/' order by p.person_id) from bill_split_portions p where p.split_id = s.id))
+				from bill_splits s where s.bill_id = $7 and s.ended_on is null), '; ',
 			(select string_agg(concat_ws(' ', d.id, d.scheduled_on, d.due_on, d.expected_cents, d.owed_cents, d.closed_at is not null, d.deleted_at is not null, d.unshared,
-					e.group_id, exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)), ', ' order by d.id)
+					e.group_id, e.bill_type_id, coalesce(e.payer_before_id, e.payer_id),
+					(select string_agg(concat_ws(':', p.person_id, p.bp), '/' order by p.person_id) from split_entry_portions p where p.entry_id = e.id),
+					exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)), ', ' order by d.id)
 				from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.bill_id = $7),
 			'; ', (select string_agg(concat_ws(' ', l.tx, l.day, l.cents, coalesce(l.due, 0)), ', ' order by l.tx, l.id) from `+linkedRows+` l))`,
 		append(linkedArgs(b, p, was), b.ID)...).Scan(&out); err != nil {

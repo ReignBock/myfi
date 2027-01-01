@@ -4184,7 +4184,7 @@ export interface components {
             remainingCents: number;
             /**
              * Format: int64
-             * @description What is left to pay on the payoff date: `remainingCents` less the payment on each due date before it, never below 0. Without `payoffOn`, what is left on the end date the same way. Once the payoff date has passed, the same as `remainingCents`.
+             * @description What is left to pay on the payoff date, never below 0. On a promotion account: `remainingCents` less what is left to pay of each amount due before it, overdue ones too. Inside a card: `remainingCents` less the payment on each due date from tomorrow on and before it. Without `payoffOn`, what is left on the end date the same way.
              * @example 130000
              */
             payoffCents: number;
@@ -5066,7 +5066,7 @@ export interface components {
             promotionId?: number;
             /**
              * Format: int64
-             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kinds due and bill: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
+             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance without a payoff date. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kinds due and bill: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
              * @example 130000
              */
             amountCents?: number;

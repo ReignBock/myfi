@@ -61,8 +61,9 @@
 		<li>Days left: the days until then.</li>
 		<li>Pay off by: the end date less the days you entered.</li>
 		<li>
-			Payoff amount: what is left to pay on that date. It says Paid once the payoff is paid, and No
-			payoff date set without payoff days.
+			Payoff amount: what is left to pay on that date, after every payment due before it. An overdue
+			payment stays due on its own. It says Paid once the payoff is paid, and No payoff date set
+			without payoff days.
 		</li>
 		<li>Owed today: what the promotion owes now.</li>
 		<li>

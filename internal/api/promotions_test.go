@@ -140,8 +140,8 @@ func TestListPromotionPlans(t *testing.T) {
 		p.EndOn != "2027-07-15" || p.PayoffOn == nil || *p.PayoffOn != "2027-05-01" || p.PayoffDays == nil || *p.PayoffDays != 75 {
 		t.Fatalf("plan dates = %+v", p)
 	}
-	// $1,500.00 less $50.00 on Dec 15, Jan 15, Feb 15, Mar 15 and Apr 15.
-	if p.Remaining != 150000 || p.Payoff != 125000 || p.AmountUnknown == nil || *p.AmountUnknown || p.RemainingPred == nil || *p.RemainingPred ||
+	// $1,500.00 less $50.00 today, on Dec 15, Jan 15, Feb 15, Mar 15 and Apr 15.
+	if p.Remaining != 150000 || p.Payoff != 120000 || p.AmountUnknown == nil || *p.AmountUnknown || p.RemainingPred == nil || *p.RemainingPred ||
 		p.PayoffPred == nil || !*p.PayoffPred ||
 		p.NeedsPayoff == nil || !*p.NeedsPayoff || p.PayoffPaid == nil || *p.PayoffPaid || p.Ended == nil || *p.Ended || p.WarnFrom != "2027-04-01" {
 		t.Fatalf("plan amounts = %+v", p)
@@ -162,13 +162,14 @@ func TestListPromotionPlans(t *testing.T) {
 }
 
 // desk is a promotion account whose warning shows on 2026-11-15: $800.00
-// left, ending 2026-12-10 with no payoff days.
+// left, ending 2026-12-10 with no payoff days and no payment due before.
 func desk(t *testing.T, e *apitest.Env, jordan money.PersonID) int64 {
 	t.Helper()
 	a := createManual(t, e, jordan, "Desk", "promotion", -80000, "2026-11-15")
-	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", a.ID), map[string]any{"dueDay": 15, "rateBp": 0,
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", a.ID), map[string]any{"dueDay": 14, "rateBp": 0,
 		"paymentCents": 10000, "promoEndOn": "2026-12-10", "postPromoRateBp": 2499, "purchaseOn": "2025-12-10",
 		"purchaseCents": 100000}), 204)
+	scalar(t, e, `update accounts set created_at = '2026-11-15T00:00:00Z' where id = $1 returning 0`, a.ID)
 	return a.ID
 }
 
@@ -234,13 +235,13 @@ func TestAttentionPromotionPredictedFlag(t *testing.T) {
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	// Lamp: $500.00 confirmed today, $100.00 due on the 1st, ending
-	// 2026-12-10: the Dec 1 payment comes before the end.
+	// 2026-12-10: the Nov 1 payment is overdue, and the Dec 1 one comes before the end.
 	lamp := createManual(t, e, jordan, "Lamp", "promotion", -50000, "2026-11-15")
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", lamp.ID), map[string]any{"dueDay": 1, "rateBp": 0,
 		"paymentCents": 10000, "promoEndOn": "2026-12-10", "postPromoRateBp": 2499}), 204)
 	var plans []promoPlanBody
 	e.As(jordan).Do("GET", at("/accounts/%d/promotion-plans", lamp.ID), nil).Decode(&plans)
-	if len(plans) != 1 || plans[0].Remaining != 50000 || *plans[0].RemainingPred || plans[0].Payoff != 40000 || !*plans[0].PayoffPred {
+	if len(plans) != 1 || plans[0].Remaining != 50000 || *plans[0].RemainingPred || plans[0].Payoff != 30000 || !*plans[0].PayoffPred {
 		t.Fatalf("lamp plans = %+v", plans)
 	}
 	w := promotionWarnings(t, e, jordan)

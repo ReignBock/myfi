@@ -437,6 +437,31 @@ func (s *Service) RemoveEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	})
 }
 
+// BringEntryBack undoes RemoveEntry for the entry id of the due date dueID, by nobody. Its
+// payer, type and percentages are those it had, and the members are the same since. The
+// caller brings its amounts in line.
+func (s *Service) BringEntryBack(ctx context.Context, tx pgx.Tx, groupID, id, dueID int64) error {
+	if _, err := tx.Exec(ctx, `update split_entries set deleted_at = null, bill_due_id = $3, revision = revision + 1, updated_at = now()
+		where id = $1 and group_id = $2`, id, groupID, dueID); err != nil {
+		return fmt.Errorf("bring entry %d back: %w", id, err)
+	}
+	settled, err := settledMonths(ctx, tx, groupID)
+	if err != nil {
+		return err
+	}
+	e, err := s.loadEntryIn(ctx, tx, groupID, id)
+	if err != nil {
+		return err
+	}
+	if settled[e.Month] {
+		e.Month = months.Assign(months.Of(e.Date), settled)
+		if _, err := tx.Exec(ctx, `update split_entries set month = $2 where id = $1`, id, e.Month.FirstDay()); err != nil {
+			return fmt.Errorf("move entry %d: %w", id, err)
+		}
+	}
+	return s.record(ctx, tx, Event{GroupID: groupID, Kind: KindBillCreated, EntryID: &id, Month: &e.Month, After: recordOf(e)})
+}
+
 // CheckOpen checks that the entry of a due date, if it has one, is not in a
 // settled month: a ConflictError.
 func CheckOpen(ctx context.Context, q querier, dueID int64) error {

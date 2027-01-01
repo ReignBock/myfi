@@ -48,18 +48,16 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 // purchase amount, AmountUnknown is true: Remaining and PayoffAmount are 0
 // but not known, so NeedsPayoff is true whenever PayoffOn is set.
 // PayoffAmount is Remaining less the payment on each due date after today
-// and before PayoffOn (before EndOn without one), never below 0; for a
-// promotion account, payments already linked toward the first of those due
-// dates leave only the rest of it. Once PayoffOn has passed it is Remaining.
+// and before PayoffOn (before EndOn without one), never below 0. On a
+// promotion account it is less what is left to pay of every amount due before
+// PayoffOn, overdue ones too, as in the amounts due (promoAccountPlan).
 // PayoffPredicted is true when any payment was taken off or Remaining is
 // predicted. Both are true when the amount is not known. NeedsPayoff is true when
-// PayoffOn is set and PayoffAmount is above 0, also after PayoffOn while a
-// balance is left. WarnFrom is promoWarnDays before PayoffOn, or before EndOn
-// without one. BackInterest is the estimate on the purchase amount, nil
-// without one. Ended means
-// EndOn is before today. PayoffPaid is true when a card promotion's payoff
-// item is marked handled (plansOf). PurchaseOn is zero when a promotion account has
-// none.
+// PayoffOn is set and PayoffAmount is above 0, also after PayoffOn. WarnFrom is
+// promoWarnDays before PayoffOn, or before EndOn without one. BackInterest is
+// the estimate on the purchase amount, nil without one. Ended means EndOn is
+// before today. PayoffPaid is true when a card promotion's payoff item is
+// marked handled (plansOf). PurchaseOn is zero when a promotion account has none.
 type PromoPlan struct {
 	AccountID          int64
 	PromotionID        *int64
@@ -98,20 +96,19 @@ type promoTerms struct {
 func (t promoTerms) payoffOn() *time.Time { return payoffDate(t.endOn, t.payoffDays) }
 
 // leftBefore takes the payment off owed at each due date after the day after
-// and before until, never below 0. paidAhead is what linked payments already
-// in owed have paid toward the first of those due dates: only the rest of
-// its payment comes off. taken is true when a payment came off.
-func (t promoTerms) leftBefore(owed money.Cents, after, until time.Time, paidAhead money.Cents) (left money.Cents, taken bool) {
-	for i, due := range t.dates.in(after, until.AddDate(0, 0, -1)) {
+// and before until that is not among listed, never below 0. taken is true when a payment
+// came off.
+func (t promoTerms) leftBefore(owed money.Cents, after, until time.Time, listed []Due) (left money.Cents, taken bool) {
+	for _, due := range t.dates.in(after, until.AddDate(0, 0, -1)) {
 		if owed == 0 {
 			break
+		}
+		if slices.ContainsFunc(listed, func(d Due) bool { return d.DueOn.Equal(due) }) {
+			continue
 		}
 		pay := t.payment
 		if at, _ := t.dates.at(months.Of(due)); t.promotionID == nil && at.payment != nil {
 			pay = *at.payment
-		}
-		if i == 0 {
-			pay = max(0, pay-paidAhead)
 		}
 		if pay > 0 {
 			owed = max(0, owed-pay)
@@ -129,23 +126,27 @@ func (t promoTerms) until() time.Time {
 	return t.endOn
 }
 
-// plan works out the plan from what the promotion owes today and what
-// linked payments already in it have paid toward the next due date. unknown
-// means what it owes is not known at all: remaining is then 0.
-func (t promoTerms) plan(remaining money.Cents, predicted, unknown bool, paidAhead money.Cents, today time.Time) (PromoPlan, error) {
+// owedToday is what a promotion owes today, and what the payments before its payoff date leave
+// of that. Predicted says that a figure is an estimate. unknown means that nobody knows what
+// it owes: both are then 0.
+type owedToday struct {
+	all, atPayoff              money.Cents
+	predicted, payoffPredicted bool
+	unknown                    bool
+}
+
+// plan works out the plan from what the promotion owes today.
+func (t promoTerms) plan(owed owedToday, today time.Time) (PromoPlan, error) {
 	p := PromoPlan{AccountID: t.accountID, PromotionID: t.promotionID, Name: t.name, EndOn: t.endOn,
-		PayoffOn: t.payoffOn(), PayoffDays: t.payoffDays, Remaining: remaining, AmountUnknown: unknown,
+		PayoffOn: t.payoffOn(), PayoffDays: t.payoffDays, Remaining: owed.all, AmountUnknown: owed.unknown,
 		Ended: t.endOn.Before(today)}
 	if t.purchaseOn != nil {
 		p.PurchaseOn = *t.purchaseOn
 	}
-	until := t.until()
-	var taken bool
-	p.PayoffAmount, taken = t.leftBefore(remaining, today, until, paidAhead)
-	p.RemainingPredicted = predicted || unknown
-	p.PayoffPredicted = p.RemainingPredicted || taken
-	p.NeedsPayoff = p.PayoffOn != nil && (p.PayoffAmount > 0 || unknown)
-	p.WarnFrom = until.AddDate(0, 0, -promoWarnDays)
+	p.PayoffAmount, p.RemainingPredicted = owed.atPayoff, owed.predicted || owed.unknown
+	p.PayoffPredicted = p.RemainingPredicted || owed.payoffPredicted
+	p.NeedsPayoff = p.PayoffOn != nil && (p.PayoffAmount > 0 || owed.unknown)
+	p.WarnFrom = t.until().AddDate(0, 0, -promoWarnDays)
 	if t.purchaseCents != nil && t.purchaseOn != nil {
 		v, err := money.BackInterest(*t.purchaseCents, t.rate, *t.purchaseOn, t.endOn)
 		if err != nil {
@@ -255,30 +256,30 @@ func purchaseLeft(ctx context.Context, q querier, a dueAccount, det *Details, da
 	return *det.PurchaseCents - paid, true, err
 }
 
-// promoAccountAhead returns what a promotion account owes on day, as
-// promoAccountOwed gives it, and paidAhead: the payments linked toward the
-// first due date after day (or after today, when that is earlier) and before
-// until, from its item's day as dueItems counts them through asOf. Those are
-// already in what is owed, so only the rest of that payment is still to come.
-func promoAccountAhead(ctx context.Context, q querier, a dueAccount, det *Details, t promoTerms, days financeday.Days, day, today, until time.Time) (owed money.Cents, predicted, unknown bool, paidAhead money.Cents, err error) {
-	owed, predicted, unknown, asOf, err := promoAccountOwed(ctx, q, a, det, day, today)
+// promoAccountPlan returns what a promotion account owes today, and what its payoff comes to:
+// that less what is left to pay of each amount due before the payoff, overdue or to come. The
+// payoff in the amounts due is worked out the same way: see leavePayoffs.
+func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details, t promoTerms, days financeday.Days, today time.Time) (owedToday, error) {
+	owed, predicted, unknown, asOf, err := promoAccountOwed(ctx, q, a, det, today, today)
 	if err != nil {
-		return 0, false, false, 0, err
+		return owedToday{}, err
 	}
-	next := t.dates.in(earlier(day, today), until.AddDate(0, 0, -1))
-	if len(next) == 0 {
-		return owed, predicted, unknown, 0, nil
+	current, _ := financeday.Current(today, days)
+	items, links, err := countedDues(ctx, q, a, det, days, today, current)
+	if err != nil {
+		return owedToday{}, err
 	}
-	start, ok := financeday.For(next[0], days)
-	if !ok {
-		start = t.dates.before(next[0])
-	}
-	if !asOf.Before(start) {
-		if paidAhead, err = linkedIn(ctx, q, a.id, start, asOf); err != nil {
-			return 0, false, false, 0, err
+	until := t.until()
+	before := until
+	for _, p := range payoffsOf(a, det, nil) {
+		if p.on.Equal(until) {
+			before = p.order
 		}
 	}
-	return owed, predicted, unknown, paidAhead, nil
+	items = slices.DeleteFunc(items, func(d Due) bool { return d.Payoff || !d.order.Before(before) })
+	left := leftToPay(items, links, today, asOf)
+	atPayoff, taken := t.leftBefore(max(0, owed-left), today, until, items)
+	return owedToday{all: owed, atPayoff: atPayoff, predicted: predicted, payoffPredicted: left > 0 || taken, unknown: unknown}, nil
 }
 
 // plansOf returns the payoff plans of an account for a viewer with finance
@@ -295,11 +296,11 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 		return out, nil
 	}
 	if t, ok := accountTerms(a, det); ok {
-		owed, predicted, unknown, paidAhead, err := promoAccountAhead(ctx, q, a, det, t, days, today, today, t.until())
+		owed, err := promoAccountPlan(ctx, q, a, det, t, days, today)
 		if err != nil {
 			return nil, err
 		}
-		p, err := t.plan(owed, predicted, unknown, paidAhead, today)
+		p, err := t.plan(owed, today)
 		if err != nil {
 			return nil, err
 		}
@@ -316,11 +317,13 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 		t := pi.plan(det.dates())
 		payoff := t.payoffOn()
 		isPaid := payoff != nil && paid[pi.id] && !pi.confirmedFrom(*payoff)
-		owed, predicted, unknown := pi.owedFrom(det.dates(), today, today)
+		var owed owedToday
+		owed.all, owed.predicted, owed.unknown = pi.owedFrom(det.dates(), today, today)
 		if isPaid && !today.Before(*payoff) {
-			owed, predicted, unknown = 0, true, false
+			owed = owedToday{predicted: true}
 		}
-		p, err := t.plan(owed, predicted, unknown, 0, today)
+		owed.atPayoff, owed.payoffPredicted = t.leftBefore(owed.all, today, t.until(), nil)
+		p, err := t.plan(owed, today)
 		if err != nil {
 			return nil, err
 		}
@@ -335,7 +338,8 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 // paidPayoffs returns the promotions inside a card whose payoff item, on its
 // current payoff date or the kept one that stands for it, is marked handled.
 // Coverage does not count: card payments go to the oldest item first, so a routine
-// card payment can cover a payoff item while the promotion still owes it. paid is false for a promotion without payoff days.
+// card payment can cover a payoff item while the promotion still owes it. paid is
+// false for a promotion without payoff days.
 func paidPayoffs(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo) (map[int64]bool, error) {
 	paid := map[int64]bool{}
 	payoffOn := map[int64][]time.Time{}
@@ -467,7 +471,7 @@ func payoffsOf(a dueAccount, det *Details, promos []promoInfo) []payoffDue {
 // needed. leavePayoffs has the amount for a promotion account.
 func (p payoffDue) amount(dates schedule, balanceDay, today time.Time) (money.Cents, bool) {
 	owed, predicted, _ := p.promo.owedFrom(dates, balanceDay, today)
-	left, taken := p.terms.leftBefore(owed, earlier(balanceDay, today), p.on, 0)
+	left, taken := p.terms.leftBefore(owed, earlier(balanceDay, today), p.on, nil)
 	return left, predicted || taken
 }
 
@@ -482,21 +486,32 @@ func leavePayoffs(items []Due, links []paymentLink) {
 		if p.owedOn.IsZero() {
 			continue
 		}
-		for _, j := range order[:n] {
-			d := items[j]
-			if d.Payoff || d.older || d.Handled && !d.DueOn.After(p.owedOn) {
-				continue
-			}
-			left := d.Amount
-			if !d.Handled {
-				left -= d.paidThrough(p.paidBy, links)
-			}
-			if left > 0 {
-				p.Amount, p.Predicted = max(0, p.Amount-left), true
-			}
+		before := make([]Due, n)
+		for k, j := range order[:n] {
+			before[k] = items[j]
+		}
+		if left := leftToPay(before, links, p.owedOn, p.paidBy); left > 0 {
+			p.Amount, p.Predicted = max(0, p.Amount-left), true
 		}
 		p.owedOn = time.Time{}
 	}
+}
+
+// leftToPay returns what the balance of the day owedOn, with the payments through paidBy in
+// it, still has of the amounts due before a payoff.
+func leftToPay(before []Due, links []paymentLink, owedOn, paidBy time.Time) money.Cents {
+	var n money.Cents
+	for _, d := range before {
+		if d.Payoff || d.older || d.Handled && !d.DueOn.After(owedOn) {
+			continue
+		}
+		left := d.Amount
+		if !d.Handled {
+			left -= d.paidThrough(paidBy, links)
+		}
+		n += max(0, left)
+	}
+	return n
 }
 
 // paidThrough returns what the payments through a day pay of the amount due. Those of a
@@ -525,8 +540,7 @@ const endedOnlyMessage = "This warning stays until the promotion ends."
 // payments that clear the promotion before its payoff date leave no warning.
 // Without them today's remaining balance decides, so predicted payments never
 // hold the warning back. Amount is the payoff amount, or the remaining
-// balance without payoff days; once PayoffOn has passed the two are the same.
-// Predicted is the flag of the figure Amount shows.
+// balance without payoff days. Predicted is the flag of the figure Amount shows.
 func (p PromoPlan) warning(accountName string, today time.Time) (Attention, bool) {
 	owed, predicted := p.Remaining, p.RemainingPredicted
 	if p.PayoffOn != nil {

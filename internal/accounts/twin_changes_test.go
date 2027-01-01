@@ -12,11 +12,12 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // TestChangesOfOneDayAreOne: two accounts have the same payments, split and details. On some
 // days one of them gets extra changes of its details before the last one, which the other
-// gets alone. Everything that people see of them stays equal, in a random order for each
+// gets alone. A member can change how an entry of both is split before that one. Everything that people see of them stays equal, in a random order for each
 // seed.
 //
 // MYFI_TEST_TWO_PAYER_RUNS sets how many orders run.
@@ -76,7 +77,8 @@ func twinsInOrder(t *testing.T, seed int64) {
 				out = append(out, fmt.Sprintf("%s payoff %v: %d of %d, overdue %v, marked %v, mark offered %v", d.DueOn.Format(time.DateOnly), d.Payoff, d.Paid, d.Amount, d.Overdue, d.Handled, d.Movable))
 			}
 		}
-		return strings.Join(append(out, f.entryAmounts(f.billOf(account))...), "\n    ")
+		out = append(out, f.entryAmounts(f.billOf(account))...)
+		return strings.Join(append(out, f.entrySplits(f.billOf(account))...), "\n    ")
 	}
 	same := func() {
 		t.Helper()
@@ -96,6 +98,32 @@ func twinsInOrder(t *testing.T, seed int64) {
 			d.DueDay = []int{1, 5, 12, 20, 28, 31}[r.Intn(6)]
 		}
 		return d
+	}
+	water, err := f.sp.CreateBillType(f.ctx, f.casey, f.group, "Water", []money.Portion{{Person: f.jordan, BP: 5000}, {Person: f.casey, BP: 5000}})
+	f.check(err)
+	// changeEntry has Casey change how a due date that both accounts share is split.
+	changeEntry := func() {
+		on := f.entryDays(f.billOf(twins[0]))
+		theirs := f.entryDays(f.billOf(twins[1]))
+		on = slices.DeleteFunc(on, func(d time.Time) bool { return !slices.ContainsFunc(theirs, d.Equal) })
+		if len(on) == 0 {
+			return
+		}
+		d, in := on[r.Intn(len(on))], splits.EntryChange{}
+		switch r.Intn(3) {
+		case 0:
+			in.Payer = &f.casey
+		case 1:
+			in.BillTypeID = &water.ID
+		default:
+			in.Portions = []money.Portion{{Person: f.jordan, BP: 7000}, {Person: f.casey, BP: 3000}}
+		}
+		log = append(log, fmt.Sprintf("Casey changes %s: %+v", d.Format(time.DateOnly), in))
+		for _, a := range twins {
+			if _, err := f.svc.UpdateDue(f.ctx, f.casey, f.billOf(a), d, accounts.DueInput{Split: in}); err != nil {
+				log = append(log, err.Error())
+			}
+		}
 	}
 	for range 14 {
 		switch n := r.Intn(8); {
@@ -130,6 +158,9 @@ func twinsInOrder(t *testing.T, seed int64) {
 				extra := other(terms)
 				log = append(log, fmt.Sprintf("extra: due day %d, payment %v, end %v: %s", extra.DueDay, deref(extra.PaymentCents), extra.PromoEndOn, set(twins[0], extra)))
 			}
+			if r.Intn(3) == 0 {
+				changeEntry()
+			}
 			a, b := set(twins[0], last), set(twins[1], last)
 			log = append(log, fmt.Sprintf("last: due day %d, payment %v, end %v: %s", last.DueDay, deref(last.PaymentCents), last.PromoEndOn, b))
 			if a != b {
@@ -148,6 +179,15 @@ func twinsInOrder(t *testing.T, seed int64) {
 		}
 		same()
 	}
+}
+
+// entryDays returns the scheduled dates of a bill's due dates that have an entry.
+func (f *linkFixture) entryDays(bill int64) []time.Time {
+	f.t.Helper()
+	var out []time.Time
+	f.check(f.db.QueryRow(f.ctx, `select coalesce(array_agg(d.scheduled_on order by d.scheduled_on), '{}') from bill_dues d
+		join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.bill_id = $1`, bill).Scan(&out))
+	return out
 }
 
 func deref(c *money.Cents) money.Cents {

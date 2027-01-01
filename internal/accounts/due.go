@@ -46,8 +46,9 @@ import (
 // Amount is what the promotion owes on the item's balance day less the payment
 // at each due date before the payoff date that the balance does not have yet.
 // PromotionID and PromotionName name the promotion inside a card; they are nil
-// and empty for a promotion account, which has no payment due on or after its payoff date. A payoff has its own
-// handled mark, apart from a regular due date on the same day.
+// and empty for a promotion account, which has no payment due on or after its
+// payoff date. A payoff has its own handled mark, apart from a regular due date
+// on the same day.
 //
 // OnFinanceDay marks the extra payment of a card paid in full every finance
 // day (CardPaymentFinanceDay), on a finance day none of its due dates belong
@@ -154,9 +155,9 @@ func dueFloor(today time.Time) time.Time { return today.AddDate(0, -12, 0) }
 
 // dueDates returns the account's due dates the rules look at, oldest first.
 // They start at the day the account was created. They run through the first due
-// date on or after today, and on through every later one that belongs to a finance day on or before through,
-// so that finance day's items are all there. Without finance days a due date
-// counts as its own. A zero through adds none. extra are more dates, such
+// date on or after today, and on through every later one that belongs to a
+// finance day on or before through, so that finance day's items are all there.
+// Without finance days a due date counts as its own. A zero through adds none. extra are more dates, such
 // as payoff dates, in any order. Each is listed once when it is on or after
 // that start and before today, on or before the first due date on or after
 // today, or in a finance day on or before through. Extra dates never change
@@ -280,28 +281,35 @@ func allDueItems(ctx context.Context, q querier, a dueAccount, days financeday.D
 }
 
 func allDueItemsThrough(ctx context.Context, q querier, a dueAccount, days financeday.Days, today, through time.Time) ([]Due, error) {
-	var shared sharedDues
-	var err error
-	if a.kind == KindLoan || a.kind == KindPromotion {
-		if shared, err = readShared(ctx, q, a.id); err != nil {
-			return nil, err
-		}
-	}
 	det, err := readDetails(ctx, q, a.id)
 	if err != nil {
 		return nil, err
 	}
+	items, _, err := countedDues(ctx, q, a, det, days, today, through)
+	return items, err
+}
+
+// countedDues returns what allDueItemsThrough does for an account with the details det, and
+// the account's payments.
+func countedDues(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time) ([]Due, []paymentLink, error) {
+	var shared sharedDues
+	var err error
+	if a.kind == KindLoan || a.kind == KindPromotion {
+		if shared, err = readShared(ctx, q, a.id); err != nil {
+			return nil, nil, err
+		}
+	}
 	items, links, err := amountsDue(ctx, q, a, det, days, today, through, shared)
 	if err != nil || len(items) == 0 || a.kind == KindCard {
-		return items, err
+		return items, links, err
 	}
 	if err := countShared(ctx, q, a, det, items, links, shared, days, today); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return slices.DeleteFunc(items, func(d Due) bool {
 		// A past one that a split covers is stored, unless its payer's finance days leave it at 0.
 		return d.Amount == 0 || d.shared && d.dueID == 0 && d.DueOn.Before(today)
-	}), nil
+	}), links, nil
 }
 
 // amountsDue is dueItemsThrough before the payments of a loan or promotion

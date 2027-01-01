@@ -44,8 +44,8 @@ import (
 //   - A payoff date that changes twice on one day, with a payment linked between, takes
 //     that payment by the second change: see payoffGap. Other details that change twice
 //     with a link between can keep a payoff with the amount it had: see change.
-//   - A payment that the bank makes smaller can go to an older due date that a group
-//     shares. It stays there when the bank makes it larger again: see step.
+//   - A payment that the bank makes smaller, and then as large as it was, can stay with an
+//     older due date that a group shares: see step.
 //
 // MYFI_TEST_TWO_PAYER_RUNS sets how many orders run.
 func TestPaidInAnyOrder(t *testing.T) {
@@ -134,8 +134,9 @@ func (o *paidOrder) step(name string, act, undo func() error) bool {
 		o.fail("%s cannot be taken back", name)
 	}
 	// A loan that was a card can owe less than its payment. A correction then raises the due
-	// date, and the lower amount waits some days: see TestPaidInAnyOrder.
-	waits := o.split && strings.Contains(name, " now") && (o.other || o.pays() != pays)
+	// date, and the lower amount waits some days. One down and back up can leave the payment
+	// with another due date: see TestPaidInAnyOrder.
+	waits := o.split && strings.Contains(name, " now") && (o.other || strings.Contains(name, " is only ") && o.pays() != pays)
 	after := o.state()
 	if o.split && strings.Contains(name, " now") { // the same for a payoff
 		before, after = payoffAmount.ReplaceAllString(before, "$1"), payoffAmount.ReplaceAllString(after, "$1")
@@ -459,7 +460,11 @@ func paidInOrder(t *testing.T, seed int64) {
 				}
 			}
 			if now < 0 {
-				o.step(fmt.Sprintf("%d is %d on %s now", tx, now, on.Format(time.DateOnly)), correct(now, on), correct(was, wasOn))
+				is := "is"
+				if now > was { // money out is negative
+					is = "is only"
+				}
+				o.step(fmt.Sprintf("%d %s %d on %s now", tx, is, now, on.Format(time.DateOnly)), correct(now, on), correct(was, wasOn))
 			}
 		case n < 13 && len(dues) > 0:
 			d := dues[r.Intn(len(dues))]

@@ -123,6 +123,8 @@ Success means the family uses it. When a family member wants a change, the owner
 - **A balance that is late.** On the finance day a loan is first synced, or up to 7 days after a refund, the amount shared can follow the older balance.
 - **One person's payments go whole, by date.** Payments of $850, $1,850 and $1,000 for two months of $1,850 give the first month $2,700 and the second $1,000.
 - **A payment linked again** can count for nobody until a due date opens, when another person's payment has its month or the other person would have paid less. A part payment that moved to another month stays there.
+- **A settled month keeps its payment.** When an old unpaid month leaves the list, the later payments move up. A settled month in between keeps the payment it has. Its own payment then counts for nobody, and the next month stays overdue.
+- **A payment corrected twice.** A late $1,000 that the bank makes $150 can go to an older month that is open. It stays there when the bank makes it $1,000 again. What that month does not need then counts for nobody.
 - **The end of a loan compares totals.** With $10 owed in due dates of $4, $4 and $2, unlinking the second $4 moves the $2 to the second due date. The credit is $6 either way.
 - **One payment, two records.** $925 typed and $935 from the bank, linked by hand as a payment, count as $1,860. So do a payment and its record more than 7 days apart, and one that waits for an answer in Suggestions. The person accepts the suggestion, or unlinks the payment and links it with An expected transaction, or deletes the typed one.
 
@@ -173,7 +175,7 @@ An amount due is a due date of a card's, loan's or promotion's bill.
 - The changes of one day are one change. The first details can be corrected on their day, for the past months too, until a due date is marked or a group shares one.
 - A payoff is one event. One that has passed and is paid, part-paid or marked stays as it was. Any other gets the new date. When that date has passed too, the payoff is overdue, and takes no payment from a due date that was past before. On a promotion account, the payoff cannot move to the day of a past payment.
 - An account that changes its kind starts anew. It has no due date from before its new details, and its marks go. Changing the kind back does not bring them back.
-- A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. On a promotion account its amount is what is owed less the unpaid due dates before it, so paying everything listed pays exactly what is owed. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
+- A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. On a promotion account its amount is what is owed less the unpaid due dates before it, so paying everything listed pays exactly what is owed. Every screen shows this one payoff amount. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
 
 ## 9. Linking
 

@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // wantPaid checks the amounts due of an account as Jordan reads them, each as "date
@@ -644,6 +646,134 @@ func TestPayoffAfterOverduePayments(t *testing.T) {
 			f.wantDue(f.jordan, sofa, "2026-10-05 25000/25000 covered", "2026-11-05 25000/25000 covered", "2026-12-05 25000/25000 covered", "2026-12-16 225000/225000 covered")
 		})
 	}
+}
+
+// wantPayoff checks that the payoff plan, the warning, the savings check and the amounts due
+// all have one payoff amount.
+func (f *linkFixture) wantPayoff(account int64, on string, want money.Cents) {
+	f.t.Helper()
+	if p := f.plans(f.jordan, account)[0]; p.PayoffAmount != want {
+		f.t.Fatalf("plan = %d, want %d", p.PayoffAmount, want)
+	}
+	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Amount != want {
+		f.t.Fatalf("warnings = %+v, want %d", w, want)
+	}
+	if c := f.coverage(f.jordan); len(c.Payoffs) != 1 || c.Payoffs[0].Amount != want {
+		f.t.Fatalf("savings check = %+v, want %d", c.Payoffs, want)
+	}
+	for _, d := range f.dueFor(f.jordan, account) {
+		if d.Payoff && (d.DueOn.Format(time.DateOnly) != on || d.Amount-d.Paid != want) {
+			f.t.Fatalf("amounts due = %+v, want %d on %s", d, want, on)
+		}
+	}
+}
+
+// TestOnePayoffAmount: with overdue payments, every screen has the same payoff. With the
+// other amounts it comes to what is owed.
+func TestOnePayoffAmount(t *testing.T) {
+	t.Parallel()
+	for name, split := range map[string]bool{"nobody shares it": false, "a group shares all": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			f.moveTo("2027-02-10")
+			f.days(f.jordan, 1, 15)
+			f.balance(f.everyday, "2027-02-10", 1000000)
+			f.manualOf(f.jordan, accounts.KindSavings, "Savings", 1000000, "2027-02-10")
+			sofa, _ := f.sofaPromo("2026-10-01", 12, 25000, "2027-02-20")
+			if split {
+				f.split(f.jordan, f.billOf(sofa), f.halves("2026-10-12"))
+			}
+			f.wantPayoff(sofa, "2027-02-17", 175000)
+			if !split { // the shared ones are among the bills
+				var ahead money.Cents
+				for _, it := range f.lookAheadOf(sofa) {
+					ahead -= it.Amount
+				}
+				if ahead != 300000 {
+					t.Fatalf("the look-ahead takes %d off for a debt of 300000", ahead)
+				}
+			}
+			f.moveTo("2027-02-18")
+			f.wantPayoff(sofa, "2027-02-17", 175000)
+			f.pay(sofa, "2027-02-18", 25000)
+			f.balance(sofa, "2027-02-18", -275000)
+			f.wantPayoff(sofa, "2027-02-17", 175000)
+		})
+	}
+}
+
+// TestSplitOfANewDueDateStays: what a member changes on a due date that today's first change
+// of the details made stays when they change again.
+func TestSplitOfANewDueDateStays(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		in   func(f *linkFixture) splits.EntryChange
+		want string
+	}{
+		"percentages": {func(f *linkFixture) splits.EntryChange {
+			return splits.EntryChange{Portions: []money.Portion{{Person: f.jordan, BP: 7000}, {Person: f.casey, BP: 3000}}}
+		}, "Jordan Electric 7000 3000"},
+		"payer": {func(f *linkFixture) splits.EntryChange { return splits.EntryChange{Payer: &f.casey} }, "Casey Electric 5000 5000"},
+		"type": {func(f *linkFixture) splits.EntryChange {
+			water, err := f.sp.CreateBillType(f.ctx, f.casey, f.group, "Water", []money.Portion{{Person: f.jordan, BP: 5000}, {Person: f.casey, BP: 5000}})
+			f.check(err)
+			return splits.EntryChange{BillTypeID: &water.ID}
+		}, "Jordan Water 5000 5000"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			f.moveTo("2026-12-10")
+			sofa, terms := f.sofaPromo("2026-12-01", 15, 25000, "2027-05-25")
+			bill := f.billOf(sofa)
+			f.split(f.jordan, bill, f.halves("2026-12-15"))
+			terms.PromoEndOn = ptr(day("2026-12-23"))
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+			f.wantEntries(bill, "2026-12-15 25000/- Jordan", "2026-12-20 275000/- Jordan")
+			f.must(f.svc.UpdateDue(f.ctx, f.casey, bill, day("2026-12-20"), accounts.DueInput{Split: tc.in(f)}))
+			terms.PaymentCents = cents(20000)
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+			f.wantEntries(bill, "2026-12-15 20000/- Jordan", "2026-12-20 280000/- "+strings.Fields(tc.want)[0])
+			if got := f.entrySplits(bill); got[1] != "2026-12-20 "+tc.want {
+				t.Fatalf("entries = %q, want the payoff as %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestSplitOfARemovedDueDateComesBack: a wrong end date, corrected on the same day, leaves
+// the payoff split as a member had it.
+func TestSplitOfARemovedDueDateComesBack(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-10")
+	sofa, terms := f.sofaPromo("2026-12-01", 15, 25000, "2026-12-23")
+	bill := f.billOf(sofa)
+	f.split(f.jordan, bill, f.halves("2026-12-15"))
+	f.must(f.svc.UpdateDue(f.ctx, f.casey, bill, day("2026-12-20"), accounts.DueInput{
+		Split: splits.EntryChange{Portions: []money.Portion{{Person: f.jordan, BP: 7000}, {Person: f.casey, BP: 3000}}}}))
+	f.moveTo("2026-12-11")
+	typo := terms
+	typo.PromoEndOn = ptr(day("2027-05-25"))
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, typo))
+	f.wantEntries(bill, "2026-12-15 25000/- Jordan")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+	f.wantEntries(bill, "2026-12-15 25000/- Jordan", "2026-12-20 275000/- Jordan")
+	if got := f.entrySplits(bill); got[1] != "2026-12-20 Jordan Electric 7000 3000" {
+		t.Fatalf("entries = %q, want the payoff at 70%% and 30%%", got)
+	}
+}
+
+// entrySplits returns the day, payer, type and percentages of each entry of a bill.
+func (f *linkFixture) entrySplits(bill int64) []string {
+	f.t.Helper()
+	var out []string
+	f.check(f.db.QueryRow(f.ctx, `select coalesce(array_agg(concat_ws(' ', d.due_on, p.display_name, t.name,
+			(select string_agg(bp::text, ' ' order by person_id) from split_entry_portions where entry_id = e.id)) order by d.due_on, d.id), '{}')
+		from split_entries e join bill_dues d on d.id = e.bill_due_id join people p on p.id = e.payer_id join bill_types t on t.id = e.bill_type_id
+		where d.bill_id = $1 and e.deleted_at is null`, bill).Scan(&out))
+	return out
 }
 
 // TestPaymentGoesToTheOlderDueDate: a new due day gives this month a due date. The payment

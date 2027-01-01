@@ -33,7 +33,7 @@ Open the account and tap Payoff plan. On a card, tap Promotions. It shows:
 - Ends: the day the 0% rate ends.
 - Days left: the days until then.
 - Pay off by: the end date less the days you entered.
-- Payoff amount: what is left to pay on that date. It says Paid once the payoff is paid, and No payoff date set without payoff days.
+- Payoff amount: what is left to pay on that date, after every payment due before it. An overdue payment stays due on its own. It says Paid once the payoff is paid, and No payoff date set without payoff days.
 - Owed today: what the promotion owes now.
 - Back-interest: the interest the lender charges back to the purchase date if a balance is left at the end.
 

@@ -348,13 +348,15 @@ const termsNow = `(select md5(concat_ws('; ', (select string_agg(concat_ws(' ', 
 	(select string_agg(concat_ws(' ', k.promotion_id, k.due_on, k.amount_cents), ', ' order by k.id) from past_payoffs k where k.account_id = $1))))`
 
 // noteDetails remembers an account's locked bill, its split sp and its details was before a
-// change of the details, for startOfDay.
+// change of the details, for startOfDay. The due dates name their entries.
 func (s *Service) noteDetails(ctx context.Context, tx pgx.Tx, b bills.Bill, sp splits.Split, was Details) error {
 	if _, err := tx.Exec(ctx, `delete from changed_details where account_id = $1`, *b.AccountID); err != nil {
 		return fmt.Errorf("forget bill %d before its details change: %w", b.ID, err)
 	}
 	if _, err := tx.Exec(ctx, `insert into changed_details (account_id, changed_on, links, dues, had, terms, state, split_from, details)
-		select $1, $8, `+linksNow+`, `+duesNow+`, (select coalesce(jsonb_agg(to_jsonb(p)), '[]') from `+hadNow+`), `+termsNow+`, '', $9, $10`,
+		select $1, $8, `+linksNow+`, (select coalesce(jsonb_agg(to_jsonb(d) || jsonb_build_object('entry', e.id)), '[]')
+				from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.bill_id = $7),
+			(select coalesce(jsonb_agg(to_jsonb(p)), '[]') from `+hadNow+`), `+termsNow+`, '', $9, $10`,
 		append(linkedArgs(b, takenOff{}, false), b.ID, s.today(), sp.FromOn, was)...); err != nil {
 		return fmt.Errorf("remember bill %d before its details change: %w", b.ID, err)
 	}
@@ -391,7 +393,8 @@ func (s *Service) detailsBefore(ctx context.Context, tx pgx.Tx, b bills.Bill) (*
 
 // bringDetailsBack brings the due dates, the payments and the split sp of an account's
 // locked bill back to what noteDetails remembered. The due dates made since then go with
-// their entries. The caller brings the other entries in line.
+// their entries. Those removed since come back with theirs, split as they were. The caller
+// brings the other entries in line.
 func (s *Service) bringDetailsBack(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp splits.Split, was beforeDetails) error {
 	entries, err := collectIDs(ctx, tx, `select e.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1 and not exists (select 1 from jsonb_populate_recordset(null::bill_dues, $2) was where was.id = d.id)`, b.ID, was.dues)
@@ -418,10 +421,25 @@ func (s *Service) bringDetailsBack(ctx context.Context, tx pgx.Tx, actor money.P
 			where d.id = was.id and d.scheduled_on <> was.scheduled_on`,
 		`update bill_dues d set scheduled_on = was.scheduled_on, due_on = was.due_on from jsonb_populate_recordset(null::bill_dues, $1) was
 			where d.id = was.id and d.scheduled_on <> was.scheduled_on`,
-		`insert into bill_dues select was.* from jsonb_populate_recordset(null::bill_dues, $1) was where not exists (select 1 from bill_dues d where d.id = was.id)`,
 	} {
 		if _, err := tx.Exec(ctx, sql, was.dues); err != nil {
 			return fmt.Errorf("bring the due dates of bill %d back: %w", b.ID, err)
+		}
+	}
+	type restored struct{ Due, Entry int64 }
+	rows, err := tx.Query(ctx, `with back as (insert into bill_dues select was.* from jsonb_populate_recordset(null::bill_dues, $1) was
+			where not exists (select 1 from bill_dues d where d.id = was.id) returning id)
+		select id, was.entry from back join jsonb_to_recordset($1) was(id bigint, entry bigint) using (id) where was.entry is not null order by id`, was.dues)
+	if err != nil {
+		return fmt.Errorf("bring the removed due dates of bill %d back: %w", b.ID, err)
+	}
+	removed, err := pgx.CollectRows(rows, pgx.RowToStructByPos[restored])
+	if err != nil {
+		return fmt.Errorf("bring the removed due dates of bill %d back: %w", b.ID, err)
+	}
+	for _, r := range removed {
+		if err := s.splits.BringEntryBack(ctx, tx, sp.GroupID, r.Entry, r.Due); err != nil {
+			return err
 		}
 	}
 	if _, err := splits.StartOn(ctx, tx, sp, was.splitFrom); err != nil {
