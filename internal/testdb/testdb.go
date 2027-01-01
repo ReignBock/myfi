@@ -100,10 +100,11 @@ func withDatabase(raw, name string) (string, error) {
 // quote quotes a database name as an SQL identifier.
 func quote(name string) string { return pgx.Identifier{name}.Sanitize() }
 
-// dropDatabase drops name, waiting at most 30 seconds. It opens a connection of its
-// own, so a test that runs holds none to the admin database: many run at once.
+// dropDatabase drops name, waiting at most 2 minutes: the server first writes every open
+// file of the other test databases to disk, thousands when many tests run at once. It opens
+// a connection of its own, so a test that runs holds none to the admin database.
 func dropDatabase(admin, name string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
