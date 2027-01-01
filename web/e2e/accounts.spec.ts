@@ -574,7 +574,7 @@ test.describe(() => {
 		let handled = false;
 		let settled = false;
 		// The oldest due date, when the overdue one holds earlier ones.
-		let since: string | undefined;
+		let since = '';
 		// The payments that an undo moves, which pay the due date then.
 		let moves: { postedOn: string; amountCents: number; yours: boolean; countsFor: string[] }[] =
 			[];
@@ -597,7 +597,7 @@ test.describe(() => {
 						covered: !handled && moves.length > 0,
 						overdue: !handled && moves.length === 0,
 						handled,
-						overdueSince: since,
+						...(since ? { overdueSince: since } : {}),
 						...(!handled && moves.length ? { movable: true } : {}),
 						...(settled ? { settled } : {}),
 						predicted: false,
