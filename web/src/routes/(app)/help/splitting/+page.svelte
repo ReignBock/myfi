@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/bills/splitting.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';

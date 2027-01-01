@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/bills/bills.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
@@ -22,7 +23,7 @@
 		<li>If you paid it already, check Already paid.</li>
 		<li>
 			To share it, check Split with, followed by your group's name. With several groups it reads
-			Split with a group. See <a href={resolve('/(app)/help/splitting')}> Split bills </a>.
+			Split with a group. See <a href={resolve('/(app)/help/splitting')}>Split bills</a>.
 		</li>
 		<li>Tap Save.</li>
 	</ol>

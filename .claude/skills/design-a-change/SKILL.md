@@ -50,7 +50,7 @@ Check a new feature against each of these before you propose it:
 
 1. Read `screen-design` and `ui-conventions` for anything visible, `money-rules` for any amount, `openapi-first` for the API, and `feature-end-to-end` for the order of work.
 2. Write the money tests before the screen.
-3. Change the words everywhere at once: pages, tips, in-app help, `docs/user`, API descriptions, MCP text.
+3. Change the words everywhere at once: pages, tips, `docs/user` (the in-app help comes from it), API descriptions, MCP text.
 4. Update `docs/design.md` when a decision in it changes. Add a new owner term to `ui-conventions`.
 5. Remove what the change replaces in the same commit: code, tests, wording, and any mention of how it was before.
 

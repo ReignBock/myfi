@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/budget/income.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
@@ -14,6 +15,7 @@
 		You see the income of every checking and savings account you can see. Changing it needs edit
 		rights on the account.
 	</p>
+
 	<h2>Add income</h2>
 	<ol>
 		<li>Tap Add income.</li>
@@ -29,6 +31,7 @@
 		To change income, tap ... on its row, then Edit. To stop counting it, tap ... and Remove. Tap
 		the menu button, then History, to see each change, who made it, and when.
 	</p>
+
 	<h2>Weekends and holidays</h2>
 	<p>Banks do not move money on weekends and bank holidays. Choose what your employer does:</p>
 	<ul>
@@ -50,6 +53,7 @@
 		A date that moves can count toward an earlier finance day. With a finance day on the 1st, pay
 		due Sunday the 3rd arrives on Friday the 1st, and counts toward the 1st.
 	</p>
+
 	<h2>The figures</h2>
 	<ul>
 		<li>Next pay: the next pay date with no deposit linked to it, and all the pay due that day.</li>

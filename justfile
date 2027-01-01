@@ -16,15 +16,20 @@ db-stop:
 web-deps:
     cd web && npm ci
 
-# Regenerate the Go server code and the pages' TypeScript types from api/openapi.yaml.
+# What `just gen` writes. The help index, help/+page.svelte, is not in it.
+generated := "internal/api/gen web/src/lib/api/schema.d.ts 'web/src/routes/(app)/help/*/+page.svelte'"
+
+# Regenerate the Go server code and the pages' TypeScript types from api/openapi.yaml,
+# and the in-app help pages from docs/user.
 gen: web-deps
     oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
     cd web && npm exec --no -- openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.d.ts
+    cd web && node help.mjs
 
-# Fail when the generated code differs from what the OpenAPI file produces.
+# Fail when the generated code and help pages differ from what their sources produce.
 gen-check: gen
-    git diff --exit-code -- internal/api/gen web/src/lib/api/schema.d.ts
-    test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api/schema.d.ts)"
+    git diff --exit-code -- {{ generated }}
+    test -z "$(git ls-files --others --exclude-standard -- {{ generated }})"
 
 # golangci-lint (includes the gofmt formatter), actionlint for the workflows, Redocly lint, the pages' Prettier, ESLint, and svelte-check, and the user guide build.
 lint: web-deps

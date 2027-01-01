@@ -3,7 +3,7 @@
 Bills lists what you pay: the bills you add, and the payments of your cards, loans, and 0% promotions. Tap a bill to open it.
 
 - Upcoming has every bill you still pay, with overdue ones first.
-- Paid has what was paid, one month at a time. See [What was paid](#what-was-paid).
+- Paid has what was paid, one month at a time. See [What was paid](#what-was-paid) below.
 
 ## Add a bill
 

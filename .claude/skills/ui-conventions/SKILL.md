@@ -53,7 +53,7 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 - Never join parts with a typed separator such as `--` or `|`. Use `Facts` or tags.
 - Titles are in sentence case, except the owner's terms: Critical Debt, Long Term Debt, Spending Budget, Account Settings. The owner's own capitals win over sentence case.
 - An owed balance is negative, "-$1,284.10". A credit is positive, "$12". A figure labelled Owed is positive: its label gives the direction. See `money-rules`.
-- The in-app help (`web/src/routes/(app)/help`) and `docs/user` say the same thing. Change both together.
+- Write help in `docs/user`, then run `just gen`. It writes the in-app help pages (`web/src/routes/(app)/help/*`) with the same words. Only the help index is written by hand. A new topic goes in the list in `web/help.mjs` and in the index.
 
 ## Tags
 
@@ -88,7 +88,7 @@ To add one:
 1. Add its kind and level in `internal/accounts/review.go`, only for people who can act on it.
 2. Point its button at the exact control in `attentionHref`.
 3. It goes away when it is handled. Add Dismiss only when a person can rightly ignore it, and say when it returns. `DismissShortfallWarning` is an example: it returns when the shortfall grows.
-4. Add it to the lists in the help pages and `docs/user`.
+4. Add it to the lists in `docs/user`, then run `just gen`.
 
 A new kind of warning is the owner's decision.
 

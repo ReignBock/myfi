@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/start/install.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>

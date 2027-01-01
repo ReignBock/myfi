@@ -17,7 +17,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 
 - `just db` starts the local PostgreSQL, and a second server that only the Go tests use (`scripts/pg.sh`).
 - `just lint` runs the linters. `just test` runs the tests. `just check` runs the generated-code drift check, then both (the CI `check` job).
-- `just gen` regenerates `internal/api/gen` and `web/src/lib/api/schema.d.ts` from `api/openapi.yaml`.
+- `just gen` regenerates `internal/api/gen` and `web/src/lib/api/schema.d.ts` from `api/openapi.yaml`, and the in-app help pages from `docs/user` (`web/help.mjs`).
 - `just e2e` runs Playwright, all four projects. `just audit` runs govulncheck and `just audit-web` (`npm audit`). `just audit-image <image>` runs govulncheck on the binary in an image (default `myfi:ci`).
 - `just dev` runs the app at `http://localhost:5173` with the fake OIDC provider.
 - `just dev` also starts `cmd/fake-simplefin` on `localhost:9997` with `web/e2e/simplefin-seed.json`, and sets a development encryption key kept in `.direnv/dev/encryption-key`. `curl http://localhost:9997/setup-token` prints a setup token to paste into Connect on Profile.
@@ -27,7 +27,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - Database tests read `MYFI_TEST_DATABASE_URL`, which the dev shell sets.
 - Outside direnv, run every command as `nix develop path:./nix --command <cmd>`.
 - `just icons` regenerates the app icons in `web/static` from `web/icons`. Commit the results.
-- `just site` builds the GitHub Pages site in `_site`: the user guide from `docs/user` (mdBook) and the API docs at `api/`. The release workflow publishes it. `docs/user` repeats the in-app help pages; change both together. Its deploy page includes `docs/deploy.md`.
+- `just site` builds the GitHub Pages site in `_site`: the user guide from `docs/user` (mdBook) and the API docs at `api/`. The release workflow publishes it. It is also the source of the in-app help pages: edit `docs/user`, then run `just gen`. Its deploy page includes `docs/deploy.md`.
 
 ## Package map
 

@@ -150,4 +150,4 @@ These are recommendations. This is an exception to the non-goal "Financial advic
 - Storage: where the deposit, its From account, its setter, and each promotion's payoff account live; migrations are forward-only.
 - The matching window and tolerance (section 6) and the equal-amount rule (section 9), within the rules stated.
 - The exact place of the Savings deposits step on the finance-day screen.
-- Help pages and `docs/user` cover the deposit, the payoff account, the cover check and both suggestions, with the same words in both.
+- `docs/user`, and the help pages made from it, cover the deposit, the payoff account, the cover check and both suggestions.
