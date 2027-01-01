@@ -17,8 +17,9 @@ import (
 
 // CoveragePayoff is one 0% promotion payoff in the coverage check. Key names
 // it: a<account ID> for a promotion account, p<promotion ID> for a promotion
-// inside a card. On is the payoff date, else the end date. Amount is the payoff
-// amount, positive; with AmountUnknown it is 0 and the payoff takes nothing.
+// inside a card. On is the payoff date, else the end date. Amount is what is
+// left to pay, the payoff and the overdue payments, positive; with
+// AmountUnknown it is 0 and the payoff takes nothing.
 // Predicted is true when the amount is predicted. ResultPredicted is true when
 // Covered or Short depends on a predicted amount, on predicted savings, or on
 // an earlier amount not known. A promotion not in US dollars is left out. A
@@ -121,12 +122,13 @@ func payoffKey(accountID int64, promotionID *int64) string {
 // then promotion ID. It leaves out a promotion not in US dollars, a card
 // promotion paid off by its handled payoff item, a promotion account whose
 // payoff item is marked handled, and a plan with a known amount that owes
-// nothing or that payments clear before its payoff date.
+// nothing or that payments still to come clear before its payoff date.
 func coveragePayoffs(plans []visiblePlan) []CoveragePayoff {
 	out := []CoveragePayoff{}
 	for _, vp := range plans {
 		p := vp.plan
-		if vp.currency != usd || p.PayoffPaid || vp.payoffHandled || (!p.AmountUnknown && (p.Remaining == 0 || p.PayoffAmount == 0)) {
+		left, predicted := p.left()
+		if vp.currency != usd || p.PayoffPaid || vp.payoffHandled || (!p.AmountUnknown && (p.Remaining == 0 || left == 0)) {
 			continue
 		}
 		on := p.EndOn
@@ -136,7 +138,7 @@ func coveragePayoffs(plans []visiblePlan) []CoveragePayoff {
 		cp := CoveragePayoff{Key: payoffKey(p.AccountID, p.PromotionID), AccountID: p.AccountID, AccountName: vp.accountName, PromotionID: p.PromotionID,
 			Name: p.Name, On: on, AmountUnknown: p.AmountUnknown}
 		if !p.AmountUnknown {
-			cp.Amount, cp.Predicted = p.PayoffAmount, p.PayoffPredicted
+			cp.Amount, cp.Predicted = left, predicted
 		}
 		out = append(out, cp)
 	}

@@ -71,7 +71,7 @@ When savings fall short of a payoff, a warning in Suggestions says, for example,
 The check counts:
 
 - The whole balance of the savings accounts in US dollars you can see, except hidden ones.
-- Payoffs in US dollars. A promotion in another currency is left out.
+- Payoffs in US dollars, with their overdue payments. A promotion in another currency is left out.
 - No future interest and no future deposits.
 
 Tap Dismiss to hide it for you. It comes back when the total short grows, when another payoff becomes short, or after savings covered every payoff.

@@ -141,7 +141,7 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(
 		first.getByText(
 			new RegExp(
-				`Pay off \\$1,300\\.00 by ${longDay(payoffOn)}\\. If a balance is left on ${longDay(endOn)}, back-interest is about \\$[\\d,]+\\.\\d{2}\\.`
+				`\\$1,300\\.00 is left to pay by ${longDay(payoffOn)}\\. If a balance is left on ${longDay(endOn)}, back-interest is about \\$[\\d,]+\\.\\d{2}\\.`
 			)
 		)
 	).toBeVisible();

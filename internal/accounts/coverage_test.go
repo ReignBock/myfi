@@ -287,8 +287,8 @@ func TestCoverageLeavesOut(t *testing.T) {
 	}
 	// The plan's amount at the end date, less the predicted payments.
 	plan := f.plans(jordan, sofa)[0]
-	if s.Amount != plan.PayoffAmount || s.Amount <= 0 || s.Amount >= 150000 {
-		t.Fatalf("sofa amount = %d, want the plan's %d", s.Amount, plan.PayoffAmount)
+	if s.Amount != plan.PayoffAmount+plan.Overdue || s.Amount <= 0 || s.Amount >= 150000 {
+		t.Fatalf("sofa amount = %d, want the plan's %d", s.Amount, plan.PayoffAmount+plan.Overdue)
 	}
 }
 

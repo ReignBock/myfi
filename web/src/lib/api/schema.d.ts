@@ -3999,7 +3999,7 @@ export interface components {
             on: string;
             /**
              * Format: int64
-             * @description The payoff amount, positive. 0 when `amountUnknown`.
+             * @description What is left to pay, the payoff and the overdue payments, positive. 0 when `amountUnknown`.
              * @example 661000
              */
             amountCents: number;
@@ -4040,7 +4040,7 @@ export interface components {
             payoffs: components["schemas"]["CoveragePayoff"][];
             /**
              * Format: int64
-             * @description The known payoff amounts added.
+             * @description The known amounts of the payoffs added.
              * @example 2015000
              */
             totalCents: number;
@@ -4188,6 +4188,12 @@ export interface components {
              * @example 130000
              */
             payoffCents: number;
+            /**
+             * Format: int64
+             * @description How much of `remainingCents` is in overdue payments, 0 or more. 0 for a promotion inside a card.
+             * @example 5000
+             */
+            overdueCents: number;
             /** @description True when the promotion has neither a balance nor a purchase amount: `remainingCents` and `payoffCents` are 0 and not known. */
             amountUnknown: boolean;
             /** @description True when `remainingCents` is an estimate: it comes from a predicted balance, or from the purchase less the payments since. */
@@ -5066,10 +5072,16 @@ export interface components {
             promotionId?: number;
             /**
              * Format: int64
-             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance without a payoff date. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kinds due and bill: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
+             * @description Kind promotion: what is left to pay, positive cents: the payoff and the overdue payments, or the remaining balance without a payoff date. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kinds due and bill: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
              * @example 130000
              */
             amountCents?: number;
+            /**
+             * Format: int64
+             * @description Kind promotion only. How much of `amountCents` is in overdue payments, 0 or more.
+             * @example 5000
+             */
+            overdueCents?: number;
             /**
              * @description Kinds promotion, due, bill, difference, latePay and link. The currency of every amount here.
              * @example USD

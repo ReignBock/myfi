@@ -249,7 +249,7 @@ func TestWarningStartsThirtyDaysBefore(t *testing.T) {
 	}
 	w := all[0]
 	if w.AccountID == nil || *w.AccountID != sofa || w.PromotionID != nil || w.AccountName != "Sofa" || w.Message != "Sofa" ||
-		w.Amount != 125000 || w.AmountUnknown || w.PayoffOn == nil || !w.PayoffOn.Equal(day("2027-11-01")) ||
+		w.Amount != 130000 || w.Overdue != 5000 || w.AmountUnknown || w.PayoffOn == nil || !w.PayoffOn.Equal(day("2027-11-01")) ||
 		w.EndOn == nil || !w.EndOn.Equal(day("2028-01-15")) || w.BackInterest == nil || *w.BackInterest != 242910 ||
 		w.Ended || !w.Predicted || !w.At.Equal(day("2027-10-02")) {
 		t.Fatalf("warning = %+v", w)
@@ -346,8 +346,8 @@ func TestWarningAfterPayoffDateBeforeEnd(t *testing.T) {
 	f.today("2027-11-10")
 	w := f.warnings(jordan)
 	p := f.plans(jordan, sofa)[0]
-	if len(w) != 1 || w[0].Ended || w[0].Amount != 125000 || p.PayoffAmount != 125000 || p.Remaining != 150000 {
-		t.Fatalf("warnings = %+v, plan %+v, want 125000 besides 5 overdue payments of 5000, not ended", w, p)
+	if len(w) != 1 || w[0].Ended || w[0].Amount != 150000 || w[0].Overdue != 25000 || p.PayoffAmount != 125000 {
+		t.Fatalf("warnings = %+v, plan %+v, want 150000 with 5 overdue payments of 5000, not ended", w, p)
 	}
 	if err := f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil); !conflict(err) {
 		t.Fatalf("dismiss after the payoff date, before the end: %v", err)

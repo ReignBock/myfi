@@ -17,8 +17,8 @@ import (
 
 // TestChangesOfOneDayAreOne: two accounts have the same payments, split and details. On some
 // days one of them gets extra changes of its details before the last one, which the other
-// gets alone. A member can change how an entry of both is split before that one. Everything that people see of them stays equal, in a random order for each
-// seed.
+// gets alone. A member can change how an entry of both is split before that one. Everything
+// that people see of them stays equal, in a random order for each seed.
 //
 // MYFI_TEST_TWO_PAYER_RUNS sets how many orders run.
 func TestChangesOfOneDayAreOne(t *testing.T) {

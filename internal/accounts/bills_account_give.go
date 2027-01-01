@@ -196,7 +196,8 @@ func linkedArgs(b bills.Bill, p takenOff, was bool) []any {
 
 // stateOf returns the running split, due dates and payments of an account's bill b as one
 // text to compare. It has all that a person can set on them: how the bill and each due date
-// are split. The payer of a due date is the one a person gave it, whoever pays it. The payment p is left out, or with was set it counts as still linked.
+// are split. The payer of a due date is the one a person gave it, whoever pays it. The
+// payment p is left out, or with was set it counts as still linked.
 func stateOf(ctx context.Context, q querier, b bills.Bill, p takenOff, was bool) (string, error) {
 	var out string
 	if err := q.QueryRow(ctx, `select concat((select `+bills.NameSQL+` from bills b where b.id = $7), '; ',

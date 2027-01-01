@@ -101,7 +101,8 @@ type attentionOut struct {
 
 	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion's name"`
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion inside a card; missing for a promotion account"`
-	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
+	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars left to pay, the payoff and the overdue payments or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
+	Overdue       string `json:"overdue,omitempty" jsonschema:"promotion: dollars of amount in overdue payments; missing when none are"`
 	Currency      string `json:"currency,omitempty" jsonschema:"due, difference, latePay, link and bill: the currency of amount and expected; they are dollars only when it is USD"`
 	AmountUnknown bool   `json:"amount_unknown,omitempty" jsonschema:"promotion: true when the promotion has neither a balance nor a purchase amount, so amount is not known"`
 	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate. shortfall: true when the first short payoff's result rests on a predicted figure"`
@@ -180,6 +181,9 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 	out.Ended, out.AmountUnknown = a.Ended, a.AmountUnknown
 	if !a.AmountUnknown {
 		out.Amount = money.FormatDollars(a.Amount)
+	}
+	if a.Overdue > 0 {
+		out.Overdue = money.FormatDollars(a.Overdue)
 	}
 	return out
 }
@@ -1519,6 +1523,7 @@ type promoPlanOut struct {
 	PayoffDays         *int   `json:"payoff_days,omitempty"`
 	Remaining          string `json:"remaining" jsonschema:"dollars owed today, positive"`
 	PayoffAmount       string `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the amounts due before it, which on a promotion account include overdue ones, positive"`
+	Overdue            string `json:"overdue" jsonschema:"dollars of remaining in overdue payments; 0.00 for a promotion inside a card"`
 	AmountUnknown      bool   `json:"amount_unknown" jsonschema:"true when the promotion has neither a balance nor a purchase amount: remaining and payoff_amount are 0 and not known"`
 	RemainingPredicted bool   `json:"remaining_predicted" jsonschema:"true when remaining is an estimate: from a predicted balance, or the purchase less the payments since"`
 	PayoffPredicted    bool   `json:"payoff_predicted" jsonschema:"true when payoff_amount is an estimate: scheduled payments were taken off, or remaining is an estimate"`
@@ -1532,7 +1537,7 @@ type promoPlanOut struct {
 func toPromoPlanOut(p accounts.PromoPlan) promoPlanOut {
 	out := promoPlanOut{AccountID: p.AccountID, PromotionID: p.PromotionID, Name: p.Name, EndOn: p.EndOn.Format(dateOnly),
 		PayoffOn: dateOf(p.PayoffOn), PayoffDays: p.PayoffDays, Remaining: money.FormatDollars(p.Remaining),
-		PayoffAmount: money.FormatDollars(p.PayoffAmount), AmountUnknown: p.AmountUnknown, RemainingPredicted: p.RemainingPredicted, PayoffPredicted: p.PayoffPredicted,
+		PayoffAmount: money.FormatDollars(p.PayoffAmount), Overdue: money.FormatDollars(p.Overdue), AmountUnknown: p.AmountUnknown, RemainingPredicted: p.RemainingPredicted, PayoffPredicted: p.PayoffPredicted,
 		NeedsPayoff: p.NeedsPayoff, PayoffPaid: p.PayoffPaid, Ended: p.Ended, BackInterest: dollarsOf(p.BackInterest),
 		WarnFrom: p.WarnFrom.Format(dateOnly)}
 	if !p.PurchaseOn.IsZero() {

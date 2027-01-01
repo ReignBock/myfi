@@ -45,6 +45,7 @@ func TestGetLoanListsPromotionPlans(t *testing.T) {
 			PayoffDays    *int   `json:"payoff_days"`
 			Remaining     string `json:"remaining"`
 			PayoffAmount  string `json:"payoff_amount"`
+			Overdue       string `json:"overdue"`
 			AmountUnknown bool   `json:"amount_unknown"`
 			RemainingPred bool   `json:"remaining_predicted"`
 			PayoffPred    bool   `json:"payoff_predicted"`
@@ -65,7 +66,7 @@ func TestGetLoanListsPromotionPlans(t *testing.T) {
 		p.PayoffOn != "2027-05-01" || p.PayoffDays == nil || *p.PayoffDays != 75 || p.WarnFrom != "2027-04-01" {
 		t.Errorf("plan dates = %+v", p)
 	}
-	if p.Remaining != "1500.00" || p.PayoffAmount != "1250.00" || p.AmountUnknown || !p.RemainingPred || !p.PayoffPred || !p.NeedsPayoff || p.Ended ||
+	if p.Remaining != "1500.00" || p.PayoffAmount != "1250.00" || p.Overdue != "0.00" || p.AmountUnknown || !p.RemainingPred || !p.PayoffPred || !p.NeedsPayoff || p.Ended ||
 		p.BackInterest != "2429.10" {
 		t.Errorf("plan amounts = %+v", p)
 	}

@@ -149,7 +149,7 @@ type Attention struct {
 	At            time.Time
 
 	PromotionID     *int64
-	Amount          money.Cents
+	Amount, Overdue money.Cents
 	AmountUnknown   bool
 	Predicted       bool
 	PayoffOn, EndOn *time.Time

@@ -97,7 +97,10 @@
 		<li>
 			The whole balance of the savings accounts in US dollars you can see, except hidden ones.
 		</li>
-		<li>Payoffs in US dollars. A promotion in another currency is left out.</li>
+		<li>
+			Payoffs in US dollars, with their overdue payments. A promotion in another currency is left
+			out.
+		</li>
 		<li>No future interest and no future deposits.</li>
 	</ul>
 	<p>

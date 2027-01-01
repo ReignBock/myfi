@@ -122,7 +122,7 @@ type coveragePayoffOut struct {
 	PromotionID     *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
 	Name            string `json:"name" jsonschema:"the promotion's name"`
 	On              string `json:"on" jsonschema:"the payoff date, else the end date, YYYY-MM-DD"`
-	Amount          string `json:"amount" jsonschema:"dollars to pay off, positive; 0.00 when amount_unknown"`
+	Amount          string `json:"amount" jsonschema:"dollars left to pay, the payoff and the overdue payments, positive; 0.00 when amount_unknown"`
 	AmountUnknown   bool   `json:"amount_unknown" jsonschema:"true when the amount is not known: the payoff takes nothing and is neither covered nor short"`
 	Predicted       bool   `json:"predicted" jsonschema:"true when amount is an estimate"`
 	ResultPredicted bool   `json:"result_predicted" jsonschema:"true when covered, left and short depend on a predicted amount, on predicted savings, or on an earlier amount not known"`
@@ -143,7 +143,7 @@ type coverageOut struct {
 	Savings             string              `json:"savings" jsonschema:"dollars in those savings accounts now"`
 	SavingsPredicted    bool                `json:"savings_predicted" jsonschema:"true when any of those balances is predicted"`
 	Payoffs             []coveragePayoffOut `json:"payoffs" jsonschema:"in date order, each taking what the savings still hold"`
-	Total               string              `json:"total" jsonschema:"dollars of every known payoff amount added"`
+	Total               string              `json:"total" jsonschema:"dollars of every known amount added"`
 	TotalShort          string              `json:"total_short" jsonschema:"dollars the savings lack across the short payoffs"`
 	ShortCount          int                 `json:"short_count" jsonschema:"how many payoffs are short"`
 	SavingsAccounts     []coverageSavingOut `json:"savings_accounts" jsonschema:"the savings accounts in savings, in Accounts order"`

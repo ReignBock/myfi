@@ -26,6 +26,7 @@ type promoPlanBody struct {
 	PayoffDays    *int    `json:"payoffDays"`
 	Remaining     int64   `json:"remainingCents"`
 	Payoff        int64   `json:"payoffCents"`
+	Overdue       int64   `json:"overdueCents"`
 	AmountUnknown *bool   `json:"amountUnknown"`
 	RemainingPred *bool   `json:"remainingPredicted"`
 	PayoffPred    *bool   `json:"payoffPredicted"`
@@ -38,6 +39,7 @@ type promoPlanBody struct {
 }
 
 type promoAttentionBody struct {
+	Overdue       *int64  `json:"overdueCents"`
 	Kind          string  `json:"kind"`
 	AccountID     *int64  `json:"accountId"`
 	AccountName   string  `json:"accountName"`
@@ -241,11 +243,11 @@ func TestAttentionPromotionPredictedFlag(t *testing.T) {
 		"paymentCents": 10000, "promoEndOn": "2026-12-10", "postPromoRateBp": 2499}), 204)
 	var plans []promoPlanBody
 	e.As(jordan).Do("GET", at("/accounts/%d/promotion-plans", lamp.ID), nil).Decode(&plans)
-	if len(plans) != 1 || plans[0].Remaining != 50000 || *plans[0].RemainingPred || plans[0].Payoff != 30000 || !*plans[0].PayoffPred {
+	if len(plans) != 1 || plans[0].Remaining != 50000 || *plans[0].RemainingPred || plans[0].Payoff != 30000 || plans[0].Overdue != 10000 || !*plans[0].PayoffPred {
 		t.Fatalf("lamp plans = %+v", plans)
 	}
 	w := promotionWarnings(t, e, jordan)
-	if len(w) != 1 || *w[0].Amount != 50000 || w[0].Predicted == nil || *w[0].Predicted {
+	if len(w) != 1 || *w[0].Amount != 50000 || w[0].Overdue == nil || *w[0].Overdue != 10000 || w[0].Predicted == nil || *w[0].Predicted {
 		t.Fatalf("lamp warning = %+v, want the exact 50000", w)
 	}
 

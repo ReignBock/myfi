@@ -18,6 +18,7 @@ type PromotionInput = components['schemas']['PromotionInput'];
 type Warning = Pick<
 	Attention,
 	| 'amountCents'
+	| 'overdueCents'
 	| 'amountUnknown'
 	| 'payoffOn'
 	| 'endOn'
@@ -34,7 +35,7 @@ function backInterestWords(cents: number, currency?: string): string {
 
 /**
  * Whether savings cover the payoff, from the coverage check, or nothing when it
- * did not check this payoff. The check measures the payoff amount. That is the
+ * did not check this payoff. The check measures what is left to pay. That is the
  * amount the warning shows with payoff days, and once the promotion has ended;
  * then "it" names it. Without payoff days the warning shows today's balance,
  * while the check measures the balance predicted for the end date, so the note
@@ -49,11 +50,20 @@ function savingsNote(w: Warning, end: string): string {
 		: ` Savings cover ${what}.`;
 }
 
+/** ", $250.00 of it in overdue payments", or nothing when none are overdue. */
+function overdueWords(w: Warning): string {
+	const overdue = w.overdueCents ?? 0;
+	if (overdue === 0) return '';
+	const part = overdue === w.amountCents ? 'all' : exactMoney(overdue, w.currency ?? 'USD');
+	return `, ${part} of it in overdue payments`;
+}
+
 /**
- * A promotion warning in words: what to pay and by when, whether savings
- * cover it, and the back-interest if a balance is left at the end. Once the
- * payoff date has passed (today is after it), the end date is the cutoff.
- * Once the promotion has ended, that it ended with a balance left.
+ * A promotion warning in words: what is left to pay and by when, how much of it
+ * is overdue, whether savings cover it, and the back-interest if a balance is
+ * left at the end. Once the payoff date has passed (today is after it), the end
+ * date is the cutoff. Once the promotion has ended, that it ended with a balance
+ * left.
  */
 export function warningText(w: Warning, today?: string): string {
 	const end = w.endOn ? formatDate(w.endOn) : '';
@@ -62,16 +72,16 @@ export function warningText(w: Warning, today?: string): string {
 	if (w.ended) {
 		const left = w.amountUnknown
 			? `Ended ${end} with a balance left.`
-			: `Ended ${end} with ${exactMoney(w.amountCents ?? 0, w.currency ?? 'USD')} left.${note}`;
+			: `Ended ${end} with ${exactMoney(w.amountCents ?? 0, w.currency ?? 'USD')} left to pay${overdueWords(w)}.${note}`;
 		if (back == null) return left;
 		return `${left} Back-interest ${backInterestWords(back, w.currency)}.`;
 	}
 	const passed = w.payoffOn != null && today != null && w.payoffOn < today;
 	const by = formatDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
 	const what = w.amountUnknown
-		? 'the balance'
-		: exactMoney(w.amountCents ?? 0, w.currency ?? 'USD');
-	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.${w.amountUnknown ? '' : note}`;
+		? `Pay off the balance by ${by}.`
+		: `${exactMoney(w.amountCents ?? 0, w.currency ?? 'USD')} is left to pay by ${by}${overdueWords(w)}.${note}`;
+	const pay = `${passed ? 'The payoff date passed. ' : ''}${what}`;
 	if (back == null) return pay;
 	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back, w.currency)}.`;
 }
@@ -128,7 +138,13 @@ export function planRows(p: PromoPlan, today: string, currency: string): PlanRow
 	else if (!p.amountUnknown && p.remainingCents === 0)
 		payoff = { label: 'Payoff amount', value: 'None: nothing is owed' };
 	else if (!p.amountUnknown && p.payoffCents === 0)
-		payoff = { label: 'Payoff amount', value: 'None: the payments clear it' };
+		payoff = {
+			label: 'Payoff amount',
+			value:
+				p.overdueCents > 0
+					? 'None once the overdue payments are paid'
+					: 'None: the payments clear it'
+		};
 	else
 		payoff = amountRow(
 			'Payoff amount',

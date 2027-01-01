@@ -648,23 +648,65 @@ func TestPayoffAfterOverduePayments(t *testing.T) {
 	}
 }
 
-// wantPayoff checks that the payoff plan, the warning, the savings check and the amounts due
-// all have one payoff amount.
-func (f *linkFixture) wantPayoff(account int64, on string, want money.Cents) {
+// wantPayoff checks that the payoff plan and the amounts due have one payoff amount, and the
+// warning and the savings check all that is left: the payoff and the overdue payments.
+func (f *linkFixture) wantPayoff(account int64, on string, payoff, overdue money.Cents) {
 	f.t.Helper()
-	if p := f.plans(f.jordan, account)[0]; p.PayoffAmount != want {
-		f.t.Fatalf("plan = %d, want %d", p.PayoffAmount, want)
+	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Amount != payoff+overdue || w[0].Overdue != overdue {
+		f.t.Fatalf("warnings = %+v, want %d with %d overdue", w, payoff+overdue, overdue)
 	}
-	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Amount != want {
-		f.t.Fatalf("warnings = %+v, want %d", w, want)
+	if c := f.coverage(f.jordan); len(c.Payoffs) != 1 || c.Payoffs[0].Amount != payoff+overdue {
+		f.t.Fatalf("savings check = %+v, want %d", c.Payoffs, payoff+overdue)
 	}
-	if c := f.coverage(f.jordan); len(c.Payoffs) != 1 || c.Payoffs[0].Amount != want {
-		f.t.Fatalf("savings check = %+v, want %d", c.Payoffs, want)
+	if p := f.plans(f.jordan, account)[0]; p.PayoffAmount != payoff || p.Overdue != overdue {
+		f.t.Fatalf("plan = %d and %d overdue, want %d and %d", p.PayoffAmount, p.Overdue, payoff, overdue)
 	}
 	for _, d := range f.dueFor(f.jordan, account) {
-		if d.Payoff && (d.DueOn.Format(time.DateOnly) != on || d.Amount-d.Paid != want) {
-			f.t.Fatalf("amounts due = %+v, want %d on %s", d, want, on)
+		if d.Payoff && (d.DueOn.Format(time.DateOnly) != on || d.Amount-d.Paid != payoff) {
+			f.t.Fatalf("amounts due = %+v, want %d on %s", d, payoff, on)
 		}
+	}
+}
+
+// TestOverduePaymentsKeepTheWarning: only payments to come can clear the warning of a
+// promotion. One that was missed, or never linked, does not.
+func TestOverduePaymentsKeepTheWarning(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		added            string
+		owed             money.Cents
+		payer            bool // Casey pays the split payments
+		before, overdue  money.Cents
+		payoff, overdue2 money.Cents
+	}{
+		"missed":                     {"2026-08-01", 300000, false, 125000, 150000, 125000, 175000},
+		"paid and not linked":        {"2026-08-01", 150000, false, 0, 150000, 0, 150000},
+		"less owed than was missed":  {"2026-09-01", 50000, false, 0, 50000, 0, 50000},
+		"the owner is not the payer": {"2026-09-01", 50000, true, 0, 50000, 0, 50000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			f.moveTo("2027-02-05")
+			f.manualOf(f.jordan, accounts.KindSavings, "Savings", 1000000, "2027-02-05")
+			sofa, terms := f.sofaPromo(tc.added, 14, 25000, "2027-02-20")
+			terms.PurchaseOn, terms.PurchaseCents = ptr(day(tc.added)), cents(300000)
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+			f.balance(sofa, "2027-02-01", -tc.owed)
+			if tc.payer {
+				in := f.halves("2026-09-14")
+				in.Payer = f.casey
+				f.split(f.jordan, f.billOf(sofa), in)
+			}
+			f.wantPayoff(sofa, "2027-02-17", tc.before, tc.overdue)
+			for _, today := range []string{"2027-02-18", "2027-02-21"} { // after the payoff date, and after the end
+				f.moveTo(today)
+				f.wantPayoff(sofa, "2027-02-17", tc.payoff, tc.overdue2)
+				if w := f.warnings(f.jordan)[0]; w.BackInterest == nil || *w.BackInterest == 0 || w.Predicted || w.Ended != (today == "2027-02-21") {
+					t.Fatalf("warning on %s = %+v, want the back-interest and an exact amount", today, w)
+				}
+			}
+		})
 	}
 }
 
@@ -684,7 +726,7 @@ func TestOnePayoffAmount(t *testing.T) {
 			if split {
 				f.split(f.jordan, f.billOf(sofa), f.halves("2026-10-12"))
 			}
-			f.wantPayoff(sofa, "2027-02-17", 175000)
+			f.wantPayoff(sofa, "2027-02-17", 175000, 100000)
 			if !split { // the shared ones are among the bills
 				var ahead money.Cents
 				for _, it := range f.lookAheadOf(sofa) {
@@ -695,10 +737,10 @@ func TestOnePayoffAmount(t *testing.T) {
 				}
 			}
 			f.moveTo("2027-02-18")
-			f.wantPayoff(sofa, "2027-02-17", 175000)
+			f.wantPayoff(sofa, "2027-02-17", 175000, 125000)
 			f.pay(sofa, "2027-02-18", 25000)
 			f.balance(sofa, "2027-02-18", -275000)
-			f.wantPayoff(sofa, "2027-02-17", 175000)
+			f.wantPayoff(sofa, "2027-02-17", 175000, 100000)
 		})
 	}
 }

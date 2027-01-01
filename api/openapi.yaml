@@ -7767,7 +7767,9 @@ components:
         amountCents:
           type: integer
           format: int64
-          description: The payoff amount, positive. 0 when `amountUnknown`.
+          description: >-
+            What is left to pay, the payoff and the overdue payments,
+            positive. 0 when `amountUnknown`.
           example: 661000
         amountUnknown:
           type: boolean
@@ -7835,7 +7837,7 @@ components:
         totalCents:
           type: integer
           format: int64
-          description: The known payoff amounts added.
+          description: The known amounts of the payoffs added.
           example: 2015000
         totalShortCents:
           type: integer
@@ -8000,6 +8002,7 @@ components:
         - endOn
         - remainingCents
         - payoffCents
+        - overdueCents
         - amountUnknown
         - remainingPredicted
         - payoffPredicted
@@ -8056,6 +8059,13 @@ components:
             on and before it. Without `payoffOn`, what is left on the end date
             the same way.
           example: 130000
+        overdueCents:
+          type: integer
+          format: int64
+          description: >-
+            How much of `remainingCents` is in overdue payments, 0 or more. 0
+            for a promotion inside a card.
+          example: 5000
         amountUnknown:
           type: boolean
           description: >-
@@ -9438,11 +9448,20 @@ components:
           type: integer
           format: int64
           description: >-
-            Kind promotion: what to pay, positive cents: the payoff amount,
-            or the remaining balance without a payoff date. Kind shortfall: what the savings lack for its first
-            short payoff, positive cents. Kinds due and bill: what is left to pay.
-            Kinds difference, latePay and link: the amount, positive cents.
+            Kind promotion: what is left to pay, positive cents: the payoff
+            and the overdue payments, or the remaining balance without a
+            payoff date. Kind shortfall: what the savings lack for its first
+            short payoff, positive cents. Kinds due and bill: what is left to
+            pay. Kinds difference, latePay and link: the amount, positive
+            cents.
           example: 130000
+        overdueCents:
+          type: integer
+          format: int64
+          description: >-
+            Kind promotion only. How much of `amountCents` is in overdue
+            payments, 0 or more.
+          example: 5000
         currency:
           type: string
           description: >-
