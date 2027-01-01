@@ -5,7 +5,7 @@
 // heights are fractions.
 
 import type { components } from './api/schema';
-import { exactDollars, exactMoney } from './expectedMatch.ts';
+import { exactDollars, exactMoney } from './money.ts';
 import { monthShort, monthName } from './months.ts';
 import { formatDate } from './dates.svelte.ts';
 
@@ -106,6 +106,8 @@ export function checkReasonText(c: RateCheck): string {
 }
 
 type Bar = {
+	/** The month's name: "November". */
+	name: string;
 	/** The month's short name: "Nov". */
 	label: string;
 	/** The bar's height in percent of the largest month. */
@@ -123,6 +125,7 @@ type Bar = {
 export function interestBars(months: InterestMonth[], currency: string): Bar[] {
 	const max = months.reduce((m, x) => Math.max(m, x.amountCents), 0);
 	return months.map((m) => ({
+		name: monthName(`2000-${String(m.month).padStart(2, '0')}`),
 		label: monthShort(`2000-${String(m.month).padStart(2, '0')}`),
 		heightPct: max > 0 ? (m.amountCents / max) * 100 : 0,
 		amountText: exactMoney(m.amountCents, currency),

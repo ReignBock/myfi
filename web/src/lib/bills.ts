@@ -4,9 +4,11 @@
 
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
-import { centsToInput, formatSplit, parseDollars } from './money.ts';
+import { addMonths } from './days.ts';
+import { ordinal } from './financeday.ts';
+import { centsToInput, formatMoney, formatSplit, parseDollars } from './money.ts';
 import { monthName, nextMonth, previousMonth } from './months.ts';
-import { formatMoney, overdueText } from './overview.ts';
+import { overdueText } from './overview.ts';
 import {
 	activeTypes,
 	entrySplit,
@@ -185,12 +187,6 @@ export function splitText(s: { groupName?: string; portions: BillSplit['portions
 	return [s.groupName, formatSplit(s.portions)].filter(Boolean).join(' ');
 }
 
-function ordinal(n: number): string {
-	const tens = n % 100;
-	if (tens >= 11 && tens <= 13) return `${n}th`;
-	return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
-}
-
 /** How a bill repeats: "Monthly on the 21st" or "Yearly on December 21". */
 export function repeatLine(b: Pick<BillSummary, 'repeat' | 'firstOn' | 'dueDay'>): string | null {
 	if (!b.repeat || !b.firstOn) return null;
@@ -246,11 +242,6 @@ export function dueNamed(
 	const named = payment && on.find((d) => d.paymentNumber === payment);
 	if (named) return named;
 	return on.find((d) => d.status === 'overdue') ?? on[0] ?? null;
-}
-
-/** The unit in the box of an amount: "$", or another currency's code. */
-export function moneyUnit(currency: string): string {
-	return currency === 'USD' ? '$' : currency;
 }
 
 /** The newest due date that was paid, or null. */
@@ -476,13 +467,6 @@ export function mergeBillForm(typed: BillFields, shown: BillFields, fresh: BillF
 /** The longest name and comment the server takes. */
 export const maxName = 80;
 export const maxComment = 500;
-
-// Adds months to a YYYY-MM-DD date the way Go's AddDate does: a day past the
-// end of the month rolls into the next one.
-function addMonths(date: string, months: number): string {
-	const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-	return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
-}
 
 /** The dates a bill may take: 24 months before today to 12 months after. */
 export function dateWindow(today: string): { first: string; last: string } {

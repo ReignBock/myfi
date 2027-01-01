@@ -3,6 +3,7 @@
 // finance day always opens on the current one.
 
 import type { HelpPart } from './account.ts';
+import { addDays } from './days.ts';
 import { financeDayFor, nextFinanceDay } from './financeday.ts';
 import { nextMonth } from './months.ts';
 
@@ -34,13 +35,6 @@ export function parseCount(s: string): number | null {
 	return n >= 1 && n <= maxCount ? n : null;
 }
 
-/** The day n days after an ISO date. */
-function dayAfter(on: string, n: number): string {
-	const d = new Date(`${on}T00:00:00Z`);
-	d.setUTCDate(d.getUTCDate() + n);
-	return d.toISOString().slice(0, 10);
-}
-
 export type Period = {
 	/** The month (YYYY-MM) or finance day shown. */
 	key: string;
@@ -60,8 +54,8 @@ export function monthPeriod(key: string | null, today: string): Period {
 	return {
 		key: m,
 		since,
-		until: dayAfter(`${later}-01`, -1),
-		earlier: dayAfter(since, -1).slice(0, 7),
+		until: addDays(`${later}-01`, -1),
+		earlier: addDays(since, -1).slice(0, 7),
 		later,
 		current: m === now
 	};
@@ -69,14 +63,14 @@ export function monthPeriod(key: string | null, today: string): Period {
 
 /** One finance day's transactions: key's, or the current one's. Null without finance days. */
 export function financeDayPeriod(key: string | null, today: string, days: number[]): Period | null {
-	const now = financeDayFor(dayAfter(today, 1), days);
+	const now = financeDayFor(addDays(today, 1), days);
 	const on = key ?? now;
 	if (!on || !now) return null;
 	const later = nextFinanceDay(on, days)!;
 	return {
 		key: on,
 		since: on,
-		until: dayAfter(later, -1),
+		until: addDays(later, -1),
 		earlier: financeDayFor(on, days)!,
 		later,
 		current: on === now

@@ -7,13 +7,13 @@
 		dateWindow,
 		dueForm,
 		maxComment,
-		moneyUnit,
 		toDueInput,
 		validateDue,
 		type BillDetail,
 		type BillDue,
 		type DueFormState
 	} from '#lib/bills.ts';
+	import { moneyUnit } from '#lib/money.ts';
 	import { focusProblem } from '#lib/formProblems.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';

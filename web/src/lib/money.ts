@@ -22,6 +22,41 @@ export function formatCents(c: number): string {
 	return `${sign}$${group(String(dollars))}${frac}`;
 }
 
+/**
+ * Cents in an account's currency. US dollars read as formatCents does;
+ * another currency reads like "1,234.56 EUR", so it never looks like dollars.
+ */
+export function formatMoney(c: number, currency: string): string {
+	if (currency === 'USD') return formatCents(c);
+	const dollars = formatCents(c).replace('$', '');
+	return `${dollars} ${currency}`;
+}
+
+/** A size of money with its cents always shown: -128400 becomes "$1,284.00". */
+export function exactDollars(c: number): string {
+	const abs = Math.abs(c);
+	return `$${group(String(Math.floor(abs / 100)))}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** The same in a currency: "$1,284.00", or "1,284.00 EUR". */
+export function exactMoney(c: number, currency: string): string {
+	const s = exactDollars(c);
+	return currency === 'USD' ? s : `${s.replace('$', '')} ${currency}`;
+}
+
+/**
+ * A figure's amount, always with cents so figures side by side read alike:
+ * "$45.00", "-$12.50", or "1,234.56 EUR" in another currency.
+ */
+export function figureMoney(c: number, currency = 'USD'): string {
+	return (c < 0 ? '-' : '') + exactMoney(c, currency);
+}
+
+/** The unit in the box of an amount: "$", or another currency's code. */
+export function moneyUnit(currency: string): string {
+	return currency === 'USD' ? '$' : currency;
+}
+
 /** Turns what a person typed into cents: "$1,234.5" is 123450. */
 export function parseDollars(s: string): { cents: number } | { error: string } {
 	const m = /^\$?(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(s.trim());

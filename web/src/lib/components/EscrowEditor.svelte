@@ -1,9 +1,7 @@
 <script lang="ts">
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { moneyUnit } from '#lib/bills.ts';
-	import { exactMoney } from '#lib/expectedMatch.ts';
-	import { parseDollars } from '#lib/money.ts';
+	import { exactMoney, moneyUnit, parseDollars } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';

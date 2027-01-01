@@ -5,9 +5,11 @@
 import type { Fact } from './facts.ts';
 import type { components } from './api/schema';
 import { afterFinanceDayHelp, lowestPointHelp } from './help.ts';
-import { formatCents, parseDollars } from './money.ts';
+import { figureMoney, formatCents, parseDollarsOrZero } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
-import { money, type FigureData } from './accountFigures.ts';
+import { daysBetween } from './days.ts';
+import type { FigureData } from './accountFigures.ts';
+import { joinNames } from './words.ts';
 
 type LookAhead = components['schemas']['LookAhead'];
 type LookAheadItem = components['schemas']['LookAheadItem'];
@@ -38,16 +40,14 @@ export function panelTitle(
 ): string {
 	if (p.mine) return 'Personal';
 	const names = p.members.filter((m) => m.id !== selfId).map((m) => m.name);
-	if (names.length <= 1) return `Shared with ${names[0] ?? 'others'}`;
-	return `Shared with ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+	return `Shared with ${joinNames(names) || 'others'}`;
 }
 
 /** A Spending Budget as typed: dollars, or 0 for none to spend. */
 export function spendingInput(s: string): { cents: number } | { error: string } {
 	const t = s.trim();
 	if (t === '') return { error: 'Enter a Spending Budget, or 0.' };
-	if (/^\$?(0+(\.0{0,2})?|\.0{1,2})$/.test(t)) return { cents: 0 };
-	return parseDollars(t);
+	return parseDollarsOrZero(t);
 }
 
 /**
@@ -111,12 +111,6 @@ export function pointItems(la: LookAhead, choice: string, on: string): LookAhead
 	return choice === 'all' ? items : items.filter((i) => String(i.accountId) === choice);
 }
 
-function dayNumber(d: string): number {
-	return (
-		Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86_400_000
-	);
-}
-
 const round = (n: number) => Math.round(n * 10) / 10;
 
 type Pt = { on: string; balanceCents: number };
@@ -139,8 +133,8 @@ export function chart(
 	const all = [...points];
 	if (!all.some((p) => p.on === lowest.on)) all.push(lowest);
 	all.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
-	const first = dayNumber(all[0]!.on);
-	const span = dayNumber(all[all.length - 1]!.on) - first;
+	const first = all[0]!.on;
+	const span = daysBetween(first, all[all.length - 1]!.on);
 	const balances = all.map((p) => p.balanceCents);
 	let top = Math.max(0, ...balances);
 	let bottom = Math.min(0, ...balances);
@@ -151,7 +145,7 @@ export function chart(
 	const w = size.width - 2 * size.pad;
 	const h = size.height - 2 * size.pad;
 	const x = (on: string) =>
-		round(span === 0 ? size.width / 2 : size.pad + (w * (dayNumber(on) - first)) / span);
+		round(span === 0 ? size.width / 2 : size.pad + (w * daysBetween(first, on)) / span);
 	const y = (c: number) => round(size.pad + (h * (top - c)) / (top - bottom));
 	return {
 		path: all.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.on)} ${y(p.balanceCents)}`).join(' '),
@@ -169,13 +163,13 @@ export function chart(
 export function upcomingFigures(u: components['schemas']['UpcomingDay']): FigureData[] {
 	const balance: FigureData = {
 		label: `Balance on ${formatDate(u.balance.on)}`,
-		value: money(u.balance.balanceCents),
+		value: figureMoney(u.balance.balanceCents),
 		// Items due that day are also in the list to pay.
 		note: "After that day's pay, bills and Spending Budget"
 	};
 	const balanceTag = flags(u.balance)[0];
 	if (balanceTag) balance.tag = balanceTag;
-	const toPay: FigureData = { label: 'To pay', value: money(u.toPayCents) };
+	const toPay: FigureData = { label: 'To pay', value: figureMoney(u.toPayCents) };
 	const payTag = flags(u)[0];
 	if (payTag) toPay.tag = payTag;
 	if (u.unknownCount > 0) {
@@ -231,7 +225,7 @@ export function panelFigures(l: LookAhead | undefined): FigureData[] {
 	if (!l) return [];
 	const lowest: FigureData = {
 		label: 'Lowest point',
-		value: money(l.lowest.balanceCents),
+		value: figureMoney(l.lowest.balanceCents),
 		help: lowestPointHelp(l.lowest.balanceCents),
 		note: l.lowest.cause ? `${formatDate(l.lowest.on)}: ${l.lowest.cause}` : formatDate(l.lowest.on)
 	};
@@ -239,7 +233,7 @@ export function panelFigures(l: LookAhead | undefined): FigureData[] {
 	if (lowTag) lowest.tag = lowTag;
 	const after: FigureData = {
 		label: 'After this finance day',
-		value: money(l.after.balanceCents),
+		value: figureMoney(l.after.balanceCents),
 		help: afterFinanceDayHelp
 	};
 	const afterTag = flags(l.after)[0];

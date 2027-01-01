@@ -7,10 +7,11 @@
 		detailGroups,
 		detailsFormOf,
 		detailsToInput,
+		loanTypeNames,
 		paidFromChoices,
 		type DetailsForm
 	} from '#lib/account.ts';
-	import { moneyUnit } from '#lib/bills.ts';
+	import { moneyUnit } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -257,11 +258,7 @@
 					<!-- Only a mortgage offers escrow. -->
 					{@render choice('Type', 'loanType', [
 						['', 'Choose a type'],
-						['mortgage', 'Mortgage'],
-						['auto', 'Auto'],
-						['student', 'Student'],
-						['personal', 'Personal'],
-						['other', 'Other']
+						...Object.entries(loanTypeNames)
 					])}
 					{@render text('Original amount', 'original', 'text', 'decimal', moneyUnit(currency))}
 					{@render text('First payment date', 'firstPaymentOn', 'date')}

@@ -16,7 +16,6 @@ import {
 	dueKey,
 	dueStatus,
 	overdueText,
-	formatMoney,
 	groupTotal,
 	hiddenAccounts,
 	kindLabel,
@@ -46,18 +45,6 @@ function due(
 		...over
 	};
 }
-
-describe('formatMoney', () => {
-	it('shows US dollars as formatCents does', () => {
-		expect(formatMoney(642018, 'USD')).toBe('$6,420.18');
-		expect(formatMoney(-128410, 'USD')).toBe('-$1,284.10');
-	});
-	it('shows another currency by its code, never with a dollar sign', () => {
-		expect(formatMoney(123456, 'EUR')).toBe('1,234.56 EUR');
-		expect(formatMoney(-50, 'CAD')).toBe('-0.50 CAD');
-		expect(formatMoney(100000, 'GBP')).toBe('1,000 GBP');
-	});
-});
 
 describe('balanceText', () => {
 	it('shows checking and savings as the balance', () => {

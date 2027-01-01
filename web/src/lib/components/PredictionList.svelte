@@ -3,7 +3,7 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { owedInput, parseOwed, predictionLabel } from '#lib/account.ts';
-	import { moneyUnit } from '#lib/bills.ts';
+	import { moneyUnit } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';

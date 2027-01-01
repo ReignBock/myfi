@@ -3,8 +3,8 @@
 // server decides what is suggested; the page groups, names and drops them.
 
 import type { components } from './api/schema';
-import { exactMoney } from './expectedMatch.ts';
-import { daysBetween } from './promoPlan.ts';
+import { exactMoney } from './money.ts';
+import { daysBetween } from './days.ts';
 
 type Suggestion = components['schemas']['Suggestion'];
 

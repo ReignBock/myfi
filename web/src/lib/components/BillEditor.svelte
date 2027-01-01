@@ -10,7 +10,6 @@
 		maxName,
 		mergeBillForm,
 		mergeSums,
-		moneyUnit,
 		payingAccounts,
 		toBillInput,
 		validateBill,
@@ -20,6 +19,7 @@
 		type BillSummary,
 		type Sums
 	} from '#lib/bills.ts';
+	import { moneyUnit } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import { focusProblem } from '#lib/formProblems.ts';
 	import { paidFromHelp } from '#lib/help.ts';

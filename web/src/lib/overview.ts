@@ -2,9 +2,10 @@
 // lands after sign-in. The server does every sum; the page only shows them.
 
 import type { components } from './api/schema';
-import { formatCents } from './money.ts';
+import { formatMoney } from './money.ts';
 import { rateWarningQuery } from './savings.ts';
 import { entryQuery } from './splitEntry.ts';
+import { owedKinds } from './account.ts';
 import { formatDate } from './dates.svelte.ts';
 
 type Kind = components['schemas']['AccountKind'];
@@ -28,18 +29,6 @@ export function showViews(view: View, accounts: { rights: string }[] | null): bo
 	if (view === 'mine') return true;
 	return (accounts ?? []).some((a) => a.rights !== 'owner');
 }
-
-/**
- * Cents in an account's currency. US dollars read as formatCents does;
- * another currency reads like "1,234.56 EUR", so it never looks like dollars.
- */
-export function formatMoney(c: number, currency: string): string {
-	if (currency === 'USD') return formatCents(c);
-	const dollars = formatCents(c).replace('$', '');
-	return `${dollars} ${currency}`;
-}
-
-const owedKinds = new Set<Kind>(['card', 'loan', 'promotion']);
 
 /**
  * An account's balance as people read it, signed: what a card, loan or

@@ -13,7 +13,7 @@
 	import PayFasterOrSave from '#lib/components/PayFasterOrSave.svelte';
 	import PaymentSplitBar from '#lib/components/PaymentSplitBar.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { exactMoney } from '#lib/expectedMatch.ts';
+	import { exactMoney } from '#lib/money.ts';
 	import type { WhatIfQuery } from '#lib/loan.ts';
 
 	type Loan = components['schemas']['Loan'];

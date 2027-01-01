@@ -2,8 +2,7 @@
 	import HelpTip from './HelpTip.svelte';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { moneyUnit } from '#lib/bills.ts';
-	import { exactMoney } from '#lib/expectedMatch.ts';
+	import { exactMoney, figureMoney, formatMoney, moneyUnit } from '#lib/money.ts';
 	import {
 		comparisonChoices,
 		comparisonWinner,
@@ -15,7 +14,6 @@
 		type WhatIfQuery
 	} from '#lib/loan.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { formatMoney } from '#lib/overview.ts';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -104,7 +102,6 @@
 	const shown = $derived(comparison && fastEndOn && baseEndOn ? comparison : undefined);
 	const winner = $derived(shown ? comparisonWinner(shown) : undefined);
 	const sooner = $derived(shown ? soonerText(shown) : null);
-	const signed = (c: number) => `${c < 0 ? '-' : ''}${exactMoney(c, currency)}`;
 </script>
 
 <div class="stack">
@@ -195,7 +192,7 @@
 				</div>
 				<p class="by">Savings less owed on {formatDate(fastEndOn)}</p>
 				<p class="total">
-					<strong>{signed(winner.fast)}</strong>
+					<strong>{figureMoney(winner.fast, currency)}</strong>
 					{#if winner.side === 'fast'}<span class="more">
 							{exactMoney(winner.byCents, currency)} more
 						</span>{/if}
@@ -234,7 +231,7 @@
 				</div>
 				<p class="by">Savings less owed on {formatDate(fastEndOn)}</p>
 				<p class="total">
-					<strong>{signed(winner.save)}</strong>
+					<strong>{figureMoney(winner.save, currency)}</strong>
 					{#if winner.side === 'save'}<span class="more">
 							{exactMoney(winner.byCents, currency)} more
 						</span>{/if}

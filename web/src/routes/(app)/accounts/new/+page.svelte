@@ -4,7 +4,8 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { dayBefore, owedKinds, startingBalance } from '#lib/account.ts';
+	import { owedKinds, startingBalance } from '#lib/account.ts';
+	import { addDays } from '#lib/days.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Page from '#lib/components/Page.svelte';
@@ -38,7 +39,7 @@
 	$effect(() => {
 		void loadMe()
 			.then((me) => {
-				if (!date) date = dayBefore(me.today);
+				if (!date) date = addDays(me.today, -1);
 			})
 			.catch(() => {
 				// The person picks the date.

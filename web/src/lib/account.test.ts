@@ -28,7 +28,6 @@ import {
 	promoAction,
 	rowTag,
 	sinceQuery,
-	dayBefore,
 	entryFormOf,
 	paidFromChoices,
 	rowNote,
@@ -748,15 +747,6 @@ describe('canUnlink', () => {
 		const outside = { kind: 'bill' as const, automatic: false };
 		expect(canUnlink(outside, [outside], true)).toBe(false);
 		expect(canUnlink(pay, [bill, pay], true)).toBe(false);
-	});
-});
-
-describe('dayBefore', () => {
-	it('gives the day before, across months and years', () => {
-		expect(dayBefore('2026-12-14')).toBe('2026-12-13');
-		expect(dayBefore('2026-03-01')).toBe('2026-02-28');
-		expect(dayBefore('2028-03-01')).toBe('2028-02-29');
-		expect(dayBefore('2027-01-01')).toBe('2026-12-31');
 	});
 });
 

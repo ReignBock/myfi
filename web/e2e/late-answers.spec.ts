@@ -781,3 +781,40 @@ test('a late new account or group takes nobody away from another screen', async 
 			await expect(said(page, f.failed)).toHaveCount(fails ? 1 : 0);
 		}
 });
+
+test('an older answer of Income replaces no newer one', async ({ page }, info) => {
+	const s = await spender(page, info, 'Late income');
+	for (const name of ['Salary', 'Bonus']) {
+		await post(page, `/accounts/${s.cash.id}/pay-sources`, {
+			name,
+			amountCents: 250000,
+			schedule: 'weekly',
+			startOn: addDays(s.today, 3),
+			closedDay: 'keep'
+		});
+	}
+	await page.goto('/income');
+	const main = page.locator('main');
+	const bonus = main.getByRole('row').filter({ hasText: 'Bonus' });
+	await expect(bonus).toBeVisible();
+	const edit = page.getByRole('dialog', { name: 'Edit income' });
+	const change = async (name: string, amount: string) => {
+		await rowAction(main, name, 'Edit');
+		await edit.getByLabel('Each payment').fill(amount);
+		await edit.getByRole('button', { name: 'Save income' }).click();
+		await expect(edit).toBeHidden();
+	};
+
+	// The page reads Income after each change. The first read ends last.
+	const path = /\/api\/v1\/income$/;
+	const first = await hold(page, 'GET', path);
+	await change('Salary', '2600');
+	await first.answered;
+	await page.context().route(path, (route) => route.continue());
+	await change('Bonus', '900');
+	await expect(bonus).toContainText('$900');
+	await first.release();
+	await page.waitForTimeout(300);
+	await expect(bonus).toContainText('$900');
+	await expect(main.getByRole('row').filter({ hasText: 'Salary' })).toContainText('$2,600');
+});

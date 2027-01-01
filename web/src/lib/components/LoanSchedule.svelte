@@ -1,8 +1,9 @@
 <script lang="ts">
 	import WordTag from './WordTag.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { exactMoney } from '#lib/expectedMatch.ts';
-	import { monthYear, scheduleColumns } from '#lib/loan.ts';
+	import { exactMoney } from '#lib/money.ts';
+	import { scheduleColumns } from '#lib/loan.ts';
+	import { monthYear } from '#lib/months.ts';
 	import Button from './Button.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 

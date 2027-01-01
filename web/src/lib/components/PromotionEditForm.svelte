@@ -3,7 +3,7 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { promotionEditOf, promotionUpdateInput, type PromotionEdit } from '#lib/promoPlan.ts';
-	import { moneyUnit } from '#lib/bills.ts';
+	import { moneyUnit } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';

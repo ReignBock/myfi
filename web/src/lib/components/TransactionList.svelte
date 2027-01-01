@@ -29,7 +29,7 @@
 	} from '#lib/account.ts';
 	import { billToSplit, canLink, canMakeBill, canSplit } from '#lib/links.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { formatMoney } from '#lib/overview.ts';
+	import { formatMoney } from '#lib/money.ts';
 	import { popupOpen } from '#lib/popup.ts';
 	import Button from './Button.svelte';
 	import LevelIcon from './LevelIcon.svelte';
@@ -62,6 +62,7 @@
 	import TransactionViewPicker from './TransactionViewPicker.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { isoDate } from '#lib/days.ts';
 	import { targetText } from '#lib/suggestions.ts';
 
 	type Transaction = components['schemas']['Transaction'];
@@ -169,7 +170,7 @@
 				.then((me) => me.today)
 				.catch(() => {
 					const d = new Date();
-					return dateText(d.getFullYear(), d.getMonth() + 1, d.getDate());
+					return isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
 				}),
 			call(api.GET('/me/finance-days'))
 				.then((d) => d.days)
@@ -194,10 +195,6 @@
 	const until = $derived(since ? null : (period?.until ?? null));
 	const pageSize = $derived(since || shownBy !== 'count' ? maxCount : count);
 	const waiting = $derived(!since && shownBy !== 'count' && !period);
-
-	function dateText(y: number, m: number, d: number): string {
-		return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-	}
 
 	function changeBy(v: ViewBy) {
 		by = v;

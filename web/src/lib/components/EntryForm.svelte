@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { entryInput, type EntryForm, type OtherAccount, type payoffEntry } from '#lib/account.ts';
-	import { moneyUnit } from '#lib/bills.ts';
+	import { moneyUnit } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';

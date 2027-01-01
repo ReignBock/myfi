@@ -34,9 +34,8 @@
 	import ViewSwitch from '#lib/components/ViewSwitch.svelte';
 	import WordTag from '#lib/components/WordTag.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { formatCents, formatMoney } from '#lib/money.ts';
 	import { isMonth, monthLabel } from '#lib/months.ts';
-	import { formatMoney } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 
 	// Upcoming has every bill the person can see, one row each, on its oldest unpaid due

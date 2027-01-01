@@ -4,9 +4,8 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dueNote, paidAnotherWayHelp, sinceQuery, type HelpPart } from '#lib/account.ts';
-	import { moneyUnit } from '#lib/bills.ts';
-	import { centsToInput, parseDollars } from '#lib/money.ts';
-	import { dueKey, dueStatus, formatMoney, overdueText } from '#lib/overview.ts';
+	import { centsToInput, formatMoney, moneyUnit, parseDollars } from '#lib/money.ts';
+	import { dueKey, dueStatus, overdueText } from '#lib/overview.ts';
 	import { canMarkHandled, canUndoHandled, dueWhen } from '#lib/promoPlan.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';

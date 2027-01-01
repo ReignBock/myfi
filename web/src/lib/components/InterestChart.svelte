@@ -33,27 +33,11 @@
 	const shown = $derived(active != null ? bars[active] : undefined);
 	let table = $state(false);
 
-	const names = [
-		'January',
-		'February',
-		'March',
-		'April',
-		'May',
-		'June',
-		'July',
-		'August',
-		'September',
-		'October',
-		'November',
-		'December'
-	];
-
 	function readout(i: number): string {
 		const b = bars[i]!;
-		const name = names[i] ?? b.label;
-		if (b.pending) return `${name}: not posted yet`;
-		if (b.future) return `${name}: still to come`;
-		return `${name}: ${b.amountText}`;
+		if (b.pending) return `${b.name}: not posted yet`;
+		if (b.future) return `${b.name}: still to come`;
+		return `${b.name}: ${b.amountText}`;
 	}
 
 	function pick(e: PointerEvent) {
@@ -131,7 +115,7 @@
 				{#each bars as b, i (i)}
 					{#if !b.future}
 						<tr>
-							<th scope="row">{names[i]}</th>
+							<th scope="row">{b.name}</th>
 							<td>{b.pending ? 'Not posted yet' : b.amountText}</td>
 						</tr>
 					{/if}

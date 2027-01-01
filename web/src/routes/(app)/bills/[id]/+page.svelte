@@ -44,9 +44,8 @@
 	import { focusProblem } from '#lib/formProblems.ts';
 	import { billDueHelp, billExpectedHelp, billLastPaidHelp, paidFromHelp } from '#lib/help.ts';
 	import { withSource } from '#lib/historyText.ts';
-	import { formatBp } from '#lib/money.ts';
+	import { formatBp, formatMoney } from '#lib/money.ts';
 	import { onScreen } from '#lib/onScreen.ts';
-	import { formatMoney } from '#lib/overview.ts';
 	import { loadMe, type Me } from '#lib/session.ts';
 	import { autoConfirmShown } from '#lib/suggestions.ts';
 

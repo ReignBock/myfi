@@ -47,7 +47,8 @@
 	import { transactionCount, waitingText } from '#lib/suggestions.ts';
 	import { predictionsText } from '#lib/attention.ts';
 	import { refreshAttention, setWaiting } from '#lib/waiting.svelte.ts';
-	import { formatMoney, accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
+	import { accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
+	import { formatMoney } from '#lib/money.ts';
 	import { addHelp } from '#lib/help.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { duePromptText, needsMark } from '#lib/promoPlan.ts';

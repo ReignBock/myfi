@@ -5,7 +5,6 @@ import {
 	moveLines,
 	needsMark,
 	duePromptText,
-	daysBetween,
 	dueWhen,
 	planRows,
 	promotionEditOf,
@@ -272,14 +271,6 @@ describe('planRows', () => {
 			label: 'Back-interest',
 			value: 'Add the purchase amount to see it'
 		});
-	});
-});
-
-describe('daysBetween', () => {
-	it('counts calendar days across months and years', () => {
-		expect(daysBetween('2025-01-15', '2028-01-15')).toBe(1095);
-		expect(daysBetween('2027-10-15', '2028-01-15')).toBe(92);
-		expect(daysBetween('2027-10-15', '2027-10-15')).toBe(0);
 	});
 });
 

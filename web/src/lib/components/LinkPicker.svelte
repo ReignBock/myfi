@@ -25,9 +25,7 @@
 		transferSince,
 		type LinkKind
 	} from '#lib/links.ts';
-	import { moneyUnit } from '#lib/bills.ts';
-	import { parseDollars } from '#lib/money.ts';
-	import { formatMoney } from '#lib/overview.ts';
+	import { formatMoney, moneyUnit, parseDollars } from '#lib/money.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';

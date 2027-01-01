@@ -3,8 +3,7 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { moneyUnit } from '#lib/bills.ts';
-	import { formatMoney } from '#lib/overview.ts';
+	import { formatMoney, moneyUnit } from '#lib/money.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import {
 		chargePromotionForm,

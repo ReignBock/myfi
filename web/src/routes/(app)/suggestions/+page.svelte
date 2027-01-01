@@ -15,7 +15,7 @@
 	import SuggestionQuestion from '#lib/components/SuggestionQuestion.svelte';
 	import { lateAnswers } from '#lib/late.ts';
 	import { byLevel } from '#lib/attention.ts';
-	import { formatMoney } from '#lib/overview.ts';
+	import { formatMoney } from '#lib/money.ts';
 	import { attentionKey } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 	import {
