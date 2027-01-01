@@ -805,7 +805,9 @@ export interface paths {
         };
         /**
          * Check that savings cover the 0% payoffs
-         * @description Adds the current balances of the US dollar savings accounts the caller can see (hidden accounts left out), then walks the 0% promotion payoffs the caller can see in date order, each taking what is left. A payoff the savings hold is covered; one they do not is short by the rest, and nothing is left after it. A payoff whose amount is not known takes nothing and is neither. A promotion not in US dollars is left out. `ran` is false, and nothing else is set, when the caller sees no such savings account.
+         * @description For each US dollar savings account the caller can see (hidden accounts left out), says whether it holds the 0% promotions it pays off. The check walks the payoffs of one account in date order. It starts from the balance today and adds the savings deposits still to come. It takes out the amounts due, bills and expected money out paid from the account, then each payoff. All of them count through the payoff's own date. A payoff the account holds is covered. One it does not hold is short by the rest, and nothing is left after it. A payoff whose amount is not known takes nothing and is neither. A promotion not in US dollars is left out.
+         *
+         *     The results are the same for everyone who sees the account. So the check counts promotions and bills that the caller cannot see. Such a promotion is listed with `anonymous` true and no name. What else leaves the account is not listed.
          */
         get: operations["getSavingsCoverage"];
         put?: never;
@@ -3973,30 +3975,25 @@ export interface components {
             /** @description True for a month after the current one. */
             future: boolean;
         };
-        /** @description A savings account the coverage check counts. */
-        CoverageSaving: {
-            /** Format: int64 */
-            accountId: number;
-            /** @example Rainy Day Savings */
-            name: string;
-        };
-        /** @description One 0% promotion payoff in the coverage check. */
+        /** @description One 0% promotion payoff in the cover check. */
         CoveragePayoff: {
+            /** @description True for a promotion the caller cannot see. `key`, `accountId`, `accountName`, `promotionId` and `name` are left out then. */
+            anonymous: boolean;
             /**
              * @description Names the payoff: `a<account ID>` for a promotion account, `p<promotion ID>` for a promotion inside a card.
              * @example p12
              */
-            key: string;
+            key?: string;
             /** Format: int64 */
-            accountId: number;
-            accountName: string;
+            accountId?: number;
+            accountName?: string;
             /**
              * Format: int64
              * @description For a promotion inside a card. Left out for a promotion account.
              */
             promotionId?: number;
             /** @description The promotion's name. */
-            name: string;
+            name?: string;
             /**
              * Format: date
              * @description The payoff date, else the end date.
@@ -4013,53 +4010,65 @@ export interface components {
             amountUnknown: boolean;
             /** @description True when `amountCents` is an estimate. */
             predicted: boolean;
-            /** @description True when `covered`, `leftCents` and `shortCents` depend on a predicted amount, on predicted savings, or on an earlier amount not known. */
+            /** @description True when `covered`, `leftCents` and `shortCents` depend on a predicted balance or amount, or on an earlier amount not known. */
             resultPredicted: boolean;
-            /** @description True when the savings left held the amount. */
+            /** @description True when the account holds the amount on that date. */
             covered: boolean;
             /**
              * Format: int64
-             * @description What the savings hold after this payoff. 0 unless `covered`.
+             * @description What the account holds after this payoff. 0 unless `covered`.
              */
             leftCents: number;
             /**
              * Format: int64
-             * @description What the savings lack for this payoff. 0 unless short.
+             * @description What the account lacks for this payoff. 0 unless short.
              */
             shortCents: number;
-        };
-        /** @description Whether savings cover the 0% payoffs. When `ran` is false nothing else is set. */
-        SavingsCoverage: {
-            /** @description The savings accounts `savingsCents` adds, in Accounts order. Empty when `ran` is false. */
-            savingsAccounts: components["schemas"]["CoverageSaving"][];
-            /** @description False when the caller sees no US dollar savings account that is not hidden. */
-            ran: boolean;
             /**
              * Format: int64
-             * @description The current balances of those savings accounts added.
+             * @description The savings account that pays it off. Left out in `pick`.
+             */
+            payoffAccountId?: number;
+        };
+        /** @description The cover check of one savings account. */
+        CoverageAccount: {
+            /** Format: int64 */
+            accountId: number;
+            /** @example Rainy Day Savings */
+            name: string;
+            /**
+             * Format: int64
+             * @description Its balance today.
              * @example 1845012
              */
-            savingsCents: number;
-            /** @description True when any of those balances is predicted. */
-            savingsPredicted: boolean;
-            /** @description In date order, then account name, promotion name and promotion ID. */
+            balanceCents: number;
+            /** @description True when `balanceCents` is predicted. */
+            predicted: boolean;
+            /**
+             * Format: int64
+             * @description The savings deposit that goes into it on each finance day of its person. Left out when none counts.
+             * @example 20000
+             */
+            depositCents?: number;
+            /** @description The promotions it pays off, in date order, then account name, promotion name and promotion ID. */
             payoffs: components["schemas"]["CoveragePayoff"][];
             /**
              * Format: int64
-             * @description The known amounts of the payoffs added.
-             * @example 2015000
-             */
-            totalCents: number;
-            /**
-             * Format: int64
-             * @description What the savings lack across the short payoffs.
+             * @description What the account lacks across its short payoffs.
              * @example 169988
              */
-            totalShortCents: number;
-            /** @description How many payoffs are short. */
+            shortCents: number;
+            /** @description How many of its payoffs are short. */
             shortCount: number;
-            /** @description True when `totalShortCents` rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings. False when nothing is short. */
-            totalShortPredicted: boolean;
+            /** @description True when the result of a short payoff is predicted. False when nothing is short. */
+            shortPredicted: boolean;
+        };
+        /** @description Whether each savings account holds the 0% promotions it pays off. */
+        SavingsCoverage: {
+            /** @description The caller's US dollar savings accounts that are not hidden, in Accounts order, also those that pay off nothing. */
+            accounts: components["schemas"]["CoverageAccount"][];
+            /** @description The promotions that need a payoff account: the caller sees two or more savings accounts to choose from, and none is chosen. They have no result. */
+            pick: components["schemas"]["CoveragePayoff"][];
         };
         /** @description The check of the newest interest payment against the typed rate. `ran` is false with a `reason` when it could not run; the fields it reached are still given. The period runs from `periodFrom`, included, to `interestOn`, left out. `impliedBp` is an estimate. */
         RateCheck: {
@@ -5002,7 +5011,7 @@ export interface components {
         };
         Attention: {
             /**
-             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion. bill: a due date of a bill has passed and it is not paid.
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: a savings account does not hold every 0% promotion it pays off; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what its payoff account lacks for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion. bill: a due date of a bill has passed and it is not paid.
              * @enum {string}
              */
             kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall" | "due" | "difference" | "predictions" | "details" | "latePay" | "link" | "bill";
@@ -5084,7 +5093,7 @@ export interface components {
             promotionId?: number;
             /**
              * Format: int64
-             * @description Kind promotion: what is left to pay, positive cents: the payoff and the overdue payments, or the remaining balance without a payoff date. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kinds due and bill: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
+             * @description Kind promotion: what is left to pay, positive cents: the payoff and the overdue payments, or the remaining balance without a payoff date. Kind shortfall: what the payoff account lacks for its first short payoff, positive cents. Kinds due and bill: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
              * @example 130000
              */
             amountCents?: number;
@@ -5162,24 +5171,29 @@ export interface components {
             canEdit?: boolean;
             /**
              * Format: int64
-             * @description Kind shortfall only. What the savings lack across every short payoff, positive cents.
+             * @description Kind shortfall only. What the payoff accounts lack across every short payoff the caller sees, positive cents.
              * @example 169988
              */
             totalShortCents?: number;
-            /** @description Kind shortfall only. How many payoffs are short. */
+            /** @description Kind shortfall only. How many payoffs the caller sees are short. */
             shortCount?: number;
-            /** @description Kind shortfall only. True when `totalShortCents` rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings. */
+            /** @description Kind shortfall only. True when the result of a short payoff is predicted. */
             totalShortPredicted?: boolean;
             /**
              * Format: int64
-             * @description Kind shortfall only. The first savings account the check counts, the caller's own before shared ones. The warning links to it.
+             * @description The payoff account. Kind shortfall: of its first short payoff. Kind promotion: with `savingsChecked`.
              */
             savingsAccountId?: number;
-            /** @description Kind promotion only. True when the coverage check counts this payoff with a known amount: `savingsShortCents` then says whether the savings cover it. */
+            /**
+             * @description The name of `savingsAccountId`.
+             * @example Rainy Day Savings
+             */
+            savingsAccountName?: string;
+            /** @description Kind promotion only. True when the caller sees the payoff account and the payoff's amount is known: `savingsShortCents` then says whether that account covers it. */
             savingsChecked?: boolean;
             /**
              * Format: int64
-             * @description Kind promotion only, with `savingsChecked`. What the savings lack for this payoff, positive cents; 0 when they cover it.
+             * @description Kind promotion only, with `savingsChecked`. What the payoff account lacks for this payoff, positive cents; 0 when it covers it.
              * @example 0
              */
             savingsShortCents?: number;
@@ -7219,7 +7233,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The coverage check. */
+            /** @description The cover check of each savings account. */
             200: {
                 headers: {
                     [name: string]: unknown;

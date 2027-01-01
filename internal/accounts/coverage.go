@@ -12,19 +12,32 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// CoveragePayoff is one 0% promotion payoff in the coverage check. Key names
+// The Savings cover check says whether each savings account holds the 0% promotions that it
+// pays off. It walks the payoffs of one account in the order of their dates
+// (money.CoverPayoffs): the balance today and the Savings deposits still to come, less the
+// other money out of the account (outflowsOf), less each payoff.
+//
+// The answer for a promotion is the same for everyone who sees its payoff account. So the
+// walk goes by the finance days of the person who pays the promotion, and it has every
+// promotion and every bill, also those the actor cannot see. What the actor cannot see is
+// hidden only after the walk.
+
+// CoveragePayoff is one 0% promotion payoff in the cover check. Key names
 // it: a<account ID> for a promotion account, p<promotion ID> for a promotion
 // inside a card. On is the payoff date, else the end date. Amount is what is
 // left to pay, the payoff and the overdue payments, positive; with
 // AmountUnknown it is 0 and the payoff takes nothing.
 // Predicted is true when the amount is predicted. ResultPredicted is true when
-// Covered or Short depends on a predicted amount, on predicted savings, or on
+// Covered or Short depends on a predicted balance or amount, or on
 // an earlier amount not known. A promotion not in US dollars is left out. A
-// covered payoff has Left, what the savings hold after it; a short one has
-// Short, what it lacks.
+// covered payoff has Left, what the account holds after it; a short one has
+// Short, what it lacks. PayoffAccountID is the account that pays it off, nil for one that
+// needs a choice. Anonymous is true for a promotion that the actor cannot see: it
+// has no Key, name or account of its own.
 type CoveragePayoff struct {
 	Key             string
 	AccountID       int64
@@ -39,73 +52,33 @@ type CoveragePayoff struct {
 	Covered         bool
 	Left            money.Cents
 	Short           money.Cents
+	Anonymous       bool
+	PayoffAccountID *int64
 }
 
-// Coverage says whether savings cover the 0% payoffs. Ran is false when the
-// actor sees no US dollar savings account that is not hidden; then nothing
-// else is set. Savings is their current balances added; SavingsPredicted is
-// true when any is predicted. Payoffs are in date order. Total adds the
-// known amounts, TotalShort the shorts, and ShortCount counts them.
-// SavingsAccounts names the savings accounts counted, in Accounts order.
-// TotalShortPredicted is true when TotalShort rests on a predicted figure:
-// the last short payoff's result is predicted, so a predicted or unknown
-// amount up to it, or the savings, is predicted.
+// Coverage is the cover check for one person. Accounts are the US dollar savings accounts
+// that the actor sees and that are not hidden, in Accounts order. Pick lists the
+// promotions that need a payoff account: the actor sees the promotion and two or
+// more accounts to choose from. They have no result.
 type Coverage struct {
-	Ran                 bool
-	Savings             money.Cents
-	SavingsPredicted    bool
-	SavingsAccounts     []CoverageSaving
-	Payoffs             []CoveragePayoff
-	Total               money.Cents
-	TotalShort          money.Cents
-	ShortCount          int
-	TotalShortPredicted bool
-
-	// savingsID is the first savings account counted, which shows the
-	// coverage list.
-	savingsID int64
+	Accounts []CoverageAccount
+	Pick     []CoveragePayoff
 }
 
-// CoverageSaving is one savings account the coverage check counts.
-type CoverageSaving struct {
-	ID   int64
-	Name string
-}
-
-// coverageOf runs the check over payoffs already in order. What is left
-// starts at the savings, never below 0. A payoff with a known amount is
-// Covered when what is left holds it, else Short by the rest, and nothing is
-// left after it. A payoff whose amount is not known takes nothing and is
-// neither. Every result from the first predicted amount (or from predicted
-// savings) on is predicted, and so is every result after an amount not
-// known, since it assumes that payoff costs nothing.
-func coverageOf(savings money.Cents, savingsPredicted bool, payoffs []CoveragePayoff) Coverage {
-	c := Coverage{Ran: true, Savings: savings, SavingsPredicted: savingsPredicted, Payoffs: make([]CoveragePayoff, 0, len(payoffs))}
-	left := max(savings, 0)
-	predicted := savingsPredicted
-	for _, p := range payoffs {
-		p.Covered, p.Left, p.Short, p.ResultPredicted = false, 0, 0, false
-		if p.AmountUnknown {
-			// Later results assume it costs nothing, so they are predicted.
-			predicted = true
-		} else {
-			predicted = predicted || p.Predicted
-			p.ResultPredicted = predicted
-			c.Total += p.Amount
-			if left >= p.Amount {
-				left -= p.Amount
-				p.Covered, p.Left = true, left
-			} else {
-				p.Short = p.Amount - left
-				left = 0
-				c.TotalShort += p.Short
-				c.ShortCount++
-				c.TotalShortPredicted = predicted
-			}
-		}
-		c.Payoffs = append(c.Payoffs, p)
-	}
-	return c
+// CoverageAccount is the cover check of one savings account. Deposit is its Savings
+// deposit, nil when none counts. Payoffs are in date order. Short adds what
+// the ShortCount short ones lack, and ShortPredicted is true when any of those results is
+// predicted.
+type CoverageAccount struct {
+	ID             int64
+	Name           string
+	Balance        money.Cents
+	Predicted      bool
+	Deposit        *money.Cents
+	Payoffs        []CoveragePayoff
+	Short          money.Cents
+	ShortCount     int
+	ShortPredicted bool
 }
 
 // payoffKey names a payoff: a<account ID> for a promotion account,
@@ -117,44 +90,35 @@ func payoffKey(accountID int64, promotionID *int64) string {
 	return fmt.Sprintf("a%d", accountID)
 }
 
-// coveragePayoffs lists the payoffs of the visible plans the check counts,
-// in order: date, then account name (case ignored), then promotion name,
-// then promotion ID. It leaves out a promotion not in US dollars, a card
-// promotion paid off by its handled payoff item, a promotion account whose
-// payoff item is marked handled, and a plan with a known amount that owes
-// nothing or that payments still to come clear before its payoff date.
-func coveragePayoffs(plans []visiblePlan) []CoveragePayoff {
-	out := []CoveragePayoff{}
-	for _, vp := range plans {
-		p := vp.plan
-		left, predicted := p.left()
-		if vp.currency != usd || p.PayoffPaid || vp.payoffHandled || (!p.AmountUnknown && (p.Remaining == 0 || left == 0)) {
-			continue
-		}
-		on := p.EndOn
-		if p.PayoffOn != nil {
-			on = *p.PayoffOn
-		}
-		cp := CoveragePayoff{Key: payoffKey(p.AccountID, p.PromotionID), AccountID: p.AccountID, AccountName: vp.accountName, PromotionID: p.PromotionID,
-			Name: p.Name, On: on, AmountUnknown: p.AmountUnknown}
-		if !p.AmountUnknown {
-			cp.Amount, cp.Predicted = left, predicted
-		}
-		out = append(out, cp)
+// coveragePayoff returns the payoff of a plan as the check counts it. ok is false for a
+// promotion not in US dollars, a card promotion paid off by its handled payoff item, a
+// promotion account whose payoff item is marked handled, and a plan with a known amount
+// that owes nothing or that payments still to come clear before its payoff date.
+func coveragePayoff(vp visiblePlan) (payoff CoveragePayoff, ok bool) {
+	p := vp.plan
+	left, predicted := p.left()
+	if vp.currency != usd || p.PayoffPaid || vp.payoffHandled || (!p.AmountUnknown && (p.Remaining == 0 || left == 0)) {
+		return CoveragePayoff{}, false
 	}
-	slices.SortStableFunc(out, func(x, y CoveragePayoff) int {
-		if c := x.On.Compare(y.On); c != 0 {
-			return c
-		}
-		if c := strings.Compare(strings.ToLower(x.AccountName), strings.ToLower(y.AccountName)); c != 0 {
-			return c
-		}
-		if c := strings.Compare(x.Name, y.Name); c != 0 {
-			return c
-		}
-		return cmp.Compare(promotionOrder(x.PromotionID), promotionOrder(y.PromotionID))
-	})
-	return out
+	on := p.EndOn
+	if p.PayoffOn != nil {
+		on = *p.PayoffOn
+	}
+	payoff = CoveragePayoff{Key: payoffKey(p.AccountID, p.PromotionID), AccountID: p.AccountID, AccountName: vp.accountName, PromotionID: p.PromotionID,
+		Name: p.Name, On: on, AmountUnknown: p.AmountUnknown}
+	if !p.AmountUnknown {
+		payoff.Amount, payoff.Predicted = left, predicted
+	}
+	return payoff, true
+}
+
+// comparePayoffs orders payoffs: date, then account name (case ignored), then promotion
+// name, then promotion ID.
+func comparePayoffs(x, y CoveragePayoff) int {
+	return cmp.Or(x.On.Compare(y.On),
+		strings.Compare(strings.ToLower(x.AccountName), strings.ToLower(y.AccountName)),
+		strings.Compare(x.Name, y.Name),
+		cmp.Compare(promotionOrder(x.PromotionID), promotionOrder(y.PromotionID)))
 }
 
 // promotionOrder sorts a promotion account (no promotion ID) first.
@@ -165,59 +129,298 @@ func promotionOrder(id *int64) int64 {
 	return *id
 }
 
-// savingsOf adds the current balances of every US dollar savings account the
-// actor can see that is not hidden, as on the Overview. ok is false when
-// there is none; predicted is true when any balance is predicted. first is
-// the first of them, the actor's own before shared ones; names lists them
-// all in that order.
-func savingsOf(ctx context.Context, q querier, actor money.PersonID, today time.Time) (total money.Cents, predicted, ok bool, names []CoverageSaving, err error) {
-	accts, err := listAccounts(ctx, q, actor, ViewOurs, false, today)
-	if err != nil {
-		return 0, false, false, nil, err
+// dollarPromotions are the 0% promotions of one account in US dollars: a promotion
+// account, or the promotions inside a card. chosen has the stored payoff account of each, by
+// payoffKey. seen says that the actor sees the account.
+type dollarPromotions struct {
+	account int64
+	owner   money.PersonID
+	inCard  bool
+	seen    bool
+	chosen  map[string]*int64
+}
+
+// readDollarPromotions lists the 0% promotions in US dollars of every person, by account.
+func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID) ([]dollarPromotions, error) {
+	var out []dollarPromotions
+	if err := collect(ctx, q, `select a.id, a.owner_id, a.kind = 'card', p.promotion, p.payoff_account_id, `+seenAccount("$1")+`
+		from accounts a join (
+			select account_id, null::bigint as promotion, payoff_account_id from account_details
+			union all
+			select account_id, id, payoff_account_id from promotions) p on p.account_id = a.id and (p.promotion is null) = (a.kind = 'promotion')
+		where a.kind in ('promotion', 'card') and a.currency = 'USD' and a.removed_at is null
+		order by a.id, p.promotion`, int64(actor), func(r pgx.Rows) error {
+		var p dollarPromotions
+		var promotion, chosen *int64
+		if err := r.Scan(&p.account, &p.owner, &p.inCard, &promotion, &chosen, &p.seen); err != nil {
+			return err
+		}
+		if n := len(out); n == 0 || out[n-1].account != p.account {
+			p.chosen = map[string]*int64{}
+			out = append(out, p)
+		}
+		out[len(out)-1].chosen[payoffKey(p.account, promotion)] = chosen
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("list promotions: %w", err)
 	}
-	for _, a := range accts {
-		if a.Kind != KindSavings || a.Currency != usd {
+	return out, nil
+}
+
+// resolvedPayoffs are the payoffs that the check counts, in order. leaves says which
+// account each of those with a payoff account leaves. pick has those that wait for a choice,
+// and hidden the keys of those the actor cannot see.
+type resolvedPayoffs struct {
+	payoffs, pick []CoveragePayoff
+	leaves        map[string]payoffLeaves
+	hidden        map[string]bool
+}
+
+// resolvePayoffs works out every payoff with the account it leaves, for everyone alike.
+// Only pick depends on the actor, who sees the savings accounts sees.
+//
+// A promotion goes by the finance days of its owner. While a group splits it, it goes by
+// those of the payer, who pays the payoff. When the payer does not see the payoff account,
+// the payoff leaves the payer's own Paid from account and is in neither list.
+func (s *Service) resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, sees []CoverageAccount, today time.Time) (resolvedPayoffs, error) {
+	out := resolvedPayoffs{leaves: map[string]payoffLeaves{}, hidden: map[string]bool{}}
+	promotions, err := readDollarPromotions(ctx, tx, actor)
+	if err != nil {
+		return out, err
+	}
+	from := map[money.PersonID][]PayoffAccount{}
+	accountsOf := func(person money.PersonID) ([]PayoffAccount, error) {
+		if accts, ok := from[person]; ok {
+			return accts, nil
+		}
+		accts, err := payoffAccounts(ctx, tx, person)
+		from[person] = accts
+		return accts, err
+	}
+	for _, p := range promotions {
+		choices, err := accountsOf(p.owner)
+		if err != nil {
+			return out, err
+		}
+		if len(choices) == 0 {
 			continue
 		}
-		ok = true
-		names = append(names, CoverageSaving{ID: a.ID, Name: a.Name})
-		total += a.Balance
-		predicted = predicted || a.Predicted
+		payer := p.owner
+		var shared sharedDues
+		if !p.inCard {
+			_, sp, _, err := accountBill(ctx, tx, p.account)
+			if err != nil {
+				return out, err
+			}
+			if sp != nil {
+				payer = sp.Payer
+				if shared, err = readShared(ctx, tx, p.account); err != nil {
+					return out, err
+				}
+			}
+		}
+		days, err := financeDaysOf(ctx, tx, payer)
+		if err != nil {
+			return out, err
+		}
+		plans, err := s.plansOrNone(ctx, tx, p.account, usd, days, today)
+		if err != nil {
+			return out, err
+		}
+		payers, err := accountsOf(payer)
+		if err != nil {
+			return out, err
+		}
+		for _, plan := range plans {
+			payoff, ok := coveragePayoff(plan)
+			if !ok {
+				continue
+			}
+			payerSees := func(a PayoffAccount) bool {
+				return !shared.covers(payoff.On) || slices.ContainsFunc(payers, func(b PayoffAccount) bool { return b.ID == a.ID })
+			}
+			acct, pick := resolvePayoff(p.chosen[payoff.Key], choices)
+			if acct != nil && payerSees(*acct) {
+				payoff.PayoffAccountID = &acct.ID
+				out.leaves[payoff.Key] = payoffLeaves{account: acct.ID, on: payoff.On}
+				out.hidden[payoff.Key] = !p.seen
+				out.payoffs = append(out.payoffs, payoff)
+			}
+			if pick && p.seen && slices.ContainsFunc(choices, payerSees) {
+				// Two that the actor sees: what the owner has beyond them stays with the owner.
+				seen := 0
+				for _, a := range choices {
+					if slices.ContainsFunc(sees, func(c CoverageAccount) bool { return c.ID == a.ID }) {
+						seen++
+					}
+				}
+				if seen > 1 {
+					out.pick = append(out.pick, payoff)
+				}
+			}
+		}
 	}
-	return total, predicted, ok, names, nil
+	slices.SortStableFunc(out.payoffs, comparePayoffs)
+	slices.SortStableFunc(out.pick, comparePayoffs)
+	return out, nil
 }
 
-// coverageFrom runs the check on the actor's savings and the visible plans
-// already read. Without a savings account it does not run.
-func coverageFrom(ctx context.Context, q querier, actor money.PersonID, plans []visiblePlan, today time.Time) (Coverage, error) {
-	savings, predicted, ok, names, err := savingsOf(ctx, q, actor, today)
-	if err != nil || !ok {
-		return Coverage{Payoffs: []CoveragePayoff{}, SavingsAccounts: []CoverageSaving{}}, err
-	}
-	c := coverageOf(savings, predicted, coveragePayoffs(plans))
-	c.SavingsAccounts, c.savingsID = names, names[0].ID
-	return c, nil
-}
-
-// coverageIn reads the actor's plans and runs the check inside tx.
+// coverageIn runs the check for the actor inside tx.
 func (s *Service) coverageIn(ctx context.Context, tx pgx.Tx, actor money.PersonID) (Coverage, error) {
+	out := Coverage{Accounts: []CoverageAccount{}, Pick: []CoveragePayoff{}}
 	today := s.today()
-	days, err := financeDaysOf(ctx, tx, actor)
+	accts, err := listAccounts(ctx, tx, actor, ViewOurs, false, today)
 	if err != nil {
 		return Coverage{}, err
 	}
-	plans, err := s.visiblePlans(ctx, tx, actor, days, today)
+	for _, a := range accts {
+		if a.Kind == KindSavings && a.Currency == usd {
+			out.Accounts = append(out.Accounts, CoverageAccount{ID: a.ID, Name: a.ShownName(), Balance: a.Balance, Predicted: a.Predicted,
+				Payoffs: []CoveragePayoff{}})
+		}
+	}
+	if len(out.Accounts) == 0 {
+		return out, nil
+	}
+	resolved, err := s.resolvePayoffs(ctx, tx, actor, out.Accounts, today)
 	if err != nil {
 		return Coverage{}, err
 	}
-	return coverageFrom(ctx, tx, actor, plans, today)
+	out.Pick = append(out.Pick, resolved.pick...)
+	checked := out.Accounts[:0]
+	for _, c := range out.Accounts {
+		for _, p := range resolved.payoffs {
+			if *p.PayoffAccountID == c.ID {
+				c.Payoffs = append(c.Payoffs, p)
+			}
+		}
+		// A savepoint: a failure leaves the transaction usable for the next account.
+		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return s.cover(ctx, tx, &c, resolved.leaves, today) }); err != nil {
+			if ctx.Err() != nil {
+				return Coverage{}, err
+			}
+			// An account whose walk fails has no answer. The others keep theirs.
+			s.log.LogAttrs(ctx, slog.LevelError, "savings cover of an account failed",
+				slog.Int64("account_id", c.ID), slog.Any("error", err))
+			continue
+		}
+		for i, p := range c.Payoffs {
+			if resolved.hidden[p.Key] {
+				c.Payoffs[i] = p.anonymous()
+			}
+		}
+		checked = append(checked, c)
+	}
+	out.Accounts = checked
+	return out, nil
 }
 
-// SavingsCoverage checks whether the savings the actor can see cover the 0%
-// payoffs the actor can see, by the actor's finance days. Two people can get
-// different answers. Without a savings account the check does not run. With
-// nothing short it clears the actor's shortfall dismissal
-// (clearStaleDismissal).
+// anonymous returns the payoff as someone who cannot see its promotion reads it.
+func (p CoveragePayoff) anonymous() CoveragePayoff {
+	return CoveragePayoff{Anonymous: true, On: p.On, Amount: p.Amount, AmountUnknown: p.AmountUnknown, Predicted: p.Predicted,
+		ResultPredicted: p.ResultPredicted, Covered: p.Covered, Left: p.Left, Short: p.Short, PayoffAccountID: p.PayoffAccountID}
+}
+
+// cover reads what goes into and out of a savings account, and fills in its deposit and
+// the results of its payoffs.
+func (s *Service) cover(ctx context.Context, tx pgx.Tx, c *CoverageAccount, leaves map[string]payoffLeaves, today time.Time) error {
+	state, err := depositStateOf(ctx, tx, c.ID, today)
+	if err != nil {
+		return err
+	}
+	counts := state != nil && len(state.Days) > 0
+	if counts {
+		c.Deposit = &state.Amount
+	}
+	if len(c.Payoffs) == 0 {
+		return nil
+	}
+	last := c.Payoffs[len(c.Payoffs)-1].On
+	if last.Before(today) {
+		last = today
+	}
+	var deposit money.CoverDeposit
+	if counts {
+		deposit = money.CoverDeposit{Amount: state.Amount, Rest: state.toCome()}
+		for d := financeday.Next(today, state.Days); !d.After(last); d = financeday.Next(d, state.Days) {
+			deposit.Days = append(deposit.Days, d)
+		}
+	}
+	outflows, err := s.outflowsOf(ctx, tx, c.ID, leaves, today, last)
+	if err != nil {
+		return err
+	}
+	c.walk(deposit, outflows, today)
+	return nil
+}
+
+// walk fills in the result of each payoff, and the sums. A payoff before today counts
+// today. A result is predicted when the balance is, or when any amount up to it is predicted
+// or not known: the walk takes an unknown one to cost nothing.
+func (c *CoverageAccount) walk(deposit money.CoverDeposit, outflows []outflow, today time.Time) {
+	payoffs := make([]money.CoverPayoff, 0, len(c.Payoffs))
+	for _, p := range c.Payoffs {
+		if p.On.Before(today) {
+			p.On = today
+		}
+		payoffs = append(payoffs, money.CoverPayoff{On: p.On, Amount: p.Amount, Unknown: p.AmountUnknown})
+	}
+	outs := make([]money.CoverOut, 0, len(outflows))
+	for _, o := range outflows {
+		outs = append(outs, o.CoverOut)
+	}
+	predicted := c.Predicted
+	for i, r := range money.CoverPayoffs(c.Balance, deposit, outs, payoffs) {
+		p := &c.Payoffs[i]
+		predicted = predicted || p.Predicted || p.AmountUnknown ||
+			slices.ContainsFunc(outflows, func(o outflow) bool { return o.predicted && !o.On.After(payoffs[i].On) })
+		if p.AmountUnknown {
+			continue
+		}
+		p.Covered, p.Left, p.Short, p.ResultPredicted = r.Covered, r.Left, r.Short, predicted
+		if r.Short > 0 {
+			c.Short += r.Short
+			c.ShortCount++
+			c.ShortPredicted = predicted
+		}
+	}
+}
+
+// shortfall is what the savings accounts of a check lack for the promotions that the actor
+// sees. Payoffs are the short ones of all accounts, in date order.
+type shortfall struct {
+	payoffs   []CoveragePayoff
+	total     money.Cents
+	predicted bool
+}
+
+func shortfallOf(c Coverage) shortfall {
+	var out shortfall
+	for _, a := range c.Accounts {
+		for _, p := range a.Payoffs {
+			if p.Short > 0 && !p.Anonymous {
+				out.payoffs = append(out.payoffs, p)
+				out.total += p.Short
+				out.predicted = out.predicted || p.ResultPredicted
+			}
+		}
+	}
+	slices.SortStableFunc(out.payoffs, comparePayoffs)
+	return out
+}
+
+// keys lists the keys of the short payoffs.
+func (s shortfall) keys() []string {
+	out := make([]string, 0, len(s.payoffs))
+	for _, p := range s.payoffs {
+		out = append(out, p.Key)
+	}
+	return out
+}
+
+// SavingsCoverage checks, for each savings account the actor sees, whether it holds the 0%
+// promotions it pays off. With no promotion of the actor's short it clears their shortfall
+// dismissal (clearStaleDismissal).
 func (s *Service) SavingsCoverage(ctx context.Context, actor money.PersonID) (Coverage, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return Coverage{}, err
@@ -228,7 +431,7 @@ func (s *Service) SavingsCoverage(ctx context.Context, actor money.PersonID) (Co
 		if out, err = s.coverageIn(ctx, tx, actor); err != nil {
 			return err
 		}
-		if out.ShortCount == 0 {
+		if len(shortfallOf(out).payoffs) == 0 {
 			_, _, stale, err = readShortfallDismissal(ctx, tx, actor)
 		}
 		return err
@@ -286,8 +489,8 @@ const KindAttentionShortfall = "shortfall"
 const coveredMessage = "Savings cover every payoff."
 
 // topWarnings lists the warnings at the top of Needs attention, from one read
-// of the actor's plans: the promotion warnings, each noting whether savings
-// cover its payoff, then the shortfall warning, then the rate warnings. stale
+// of the actor's plans: the promotion warnings, each noting whether its payoff
+// account covers it, then the shortfall warning, then the rate warnings. stale
 // is as in shortfallWarning.
 func (s *Service) topWarnings(ctx context.Context, tx pgx.Tx, actor money.PersonID) (out []Attention, stale *time.Time, err error) {
 	today := s.today()
@@ -302,7 +505,7 @@ func (s *Service) topWarnings(ctx context.Context, tx pgx.Tx, actor money.Person
 	if out, err = promotionWarningsOf(ctx, tx, actor, plans, today); err != nil {
 		return nil, nil, err
 	}
-	c, err := coverageFrom(ctx, tx, actor, plans, today)
+	c, err := s.coverageIn(ctx, tx, actor)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -322,34 +525,20 @@ func (s *Service) topWarnings(ctx context.Context, tx pgx.Tx, actor money.Person
 }
 
 // noteSavings marks each promotion warning whose payoff the check counts with a
-// known amount: SavingsChecked, and SavingsShort what the savings lack for it.
-// Without savings, or with an amount not known, a warning stays unmarked.
+// known amount: SavingsChecked, the payoff account, and SavingsShort what it lacks.
+// Without a payoff account, or with an amount not known, a warning stays unmarked.
 func noteSavings(warnings []Attention, c Coverage) {
-	if !c.Ran {
-		return
-	}
-	byKey := map[string]CoveragePayoff{}
-	for _, p := range c.Payoffs {
-		if !p.AmountUnknown {
-			byKey[p.Key] = p
-		}
-	}
 	for i, w := range warnings {
-		if p, ok := byKey[payoffKey(*w.AccountID, w.PromotionID)]; ok && !w.AmountUnknown {
-			warnings[i].SavingsChecked, warnings[i].SavingsShort = true, p.Short
+		key := payoffKey(*w.AccountID, w.PromotionID)
+		for _, a := range c.Accounts {
+			for _, p := range a.Payoffs {
+				if p.Key == key && !p.AmountUnknown && !w.AmountUnknown {
+					warnings[i].SavingsChecked, warnings[i].SavingsShort = true, p.Short
+					warnings[i].SavingsAccountID, warnings[i].SavingsAccountName = &a.ID, a.Name
+				}
+			}
 		}
 	}
-}
-
-// shortKeys lists the keys of the short payoffs.
-func shortKeys(c Coverage) []string {
-	out := []string{}
-	for _, p := range c.Payoffs {
-		if p.Short > 0 {
-			out = append(out, p.Key)
-		}
-	}
-	return out
 }
 
 // shortfallWarning returns the shortfall warning, ok false when nothing is
@@ -358,29 +547,30 @@ func shortKeys(c Coverage) []string {
 // short, stale is when the actor's dismissal was made, for clearStaleDismissal,
 // nil without one.
 func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Coverage) (a Attention, ok bool, stale *time.Time, err error) {
+	short := shortfallOf(c)
 	dismissedShort, dismissedKeys, at, err := readShortfallDismissal(ctx, tx, actor)
 	switch {
 	case err != nil:
 		return Attention{}, false, nil, err
-	case c.ShortCount == 0:
+	case len(short.payoffs) == 0:
 		return Attention{}, false, at, nil
-	case at != nil && c.TotalShort <= dismissedShort &&
-		!slices.ContainsFunc(shortKeys(c), func(k string) bool { return !slices.Contains(dismissedKeys, k) }):
+	case at != nil && short.total <= dismissedShort &&
+		!slices.ContainsFunc(short.keys(), func(k string) bool { return !slices.Contains(dismissedKeys, k) }):
 		return Attention{}, false, nil, nil
 	}
-	i := slices.IndexFunc(c.Payoffs, func(p CoveragePayoff) bool { return p.Short > 0 })
-	p := c.Payoffs[i]
-	id, on, savingsID := p.AccountID, p.On, c.savingsID
+	p := short.payoffs[0]
+	from := c.Accounts[slices.IndexFunc(c.Accounts, func(a CoverageAccount) bool { return a.ID == *p.PayoffAccountID })]
+	id, on := p.AccountID, p.On
 	return Attention{Kind: KindAttentionShortfall, AccountID: &id, AccountName: p.AccountName, PromotionID: p.PromotionID,
 		Message: p.Name, Amount: p.Short, PayoffOn: &on, At: on, Predicted: p.ResultPredicted,
-		TotalShort: c.TotalShort, ShortCount: c.ShortCount, TotalShortPredicted: c.TotalShortPredicted,
-		SavingsAccountID: &savingsID}, true, nil, nil
+		TotalShort: short.total, ShortCount: len(short.payoffs), TotalShortPredicted: short.predicted,
+		SavingsAccountID: &from.ID, SavingsAccountName: from.Name}, true, nil, nil
 }
 
 // DismissShortfallWarning hides the shortfall warning from the actor only, at
 // today's total short and short payoffs. It shows again when the total short
 // grows or another payoff falls short, and after the actor reads Needs
-// attention or the coverage list while savings cover every payoff
+// attention or the cover check while savings cover every payoff
 // (clearStaleDismissal). Without a shortfall it is a ConflictError.
 func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.PersonID) error {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
@@ -391,12 +581,13 @@ func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.Perso
 		if err != nil {
 			return err
 		}
-		if c.ShortCount == 0 {
+		short := shortfallOf(c)
+		if len(short.payoffs) == 0 {
 			return &ConflictError{Reason: coveredMessage}
 		}
 		if _, err := tx.Exec(ctx, `insert into shortfall_dismissals (person_id, short_cents, payoff_keys) values ($1, $2, $3)
 			on conflict (person_id) do update set short_cents = excluded.short_cents, payoff_keys = excluded.payoff_keys, at = now()`,
-			int64(actor), c.TotalShort, shortKeys(c)); err != nil {
+			int64(actor), short.total, short.keys()); err != nil {
 			return fmt.Errorf("dismiss shortfall warning: %w", err)
 		}
 		return nil

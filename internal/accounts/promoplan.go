@@ -632,21 +632,31 @@ func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	out := []visiblePlan{}
 	for _, pa := range accts {
-		id := pa.id
-		a, plans, handled, err := s.accountPlans(ctx, tx, id, days, today)
+		plans, err := s.plansOrNone(ctx, tx, pa.id, pa.currency, days, today)
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil, err
-			}
-			// One account's failure must not hide every other plan.
-			s.log.LogAttrs(ctx, slog.LevelError, "promotion plans of an account failed",
-				slog.Int64("account_id", id), slog.Any("error", err))
-			continue
+			return nil, err
 		}
-		for _, p := range plans {
-			out = append(out, visiblePlan{plan: p, accountName: a.name, currency: pa.currency,
-				payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && handled[months.DateOf(*p.PayoffOn)]})
+		out = append(out, plans...)
+	}
+	return out, nil
+}
+
+// plansOrNone returns the plans of an account. One account's failure must not hide every
+// other plan, so it is logged and gives none. Only an ended context is an error.
+func (s *Service) plansOrNone(ctx context.Context, tx pgx.Tx, id int64, currency string, days financeday.Days, today time.Time) ([]visiblePlan, error) {
+	a, plans, handled, err := s.accountPlans(ctx, tx, id, days, today)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
 		}
+		s.log.LogAttrs(ctx, slog.LevelError, "promotion plans of an account failed",
+			slog.Int64("account_id", id), slog.Any("error", err))
+		return nil, nil
+	}
+	out := make([]visiblePlan, 0, len(plans))
+	for _, p := range plans {
+		out = append(out, visiblePlan{plan: p, accountName: a.name, currency: currency,
+			payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && handled[months.DateOf(*p.PayoffOn)]})
 	}
 	return out, nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -21,9 +22,9 @@ type placedBill struct {
 	// paidFrom is a private bill's Paid from, nil for none.
 	paidFrom *int64
 	linked   bool
-	// loan marks the split payment of a loan or promotion account. It is linked
-	// once it is paid: its payments can pay it in parts.
-	loan bool
+	// loan is the loan or promotion account that a split payment is of, 0 for any other
+	// bill. It is linked once it is paid: its payments can pay it in parts.
+	loan int64
 	// anon marks a bill of a group the viewer is not in, paid from an account
 	// they see: it shows without names.
 	anon bool
@@ -35,6 +36,9 @@ type placedBill struct {
 	// account is the bill's paying account when the panel holds it, else 0. A
 	// private bill's can be a card.
 	account int64
+	// byDefault says that the account is the payer's default, which nobody picked for
+	// the bill.
+	byDefault bool
 	// pays is what the panel pays: the whole bill, or the viewer's share.
 	pays money.Cents
 	// share is the panel members' share of a split bill, counted in
@@ -307,12 +311,13 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	// does not see it.
 	paying := make([]int64, len(all))
 	needMine := false
-	for k, pl := range all {
+	for k := range all {
+		pl := &all[k]
 		var acct int64
 		var ok bool
 		switch {
 		case !pl.private:
-			if acct, ok = linkAccount[targetOf(pl)]; !ok && pl.BillID != nil {
+			if acct, ok = linkAccount[targetOf(*pl)]; !ok && pl.BillID != nil {
 				if pl.ID != 0 {
 					acct, ok = picks[pl.ID]
 				} else {
@@ -325,6 +330,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		}
 		if !ok {
 			acct, ok = defaults[pl.Payer]
+			pl.byDefault = ok
 		}
 		if _, seen := b.panelOf[acct]; ok && seen {
 			paying[k] = acct
@@ -349,9 +355,9 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		// What is paid of a loan or promotion payment that still waits for the rest.
 		var less money.Cents
 		if pl.BillID != nil && loans[*pl.BillID] != 0 {
-			pl.loan, pl.linked = true, pl.Actual != nil
+			pl.loan, pl.linked = loans[*pl.BillID], pl.Actual != nil
 			if !pl.linked {
-				key := payment{loans[*pl.BillID], pl.Payer}
+				key := payment{pl.loan, pl.Payer}
 				if paidOf[key] == nil {
 					if paidOf[key], err = b.svc.sharedPaid(ctx, q, key.account, key.payer); err != nil {
 						return err
@@ -385,6 +391,15 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		b.bills = append(b.bills, pl)
 	}
 	return nil
+}
+
+// dollarDues returns the private due dates through end that wait for a payment in US
+// dollars, of the bills that where selects: see privateDues.
+func (s *Service) dollarDues(ctx context.Context, q querier, actor money.PersonID, today, end time.Time, where string, args ...any) ([]privateDue, error) {
+	out, err := s.privateDues(ctx, q, actor, func(x bills.Bill) ([]bills.Due, error) {
+		return bills.Dues(ctx, q, x, today, time.Time{}, end)
+	}, where, args...)
+	return slices.DeleteFunc(out, func(d privateDue) bool { return dueCurrency(d.due, false, usd) != usd }), err
 }
 
 // addMine puts a Mine panel with no accounts first, for a viewer whose

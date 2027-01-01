@@ -31,7 +31,16 @@ type PersonBill struct {
 // do not fit the members is left out, as MakeEntries leaves it.
 // Bills are ordered by date, then by ID with the not-yet-made last.
 func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to time.Time) ([]PersonBill, error) {
-	return s.personBills(ctx, from, to,
+	var out []PersonBill
+	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		out, err = s.billsFor(ctx, tx, person, from, to)
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) billsFor(ctx context.Context, tx pgx.Tx, person money.PersonID, from, to time.Time) ([]PersonBill, error) {
+	return s.personBills(ctx, tx, from, to,
 		`select b.id, b.group_id from split_entries b
 			join group_members m on m.group_id = b.group_id and m.person_id = $3
 			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
@@ -50,10 +59,20 @@ func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to 
 // uses it for bills paid from an account the viewer sees in a group the viewer
 // is not in; it shows them without names.
 func (s *Service) EntriesOfBills(ctx context.Context, billIDs []int64, from, to time.Time) ([]PersonBill, error) {
+	var out []PersonBill
+	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		out, err = s.EntriesOfBillsIn(ctx, tx, billIDs, from, to)
+		return err
+	})
+	return out, err
+}
+
+// EntriesOfBillsIn is EntriesOfBills inside tx.
+func (s *Service) EntriesOfBillsIn(ctx context.Context, tx pgx.Tx, billIDs []int64, from, to time.Time) ([]PersonBill, error) {
 	if len(billIDs) == 0 {
 		return []PersonBill{}, nil
 	}
-	return s.personBills(ctx, from, to,
+	return s.personBills(ctx, tx, from, to,
 		`select b.id, b.group_id from split_entries b
 			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
 			  and b.bill_due_id in (select id from bill_dues where bill_id = any($3))
@@ -67,49 +86,43 @@ func (s *Service) EntriesOfBills(ctx context.Context, billIDs []int64, from, to 
 // personBills reads the bills billSQL lists (its arguments: from, to and
 // arg) and the ones the bills from active have not made yet whose split and
 // percentages keep accepts, in the order BillsFor gives.
-func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL string, arg any,
+func (s *Service) personBills(ctx context.Context, tx pgx.Tx, from, to time.Time, billSQL string, arg any,
 	active func(context.Context, pgx.Tx) ([]splitBill, error), keep func(Split, []money.Portion) bool) ([]PersonBill, error) {
-	out := []PersonBill{}
-	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, billSQL, from, to, arg)
-		if err != nil {
-			return fmt.Errorf("list bills: %w", err)
-		}
-		type key struct{ id, group int64 }
-		keys, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (key, error) {
-			var k key
-			err := r.Scan(&k.id, &k.group)
-			return k, err
-		})
-		if err != nil {
-			return fmt.Errorf("list bills: %w", err)
-		}
-		for _, k := range keys {
-			b, err := s.loadEntryIn(ctx, tx, k.group, k.id)
-			if err != nil {
-				return err
-			}
-			if out, err = appendPersonBill(out, b); err != nil {
-				return err
-			}
-		}
-		split, err := active(ctx, tx)
-		if err != nil {
-			return err
-		}
-		future, err := s.unmadeBills(ctx, tx, split, keep, from, to)
-		if err != nil {
-			return err
-		}
-		for _, b := range future {
-			if out, err = appendPersonBill(out, b); err != nil {
-				return err
-			}
-		}
-		return nil
+	rows, err := tx.Query(ctx, billSQL, from, to, arg)
+	if err != nil {
+		return nil, fmt.Errorf("list bills: %w", err)
+	}
+	type key struct{ id, group int64 }
+	keys, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (key, error) {
+		var k key
+		err := r.Scan(&k.id, &k.group)
+		return k, err
 	})
 	if err != nil {
+		return nil, fmt.Errorf("list bills: %w", err)
+	}
+	out := []PersonBill{}
+	for _, k := range keys {
+		b, err := s.loadEntryIn(ctx, tx, k.group, k.id)
+		if err != nil {
+			return nil, err
+		}
+		if out, err = appendPersonBill(out, b); err != nil {
+			return nil, err
+		}
+	}
+	split, err := active(ctx, tx)
+	if err != nil {
 		return nil, err
+	}
+	future, err := s.unmadeBills(ctx, tx, split, keep, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range future {
+		if out, err = appendPersonBill(out, b); err != nil {
+			return nil, err
+		}
 	}
 	slices.SortStableFunc(out, func(a, b PersonBill) int {
 		if c := a.Date.Compare(b.Date); c != 0 {

@@ -112,17 +112,18 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			if a.SavingsChecked {
 				checked, short := true, int64(a.SavingsShort)
 				g.SavingsChecked, g.SavingsShortCents = &checked, &short
+				g.SavingsAccountId, g.SavingsAccountName = a.SavingsAccountID, &a.SavingsAccountName
 			}
 		}
 		if a.Kind == accounts.KindAttentionShortfall {
 			// The service carries the first short payoff's promotion name in Message
-			// and what the savings lack for it in Amount.
+			// and what its payoff account lacks for it in Amount.
 			name, short, predicted := a.Message, int64(a.Amount), a.Predicted
 			total, count := int64(a.TotalShort), a.ShortCount
 			g.PromotionName, g.PromotionId, g.AmountCents, g.Predicted = &name, a.PromotionID, &short, &predicted
 			g.PayoffOn, g.TotalShortCents, g.ShortCount = datePtr(a.PayoffOn), &total, &count
 			totalPredicted := a.TotalShortPredicted
-			g.TotalShortPredicted, g.SavingsAccountId = &totalPredicted, a.SavingsAccountID
+			g.TotalShortPredicted, g.SavingsAccountId, g.SavingsAccountName = &totalPredicted, a.SavingsAccountID, &a.SavingsAccountName
 		}
 		if a.Kind == accounts.KindAttentionRate {
 			implied, typed := int(a.ImpliedBP), int(a.TypedBP)

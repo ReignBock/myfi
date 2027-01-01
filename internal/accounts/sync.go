@@ -97,7 +97,7 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // SimpleFIN or myFi error, with Code and Message), "kind" (a synced account
 // whose kind is not confirmed), "disconnected" (a disconnected connection
 // that still has accounts), "promotion" (a 0% promotion's warning),
-// "shortfall" (savings short of the 0% payoffs), or "rate" (a savings
+// "shortfall" (a payoff account short of its 0% payoffs), or "rate" (a savings
 // account's rate warning).
 //
 // A promotion warning has AccountID and AccountName of the account, PromotionID
@@ -107,17 +107,18 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // means the promotion has neither a balance nor a purchase amount, so Amount is
 // 0 and not known. Predicted means Amount is an estimate. BackInterest is the
 // estimate, nil without a purchase amount. Ended means EndOn has passed. At is
-// the day the warning started. SavingsChecked is true when the coverage check
-// ran and knows the payoff's amount; SavingsShort is then what the savings lack
-// for it, 0 when they cover it.
+// the day the warning started. SavingsChecked is true when the Savings cover check
+// knows the payoff's amount and its payoff account, which SavingsAccountID and
+// SavingsAccountName name. SavingsShort is then what that account lacks for it, 0
+// when it covers it.
 //
 // The shortfall warning names the first short payoff: AccountID, AccountName,
 // PromotionID and Message (the promotion's name) as in a promotion warning,
 // Amount its short, PayoffOn and At its date, and Predicted when its result is
 // predicted. TotalShort adds the shorts of all ShortCount short payoffs;
-// TotalShortPredicted is true when it rests on a predicted figure
-// (Coverage.TotalShortPredicted). SavingsAccountID is the first savings account
-// counted, which shows the coverage list.
+// TotalShortPredicted is true when any of those results is predicted.
+// SavingsAccountID and SavingsAccountName are the payoff account of the one it names.
+// Promotions that the actor cannot see are not counted.
 //
 // A rate warning has AccountID and AccountName of the savings account,
 // TransactionID and InterestOn of the newest interest payment, the implied and
@@ -163,6 +164,7 @@ type Attention struct {
 	ShortCount          int
 	TotalShortPredicted bool
 	SavingsAccountID    *int64
+	SavingsAccountName  string
 	SavingsChecked      bool
 	SavingsShort        money.Cents
 

@@ -3,6 +3,8 @@ package accounts
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,9 +37,6 @@ func (s *Service) InterestPayments(ctx context.Context, accountID int64, manual 
 
 // CheckRate is checkRate, for tests.
 var CheckRate = checkRate
-
-// CoverageOf is coverageOf, for tests.
-var CoverageOf = coverageOf
 
 // SuggestLinks suggests links for the transactions, as after a sync.
 func (s *Service) SuggestLinks(ctx context.Context, ids []int64) error { return s.suggestFor(ctx, ids) }
@@ -112,4 +111,40 @@ func (s *Service) DepositTotals(ctx context.Context, accountID int64, person mon
 		return nil, nil, err
 	}
 	return depositTotals(ctx, s.db, accountID, days, s.today(), n)
+}
+
+// OutflowsOf is outflowsOf from today through end, for tests: each as its date and
+// amount, in date order. leaves are the accounts that payoffs leave, by key.
+func (s *Service) OutflowsOf(ctx context.Context, accountID int64, leaves map[string]PayoffLeaves, end time.Time) ([]string, error) {
+	paidOff := map[string]payoffLeaves{}
+	for key, l := range leaves {
+		paidOff[key] = payoffLeaves{account: l.Account, on: l.On}
+	}
+	out := []string{}
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		outs, err := s.outflowsOf(ctx, tx, accountID, paidOff, s.today(), end)
+		for _, o := range outs {
+			out = append(out, fmt.Sprintf("%s %d", o.On.Format(time.DateOnly), o.Amount))
+		}
+		return err
+	})
+	slices.Sort(out)
+	return out, err
+}
+
+// PayoffLeaves is payoffLeaves, for tests.
+type PayoffLeaves struct {
+	Account int64
+	On      time.Time
+}
+
+// WalkCover is CoverageAccount.walk today without a deposit, for tests. predictedOut is the
+// day of a predicted $1.00 out of the account, nil for none.
+func WalkCover(c CoverageAccount, predictedOut *time.Time, today time.Time) CoverageAccount {
+	var outs []outflow
+	if predictedOut != nil {
+		outs = append(outs, outflow{money.CoverOut{On: *predictedOut, Amount: 100}, true})
+	}
+	c.walk(money.CoverDeposit{}, outs, today)
+	return c
 }

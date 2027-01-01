@@ -394,6 +394,8 @@ func TestGetLoanSavingsChoices(t *testing.T) {
 }
 
 type coveragePayoffBody struct {
+	Anonymous       *bool  `json:"anonymous"`
+	PayoffAccountID *int64 `json:"payoffAccountId"`
 	Key             string `json:"key"`
 	AccountID       int64  `json:"accountId"`
 	AccountName     string `json:"accountName"`
@@ -410,18 +412,18 @@ type coveragePayoffBody struct {
 }
 
 type coverageBody struct {
-	Ran              *bool                `json:"ran"`
-	Savings          int64                `json:"savingsCents"`
-	SavingsPredicted *bool                `json:"savingsPredicted"`
-	Payoffs          []coveragePayoffBody `json:"payoffs"`
-	Total            int64                `json:"totalCents"`
-	TotalShort       int64                `json:"totalShortCents"`
-	ShortCount       int                  `json:"shortCount"`
-	TotalShortPred   *bool                `json:"totalShortPredicted"`
-	SavingsAccounts  []struct {
-		ID   int64  `json:"accountId"`
-		Name string `json:"name"`
-	} `json:"savingsAccounts"`
+	Accounts []struct {
+		ID         int64                `json:"accountId"`
+		Name       string               `json:"name"`
+		Balance    int64                `json:"balanceCents"`
+		Predicted  *bool                `json:"predicted"`
+		Deposit    *int64               `json:"depositCents"`
+		Payoffs    []coveragePayoffBody `json:"payoffs"`
+		Short      int64                `json:"shortCents"`
+		ShortCount int                  `json:"shortCount"`
+		ShortPred  *bool                `json:"shortPredicted"`
+	} `json:"accounts"`
+	Pick []coveragePayoffBody `json:"pick"`
 }
 
 type coverageAttentionBody struct {
@@ -439,6 +441,7 @@ type coverageAttentionBody struct {
 	ShortCount        *int    `json:"shortCount"`
 	TotalShortPred    *bool   `json:"totalShortPredicted"`
 	SavingsAccountID  *int64  `json:"savingsAccountId"`
+	SavingsName       *string `json:"savingsAccountName"`
 	SavingsChecked    *bool   `json:"savingsChecked"`
 	SavingsShortCents *int64  `json:"savingsShortCents"`
 }
@@ -470,61 +473,68 @@ func TestGetSavingsCoverage(t *testing.T) {
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	d := desk(t, e, jordan)
 
-	// Without a savings account the check does not run.
-	if c := getCoverage(t, e, jordan); c.Ran == nil || *c.Ran || len(c.Payoffs) != 0 || c.Savings != 0 {
+	if c := getCoverage(t, e, jordan); c.Accounts == nil || len(c.Accounts) != 0 || c.Pick == nil || len(c.Pick) != 0 {
 		t.Fatalf("without savings = %+v", c)
 	}
 
 	// Desk is $800.00 to pay off on 2026-12-10; the savings hold $500.00.
 	sav := createManual(t, e, jordan, "Rainy day", "savings", 50000, "2026-11-15")
 	c := getCoverage(t, e, jordan)
-	if c.Ran == nil || !*c.Ran || c.Savings != 50000 || c.SavingsPredicted == nil || *c.SavingsPredicted ||
-		c.Total != 80000 || c.TotalShort != 30000 || c.ShortCount != 1 || c.TotalShortPred == nil || *c.TotalShortPred || len(c.Payoffs) != 1 {
+	if len(c.Accounts) != 1 || len(c.Accounts[0].Payoffs) != 1 || len(c.Pick) != 0 {
 		t.Fatalf("coverage = %+v", c)
 	}
-	if len(c.SavingsAccounts) != 1 || c.SavingsAccounts[0].ID != sav.ID || c.SavingsAccounts[0].Name != "Rainy day" {
-		t.Fatalf("savings accounts = %+v, want Rainy day", c.SavingsAccounts)
+	a := c.Accounts[0]
+	if a.ID != sav.ID || a.Name != "Rainy day" || a.Balance != 50000 || a.Predicted == nil || *a.Predicted || a.Deposit != nil ||
+		a.Short != 30000 || a.ShortCount != 1 || a.ShortPred == nil || *a.ShortPred {
+		t.Fatalf("account = %+v", a)
 	}
-	p := c.Payoffs[0]
-	if p.Key != fmt.Sprintf("a%d", d) || p.AccountID != d || p.AccountName != "Desk" || p.PromotionID != nil || p.Name != "Desk" ||
+	p := a.Payoffs[0]
+	if *p.Anonymous || p.Key != fmt.Sprintf("a%d", d) || p.AccountID != d || p.AccountName != "Desk" || p.PromotionID != nil || p.Name != "Desk" ||
 		p.On != "2026-12-10" || p.Amount != 80000 || *p.AmountUnknown || *p.Predicted || *p.ResultPredicted ||
-		*p.Covered || p.Left != 0 || p.Short != 30000 {
+		*p.Covered || p.Left != 0 || p.Short != 30000 || p.PayoffAccountID == nil || *p.PayoffAccountID != sav.ID {
 		t.Fatalf("payoff = %+v", p)
 	}
 
-	// Savings that hold it cover it, with what is left.
-	createManual(t, e, jordan, "More savings", "savings", 50000, "2026-11-15")
-	c = getCoverage(t, e, jordan)
-	if p := c.Payoffs[0]; !*p.Covered || p.Left != 20000 || p.Short != 0 || c.TotalShort != 0 || c.ShortCount != 0 {
-		t.Fatalf("covered = %+v", c)
-	}
-
-	// A predicted amount flags its result, and so does predicted savings.
-	lamp := createManual(t, e, jordan, "Lamp", "promotion", -50000, "2026-11-01")
-	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", lamp.ID), map[string]any{"dueDay": 5, "rateBp": 0,
-		"paymentCents": 10000, "promoEndOn": "2026-12-10", "postPromoRateBp": 2499}), 204)
-	c = getCoverage(t, e, jordan)
-	var predicted int
-	for _, p := range c.Payoffs {
-		if p.AccountID == lamp.ID && (!*p.Predicted || !*p.ResultPredicted) {
-			t.Fatalf("lamp = %+v, want predicted", p)
-		}
-		if *p.Predicted {
-			predicted++
-		}
-	}
-	if predicted != 1 || len(c.Payoffs) != 2 {
-		t.Fatalf("payoffs = %+v", c.Payoffs)
-	}
-
-	// Only what the viewer can see counts.
-	if c := getCoverage(t, e, riley); *c.Ran || len(c.Payoffs) != 0 {
-		t.Fatalf("riley = %+v", c)
-	}
+	// A deposit of Jordan's: $200.00 for this period, and on Dec 1.
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", sav.ID, casey), map[string]any{"rights": "view"}), 204)
-	if c := getCoverage(t, e, casey); !*c.Ran || c.Savings != 50000 || len(c.Payoffs) != 0 {
+	checking := createManual(t, e, jordan, "Everyday", "checking", 100000, "2026-11-15")
+	if err := e.Server.Accounts.SetFinanceDays(t.Context(), jordan, []int{1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Server.Accounts.SetSavingsDeposit(t.Context(), jordan, sav.ID, 20000, checking.ID); err != nil {
+		t.Fatal(err)
+	}
+	a = getCoverage(t, e, jordan).Accounts[0]
+	if p := a.Payoffs[0]; !*p.Covered || p.Left != 10000 || p.Short != 0 || a.Short != 0 || a.ShortCount != 0 || a.Deposit == nil || *a.Deposit != 20000 {
+		t.Fatalf("covered = %+v", a)
+	}
+
+	// Casey reads the same result without the promotion.
+	c = getCoverage(t, e, casey)
+	if len(c.Accounts) != 1 || len(c.Accounts[0].Payoffs) != 1 {
 		t.Fatalf("casey = %+v", c)
 	}
+	if p := c.Accounts[0].Payoffs[0]; !*p.Anonymous || p.Key != "" || p.AccountID != 0 || p.AccountName != "" || p.PromotionID != nil || p.Name != "" ||
+		p.On != "2026-12-10" || p.Amount != 80000 || !*p.Covered || p.Left != 10000 {
+		t.Fatalf("casey's payoff = %+v", p)
+	}
+	if c := getCoverage(t, e, riley); len(c.Accounts) != 0 || len(c.Pick) != 0 {
+		t.Fatalf("riley = %+v", c)
+	}
+
+	// With two accounts to choose from, the promotion waits for the choice.
+	createManual(t, e, jordan, "More savings", "savings", 50000, "2026-11-15")
+	c = getCoverage(t, e, jordan)
+	if len(c.Accounts) != 2 || len(c.Accounts[0].Payoffs)+len(c.Accounts[1].Payoffs) != 0 || len(c.Pick) != 1 || c.Pick[0].AccountID != d ||
+		c.Pick[0].PayoffAccountID != nil || *c.Pick[0].Covered || c.Pick[0].Short != 0 {
+		t.Fatalf("pick = %+v", c)
+	}
+}
+
+// confirm sets today's balance of a manual account.
+func confirm(t *testing.T, e *apitest.Env, who money.PersonID, account, cents int64) {
+	t.Helper()
+	wantStatus(t, e.As(who).Do("POST", at("/accounts/%d/confirmations", account), map[string]any{"onDay": "2026-11-15", "balanceCents": cents}), 204)
 }
 
 func TestDismissShortfallWarning(t *testing.T) {
@@ -544,7 +554,7 @@ func TestDismissShortfallWarning(t *testing.T) {
 		t.Fatalf("after dismissing = %+v", w)
 	}
 	// With savings covering, there is nothing to dismiss.
-	createManual(t, e, jordan, "More savings", "savings", 50000, "2026-11-15")
+	confirm(t, e, jordan, sav.ID, 100000)
 	if p := wantProblem(t, e.As(jordan).Do("POST", path, nil), 409); p.Detail != "Savings cover every payoff." {
 		t.Fatalf("covered: %+v", p)
 	}
@@ -569,7 +579,7 @@ func TestAttentionShortfall(t *testing.T) {
 		a.PromotionID != nil || a.Amount == nil || *a.Amount != 30000 || a.PayoffOn == nil || *a.PayoffOn != "2026-12-10" ||
 		a.At != "2026-12-10T00:00:00Z" || a.Predicted == nil || *a.Predicted || a.TotalShort == nil || *a.TotalShort != 30000 ||
 		a.ShortCount == nil || *a.ShortCount != 1 || a.TotalShortPred == nil || *a.TotalShortPred ||
-		a.SavingsAccountID == nil || *a.SavingsAccountID != sav.ID {
+		a.SavingsAccountID == nil || *a.SavingsAccountID != sav.ID || a.SavingsName == nil || *a.SavingsName != "Rainy day" {
 		t.Fatalf("shortfall = %+v", a)
 	}
 	// Casey sees neither the payoff nor a shortfall.
@@ -577,7 +587,7 @@ func TestAttentionShortfall(t *testing.T) {
 	if w := attentionOfKind(t, e, casey, "shortfall"); len(w) != 0 {
 		t.Fatalf("casey = %+v", w)
 	}
-	createManual(t, e, jordan, "More savings", "savings", 50000, "2026-11-15")
+	confirm(t, e, jordan, sav.ID, 100000)
 	if w := attentionOfKind(t, e, jordan, "shortfall"); len(w) != 0 {
 		t.Fatalf("covered = %+v", w)
 	}
@@ -591,12 +601,13 @@ func TestAttentionPromotionSavingsNote(t *testing.T) {
 	if w := attentionOfKind(t, e, jordan, "promotion"); len(w) != 1 || w[0].SavingsChecked != nil || w[0].SavingsShortCents != nil {
 		t.Fatalf("without savings = %+v", w)
 	}
-	createManual(t, e, jordan, "Rainy day", "savings", 50000, "2026-11-15")
+	sav := createManual(t, e, jordan, "Rainy day", "savings", 50000, "2026-11-15")
 	w := attentionOfKind(t, e, jordan, "promotion")
-	if len(w) != 1 || w[0].SavingsChecked == nil || !*w[0].SavingsChecked || w[0].SavingsShortCents == nil || *w[0].SavingsShortCents != 30000 {
+	if len(w) != 1 || w[0].SavingsChecked == nil || !*w[0].SavingsChecked || w[0].SavingsShortCents == nil || *w[0].SavingsShortCents != 30000 ||
+		w[0].SavingsAccountID == nil || *w[0].SavingsAccountID != sav.ID || w[0].SavingsName == nil || *w[0].SavingsName != "Rainy day" {
 		t.Fatalf("short = %+v", w)
 	}
-	createManual(t, e, jordan, "More savings", "savings", 50000, "2026-11-15")
+	confirm(t, e, jordan, sav.ID, 100000)
 	w = attentionOfKind(t, e, jordan, "promotion")
 	if len(w) != 1 || w[0].SavingsChecked == nil || !*w[0].SavingsChecked || w[0].SavingsShortCents == nil || *w[0].SavingsShortCents != 0 {
 		t.Fatalf("covered = %+v", w)

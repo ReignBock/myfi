@@ -174,23 +174,30 @@ func (s *Server) DismissRateWarning(ctx context.Context, req gen.DismissRateWarn
 }
 
 func toSavingsCoverage(c accounts.Coverage) gen.SavingsCoverage {
-	out := gen.SavingsCoverage{Ran: c.Ran, SavingsCents: int64(c.Savings), SavingsPredicted: c.SavingsPredicted,
-		Payoffs: make([]gen.CoveragePayoff, 0, len(c.Payoffs)), TotalCents: int64(c.Total), TotalShortCents: int64(c.TotalShort),
-		ShortCount: c.ShortCount, TotalShortPredicted: c.TotalShortPredicted,
-		SavingsAccounts: make([]gen.CoverageSaving, 0, len(c.SavingsAccounts))}
-	for _, a := range c.SavingsAccounts {
-		out.SavingsAccounts = append(out.SavingsAccounts, gen.CoverageSaving{AccountId: a.ID, Name: a.Name})
-	}
-	for _, p := range c.Payoffs {
-		out.Payoffs = append(out.Payoffs, gen.CoveragePayoff{Key: p.Key, AccountId: p.AccountID, AccountName: p.AccountName,
-			PromotionId: p.PromotionID, Name: p.Name, On: date(p.On), AmountCents: int64(p.Amount), AmountUnknown: p.AmountUnknown,
-			Predicted: p.Predicted, ResultPredicted: p.ResultPredicted, Covered: p.Covered, LeftCents: int64(p.Left),
-			ShortCents: int64(p.Short)})
+	out := gen.SavingsCoverage{Accounts: make([]gen.CoverageAccount, 0, len(c.Accounts)), Pick: toCoveragePayoffs(c.Pick)}
+	for _, a := range c.Accounts {
+		out.Accounts = append(out.Accounts, gen.CoverageAccount{AccountId: a.ID, Name: a.Name, BalanceCents: int64(a.Balance), Predicted: a.Predicted,
+			DepositCents: centsPtr(a.Deposit), Payoffs: toCoveragePayoffs(a.Payoffs), ShortCents: int64(a.Short), ShortCount: a.ShortCount,
+			ShortPredicted: a.ShortPredicted})
 	}
 	return out
 }
 
-// GetSavingsCoverage checks that the caller's savings cover the 0% payoffs.
+func toCoveragePayoffs(payoffs []accounts.CoveragePayoff) []gen.CoveragePayoff {
+	out := make([]gen.CoveragePayoff, 0, len(payoffs))
+	for _, p := range payoffs {
+		g := gen.CoveragePayoff{Anonymous: p.Anonymous, PromotionId: p.PromotionID, On: date(p.On), AmountCents: int64(p.Amount),
+			AmountUnknown: p.AmountUnknown, Predicted: p.Predicted, ResultPredicted: p.ResultPredicted, Covered: p.Covered, LeftCents: int64(p.Left),
+			ShortCents: int64(p.Short), PayoffAccountId: p.PayoffAccountID}
+		if !p.Anonymous {
+			g.Key, g.AccountId, g.AccountName, g.Name = &p.Key, &p.AccountID, &p.AccountName, &p.Name
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+// GetSavingsCoverage checks that each of the caller's savings accounts covers its 0% payoffs.
 func (s *Server) GetSavingsCoverage(ctx context.Context, _ gen.GetSavingsCoverageRequestObject) (gen.GetSavingsCoverageResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {

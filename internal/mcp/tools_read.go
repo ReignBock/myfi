@@ -91,7 +91,7 @@ type connectionOut struct {
 
 // attentionOut is one item that needs the person's attention.
 type attentionOut struct {
-	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), rate (the newest interest payment on a synced savings account suggests its rate changed), or shortfall (the savings do not cover every 0% payoff; it names the first short payoff in promotion_name, amount and payoff_on; dismiss it with save_savings dismiss_shortfall_warning), due (a past amount due is not covered), difference (a matched charge differs from its expected amount and has no answer), predictions (estimated balances to confirm), details (a card, loan or promotion has no details), latePay (pay has not arrived), link (a transaction may be a transfer or pay a bill, and has no suggestion), or bill (a due date of a bill passed and it is not paid; for a split bill only its payer gets it). Links with a suggestion are not here"`
+	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), rate (the newest interest payment on a synced savings account suggests its rate changed), or shortfall (a savings account does not hold every 0% promotion it pays off; it names the first short payoff in promotion_name, amount and payoff_on; dismiss it with save_savings dismiss_shortfall_warning), due (a past amount due is not covered), difference (a matched charge differs from its expected amount and has no answer), predictions (estimated balances to confirm), details (a card, loan or promotion has no details), latePay (pay has not arrived), link (a transaction may be a transfer or pay a bill, and has no suggestion), or bill (a due date of a bill passed and it is not paid; for a split bill only its payer gets it). Links with a suggestion are not here"`
 	Level        string    `json:"level" jsonschema:"alert: something went wrong or a date passed; warning: anything else that waits on the person"`
 	ConnectionID *int64    `json:"connection_id,omitempty"`
 	AccountID    *int64    `json:"account_id,omitempty"`
@@ -102,7 +102,7 @@ type attentionOut struct {
 
 	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion's name"`
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion inside a card; missing for a promotion account"`
-	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars left to pay, the payoff and the overdue payments or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
+	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars left to pay, the payoff and the overdue payments or, without a payoff date, the remaining balance; missing when not known. shortfall: dollars the payoff account lacks for its first short payoff"`
 	Overdue       string `json:"overdue,omitempty" jsonschema:"promotion: dollars of amount in overdue payments; missing when none are"`
 	OverdueSince  string `json:"overdue_since,omitempty" jsonschema:"due: the oldest due date this item holds, YYYY-MM-DD: the open past ones of a card whose full balance goes out are one item, the newest, with what is left of them all"`
 	Currency      string `json:"currency,omitempty" jsonschema:"due, difference, latePay, link and bill: the currency of amount and expected; they are dollars only when it is USD"`
@@ -121,12 +121,13 @@ type attentionOut struct {
 	RateFrom      string `json:"rate_from,omitempty" jsonschema:"rate: the day after the previous interest payment; a rate set from this date covers the period and clears the warning"`
 	CanEdit       bool   `json:"can_edit,omitempty" jsonschema:"rate: true when the caller has edit rights on the account, so may set the rate with save_savings"`
 
-	TotalShort          string `json:"total_short,omitempty" jsonschema:"shortfall: dollars the savings lack across every short payoff"`
-	ShortCount          int    `json:"short_count,omitempty" jsonschema:"shortfall: how many payoffs are short"`
-	TotalShortPredicted bool   `json:"total_short_predicted,omitempty" jsonschema:"shortfall: true when total_short rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings"`
-	SavingsAccountID    *int64 `json:"savings_account_id,omitempty" jsonschema:"shortfall: the first savings account the check counts, yours before shared ones; get_savings with coverage true lists every payoff"`
-	SavingsChecked      bool   `json:"savings_checked,omitempty" jsonschema:"promotion: true when the coverage check counts this payoff with a known amount; savings_short then says what the savings lack for it"`
-	SavingsShort        string `json:"savings_short,omitempty" jsonschema:"promotion, with savings_checked: dollars the savings lack for this payoff; 0.00 when they cover it"`
+	TotalShort          string `json:"total_short,omitempty" jsonschema:"shortfall: dollars the payoff accounts lack across every short payoff you see"`
+	ShortCount          int    `json:"short_count,omitempty" jsonschema:"shortfall: how many payoffs you see are short"`
+	TotalShortPredicted bool   `json:"total_short_predicted,omitempty" jsonschema:"shortfall: true when the result of a short payoff is predicted"`
+	SavingsAccountID    *int64 `json:"savings_account_id,omitempty" jsonschema:"the payoff account: for shortfall of its first short payoff, for promotion with savings_checked; get_savings with coverage true lists every payoff"`
+	SavingsAccountName  string `json:"savings_account_name,omitempty" jsonschema:"the name of savings_account_id"`
+	SavingsChecked      bool   `json:"savings_checked,omitempty" jsonschema:"promotion: true when you see the payoff account and the payoff's amount is known; savings_short then says what that account lacks for it"`
+	SavingsShort        string `json:"savings_short,omitempty" jsonschema:"promotion, with savings_checked: dollars the payoff account lacks for this payoff; 0.00 when it covers it"`
 
 	Name        string `json:"name,omitempty" jsonschema:"due (a payoff inside a card), difference, latePay, link and bill: what it is about"`
 	On          string `json:"on,omitempty" jsonschema:"due, latePay and bill: when it was due; difference and link: when the transaction posted, YYYY-MM-DD"`
@@ -141,7 +142,7 @@ type attentionOut struct {
 
 func toAttentionOut(a accounts.Attention) attentionOut {
 	out := attentionOut{Kind: a.Kind, ConnectionID: a.ConnectionID, AccountID: a.AccountID, AccountName: a.AccountName,
-		Code: a.Code, Message: a.Message, At: a.At, Level: a.Level}
+		Code: a.Code, Message: a.Message, At: a.At, Level: a.Level, SavingsAccountID: a.SavingsAccountID, SavingsAccountName: a.SavingsAccountName}
 	switch a.Kind {
 	case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink,
 		accounts.KindAttentionBill:
@@ -165,11 +166,11 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 	}
 	if a.Kind == accounts.KindAttentionShortfall {
 		// The service carries the first short payoff's promotion name in Message
-		// and what the savings lack for it in Amount.
+		// and what its payoff account lacks for it in Amount.
 		out.PromotionName, out.PromotionID, out.Predicted = a.Message, a.PromotionID, a.Predicted
 		out.Amount, out.PayoffOn = money.FormatDollars(a.Amount), dateOf(a.PayoffOn)
 		out.TotalShort, out.ShortCount = money.FormatDollars(a.TotalShort), a.ShortCount
-		out.TotalShortPredicted, out.SavingsAccountID = a.TotalShortPredicted, a.SavingsAccountID
+		out.TotalShortPredicted = a.TotalShortPredicted
 		return out
 	}
 	if a.Kind != accounts.KindAttentionPromotion {

@@ -3,10 +3,16 @@ package accounts
 import (
 	"cmp"
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // toComeInput is what the payments to come of one card, loan or promotion follow from.
@@ -171,4 +177,171 @@ func laterPayments(det *Details, plans []PromoPlan, escrow []Escrow, owed *money
 		out = append(out, laterPayment{on: due, amount: pay})
 	}
 	return out
+}
+
+// payoffLeaves says which account a payoff leaves, and when.
+type payoffLeaves struct {
+	account int64
+	on      time.Time
+}
+
+// outflow is money out of an account. predicted says that its amount is an estimate.
+type outflow struct {
+	money.CoverOut
+	predicted bool
+}
+
+// outflowsOf lists the money out of a cash account from today through end, other than
+// payoffs, for the cover check. It is the same for everyone: an account or a bill that a
+// viewer cannot see counts too. What is overdue leaves today. It has:
+//
+//   - the amounts due and later payments of the cards, loans and promotions whose Paid from
+//     is the account (paymentsToCome),
+//   - the bills that are paid from it or from one of those cards, a split bill whole,
+//   - the expected money out on them.
+//
+// What nobody gave a Paid from, and the Spending Budget, are not in it.
+//
+// paidOff has the account that each payoff leaves, by payoffKey. Such a payoff is not in
+// it, nor is a payment of that promotion account from the payoff on. When the payoff
+// leaves this account, neither are its overdue payments: PromoPlan.left has them. A payoff
+// that is not in paidOff leaves the Paid from, as any other amount due.
+func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, paidOff map[string]payoffLeaves, today, end time.Time) ([]outflow, error) {
+	var out []outflow
+	add := func(on time.Time, amount money.Cents, predicted bool) {
+		if amount <= 0 || on.After(end) {
+			return
+		}
+		if on.Before(today) {
+			on = today
+		}
+		out = append(out, outflow{money.CoverOut{On: on, Amount: amount}, predicted})
+	}
+	// counted reports whether the payoff of a promotion account has a payment of it, that
+	// is scheduled on scheduled and due on on.
+	counted := func(promotion int64, scheduled, on time.Time) bool {
+		payoff, ok := paidOff[payoffKey(promotion, nil)]
+		return ok && (!scheduled.Before(payoff.on) || payoff.account == accountID && on.Before(today))
+	}
+
+	ids := []int64{accountID}
+	type payment struct {
+		id    int64
+		owner money.PersonID
+	}
+	var payments []payment
+	if err := collect(ctx, tx, `select a.id, a.owner_id from accounts a join account_details d on d.account_id = a.id
+		where d.paid_from_account_id = $1 and a.removed_at is null and a.currency = 'USD' and a.kind in ('card', 'loan', 'promotion')
+		order by a.id`, accountID, func(r pgx.Rows) error {
+		var p payment
+		err := r.Scan(&p.id, &p.owner)
+		payments = append(payments, p)
+		ids = append(ids, p.id)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("list what account %d pays: %w", accountID, err)
+	}
+	for _, p := range payments {
+		a, err := getAccount(ctx, tx, p.owner, p.id, today)
+		if err != nil {
+			return nil, err
+		}
+		days, err := financeDaysOf(ctx, tx, p.owner)
+		if err != nil {
+			return nil, err
+		}
+		in, err := s.readToCome(ctx, tx, a, days, today, end)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range paymentsToCome(in) {
+			if l.payoff != "" {
+				if _, ok := paidOff[payoffKey(a.ID, l.promotionID)]; ok {
+					continue
+				}
+			}
+			if !counted(a.ID, l.on, l.on) {
+				add(l.on, l.amount, l.predicted)
+			}
+		}
+	}
+
+	placed, err := s.billsPaidFrom(ctx, tx, ids, today, end)
+	if err != nil {
+		return nil, err
+	}
+	for _, pl := range placed {
+		scheduled := pl.Date
+		if pl.ScheduledOn != nil {
+			scheduled = *pl.ScheduledOn
+		}
+		if pl.loan == 0 || !counted(pl.loan, scheduled, pl.Date) {
+			add(pl.Date, pl.pays, false)
+		}
+	}
+
+	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions
+		where account_id = any($1) and source = 'expected' and amount_cents < 0 order by posted_on, id`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list expected transactions: %w", err)
+	}
+	expected, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) })
+	if err != nil {
+		return nil, fmt.Errorf("list expected transactions: %w", err)
+	}
+	for _, e := range expected {
+		for _, on := range expectedDates(e, today, end) {
+			add(on, -e.Amount, false)
+		}
+	}
+	return out, nil
+}
+
+// billsPaidFrom returns the due dates through end that wait for a payment from one of the
+// accounts, of private and split bills, by the rules of the finance day (placeBills). One
+// that only falls to its payer's default paying account is not among them.
+func (s *Service) billsPaidFrom(ctx context.Context, tx pgx.Tx, accountIDs []int64, today, end time.Time) ([]placedBill, error) {
+	const paidFrom = `b.account_id is null and b.paid_from_account_id = any($1)`
+	rows, err := tx.Query(ctx, `select distinct b.owner_id from bills b where `+paidFrom+` order by 1`, accountIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list the owners of bills: %w", err)
+	}
+	owners, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list the owners of bills: %w", err)
+	}
+	var private []privateDue
+	for _, owner := range owners {
+		dues, err := s.dollarDues(ctx, tx, money.PersonID(owner), today, end, paidFrom+` and b.owner_id = $2`, accountIDs, owner)
+		if err != nil {
+			return nil, err
+		}
+		private = append(private, dues...)
+	}
+
+	var split []splits.PersonBill
+	if s.splits != nil {
+		// A split payment of a loan can have a part paid from an account that nobody picked.
+		picked, err := collectIDs(ctx, tx, `select bill_id from bill_splits where paid_from_account_id = any($1)
+			union
+			select b.id from bills b join bill_splits sp on sp.bill_id = b.id
+				join payment_links l on l.target_account_id = b.account_id
+				join transactions t on t.id = l.transaction_id where t.account_id = any($1)`, accountIDs)
+		if err != nil {
+			return nil, err
+		}
+		if split, err = s.splits.EntriesOfBillsIn(ctx, tx, slices.Sorted(maps.Keys(picked)), today.AddDate(0, -1, 0), end); err != nil {
+			return nil, err
+		}
+	}
+
+	// One panel of the accounts, with no viewer.
+	b := &dayBuilder{svc: s, panels: make([]Panel, 1), panelOf: map[int64]int{}, mine: -1, today: today, end: end}
+	for _, id := range accountIDs {
+		b.panelOf[id] = 0
+	}
+	if err := b.placeBills(ctx, tx, nil, split, private); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(b.bills, func(pl placedBill) bool { return pl.panel != 0 || pl.byDefault || pl.paid() }), nil
 }

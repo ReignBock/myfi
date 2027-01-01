@@ -415,14 +415,11 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 	if err := b.loadTransactions(ctx, q, ids); err != nil {
 		return err
 	}
-	private, err := b.svc.privateDues(ctx, q, b.actor, func(x bills.Bill) ([]bills.Due, error) {
-		return bills.Dues(ctx, q, x, b.today, time.Time{}, b.end)
-	}, `b.paid_from_account_id = any($1) or b.owner_id = $2 and `+bills.CurrencySQL+` = 'USD'
+	private, err := b.svc.dollarDues(ctx, q, b.actor, b.today, b.end, `b.paid_from_account_id = any($1) or b.owner_id = $2 and `+bills.CurrencySQL+` = 'USD'
 		and (b.paid_from_account_id is null or (select a.currency from accounts a where a.id = b.paid_from_account_id) <> 'USD')`, ids, int64(b.actor))
 	if err != nil {
 		return err
 	}
-	private = slices.DeleteFunc(private, func(d privateDue) bool { return dueCurrency(d.due, false, usd) != usd })
 	// placeBills can add a panel, and pay is kept by panel index.
 	if err := b.placeBills(ctx, q, split, others, private); err != nil {
 		return err
@@ -696,7 +693,7 @@ func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 			continue
 		}
 		for _, pl := range b.bills {
-			if pl.ID == 0 || pl.billID() == 0 || pl.linked || pl.loan || daysBetween(t.PostedOn, pl.Date) > billPaymentDays {
+			if pl.ID == 0 || pl.billID() == 0 || pl.linked || pl.loan != 0 || daysBetween(t.PostedOn, pl.Date) > billPaymentDays {
 				continue
 			}
 			if (pl.Actual != nil && *pl.Actual == -t.Amount) || (pl.Expected != nil && *pl.Expected == -t.Amount) {
@@ -744,7 +741,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 		// A loan or promotion payment due on a finance day belongs to the one
 		// before it, as amounts due do.
 		before, coming := pl.Date.Before(b.fd.Next), b.inComing(pl.Date)
-		if pl.loan {
+		if pl.loan != 0 {
 			day, _ := financeday.For(pl.Date, b.days)
 			before, coming = !day.After(b.fd.On), day.Equal(b.fd.On)
 		}

@@ -90,16 +90,25 @@ func payoffAccountOf(ctx context.Context, q querier, accountID int64, promotionI
 	if err != nil {
 		return nil, false, err
 	}
-	if c.account != nil {
-		if i := slices.IndexFunc(from, func(a PayoffAccount) bool { return a.ID == *c.account }); i >= 0 {
-			from[i].Chosen = true
-			return &from[i], false, nil
+	acct, pick = resolvePayoff(c.account, from)
+	return acct, pick, nil
+}
+
+// resolvePayoff picks the payoff account of a promotion among from, the accounts that can
+// pay it off: the chosen one, else the only one. pick is as in payoffAccountOf.
+func resolvePayoff(chosen *int64, from []PayoffAccount) (acct *PayoffAccount, pick bool) {
+	if chosen != nil {
+		if i := slices.IndexFunc(from, func(a PayoffAccount) bool { return a.ID == *chosen }); i >= 0 {
+			a := from[i]
+			a.Chosen = true
+			return &a, false
 		}
 	}
 	if len(from) == 1 {
-		return &from[0], false, nil
+		a := from[0]
+		return &a, false
 	}
-	return nil, len(from) > 1, nil
+	return nil, len(from) > 1
 }
 
 // payoffAccountRecord is a choice of payoff account as account history stores it. ID

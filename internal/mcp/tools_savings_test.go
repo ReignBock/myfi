@@ -352,50 +352,24 @@ func (h *harness) rug(p money.PersonID) int64 {
 }
 
 type coverageToolOut struct {
-	Coverage *struct {
-		Ran              bool   `json:"ran"`
-		Savings          string `json:"savings"`
-		SavingsPredicted bool   `json:"savings_predicted"`
-		Payoffs          []struct {
-			Key             string `json:"key"`
-			AccountID       int64  `json:"account_id"`
-			AccountName     string `json:"account_name"`
-			PromotionID     *int64 `json:"promotion_id"`
-			Name            string `json:"name"`
-			On              string `json:"on"`
-			Amount          string `json:"amount"`
-			AmountUnknown   bool   `json:"amount_unknown"`
-			Predicted       bool   `json:"predicted"`
-			ResultPredicted bool   `json:"result_predicted"`
-			Covered         bool   `json:"covered"`
-			Left            string `json:"left"`
-			Short           string `json:"short"`
-		} `json:"payoffs"`
-		Total      string `json:"total"`
-		TotalShort string `json:"total_short"`
-		ShortCount int    `json:"short_count"`
-		Savings2   []struct {
-			ID   int64  `json:"account_id"`
-			Name string `json:"name"`
-		} `json:"savings_accounts"`
-	} `json:"coverage"`
+	Coverage *coverageOut `json:"coverage"`
 }
 
 func TestGetSavingsCoverage(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	jordan := h.person(oidctest.Jordan, true, false)
-	h.person(oidctest.Riley, true, false)
+	riley := h.person(oidctest.Riley, true, false)
 	cs := h.connect(h.token(oidctest.Jordan, "read:splits", "read:accounts"))
 
 	var out coverageToolOut
 	decode(t, callTool(t, cs, "get_savings", map[string]any{"coverage": true}), &out)
-	if out.Coverage == nil || out.Coverage.Ran || len(out.Coverage.Payoffs) != 0 {
+	if out.Coverage == nil || out.Coverage.Accounts == nil || len(out.Coverage.Accounts) != 0 || out.Coverage.Pick == nil {
 		t.Fatalf("without savings = %+v", out.Coverage)
 	}
 
 	rug := h.rug(jordan)
-	h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
+	rainy := h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
 	out = coverageToolOut{}
 	decode(t, callTool(t, cs, "get_savings", map[string]any{"coverage": true}), &out)
 	// Only coverage comes back: no account fields that read as data.
@@ -406,27 +380,41 @@ func TestGetSavingsCoverage(t *testing.T) {
 			t.Errorf("coverage only: %s = %v, want it left out", k, v)
 		}
 	}
-	if cov, _ := only["coverage"].(map[string]any); cov == nil || cov["total_short_predicted"] != false {
-		t.Fatalf("coverage only: coverage = %v, want total_short_predicted false", only["coverage"])
-	}
 	c := out.Coverage
-	if c == nil || !c.Ran || c.Savings != "200.00" || c.SavingsPredicted || c.Total != "300.00" || c.TotalShort != "100.00" ||
-		c.ShortCount != 1 || len(c.Payoffs) != 1 || len(c.Savings2) != 1 || c.Savings2[0].Name != "Rainy day" {
+	if c == nil || len(c.Accounts) != 1 || len(c.Accounts[0].Payoffs) != 1 || len(c.Pick) != 0 {
 		t.Fatalf("coverage = %+v", c)
 	}
-	p := c.Payoffs[0]
-	if p.Key != fmt.Sprintf("a%d", rug) || p.AccountID != rug || p.AccountName != "Rug" || p.PromotionID != nil || p.Name != "Rug" ||
-		p.On != "2026-11-01" || p.Amount != "300.00" || p.AmountUnknown || p.Predicted || p.ResultPredicted || p.Covered ||
-		p.Left != "0.00" || p.Short != "100.00" {
-		t.Fatalf("payoff = %+v", p)
+	a := c.Accounts[0]
+	if a.AccountID != rainy || a.Name != "Rainy day" || a.Balance != "200.00" || a.Predicted || a.Deposit != "" || a.Short != "100.00" ||
+		a.ShortCount != 1 || a.ShortPredicted {
+		t.Fatalf("account = %+v", a)
+	}
+	want := coveragePayoffOut{Key: fmt.Sprintf("a%d", rug), AccountID: rug, AccountName: "Rug", Name: "Rug", On: "2026-11-01", Amount: "300.00",
+		Left: "0.00", Short: "100.00"}
+	p := a.Payoffs[0]
+	if p.PayoffAccountID == nil || *p.PayoffAccountID != rainy {
+		t.Fatalf("payoff = %+v, want %d as its payoff account", p, rainy)
+	}
+	if p.PayoffAccountID = nil; p != want {
+		t.Fatalf("payoff = %+v, want %+v", p, want)
 	}
 
-	// Riley sees none of it.
+	// Riley sees nothing, and with the savings account shared a payoff without a name.
 	rs := h.connect(h.token(oidctest.Riley, "read:splits", "read:accounts"))
 	out = coverageToolOut{}
 	decode(t, callTool(t, rs, "get_savings", map[string]any{"coverage": true}), &out)
-	if out.Coverage == nil || out.Coverage.Ran {
+	if out.Coverage == nil || len(out.Coverage.Accounts) != 0 {
 		t.Fatalf("riley = %+v", out.Coverage)
+	}
+	if err := h.Accounts.Share(t.Context(), jordan, rainy, riley, accounts.RightsView); err != nil {
+		t.Fatal(err)
+	}
+	out = coverageToolOut{}
+	decode(t, callTool(t, rs, "get_savings", map[string]any{"coverage": true}), &out)
+	p = out.Coverage.Accounts[0].Payoffs[0]
+	p.PayoffAccountID = nil
+	if want := (coveragePayoffOut{Anonymous: true, On: "2026-11-01", Amount: "300.00", Left: "0.00", Short: "100.00"}); p != want {
+		t.Fatalf("riley's payoff = %+v, want %+v", p, want)
 	}
 
 	// Without coverage, an account is needed and no coverage comes back.
@@ -461,10 +449,10 @@ func TestSaveSavingsDismissesShortfall(t *testing.T) {
 	}
 	if short == nil || short.PromotionName != "Rug" || short.Amount != "100.00" || short.PayoffOn != "2026-11-01" || short.Predicted ||
 		short.TotalShort != "100.00" || short.ShortCount != 1 || short.AccountName != "Rug" || short.TotalShortPredicted ||
-		short.SavingsAccountID == nil || *short.SavingsAccountID != rainy {
+		short.SavingsAccountID == nil || *short.SavingsAccountID != rainy || short.SavingsAccountName != "Rainy day" {
 		t.Fatalf("shortfall = %+v", short)
 	}
-	if promo == nil || !promo.SavingsChecked || promo.SavingsShort != "100.00" {
+	if promo == nil || !promo.SavingsChecked || promo.SavingsShort != "100.00" || promo.SavingsAccountName != "Rainy day" {
 		t.Fatalf("promotion = %+v", promo)
 	}
 

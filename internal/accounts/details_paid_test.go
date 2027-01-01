@@ -655,8 +655,8 @@ func (f *linkFixture) wantPayoff(account int64, on string, payoff, overdue money
 	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Amount != payoff+overdue || w[0].Overdue != overdue {
 		f.t.Fatalf("warnings = %+v, want %d with %d overdue", w, payoff+overdue, overdue)
 	}
-	if c := f.coverage(f.jordan); len(c.Payoffs) != 1 || c.Payoffs[0].Amount != payoff+overdue {
-		f.t.Fatalf("savings check = %+v, want %d", c.Payoffs, payoff+overdue)
+	if c := f.coverage(f.jordan); len(c.Accounts) != 1 || len(c.Accounts[0].Payoffs) != 1 || c.Accounts[0].Payoffs[0].Amount != payoff+overdue {
+		f.t.Fatalf("savings cover = %+v, want %d", c, payoff+overdue)
 	}
 	if p := f.plans(f.jordan, account)[0]; p.PayoffAmount != payoff || p.Overdue != overdue {
 		f.t.Fatalf("plan = %d and %d overdue, want %d and %d", p.PayoffAmount, p.Overdue, payoff, overdue)
@@ -697,6 +697,7 @@ func TestOverduePaymentsKeepTheWarning(t *testing.T) {
 				in := f.halves("2026-09-14")
 				in.Payer = f.casey
 				f.split(f.jordan, f.billOf(sofa), in)
+				f.share(f.scalar(`select id from accounts where name = 'Savings'`), f.casey, accounts.RightsView)
 			}
 			f.wantPayoff(sofa, "2027-02-17", tc.before, tc.overdue)
 			for _, today := range []string{"2027-02-18", "2027-02-21"} { // after the payoff date, and after the end
