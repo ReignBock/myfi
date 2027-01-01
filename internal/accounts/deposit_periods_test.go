@@ -447,8 +447,8 @@ func TestDepositTotals(t *testing.T) {
 }
 
 // TestUndoneMatchOfATypedTransfer: Casey, who does not see Wallet, accepts a record of
-// $195.00 as the other side of Jordan's typed $200.00, and undoes it. What comes back waits
-// for the typed transfer as it is now.
+// $195.00 as the other side of Jordan's typed $200.00, and it is undone. What comes back is
+// the other side again, and tells nobody what they do not see.
 func TestUndoneMatchOfATypedTransfer(t *testing.T) {
 	t.Parallel()
 	accepted := func(t *testing.T) (f *depositFixture, out accounts.Transaction, accept, undo func()) {
@@ -488,18 +488,41 @@ func TestUndoneMatchOfATypedTransfer(t *testing.T) {
 		}
 		f.wantState("both records", 395, 0, 0, 0)
 	})
-	t.Run("the typed side changed", func(t *testing.T) {
-		t.Parallel()
-		f, out, accept, undo := accepted(t)
-		accept()
-		f.must(f.svc.UpdateEntry(f.ctx, f.jordan, out.ID, accounts.EntryInput{PostedOn: day("2027-01-16"), Amount: -40000, Description: "More"}))
-		undo()
-		expects(f, "2027-01-16", 40000, f.jordan, out.ID)
-		if n := f.count(`transactions where source = 'expected' and description = 'More'`); n != 1 {
-			t.Error("the expected side has the old description")
-		}
-		f.wantState("another transfer", 195, 400, 5, 0)
-	})
+	for name, c := range map[string]struct {
+		undoes      func(f *depositFixture) money.PersonID
+		on          string // the day the typed side moves to
+		wantOn      string
+		want        money.Cents
+		description string
+	}{
+		"a person who does not see it, earlier": {func(f *depositFixture) money.PersonID { return f.casey }, "2027-01-14", "2027-01-15", 20000, "To savings"},
+		"a person who does not see it, later":   {func(f *depositFixture) money.PersonID { return f.casey }, "2027-01-16", "2027-01-15", 20000, "To savings"},
+		"a person who sees it, earlier":         {func(f *depositFixture) money.PersonID { return f.jordan }, "2027-01-14", "2027-01-14", 21000, "Private note"},
+		"a person who sees it, later":           {func(f *depositFixture) money.PersonID { return f.jordan }, "2027-01-16", "2027-01-16", 21000, "Private note"},
+		"a person who got the right to view it since": {func(f *depositFixture) money.PersonID {
+			f.share(f.wallet, f.casey, accounts.RightsView)
+			return f.casey
+		}, "2027-01-14", "2027-01-14", 21000, "Private note"},
+	} {
+		t.Run("the typed side changed, undone by "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newDepositFixture(t)
+			out := f.typed("2027-01-15")
+			tx := f.arrives("2027-01-16", 19500)
+			f.check(f.svc.Accept(f.ctx, f.casey, f.only(f.casey, tx).ID))
+			f.share(f.wallet, f.riley, accounts.RightsEdit)
+			f.must(f.svc.UpdateEntry(f.ctx, f.riley, out.ID, accounts.EntryInput{PostedOn: day(c.on), Amount: -21000, Description: "Private note"}))
+			f.check(f.svc.Unlink(f.ctx, c.undoes(f), tx))
+			expects(f, c.wantOn, c.want, f.jordan, out.ID)
+			if n := f.count(`transactions where source = 'expected' and description = $1`, c.description); n != 1 {
+				t.Errorf("the expected side is not described as %q", c.description)
+			}
+			record := f.arrives("2027-01-16", 21000)
+			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, out.ID, record); n != 1 {
+				t.Error("the bank's record of the typed amount does not pair")
+			}
+		})
+	}
 	t.Run("the typed side deleted", func(t *testing.T) {
 		t.Parallel()
 		f, out, accept, undo := accepted(t)
@@ -531,9 +554,29 @@ func TestUndoneMatchOfATypedTransfer(t *testing.T) {
 		f.wantState("undone", 195, 0, 5, 5)
 		accept()
 		f.wantState("accepted again", 195, 0, 5, 5)
-		f.must(f.svc.UpdateEntry(f.ctx, f.jordan, out.ID, accounts.EntryInput{PostedOn: day("2027-01-16"), Amount: -40000, Description: "More"}))
+	})
+	for _, on := range []string{"2027-01-14", "2027-01-16"} {
+		t.Run("one that repeats, the typed side moved to "+on, func(t *testing.T) {
+			t.Parallel()
+			f, out, accept, undo := accepted(t)
+			monthly(f)
+			accept()
+			f.must(f.svc.UpdateEntry(f.ctx, f.jordan, out.ID, accounts.EntryInput{PostedOn: day(on), Amount: -40000, Description: "More"}))
+			undo()
+			expects(f, "2027-01-15", 20000, f.jordan, out.ID)
+			accept()
+			expects(f, "2027-02-15", 20000, f.jordan, 0)
+		})
+	}
+	t.Run("one that repeats, its amount changed since", func(t *testing.T) {
+		t.Parallel()
+		f, out, accept, undo := accepted(t)
+		monthly(f)
+		accept()
+		f.must(f.svc.UpdateEntry(f.ctx, f.casey, f.scalar(`select id from transactions where source = 'expected'`),
+			accounts.EntryInput{PostedOn: day("2027-02-15"), Amount: 25000, Description: "To savings", Repeat: accounts.RepeatMonthly}))
 		undo()
-		expects(f, "2027-01-16", 40000, f.jordan, out.ID)
+		expects(f, "2027-01-15", 25000, f.jordan, out.ID)
 	})
 	t.Run("one that repeats, the typed side deleted", func(t *testing.T) {
 		t.Parallel()
@@ -550,6 +593,7 @@ func TestUndoneMatchOfATypedTransfer(t *testing.T) {
 		monthly(f)
 		accept()
 		f.check(f.svc.DeleteEntry(f.ctx, f.casey, f.scalar(`select id from transactions where source = 'expected'`)))
+		f.must(f.svc.UpdateEntry(f.ctx, f.jordan, out.ID, accounts.EntryInput{PostedOn: day("2027-01-14"), Amount: -40000, Description: "More"}))
 		undo()
 		expects(f, "2027-01-15", 20000, f.jordan, out.ID)
 	})
