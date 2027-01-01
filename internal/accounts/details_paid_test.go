@@ -531,6 +531,24 @@ func TestPayoffMovedToAPassedDate(t *testing.T) {
 	f.wantPaid(sofa, "11-05 10000 paid", "12-05 10000 paid", "01-05 10000 unpaid")
 }
 
+// TestUndoAMarkAfterANewSplit: the undo of a mark made under an earlier split takes no payment
+// from a due date that the group of that split has paid.
+func TestUndoAMarkAfterANewSplit(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan := f.oldLoan(map[string]money.Cents{"2026-10-14": mortgagePayment, "2026-12-09": mortgagePayment})
+	bill := f.billOf(loan)
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-11-15"), accounts.DueItem{}))
+	f.split(f.jordan, bill, f.halves("2026-09-15"))
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-09-15"), accounts.DueItem{}))
+	f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-12-09 for 2026-12-15")
+	f.split(f.jordan, bill, f.cabin("2026-11-15", f.jordan, f.casey))
+	f.check(f.svc.UnmarkHandled(f.ctx, f.jordan, loan, day("2026-09-15"), accounts.DueItem{}))
+	f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-12-09 for 2026-12-15")
+	f.wantDue(f.jordan, loan, "2026-09-15 0/185000 overdue", "2026-10-15 185000/185000 covered", "2026-11-15 0/185000 handled", "2026-12-15 185000/185000 covered")
+	f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan")
+}
+
 // TestPayoffOnAPastDueDate: a payoff cannot move to the day of a past payment, which stays.
 func TestPayoffOnAPastDueDate(t *testing.T) {
 	t.Parallel()

@@ -194,11 +194,12 @@ func linkedArgs(b bills.Bill, p takenOff, was bool) []any {
 	return []any{*b.AccountID, p.tx, p.on, int64(p.amount), p.due, was}
 }
 
-// stateOf returns the due dates and payments of an account's bill b as one text to
-// compare. The payment p is left out, or with was set it counts as still linked.
+// stateOf returns the running split, due dates and payments of an account's bill b as one
+// text to compare. The payment p is left out, or with was set it counts as still linked.
 func stateOf(ctx context.Context, q querier, b bills.Bill, p takenOff, was bool) (string, error) {
 	var out string
 	if err := q.QueryRow(ctx, `select concat((select `+bills.NameSQL+` from bills b where b.id = $7), '; ',
+			(select s.id from bill_splits s where s.bill_id = $7 and s.ended_on is null), '; ',
 			(select string_agg(concat_ws(' ', d.id, d.scheduled_on, d.due_on, d.expected_cents, d.owed_cents, d.closed_at is not null, d.deleted_at is not null, d.unshared,
 					e.group_id, exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)), ', ' order by d.id)
 				from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.bill_id = $7),
