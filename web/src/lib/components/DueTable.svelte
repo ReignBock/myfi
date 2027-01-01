@@ -6,7 +6,7 @@
 	import { dueNote, paidAnotherWayHelp, sinceQuery, type HelpPart } from '#lib/account.ts';
 	import { moneyUnit } from '#lib/bills.ts';
 	import { centsToInput, parseDollars } from '#lib/money.ts';
-	import { dueKey, dueStatus, formatMoney } from '#lib/overview.ts';
+	import { dueKey, dueStatus, formatMoney, overdueText } from '#lib/overview.ts';
 	import { canMarkHandled, canUndoHandled, dueWhen } from '#lib/promoPlan.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
@@ -209,7 +209,12 @@
 					<td class={{ warn: d.overdue }}>
 						{d.handled
 							? 'Paid another way'
-							: [status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
+							: [
+									d.overdue ? overdueText(d.overdueSince) : (status.text ?? status.word),
+									status.paid
+								]
+									.filter(Boolean)
+									.join(', ')}
 					</td>
 					<td class="act" id="act-{dueKey(d)}">
 						{#if editable && canUndoHandled(d)}

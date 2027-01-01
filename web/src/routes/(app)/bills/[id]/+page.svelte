@@ -669,7 +669,9 @@
 					tone="alert"
 					text={bill.overdueCount > 1
 						? `${bill.overdueCount} due dates are overdue.`
-						: `The payment due ${formatDate(waiting.dueOn)} is overdue.`}
+						: waiting.overdueSince
+							? `Payments are overdue since ${formatDate(waiting.overdueSince)}.`
+							: `The payment due ${formatDate(waiting.dueOn)} is overdue.`}
 					action="Review"
 					onclick={() => payments?.show(due)}
 				/>

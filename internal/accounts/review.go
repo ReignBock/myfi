@@ -117,7 +117,7 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 			it := item
 			it.Kind, it.At, it.On, it.Name = KindAttentionDue, d.DueOn, &d.DueOn, d.PromotionName
 			it.Payoff, it.PromotionID, it.Amount, it.Predicted = d.Payoff, d.PromotionID, max(0, d.Amount-d.Paid), d.Predicted
-			it.Currency = a.Currency
+			it.Currency, it.OverdueSince = a.Currency, d.OverdueSince
 			it.Level, it.Message = LevelAlert, "This amount due is overdue."
 			if !d.Overdue {
 				it.Level, it.Message = LevelWarning, "This payoff date has passed. Check that the promotion is paid off."

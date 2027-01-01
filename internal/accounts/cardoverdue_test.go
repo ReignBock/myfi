@@ -1,0 +1,220 @@
+package accounts_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/money"
+)
+
+// lateCard is a card paid in full, due on the 10th, that owed each of the balances on the
+// 1st of September to December, beside $3,000 in checking. Jordan's finance days are the
+// 1st and 15th, and today is Dec 22.
+func lateCard(t *testing.T, mode string, owed ...money.Cents) (*linkFixture, int64) {
+	t.Helper()
+	f := newLinkFixture(t)
+	f.today("2026-12-22")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-22", 300000)
+	visa := f.card(f.jordan, "Visa", 10)
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, visa, accounts.Details{DueDay: 10, RateBP: 2000, MinPaymentCents: ptr[money.Cents](2500), CardPayment: mode}))
+	f.exec(`update accounts set created_at = '2026-09-01T00:00:00Z' where id = $1`, visa)
+	for i, on := range []string{"2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"} {
+		f.balance(visa, on, -owed[i])
+	}
+	return f, visa
+}
+
+// cardRow is an amount due as the tests below compare it.
+type cardRow struct {
+	On, Since    string
+	Amount, Paid money.Cents
+	Status       string
+}
+
+func (f *linkFixture) cardRows(acct int64) []cardRow {
+	f.t.Helper()
+	dues, err := f.svc.DueFor(f.ctx, f.jordan, acct)
+	f.check(err)
+	out := []cardRow{}
+	for _, d := range dues {
+		r := cardRow{On: d.DueOn.Format("2006-01-02"), Amount: d.Amount, Paid: d.Paid}
+		if d.OverdueSince != nil {
+			r.Since = d.OverdueSince.Format("2006-01-02")
+		}
+		switch {
+		case d.Handled:
+			r.Status = "handled"
+		case d.Covered:
+			r.Status = "covered"
+		case d.Overdue:
+			r.Status = "overdue"
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func (f *linkFixture) wantCard(acct int64, want ...cardRow) {
+	f.t.Helper()
+	if got := f.cardRows(acct); !slices.Equal(got, want) {
+		f.t.Fatalf("amounts due = %+v\nwant %+v", got, want)
+	}
+}
+
+func (f *linkFixture) payCard(acct int64, on string, amount money.Cents) {
+	f.t.Helper()
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, f.tx(f.everyday, on, -amount, "VISA PAYMENT"), acct, nil))
+}
+
+func TestUnpaidCardMonthsRollIntoOne(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		mode string
+		owed []money.Cents
+		want money.Cents
+	}{
+		{"growing", accounts.CardPaymentDueDate, []money.Cents{100000, 200000, 250000, 300000}, 300000},
+		{"no new charges", accounts.CardPaymentDueDate, []money.Cents{300000, 300000, 300000, 300000}, 300000},
+		{"paid without a link", accounts.CardPaymentDueDate, []money.Cents{300000, 80000, 90000, 70000}, 70000},
+		{"every finance day", accounts.CardPaymentFinanceDay, []money.Cents{100000, 200000, 250000, 300000}, 300000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, visa := lateCard(t, tc.mode, tc.owed...)
+			f.wantCard(visa, cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: tc.want, Status: "overdue"})
+			p := f.mine()
+			if len(p.ToPay) != 1 || p.ToPay[0].Amount != tc.want || p.LookAhead.Points[0].Balance != 300000-tc.want || p.After.Balance != 300000-tc.want {
+				t.Fatalf("to pay %+v, today %+v, after %+v", payRows(p.ToPay), p.LookAhead.Points[0], p.After)
+			}
+			if last := p.LookAhead.Points[len(p.LookAhead.Points)-1]; last.Balance != 300000-tc.want {
+				t.Fatalf("last point = %+v", last)
+			}
+			o, err := f.svc.Overview(f.ctx, f.jordan, accounts.ViewMine)
+			f.check(err)
+			if len(o.Due) != 1 || o.LeftAfter != 300000-tc.want {
+				t.Fatalf("overview due %+v, left %d", o.Due, o.LeftAfter)
+			}
+		})
+	}
+}
+
+// The next amount due has only what the overdue one does not.
+func TestNextCardAmountLeavesTheOverdueOut(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 100000, 200000, 250000, 300000)
+	f.balance(visa, "2026-12-20", -320000)
+	late := cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 300000, Status: "overdue"}
+	f.wantCard(visa, late, cardRow{On: "2027-01-10", Amount: 20000})
+	f.today("2027-01-03")
+	f.wantCard(visa, late, cardRow{On: "2027-01-10", Amount: 20000})
+	// Once it is late too, it is the one line.
+	f.today("2027-01-11")
+	f.wantCard(visa, cardRow{On: "2027-01-10", Since: "2026-09-10", Amount: 320000, Status: "overdue"})
+}
+
+// A payment counts for the oldest month first, and what it does not pay rolls on.
+func TestPaymentsOfALateCard(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 100000, 200000, 250000, 300000)
+	f.payCard(visa, "2026-12-18", 300000)
+	f.balance(visa, "2026-12-18", 0)
+	f.wantCard(visa, cardRow{On: "2026-09-10", Amount: 100000, Paid: 100000, Status: "covered"},
+		cardRow{On: "2026-10-10", Amount: 100000, Paid: 100000, Status: "covered"},
+		cardRow{On: "2026-11-10", Amount: 50000, Paid: 50000, Status: "covered"},
+		cardRow{On: "2026-12-10", Amount: 50000, Paid: 50000, Status: "covered"})
+
+	// Part of it: what is left is one line, from the first month not paid in full.
+	f, visa = lateCard(t, accounts.CardPaymentDueDate, 100000, 200000, 250000, 300000)
+	f.payCard(visa, "2026-12-18", 100000)
+	f.balance(visa, "2026-12-18", -200000)
+	f.wantCard(visa, cardRow{On: "2026-09-10", Amount: 100000, Paid: 100000, Status: "covered"},
+		cardRow{On: "2026-12-10", Since: "2026-10-10", Amount: 200000, Status: "overdue"})
+}
+
+// A part-paid month brings its payment into the one line, and a mark leaves it where it is.
+func TestPartPaidMonthOfALateCard(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 100000, 60000, 60000, 60000)
+	f.payCard(visa, "2026-09-05", 40000)
+	late := cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 100000, Paid: 40000, Status: "overdue"}
+	f.wantCard(visa, late)
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, visa, day("2026-12-10"), accounts.DueItem{}))
+	f.balance(visa, "2026-12-20", 0)
+	f.wantCard(visa, cardRow{On: "2026-09-10", Amount: 40000, Paid: 40000, Status: "covered"},
+		cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 60000, Status: "handled"})
+}
+
+// Changing how the card is paid leaves what is overdue as it was.
+func TestLateCardKeepsItsLineWhenThePaymentChanges(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.balance(visa, "2026-12-15", -120000) // paid without a link
+	late := cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 120000, Status: "overdue"}
+	f.wantCard(visa, late)
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, visa, accounts.Details{DueDay: 10, RateBP: 2000, MinPaymentCents: ptr[money.Cents](2500), CardPayment: accounts.CardPaymentFinanceDay}))
+	f.wantCard(visa, late)
+}
+
+// September paid after October's balance: October does not ask for it again.
+func TestLateCardPaymentCountsOnce(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 100000, 120000, 20000, 20000)
+	f.payCard(visa, "2026-10-03", 100000)
+	f.wantCard(visa, cardRow{On: "2026-09-10", Amount: 100000, Paid: 100000, Status: "covered"},
+		cardRow{On: "2026-12-10", Since: "2026-10-10", Amount: 20000, Status: "overdue"})
+}
+
+// Paid another way on the one line closes every month in it, and Undo brings them back.
+func TestMarkALateCard(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, visa, day("2026-12-10"), accounts.DueItem{}))
+	f.balance(visa, "2026-12-20", 0)
+	f.wantCard(visa, cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 300000, Status: "handled"})
+	if p := f.mine(); len(p.ToPay) != 0 || p.LookAhead.Points[0].Balance != 300000 {
+		t.Fatalf("to pay %+v, today %+v", payRows(p.ToPay), p.LookAhead.Points[0])
+	}
+	f.check(f.svc.UnmarkHandled(f.ctx, f.jordan, visa, day("2026-12-10"), accounts.DueItem{}))
+	f.wantCard(visa, cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 300000, Status: "overdue"})
+}
+
+// A planned payment asks for no more than the card owes beside what is overdue.
+func TestPlannedPaymentOfALateCard(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.balance(visa, "2026-12-20", -350000)
+	f.exec(`insert into planned_payments (account_id, due_on, amount_cents) values ($1, '2027-01-10', 350000)`, visa)
+	f.wantCard(visa, cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 300000, Status: "overdue"}, cardRow{On: "2027-01-10", Amount: 50000})
+}
+
+// A card paid a set amount keeps a line for each month: what it owes beyond them is no
+// amount due.
+func TestSetAmountCardKeepsItsMonths(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.exec(`update account_details set card_payment = 'amount', payment_cents = 20000 where account_id = $1`, visa)
+	f.exec(`update due_terms set card_payment = 'amount', payment_cents = 20000 where account_id = $1`, visa)
+	f.wantCard(visa, cardRow{On: "2026-09-10", Amount: 20000, Status: "overdue"}, cardRow{On: "2026-10-10", Amount: 20000, Status: "overdue"},
+		cardRow{On: "2026-11-10", Amount: 20000, Status: "overdue"}, cardRow{On: "2026-12-10", Amount: 20000, Status: "overdue"},
+		cardRow{On: "2027-01-10", Amount: 20000})
+}
+
+// The bill and the alerts have the one line too.
+func TestLateCardIsOneBillDueDateAndOneAlert(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 100000, 200000, 250000, 300000)
+	items, err := f.svc.NeedsAttention(f.ctx, f.jordan)
+	f.check(err)
+	late := slices.DeleteFunc(items, func(a accounts.Attention) bool { return a.Kind != accounts.KindAttentionDue })
+	if len(late) != 1 || *late[0].AccountID != visa || late[0].Amount != 300000 || late[0].OverdueSince == nil || !late[0].OverdueSince.Equal(day("2026-09-10")) {
+		t.Fatalf("alerts = %+v", late)
+	}
+	bill, billDues := f.readBill(f.jordan, f.billOf(visa))
+	if bill.OverdueCount != 1 || bill.Overdue != 300000 || len(billDues) != 1 || billDues[0].Status != accounts.BillOverdue ||
+		billDues[0].Left != 300000 || !billDues[0].AmountDue.OverdueSince.Equal(day("2026-09-10")) {
+		t.Fatalf("bill %+v, due %+v", bill, billDues)
+	}
+}

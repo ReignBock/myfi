@@ -15,6 +15,7 @@ import {
 	dueGroups,
 	dueKey,
 	dueStatus,
+	overdueText,
 	formatMoney,
 	groupTotal,
 	hiddenAccounts,
@@ -171,6 +172,13 @@ describe('cashAccounts', () => {
 			{ id: 5, kind: 'loan' as Kind, currency: 'USD' }
 		];
 		expect(cashAccounts(list).map((a) => a.id)).toEqual([1, 3]);
+	});
+});
+
+describe('overdueText', () => {
+	it('says since when, for an item that holds earlier due dates', () => {
+		expect(overdueText()).toBe('Overdue');
+		expect(overdueText('2026-09-10')).toBe('Overdue since Sep 10, 2026');
 	});
 });
 

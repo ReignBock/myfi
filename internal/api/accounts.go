@@ -115,7 +115,7 @@ func toAccounts(as []accounts.Account) []gen.Account {
 func toDue(d accounts.Due) gen.Due {
 	out := gen.Due{AccountId: d.AccountID, AccountName: d.AccountName, Kind: gen.AccountKind(d.Kind), DueOn: date(d.DueOn),
 		AmountCents: int64(d.Amount), PaidCents: int64(d.Paid), Covered: d.Covered, Overdue: d.Overdue, Handled: d.Handled,
-		Predicted: d.Predicted, SinceOn: date(d.SinceOn), Payoff: d.Payoff, PromotionId: d.PromotionID}
+		Predicted: d.Predicted, SinceOn: date(d.SinceOn), Payoff: d.Payoff, PromotionId: d.PromotionID, OverdueSince: datePtr(d.OverdueSince)}
 	if d.PromotionName != "" {
 		n := d.PromotionName
 		out.PromotionName = &n

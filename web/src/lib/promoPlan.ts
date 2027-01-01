@@ -309,7 +309,14 @@ export function promotionFromCharge(
  * payment or payoff, or a payoff whose date passed with a card payment
  * covering it.
  */
-export function duePromptText(d: { dueOn: string; overdue: boolean; payoff: boolean }): string {
+export function duePromptText(d: {
+	dueOn: string;
+	overdue: boolean;
+	overdueSince?: string;
+	payoff: boolean;
+}): string {
+	if (d.overdue && d.overdueSince)
+		return `Payments are overdue since ${formatDate(d.overdueSince)}`;
 	const what = `The ${formatDate(d.dueOn)} ${d.payoff ? 'payoff' : 'payment'}`;
 	return d.overdue ? `${what} is overdue` : `${what} date has passed`;
 }

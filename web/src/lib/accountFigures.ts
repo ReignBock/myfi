@@ -12,6 +12,7 @@ import {
 	criticalDebtHelp,
 	longTermDebtHelp
 } from './help.ts';
+import { overdueText } from './overview.ts';
 import { formatBp } from './money.ts';
 import { formatApy } from './savings.ts';
 import { monthShort } from './months.ts';
@@ -154,7 +155,7 @@ export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): Fi
 		? {
 				label: 'Next due',
 				value: money(next.amountCents, a.currency),
-				note: next.overdue ? `Overdue since ${formatDate(next.dueOn)}` : dueWhen(next),
+				note: next.overdue ? overdueText(next.overdueSince ?? next.dueOn) : dueWhen(next),
 				overdue: next.overdue || undefined
 			}
 		: { label: 'Next due', value: 'Nothing due' };

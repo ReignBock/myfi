@@ -168,9 +168,11 @@ type Attention struct {
 	SavingsChecked      bool
 	SavingsShort        money.Cents
 
-	Name     string
-	On       *time.Time
-	Expected money.Cents
+	Name string
+	On   *time.Time
+	// OverdueSince is that of an amount due (Due.OverdueSince).
+	OverdueSince *time.Time
+	Expected     money.Cents
 	// Currency is that of Amount, Expected and BackInterest, for the kinds about a
 	// promotion, an amount due, a bill, pay or a transaction.
 	Currency string

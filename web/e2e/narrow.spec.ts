@@ -240,7 +240,13 @@ test('amounts due and their menus fit a narrow phone', async ({ page }, info) =>
 	await page.context().route(/\/api\/v1\/accounts\/\d+\/due\b/, async (route) => {
 		const response = await route.fetch();
 		const json = (await response.json()) as object[];
-		for (const d of json) Object.assign(d, { predicted: true, overdue: true, paidCents: 1234567 });
+		for (const d of json)
+			Object.assign(d, {
+				predicted: true,
+				overdue: true,
+				overdueSince: '2026-09-30',
+				paidCents: 1234567
+			});
 		await route.fulfill({ response, json });
 	});
 	for (const width of [320, 390, 768]) {
@@ -273,6 +279,44 @@ test('amounts due and their menus fit a narrow phone', async ({ page }, info) =>
 			await page.locator('dialog[open]').getByRole('button', { name: 'Plan a payment' }).click();
 			await expect(page.getByLabel('Planned payment')).toBeVisible();
 			expect.soft(await past(page), `the plan at ${width}`).toBeLessThanOrEqual(0);
+		}
+	}
+});
+
+test('a card that is overdue since months ago fits a narrow phone', async ({ page }, info) => {
+	await signInNew(page, info, 'Late card narrow');
+	const { today } = await household(page);
+	const card = await addAccount(page.request, 'Everyday rewards card', 'card', -12345678, today);
+	const soon = new Date(`${today}T00:00:00Z`);
+	soon.setUTCDate(soon.getUTCDate() + 5);
+	const saved = await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+		headers: origin,
+		data: { dueDay: soon.getUTCDate(), rateBp: 2499, minPaymentCents: 3500 }
+	});
+	expect(saved.ok(), await saved.text()).toBe(true);
+	// A new account has no past due dates, so the pages are given one that holds earlier ones.
+	const late = { overdue: true, overdueSince: '2026-09-30', paidCents: 1234567, predicted: true };
+	let given = 0;
+	await page.context().route(/\/api\/v1\/(overview|finance-day)\b/, async (route) => {
+		const response = await route.fetch();
+		const json = await response.json();
+		for (const d of json.due ?? []) given += Object.assign(d, late) ? 1 : 0;
+		for (const p of json.panels ?? [])
+			for (const item of p.toPay)
+				if (item.due) {
+					Object.assign(item, { overdue: true, predicted: true });
+					given += Object.assign(item.due, late) ? 1 : 0;
+				}
+		await route.fulfill({ response, json });
+	});
+	for (const width of [320, 390, 768]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const path of ['/overview', '/finance-day']) {
+			given = 0;
+			await page.goto(path);
+			await expect(page.getByText('Overdue since Sep 30, 2026').first()).toBeVisible();
+			expect(given, path).toBeGreaterThan(0);
+			expect.soft(await past(page), `${path} at ${width}`).toBeLessThanOrEqual(0);
 		}
 	}
 });

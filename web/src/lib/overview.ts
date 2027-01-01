@@ -200,6 +200,11 @@ export function debtAmountText(
 /** The words for where an amount due stands. */
 export type StatusWord = 'Covered' | 'Overdue' | 'Part paid' | 'Not paid yet';
 
+/** "Overdue", and since when for a card's item that holds earlier due dates. */
+export function overdueText(since?: string): string {
+	return since ? `Overdue since ${formatDate(since)}` : 'Overdue';
+}
+
 /**
  * Where an amount due stands: its tag's word, the text the tag shows when it
  * is not the word ("$50 paid"), and what is paid of an overdue one. currency is

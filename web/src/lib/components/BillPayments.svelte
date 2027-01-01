@@ -288,7 +288,7 @@
 			{const paid = $derived(paidAmount(d))}
 			{const first = $derived(d.transactions[0])}
 			{const late = $derived(d.status === 'overdue')}
-			{const stands = $derived(statusText(d.status, partPaid(d), d.currency))}
+			{const stands = $derived(statusText(d.status, partPaid(d), d.currency, d.overdueSince))}
 			<tr class={['line', { open: isOpen }]} onclick={(e) => rowClick(e, id)}>
 				<td class="desc">
 					<span class="when">{formatDate(d.dueOn)}</span>{#if dueNote(d)}<span class="note">

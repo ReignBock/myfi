@@ -388,7 +388,7 @@ func TestCountedPayments(t *testing.T) {
 		}
 		got = append(got, text)
 	}
-	want := []string{"2026-09-20 left 0 paid 10000", "2026-10-20 left 15000 paid 5000", "2026-11-20 left 20000"}
+	want := []string{"2026-09-20 left 0 paid 10000", "2026-10-20 left 5000 paid 5000", "2026-11-20 left 15000"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("due = %q, want %q", got, want)
 	}

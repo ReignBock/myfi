@@ -163,7 +163,7 @@
 
 	function status(r: BillRow): string {
 		if (r.status === null) return 'Nothing due';
-		return statusText(r.status, r.paidCents, r.currency);
+		return statusText(r.status, r.paidCents, r.currency, r.overdueSince);
 	}
 </script>
 

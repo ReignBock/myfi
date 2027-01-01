@@ -130,6 +130,7 @@ type payItemOut struct {
 	Bill          *budgetBillOut `json:"bill,omitempty"`
 	Covered       bool           `json:"covered"`
 	Overdue       bool           `json:"overdue"`
+	OverdueSince  string         `json:"overdue_since,omitempty" jsonschema:"due: the oldest due date this item holds, YYYY-MM-DD: the open past ones of a card whose full balance goes out are one item, the newest, with what is left of them all"`
 	Predicted     bool           `json:"predicted"`
 	Expected      bool           `json:"expected"`
 	RefKind       string         `json:"ref_kind,omitempty" jsonschema:"the kind of the matching look-ahead change; none for an item with a match"`
@@ -144,7 +145,7 @@ func toPayItemOut(it accounts.PayItem) payItemOut {
 		out.RefID = it.RefID
 	}
 	if it.Due != nil {
-		out.AccountID = it.Due.AccountID
+		out.AccountID, out.OverdueSince = it.Due.AccountID, dateOf(it.Due.OverdueSince)
 	}
 	if it.Transaction != nil {
 		out.TransactionID = it.Transaction.ID

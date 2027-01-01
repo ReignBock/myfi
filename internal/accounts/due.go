@@ -56,6 +56,13 @@ import (
 // outside its promotions. It is never overdue, planned or handled, and what
 // is unpaid of it is left out of the card's later amounts due.
 //
+// A card's balance has what its earlier amounts due left unpaid, so a later one leaves that
+// out, and a planned payment is at most the rest. What is left of the past ones is never more
+// than the card owed on the current finance day. The unpaid past ones of a card paid in full
+// are one item, the newest: its Amount and Paid have them all, and OverdueSince is the
+// oldest one's due date, nil when it stands for itself alone. Its handled mark closes them
+// all. See due_card.go.
+//
 // A change of the details leaves the past ones as they were: see terms.go.
 type Due struct {
 	AccountID     int64
@@ -68,6 +75,7 @@ type Due struct {
 	Paid          money.Cents
 	Covered       bool
 	Overdue       bool
+	OverdueSince  *time.Time
 	Handled       bool
 	Predicted     bool
 	SinceOn       time.Time
@@ -91,6 +99,8 @@ type Due struct {
 	// counted are the parts of payments that Paid is made of. For a due date that a
 	// group shares it has only those on their way.
 	counted []countedPayment
+	// inFull says that it is a card's whole balance, not a set amount.
+	inFull bool
 	// older is one from before dueFloor: it takes its payments, and is not listed. See window.
 	// order is the day that says which payments it takes: see payoffDue.
 	older bool
@@ -381,12 +391,11 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		}
 		return d, d.window(days, det)
 	}
-	// unpaid is what is left to pay of the extra payments listed so far.
-	var unpaid money.Cents
 	// add applies the payments to d and lists it, unless its amount is 0 and no
-	// group shares it.
+	// group shares it. A past one of a card's whole balance can take earlier ones (rollCard).
 	add := func(d Due, window payWindow) {
-		if d.Amount <= 0 && (a.kind == KindCard || !shared.covers(d.DueOn)) {
+		rolls := d.inFull && !d.OnFinanceDay && d.DueOn.Before(today)
+		if d.Amount <= 0 && !rolls && (a.kind == KindCard || !shared.covers(d.DueOn)) {
 			return
 		}
 		if !d.OnFinanceDay {
@@ -395,7 +404,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		// Payments go to the oldest item they fit, each cent once. A handled
 		// item takes none.
 		for i := range links {
-			if a.kind != KindCard || d.Handled || d.Paid == d.Amount { // others: countPayments
+			if a.kind != KindCard || d.Handled || d.Paid >= d.Amount { // others: countPayments
 				break
 			}
 			if links[i].amount > 0 && window.has(links[i].on) {
@@ -404,10 +413,9 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 				links[i].amount -= take
 			}
 		}
-		d.Covered = d.Paid >= d.Amount
-		d.Overdue = d.DueOn.Before(today) && !d.Covered && !d.Handled && !d.OnFinanceDay
-		if d.OnFinanceDay {
-			unpaid += d.Amount - d.Paid
+		d.setAmount(d.Amount, today)
+		if rolls && d.Handled {
+			out = rollInto(&d, out, today)
 		}
 		out = append(out, d)
 	}
@@ -429,24 +437,40 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 			d.FinanceDay, d.OnFinanceDay = on, true
 			next := dates.next(on.AddDate(0, 0, -1))
 			outside, _, inPromos := cardAmount(owed, promosAt(promos, next), dates, on, next, today)
-			d.Amount, d.Predicted = outside-unpaid, predicted || inPromos
+			d.Amount, d.Predicted, d.inFull = outside-inBalance(out, outside, true, on), predicted || inPromos, true
 			add(d, d.window(days, det))
 		}
+		return nil
+	}
+
+	// capPast caps the past amounts due listed so far by what the card owed on day.
+	capPast := func(day time.Time) error {
+		if a.kind != KindCard || len(out) == 0 {
+			return nil
+		}
+		held := promosAt(promos, day)
+		owed, known, _, err := owedOn(ctx, q, a, det, held, day, today)
+		if err != nil || !known {
+			return err
+		}
+		outside, payments, _ := cardAmount(owed, held, dates, day, day, today)
+		capCard(out, outside+payments, day, today)
 		return nil
 	}
 
 	regular := func(due time.Time) error {
 		d, window := newItem(due)
 		start := window.from
+		if due.Before(today) {
+			if err := capPast(start); err != nil {
+				return err
+			}
+		}
 		if err := addExtra(start); err != nil {
 			return err
 		}
-		if plan, ok := planned[due]; ok && a.kind == KindCard {
-			d.Planned, d.Amount = &plan, plan
-			add(d, window)
-			return nil
-		}
 		under, held := det.at(due), promosAt(promos, due) // what it is due under
+		d.inFull = a.kind == KindCard && under.CardPayment != CardPaymentAmount
 		owed, known, predicted, err := owedOn(ctx, q, a, under, held, start, today)
 		if err != nil {
 			return err
@@ -456,10 +480,19 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 				owed = max(0, owed-k.amount)
 			}
 		}
+		plan, hasPlan := planned[due]
 		switch {
+		case a.kind == KindCard && hasPlan:
+			d.Planned, d.Amount = &plan, plan
+			if known {
+				outside, payments, _ := cardAmount(owed, held, dates, start, due, today)
+				if before := inBalance(out, outside, d.inFull, start); before > 0 {
+					d.Amount = min(plan, outside-before+payments)
+				}
+			}
 		case a.kind == KindCard && known:
 			outside, payments, inPromos := cardAmount(owed, held, dates, start, due, today)
-			d.Amount = max(0, outside-unpaid) + payments
+			d.Amount = outside - inBalance(out, outside, d.inFull, start) + payments
 			d.Predicted = predicted || inPromos
 			// Predicted only when the prediction set the amount.
 			if under.CardPayment == CardPaymentAmount && under.PaymentCents != nil && *under.PaymentCents < d.Amount {
@@ -521,8 +554,26 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		}
 	}
 	slices.SortStableFunc(items, func(a, b item) int { return a.order.Compare(b.order) })
+	// The newest balance that the past ones are capped by is that of the current finance day,
+	// or without finance days of the newest past due date, however the card is paid now.
+	latest, capped := financeday.Current(today, days)
 	for _, it := range items {
+		if it.order.Before(today) {
+			if len(days) == 0 {
+				latest, capped = it.order, true
+			}
+		} else if capped {
+			if err := capPast(latest); err != nil {
+				return nil, nil, err
+			}
+			capped = false
+		}
 		if err := it.add(); err != nil {
+			return nil, nil, err
+		}
+	}
+	if capped {
+		if err := capPast(latest); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -530,6 +581,9 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		return nil, nil, err
 	}
 	slices.SortStableFunc(out, func(a, b Due) int { return a.DueOn.Compare(b.DueOn) })
+	if a.kind == KindCard {
+		out = rollCard(out, today)
+	}
 	return slices.DeleteFunc(out, func(d Due) bool { return d.older && shared.has(d.DueOn) }), links, nil
 }
 
@@ -560,6 +614,9 @@ func (d Due) window(days financeday.Days, det *Details) payWindow {
 		return payWindow{from: d.DueOn}
 	}
 	w := payWindow{from: startOf(d.DueOn, days, det)}
+	if d.OverdueSince != nil {
+		w.from = startOf(*d.OverdueSince, days, det)
+	}
 	if d.older {
 		w.until = d.DueOn
 		if next, ok := financeday.For(det.dates().next(d.DueOn), days); ok {

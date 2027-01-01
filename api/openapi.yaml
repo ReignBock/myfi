@@ -5714,6 +5714,13 @@ components:
           description: >-
             `handled` is Paid another way.
           example: paid
+        overdueSince:
+          type: string
+          format: date
+          description: >-
+            On a card paid in full, the oldest of the unpaid due dates that this one
+            holds. Left out when it holds no earlier one.
+          example: "2026-09-10"
         comment:
           type: string
           description: Empty when there is none, and when the caller may not read it.
@@ -8226,6 +8233,14 @@ components:
         overdue:
           type: boolean
           description: The due date has passed and the item is neither covered nor marked paid another way.
+        overdueSince:
+          type: string
+          format: date
+          description: >-
+            A card paid in full has one item for its unpaid past due dates: the
+            newest, with what is left of them all. This is the oldest of them. Left
+            out when the item stands for its own due date alone.
+          example: "2026-09-10"
         handled:
           type: boolean
           description: >-
@@ -9462,6 +9477,13 @@ components:
             Kind promotion only. How much of `amountCents` is in overdue
             payments, 0 or more.
           example: 5000
+        overdueSince:
+          type: string
+          format: date
+          description: >-
+            Kind due only. The oldest of the unpaid due dates of a card that the
+            item at `on` holds. Left out when it holds no earlier one.
+          example: "2026-09-10"
         currency:
           type: string
           description: >-

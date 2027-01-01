@@ -148,7 +148,7 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			g.BillId, g.GroupId, g.EntryId, g.ScheduledOn = a.BillID, a.GroupID, a.EntryID, datePtr(a.ScheduledOn)
 			if a.Kind == accounts.KindAttentionDue {
 				payoff, predicted := a.Payoff, a.Predicted
-				g.Payoff, g.Predicted = &payoff, &predicted
+				g.Payoff, g.Predicted, g.OverdueSince = &payoff, &predicted, datePtr(a.OverdueSince)
 			}
 			if a.Kind == accounts.KindAttentionDifference {
 				expected := int64(a.Expected)
