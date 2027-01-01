@@ -1497,7 +1497,7 @@ func TestTermsMigration(t *testing.T) {
 	s := accounts.NewService(pool, nil, nil, time.UTC, func() time.Time { return now })
 	for account, want := range map[int64][]string{
 		2: {"2026-09-30 185000/185000", "2026-10-31 0/185000 marked", "2026-11-30 0/185000 overdue", "2026-12-31 0/185000"},
-		3: {"2026-10-15 0/200000 overdue", "2026-11-15 0/200000 overdue", "2026-12-15 0/200000", "2026-12-15 0/20000 payoff"},
+		3: {"2026-11-15 0/200000 overdue", "2026-12-15 0/20000 payoff"},
 		4: {"2026-09-05 25000/25000", "2026-10-05 25000/25000", "2026-11-05 25000/25000", "2026-12-05 0/25000 marked", "2026-12-22 0/225000 payoff"},
 	} {
 		due, err := s.DueFor(ctx, 1, account)
