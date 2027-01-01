@@ -1141,7 +1141,8 @@ func (s *Service) changeOnly(ctx context.Context, tx pgx.Tx, actor money.PersonI
 
 // checkSplittable checks that a group can split the bill b, whose running split
 // is sp. Groups count in US dollars, so a split with a group does not start on a
-// bill in another currency. The one that a group has can still change.
+// bill in another currency, and not on one that moved to an account whose group shares one
+// of its months already. The one that a group has can still change.
 func checkSplittable(ctx context.Context, q querier, b bills.Bill, sp *splits.Split, group int64) error {
 	if sp != nil && sp.GroupID == group {
 		return nil
@@ -1155,6 +1156,11 @@ func checkSplittable(ctx context.Context, q querier, b bills.Bill, sp *splits.Sp
 		} else if currency != usd {
 			return &ConflictError{Reason: reasonBillDollars}
 		}
+	}
+	if shared, err := sharedOnAccount(ctx, q, b.ID); err != nil {
+		return err
+	} else if shared {
+		return &ConflictError{Reason: reasonMonthSplit}
 	}
 	paying := []*int64{b.PaidFrom}
 	if sp != nil {

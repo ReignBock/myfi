@@ -61,7 +61,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - A person enters a bill: a name, an amount, a first due date, a Repeat (Never, Monthly or Yearly) and an account it is paid from. That account can be a card, or left empty. The default paying account of the payer's own Personal panel pays then.
 - A card, loan or promotion account with its details has a bill of its own. Its amounts, dates and paid status come from the account (section 8). Nobody creates or deletes it.
-- When a loan is both an entered bill and an account, **This is a loan payment** makes them one. The split goes on with the account from the oldest unpaid due date, and the entered bill stops. A month stays on one of the two, so it is owed once. The account's due date is Paid another way in a month that stays on the entered bill, also one paid ahead. Nobody can take that mark back while a bill that moved to the account has the month. Once none has it, since the bill or its due date is deleted, Undo gives the month to the account.
+- When a loan is both an entered bill and an account, **This is a loan payment** makes them one. The split goes on with the account from the oldest unpaid due date, and the entered bill stops. A month stays on one of the two, so it is owed once. The account's due date is Paid another way in a month that stays on the entered bill, also one paid ahead. A group that splits the account already shares that month as paid. An unpaid month goes from the entered bill when the account has it paid. Nobody can take that mark back while a bill that moved to the account has the month. Once none has it, since the bill or its due date is deleted, Undo gives the month to the account.
 
 **Due dates**
 

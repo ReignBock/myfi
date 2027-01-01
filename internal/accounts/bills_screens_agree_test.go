@@ -150,3 +150,84 @@ func TestDueDayOfLoanNobodyShares(t *testing.T) {
 		}
 	}
 }
+
+// TestMoveBillToSplitLoan: a group that splits a loan shares a month that the bill which
+// becomes its payment has paid, as paid. That holds for one paid ahead too.
+func TestMoveBillToSplitLoan(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	water, loan, loanBill := f.waterAndLoan()
+	f.split(f.jordan, loanBill, f.halves("2026-12-15"))
+	f.generate()
+	for _, on := range []string{"2026-11-25", "2026-12-25", "2027-01-25"} {
+		_, err := f.svc.UpdateDue(f.ctx, f.jordan, water, day(on), accounts.DueInput{Actual: cents(13840)})
+		f.check(err)
+	}
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, water, loan))
+	f.wantEntries(loanBill, "2026-12-15 185000/185000 Jordan")
+	f.wantNet(2026, 12, 92500, -92500)
+	if d, _ := f.dueSeen(f.jordan, loanBill, "2026-12-15"); d.Status != accounts.BillClosed || d.Can.Handle {
+		t.Errorf("December 15 is %q and can change %t, want Paid another way for good", d.Status, d.Can.Handle)
+	}
+	f.moveTo("2027-02-02")
+	f.generate()
+	f.wantEntries(loanBill, "2026-12-15 185000/185000 Jordan", "2027-01-15 185000/185000 Jordan", "2027-02-15 185000/- Jordan")
+	f.wantNet(2027, 1, 92500, -92500)
+}
+
+// TestMoveBillDropsMonthPaidOnLoan: a month from before the bill's split that nobody paid
+// goes from the bill when the loan has it paid.
+func TestMoveBillDropsMonthPaidOnLoan(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	water, loan, loanBill := f.waterAndLoan()
+	f.split(f.jordan, water, f.halves("2026-12-25"))
+	f.generate()
+	f.pay(loan, "2026-11-10", mortgagePayment)
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, water, loan))
+	f.generate()
+	f.wantDues(f.jordan, water, "2026-10-25 13840 overdue")
+	f.wantDue(f.jordan, loan, "2026-11-15 185000/185000 covered", "2026-12-15 0/185000")
+	f.wantEntries(loanBill, "2026-12-15 185000/- Jordan")
+}
+
+// TestMovedBillSharesNoMonthTwice: a group shares a month on the loan or on the bill that
+// became its payment, never on both.
+func TestMovedBillSharesNoMonthTwice(t *testing.T) {
+	t.Parallel()
+	moved := func(t *testing.T, paid ...string) (f *linkFixture, water, loanBill int64) {
+		f = newLinkFixture(t)
+		water, loan, loanBill := f.waterAndLoan()
+		f.split(f.jordan, loanBill, f.halves("2026-12-15"))
+		f.generate()
+		for _, on := range paid {
+			_, err := f.svc.UpdateDue(f.ctx, f.jordan, water, day(on), accounts.DueInput{Actual: cents(13840)})
+			f.check(err)
+		}
+		f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, water, loan))
+		return f, water, loanBill
+	}
+	t.Run("the bill", func(t *testing.T) {
+		t.Parallel()
+		f, water, _ := moved(t, "2026-12-25", "2027-01-25")
+		if v, _ := f.readBill(f.jordan, water); v.Can.Split {
+			t.Error("the bill offers a split")
+		}
+		for _, from := range []string{"2026-12-25", "2027-01-25"} {
+			if _, err := f.svc.SplitBill(f.ctx, f.jordan, water, f.halves(from)); !conflict(err) {
+				t.Errorf("split from %s: %v, want a conflict", from, err)
+			}
+		}
+	})
+	t.Run("the loan, once its split ended", func(t *testing.T) {
+		t.Parallel()
+		f, water, loanBill := moved(t, "2027-01-25")
+		f.must(f.svc.EndBillSplit(f.ctx, f.jordan, loanBill))
+		f.split(f.jordan, water, f.halves("2027-01-25"))
+		f.split(f.jordan, loanBill, f.halves("2026-12-15"))
+		f.moveTo("2027-02-02")
+		f.generate()
+		f.wantEntries(water, "2027-01-25 13840/13840 Jordan")
+		f.wantEntries(loanBill, "2026-12-15 185000/- Jordan", "2027-02-15 185000/- Jordan")
+	})
+}
