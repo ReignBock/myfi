@@ -171,7 +171,7 @@ func TestMoveLeavesAPrivateMonthOut(t *testing.T) {
 	}
 }
 
-// TestMemberMovesNoHiddenMonth: a member who makes a bill the payment of a loan leaves
+// TestMemberMovesNoHiddenMonth: a member who makes a bill the payment of their loan leaves
 // the month that only its owner sees.
 func TestMemberMovesNoHiddenMonth(t *testing.T) {
 	t.Parallel()
@@ -185,7 +185,9 @@ func TestMemberMovesNoHiddenMonth(t *testing.T) {
 	f.must(f.changeEntry(f.casey, entry, accounts.EntryUpdate{ClearActual: true}))
 	f.check(f.svc.RemoveEntry(f.ctx, f.casey, f.group, entry))
 	loan := f.oldLoan(nil)
-	f.share(loan, f.riley, accounts.RightsEdit)
+	f.exec(`update accounts set owner_id = $2 where id = $1`, loan, int64(f.riley))
+	f.exec(`update bills set owner_id = $2 where account_id = $1`, loan, int64(f.riley))
+	f.share(loan, f.jordan, accounts.RightsView)
 	f.must(f.svc.MoveBillToAccount(f.ctx, f.riley, bill, loan))
 	if _, ok := f.dueSeen(f.jordan, bill, "2026-11-20"); !ok {
 		t.Error("the owner's month is gone")
