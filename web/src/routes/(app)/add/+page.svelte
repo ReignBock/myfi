@@ -35,7 +35,7 @@
 			const [me, accounts] = await Promise.all([loadMe(), call(api.GET('/accounts'))]);
 			loaded = { me, accounts };
 		} catch (e) {
-			failure = e ?? new Error('The form could not be loaded');
+			failure = e;
 		}
 	}
 

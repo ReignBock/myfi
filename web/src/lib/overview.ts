@@ -2,9 +2,10 @@
 // lands after sign-in. The server does every sum; the page only shows them.
 
 import type { components } from './api/schema';
-import { formatCents } from './money.ts';
+import { formatMoney } from './money.ts';
+import type { Query } from './hrefs.ts';
 import { rateWarningQuery } from './savings.ts';
-import { entryQuery } from './splitEntry.ts';
+import { owedKinds } from './account.ts';
 import { formatDate } from './dates.svelte.ts';
 
 type Kind = components['schemas']['AccountKind'];
@@ -28,18 +29,6 @@ export function showViews(view: View, accounts: { rights: string }[] | null): bo
 	if (view === 'mine') return true;
 	return (accounts ?? []).some((a) => a.rights !== 'owner');
 }
-
-/**
- * Cents in an account's currency. US dollars read as formatCents does;
- * another currency reads like "1,234.56 EUR", so it never looks like dollars.
- */
-export function formatMoney(c: number, currency: string): string {
-	if (currency === 'USD') return formatCents(c);
-	const dollars = formatCents(c).replace('$', '');
-	return `${dollars} ${currency}`;
-}
-
-const owedKinds = new Set<Kind>(['card', 'loan', 'promotion']);
 
 /**
  * An account's balance as people read it, signed: what a card, loan or
@@ -316,10 +305,10 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 }
 
 type AttentionTarget =
-	| { to: 'account'; id: number; query?: string }
+	| { to: 'account'; id: number; query?: Query }
 	| { to: 'finance-day'; query: string }
-	| { to: 'bill'; id: number; query: string }
-	| { to: 'splits'; query: string }
+	| { to: 'bill'; id: number; due?: string }
+	| { to: 'splits'; groupId: number; entryId: number }
 	| { to: 'profile' };
 
 /**
@@ -354,9 +343,9 @@ export function attentionHref(a: {
 	if (a.kind === 'shortfall' && a.savingsAccountId != null)
 		return { to: 'account', id: a.savingsAccountId };
 	if (a.kind === 'bill' && a.billId != null)
-		return { to: 'bill', id: a.billId, query: `?due=${a.scheduledOn ?? a.on}` };
+		return { to: 'bill', id: a.billId, due: a.scheduledOn ?? a.on };
 	if (a.kind === 'bill' && a.groupId != null && a.entryId != null)
-		return { to: 'splits', query: entryQuery(a.groupId, a.entryId) };
+		return { to: 'splits', groupId: a.groupId, entryId: a.entryId };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')

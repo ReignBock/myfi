@@ -16,7 +16,7 @@
 	import PromotionView from './PromotionView.svelte';
 	import SavingsView from './SavingsView.svelte';
 	import { resolve } from '$app/paths';
-	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import { api, call, isGone, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
 		canEdit,
@@ -47,13 +47,15 @@
 	import { transactionCount, waitingText } from '#lib/suggestions.ts';
 	import { predictionsText } from '#lib/attention.ts';
 	import { refreshAttention, setWaiting } from '#lib/waiting.svelte.ts';
-	import { formatMoney, accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
+	import { accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
+	import { formatMoney } from '#lib/money.ts';
 	import { addHelp } from '#lib/help.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { duePromptText, needsMark } from '#lib/promoPlan.ts';
 	import { dueToOpen } from '#lib/openDue.svelte.ts';
 	import { pickText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Account = components['schemas']['Account'];
 	type Kind = components['schemas']['AccountKind'];
@@ -126,10 +128,6 @@
 			});
 	});
 
-	function gone(e: unknown): boolean {
-		return e instanceof ApiError && (e.status === 403 || e.status === 404);
-	}
-
 	// A quiet load keeps what the page shows while it runs and when it fails.
 	async function load(id: number, quiet = false) {
 		const s = ++seq;
@@ -194,7 +192,7 @@
 		} catch (e) {
 			if (s !== seq || quiet) return;
 			failure = e;
-			status = gone(e) ? 'missing' : 'failed';
+			status = isGone(e) ? 'missing' : 'failed';
 		}
 	}
 
@@ -579,10 +577,8 @@
 			detailsEdit = open === 'details' && !loaded?.details;
 			menu?.open(menuButton);
 		}
-		const here = resolve('/(app)/accounts/[id]', { id: String(data.id) });
 		const tab = page.url.searchParams.get('tab');
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- here is resolved; only the query is added
-		void goto(tab ? `${here}?tab=${tab}` : here, {
+		void goto(accountHref(data.id, tab ? `?tab=${tab}` : ''), {
 			replace: true,
 			reset: false
 		});
@@ -610,9 +606,7 @@
 
 	// Opens one of the account's tabs: the account's own address and ?tab=.
 	function openTab(id: string) {
-		const here = resolve('/(app)/accounts/[id]', { id: String(data.id) });
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- here is resolved; only the query is added
-		void goto(`${here}?tab=${id}`);
+		void goto(accountHref(data.id, `?tab=${id}`));
 	}
 
 	// The clock for "Synced 12 min ago" under the name, a minute at a time.

@@ -1,18 +1,17 @@
 <script lang="ts">
 	import WordTag from './WordTag.svelte';
-	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dueNote, paidAnotherWayHelp, sinceQuery, type HelpPart } from '#lib/account.ts';
-	import { moneyUnit } from '#lib/bills.ts';
-	import { centsToInput, parseDollars } from '#lib/money.ts';
-	import { dueKey, dueStatus, formatMoney, overdueText } from '#lib/overview.ts';
+	import { centsToInput, formatMoney, moneyUnit, parseDollars } from '#lib/money.ts';
+	import { dueKey, dueStatus, overdueText } from '#lib/overview.ts';
 	import { canMarkHandled, canUndoHandled, dueWhen } from '#lib/promoPlan.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import RowMenu from './RowMenu.svelte';
 	import UndoPaidAnotherWay from './UndoPaidAnotherWay.svelte';
 	import { dueToOpen } from '#lib/openDue.svelte.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 	import { tick } from 'svelte';
 
 	type Due = components['schemas']['Due'];
@@ -189,11 +188,7 @@
 				{const status = $derived(dueStatus(d, currency))}
 				<tr id="due-{dueKey(d)}">
 					<td class="desc">
-						<a
-							href="{resolve('/(app)/accounts/[id]', { id: String(accountId) })}{sinceQuery(
-								d.sinceOn
-							)}"
-						>
+						<a href={accountHref(accountId, sinceQuery(d.sinceOn))}>
 							{dueWhen(d)}
 						</a>{#if note}<span class="note">{note}</span>{/if}
 					</td>

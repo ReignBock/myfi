@@ -130,6 +130,7 @@ func dates(bs []genBill) []string {
 }
 
 func TestGenerateCreatesEachPeriodThroughCurrentMonth(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-09", 12)
 	if n := r.generate(t); n != 3 {
@@ -150,6 +151,7 @@ func TestGenerateCreatesEachPeriodThroughCurrentMonth(t *testing.T) {
 }
 
 func TestGenerateIsIdempotent(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-09", 12)
 	if n := r.generate(t); n != 3 {
@@ -164,6 +166,7 @@ func TestGenerateIsIdempotent(t *testing.T) {
 }
 
 func TestDeletedExpectedBillNotRecreated(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-09", 12)
 	r.generate(t)
@@ -179,6 +182,7 @@ func TestDeletedExpectedBillNotRecreated(t *testing.T) {
 }
 
 func TestDay31InFebruary(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2027-03-05")
 	id := r.insertRepeating("2027-01", 31)
 	r.generate(t)
@@ -188,6 +192,7 @@ func TestDay31InFebruary(t *testing.T) {
 }
 
 func TestNewAmountReachesOnlyNewPeriods(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.rent(t, "2026-11")
 	r.f.exec(`update bills set expected_cents = 95000 where id = $1`, id)
@@ -205,6 +210,7 @@ func TestNewAmountReachesOnlyNewPeriods(t *testing.T) {
 }
 
 func TestExpectedWithoutActualIsOverdueAfterDate(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-12")
 	id := r.rent(t, "2026-11")
 	entry := r.bills(t, id)[0].id
@@ -227,6 +233,7 @@ func TestExpectedWithoutActualIsOverdueAfterDate(t *testing.T) {
 }
 
 func TestConcurrentGenerateCreatesEachBillOnce(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-01", 12)
 	var (
@@ -256,6 +263,7 @@ func TestConcurrentGenerateCreatesEachBillOnce(t *testing.T) {
 }
 
 func TestGeneratedBillInSettledPeriodGoesToNextUnsettled(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	r.f.settle(r.group.ID, "2026-09-01", r.jordan)
 	id := r.insertRepeating("2026-09", 12)
@@ -268,6 +276,7 @@ func TestGeneratedBillInSettledPeriodGoesToNextUnsettled(t *testing.T) {
 }
 
 func TestGeneratedBillHistoryHasNoActor(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-10", 12)
 	r.generate(t)
@@ -280,6 +289,7 @@ func TestGeneratedBillHistoryHasNoActor(t *testing.T) {
 }
 
 func TestRunGeneratorStopsWithContext(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-10", 12)
 	ctx, cancel := context.WithCancel(r.f.ctx)
@@ -305,6 +315,7 @@ func TestRunGeneratorStopsWithContext(t *testing.T) {
 }
 
 func TestArchiveTypeOfARunningBillIs409(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.rent(t, "2026-11")
 	water := r.billType(t, "Water", halves(r.jordan, r.casey))
@@ -331,6 +342,7 @@ func TestArchiveTypeOfARunningBillIs409(t *testing.T) {
 }
 
 func TestGenerateUsesInstallZone(t *testing.T) {
+	t.Parallel()
 	la, err := time.LoadLocation("America/Los_Angeles")
 	if err != nil {
 		t.Fatal(err)

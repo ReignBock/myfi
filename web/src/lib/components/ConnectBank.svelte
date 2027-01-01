@@ -42,7 +42,7 @@
 		try {
 			conns = await call(api.GET('/connections'));
 		} catch (err) {
-			if (!quiet) loadError = err ?? new Error('The bank connection could not be loaded');
+			if (!quiet) loadError = err;
 		}
 	}
 

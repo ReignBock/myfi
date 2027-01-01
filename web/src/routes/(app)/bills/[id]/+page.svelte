@@ -3,7 +3,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ApiError, call, lateProblem, problemText } from '#lib/api/client.ts';
+	import { api, ApiError, call, isGone, lateProblem, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { noteBill } from '#lib/notice.svelte.ts';
 	import {
@@ -41,14 +41,14 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import type { Fact } from '#lib/facts.ts';
-	import { focusProblem } from '#lib/formProblems.ts';
+	import { showProblems } from '#lib/formProblems.ts';
 	import { billDueHelp, billExpectedHelp, billLastPaidHelp, paidFromHelp } from '#lib/help.ts';
 	import { withSource } from '#lib/historyText.ts';
-	import { formatBp } from '#lib/money.ts';
+	import { formatBp, formatMoney } from '#lib/money.ts';
 	import { onScreen } from '#lib/onScreen.ts';
-	import { formatMoney } from '#lib/overview.ts';
 	import { loadMe, type Me } from '#lib/session.ts';
 	import { autoConfirmShown } from '#lib/suggestions.ts';
+	import { accountHref, billHref } from '#lib/hrefs.ts';
 
 	type Account = components['schemas']['Account'];
 	type AutoConfirm = components['schemas']['AutoConfirm'];
@@ -87,10 +87,6 @@
 		const id = billId;
 		untrack(() => void load(id));
 	});
-
-	function gone(e: unknown): boolean {
-		return e instanceof ApiError && (e.status === 403 || e.status === 404);
-	}
 
 	function read(id: number): Promise<BillDetail> {
 		return call(api.GET('/bills/{billId}', { params: { path: { billId: id } } }));
@@ -134,7 +130,7 @@
 		} catch (e) {
 			if (v !== visit) return;
 			failure = e;
-			status = gone(e) ? 'missing' : 'failed';
+			status = isGone(e) ? 'missing' : 'failed';
 		}
 	}
 
@@ -155,7 +151,7 @@
 			return true;
 		} catch (e) {
 			if (v !== visit || r !== reads) return v === visit;
-			if (gone(e)) void leave(v, `You no longer see ${bill?.name ?? 'the bill'}.`);
+			if (isGone(e)) void leave(v, `You no longer see ${bill?.name ?? 'the bill'}.`);
 			else {
 				failure = e;
 				status = 'failed';
@@ -178,7 +174,7 @@
 				line = bill?.split
 					? `${bill.split.groupName} splits this bill already.`
 					: 'You cannot split this bill.';
-			void goto(resolve('/(app)/bills/[id]', { id: String(billId) }), {
+			void goto(billHref(billId), {
 				replace: true,
 				reset: false
 			});
@@ -224,11 +220,13 @@
 		const line = repeatLine(bill);
 		if (line) out.push(line);
 		if (bill.accountId != null) {
-			const href = resolve('/(app)/accounts/[id]', { id: String(bill.accountId) });
-			out.push({ text: `${bill.name} details`, href: `${href}?open=details` });
+			out.push({
+				text: `${bill.name} details`,
+				href: accountHref(bill.accountId, '?open=details')
+			});
 		}
 		if (bill.paidFromAccountId != null && bill.paidFromName) {
-			const href = resolve('/(app)/accounts/[id]', { id: String(bill.paidFromAccountId) });
+			const href = accountHref(bill.paidFromAccountId);
 			out.push({ text: `Paid from ${bill.paidFromName}`, href });
 		}
 		if (bill.stoppedOn) out.push(`Stopped ${formatDate(bill.stoppedOn)}`);
@@ -403,12 +401,7 @@
 			bill.dues.every((d) => !d.entry)
 	);
 
-	async function showErrors() {
-		const text = await focusProblem(formEl, errors);
-		if (text === undefined || errors.top) return;
-		errors = { ...errors, top: text };
-		await focusProblem(formEl, errors);
-	}
+	const showErrors = () => showProblems(formEl, errors, (p) => (errors = p));
 
 	async function saveSplit(e: SubmitEvent) {
 		e.preventDefault();
@@ -521,7 +514,7 @@
 		}
 		if (v !== visit || !here()) return;
 		popup?.close();
-		await goto(resolve('/(app)/bills/[id]', { id: String(moved.id) }));
+		await goto(billHref(moved.id));
 	}
 
 	// After an actual amount that differs: the bill can expect it from now on.

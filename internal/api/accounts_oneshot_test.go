@@ -32,6 +32,7 @@ func counts(t *testing.T, e *apitest.Env) [4]int64 {
 // TestCreateManualAccountAllOrNothing: a part that fails leaves nothing
 // behind: no account, details, promotions or history rows.
 func TestCreateManualAccountAllOrNothing(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	loan := map[string]any{"dueDay": 5, "rateBp": 599, "paymentCents": 30000, "termMonths": 60}
@@ -71,6 +72,7 @@ func TestCreateManualAccountAllOrNothing(t *testing.T) {
 // TestCreateManualAccountWithEverything: a card with details and two
 // promotions reads back whole.
 func TestCreateManualAccountWithEverything(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	res := e.As(jordan).Do("POST", at("/accounts"), newManual("card", map[string]any{

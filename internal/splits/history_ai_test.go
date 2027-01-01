@@ -7,6 +7,7 @@ import (
 )
 
 func TestRecordMarksAI(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	b.create(t, b.input(t, "2026-11-01"))
 	b.f.ctx = origin.WithAI(b.f.ctx)

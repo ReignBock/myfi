@@ -132,7 +132,7 @@ type payRecord struct {
 }
 
 func (p PaySource) record() payRecord {
-	return payRecord{p.ID, p.AccountID, p.Name, p.Amount, p.Schedule, p.Day1, p.Day2, p.StartOn.Format("2006-01-02"), dateString(p.StoppedOn), p.ClosedDay}
+	return payRecord{p.ID, p.AccountID, p.Name, p.Amount, p.Schedule, p.Day1, p.Day2, p.StartOn.Format(time.DateOnly), dateString(p.StoppedOn), p.ClosedDay}
 }
 
 // paySourcesOf returns the pay sources of the given accounts, by name.

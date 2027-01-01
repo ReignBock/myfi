@@ -19,6 +19,7 @@ type meBody struct {
 }
 
 func TestMeAsPerson(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	res := e.As(jordan).Do("GET", "/api/v1/me", nil)
@@ -36,6 +37,7 @@ func TestMeAsPerson(t *testing.T) {
 }
 
 func TestMeAsAdmin(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	res := e.AsAdmin().Do("GET", "/api/v1/me", nil)
 	if res.Status != 200 {
@@ -49,6 +51,7 @@ func TestMeAsAdmin(t *testing.T) {
 }
 
 func TestMeWithoutPrincipal(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	res := e.Anonymous().Do("GET", "/api/v1/me", nil)
 	if res.Status != 401 {
@@ -69,6 +72,7 @@ func TestMeWithoutPrincipal(t *testing.T) {
 }
 
 func TestTokenWithoutScopeIs403(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	res := e.AsToken(jordan, "write:splits").Do("GET", "/api/v1/me", nil)
@@ -84,6 +88,7 @@ func TestTokenWithoutScopeIs403(t *testing.T) {
 }
 
 func TestUnknownAPIPathIsProblem404(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	for _, path := range []string{"/api/v1/nope", "/api/other"} {
 		res := e.As(e.Person("Casey"+path)).Do("GET", path, nil)
@@ -97,6 +102,7 @@ func TestUnknownAPIPathIsProblem404(t *testing.T) {
 }
 
 func TestMeRejectsInvalidPrincipals(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	for name, p := range map[string]auth.Principal{
@@ -112,6 +118,7 @@ func TestMeRejectsInvalidPrincipals(t *testing.T) {
 }
 
 func TestMePersonWithoutRowIs401(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	res := e.AsPrincipal(auth.Principal{Kind: auth.KindPerson, Via: auth.ViaSession, PersonID: 9999, Name: "Gone"}).Do("GET", "/api/v1/me", nil)
 	if res.Status != 401 || res.ContentType != "application/problem+json" {

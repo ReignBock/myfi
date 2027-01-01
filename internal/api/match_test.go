@@ -66,6 +66,7 @@ func transactionOf(t *testing.T, e *apitest.Env, who money.PersonID, acct, id in
 }
 
 func TestTransactionShowsMatch(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newMatchSeed(t, e)
 
@@ -97,6 +98,7 @@ func TestTransactionShowsMatch(t *testing.T) {
 }
 
 func TestUpdateMatch(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newMatchSeed(t, e)
 	path := at("/transactions/%d/match", s.waterCharge)
@@ -154,6 +156,7 @@ func TestUpdateMatch(t *testing.T) {
 }
 
 func TestFinanceDayListsMatched(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	setDays(t, e, jordan, 1, 15)

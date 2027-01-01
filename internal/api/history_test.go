@@ -31,6 +31,7 @@ type historyBody struct {
 }
 
 func TestHistoryPagingAndBounds(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	g := createHouse(t, e, jordan, casey)
@@ -98,6 +99,7 @@ func TestHistoryPagingAndBounds(t *testing.T) {
 }
 
 func TestHistoryKeepsLargestAmountExact(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)
@@ -124,6 +126,7 @@ func TestHistoryKeepsLargestAmountExact(t *testing.T) {
 // TestListAllHistoryEndpoint: the whole feed names each change's place, pages
 // by cursor, and needs both read scopes from a token.
 func TestListAllHistoryEndpoint(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	wantStatus(t, e.As(jordan).Do("POST", "/api/v1/groups", map[string]any{"name": "Home"}), 201)

@@ -222,7 +222,7 @@ func linkedIn(ctx context.Context, q querier, accountID int64, from, through tim
 	var paid int64
 	if err := q.QueryRow(ctx, `select coalesce(sum(l.counted_cents), 0) from payment_links l
 		left join transactions t on t.id = l.transaction_id
-		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
+		where l.target_account_id = $1 and `+paymentCounts+`
 		  and l.snap_posted_on >= $2 and l.snap_posted_on <= $3`, accountID, from, through).Scan(&paid); err != nil {
 		return 0, fmt.Errorf("read payments of account %d: %w", accountID, err)
 	}
@@ -599,9 +599,7 @@ func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	var accts []promoAccount
 	if err := collect(ctx, tx, `select a.id, a.currency from accounts a
-		left join account_shares s on s.account_id = a.id and s.person_id = $1
-		where a.removed_at is null and a.kind in ('promotion', 'card')
-		  and (a.owner_id = $1 or (not a.hidden and s.person_id is not null))
+		where a.kind in ('promotion', 'card') and `+seenAccount("$1")+`
 		order by a.id`, int64(actor), func(r pgx.Rows) error {
 		var pa promoAccount
 		err := r.Scan(&pa.id, &pa.currency)

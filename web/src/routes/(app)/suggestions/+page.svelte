@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import AttentionItem from '#lib/components/AttentionItem.svelte';
@@ -15,7 +14,7 @@
 	import SuggestionQuestion from '#lib/components/SuggestionQuestion.svelte';
 	import { lateAnswers } from '#lib/late.ts';
 	import { byLevel } from '#lib/attention.ts';
-	import { formatMoney } from '#lib/overview.ts';
+	import { formatMoney } from '#lib/money.ts';
 	import { attentionKey } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 	import {
@@ -29,6 +28,7 @@
 	} from '#lib/suggestions.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Suggestion = components['schemas']['Suggestion'];
 	type Attention = components['schemas']['Attention'];
@@ -374,7 +374,7 @@
 									formatDate(g.postedOn),
 									{
 										text: g.accountName,
-										href: resolve('/(app)/accounts/[id]', { id: String(g.accountId) })
+										href: accountHref(g.accountId)
 									}
 								]}
 								block

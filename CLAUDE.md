@@ -15,9 +15,9 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 
 ## Commands
 
-- `just db` starts the local PostgreSQL.
+- `just db` starts the local PostgreSQL, and a second server that only the Go tests use (`scripts/pg.sh`).
 - `just lint` runs the linters. `just test` runs the tests. `just check` runs the generated-code drift check, then both (the CI `check` job).
-- `just gen` regenerates `internal/api/gen` and `web/src/lib/api/schema.d.ts` from `api/openapi.yaml`.
+- `just gen` regenerates `internal/api/gen` and `web/src/lib/api/schema.d.ts` from `api/openapi.yaml`, and the in-app help pages from `docs/user` (`web/help.mjs`).
 - `just e2e` runs Playwright, all four projects. `just audit` runs govulncheck and `just audit-web` (`npm audit`). `just audit-image <image>` runs govulncheck on the binary in an image (default `myfi:ci`).
 - `just dev` runs the app at `http://localhost:5173` with the fake OIDC provider.
 - `just dev` also starts `cmd/fake-simplefin` on `localhost:9997` with `web/e2e/simplefin-seed.json`, and sets a development encryption key kept in `.direnv/dev/encryption-key`. `curl http://localhost:9997/setup-token` prints a setup token to paste into Connect on Profile.
@@ -27,7 +27,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - Database tests read `MYFI_TEST_DATABASE_URL`, which the dev shell sets.
 - Outside direnv, run every command as `nix develop path:./nix --command <cmd>`.
 - `just icons` regenerates the app icons in `web/static` from `web/icons`. Commit the results.
-- `just site` builds the GitHub Pages site in `_site`: the user guide from `docs/user` (mdBook) and the API docs at `api/`. The release workflow publishes it. `docs/user` repeats the in-app help pages; change both together. Its deploy page includes `docs/deploy.md`.
+- `just site` builds the GitHub Pages site in `_site`: the user guide from `docs/user` (mdBook) and the API docs at `api/`. The release workflow publishes it. It is also the source of the in-app help pages: edit `docs/user`, then run `just gen`. Its deploy page includes `docs/deploy.md`.
 
 ## Package map
 
@@ -52,6 +52,16 @@ Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles
 - All development tools come from the project flake (`flake.nix`, loaded by direnv), except the core utilities of a default install.
 - The flake lives in `nix/` and is loaded as `path:./nix`, because the repository uses SHA-256 object IDs, which Nix cannot read as a flake yet.
 - Where `.claude/skills/svelte-core-bestpractices` conflicts with this project, the project wins. Never pass `--css-prop` attributes to a component: Svelte's wrapper uses an inline style, which the Content Security Policy blocks. Do not enable `experimental.async` or use `hydratable`: the app is an SPA with `ssr = false`. Do not rewrite existing stores, `use:` actions, or `class:` directives unless that rewrite is the task.
+
+## Code
+
+- A SQL rule used a second time becomes a named constant or function, and its comment says what it leaves out.
+- A money decision is a function without a database. It returns a value and changes none of its inputs.
+- When a third fault turns up in one function, change its shape before fixing it again.
+- One word per concept. A name of one or two letters lives at most about ten lines.
+- A rule is tested where it lives. Higher layers test only what they add. A review finding becomes a case in an existing table if one fits.
+- An expected value comes from `docs/design.md`. A test that needs an exception to pass is a finding.
+- `TestBillWalk` takes random steps as several people and checks the rules after each. A new operation on bills joins it.
 
 ## MCP rule
 

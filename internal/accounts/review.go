@@ -77,7 +77,7 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	}
 	warned := func(d Due) bool {
 		for _, w := range warnings {
-			if w.Kind == KindAttentionPromotion && *w.AccountID == d.AccountID && sameID(w.PromotionID, d.PromotionID) {
+			if w.Kind == KindAttentionPromotion && *w.AccountID == d.AccountID && money.Same(w.PromotionID, d.PromotionID) {
 				return true
 			}
 		}

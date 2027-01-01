@@ -29,7 +29,7 @@ type linkedPayment struct {
 // Once that bank says that nothing arrived, in one currency or two, it counts for
 // nothing. What a person said, typed as that money in or when they linked the payment,
 // holds for the amount they said it of.
-const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0), l.automatic, t.posted_on,
+var linkedPayments = `select l.transaction_id, t.account_id, l.target_account_id, coalesce(l.bill_due_id, 0), l.automatic, t.posted_on,
 		l.snap_amount_cents, coalesce(l.snap_currency, ''), l.counted_cents, l.counted_currency,
 		t.amount_cents, a.currency, n.counted, b.currency
 	from payment_links l join transactions t on t.id = l.transaction_id
@@ -46,8 +46,7 @@ const linkedPayments = `select l.transaction_id, t.account_id, l.target_account_
 				and (l.snap_currency, l.counted_currency) = (a.currency, b.currency)), 0) end as counted) n
 	where ((t.amount_cents, n.counted, b.currency) <> (l.snap_amount_cents, l.counted_cents, l.counted_currency)
 		or a.currency is distinct from l.snap_currency or n.counted = 0 or t.posted_on <> l.snap_posted_on)
-	  and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
-		where e.bill_due_id = l.bill_due_id and e.deleted_at is null)`
+	  and not ` + splits.DueSettledSQL("l.bill_due_id")
 
 func scanLinkedPayment(r pgx.CollectableRow) (linkedPayment, error) {
 	var p linkedPayment

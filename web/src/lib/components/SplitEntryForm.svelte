@@ -32,7 +32,7 @@
 	import { dateWindow, maxComment, maxName } from '#lib/bills.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { focusProblem } from '#lib/formProblems.ts';
+	import { showProblems } from '#lib/formProblems.ts';
 	import { formatBp, formatCents } from '#lib/money.ts';
 	import { monthName } from '#lib/months.ts';
 	import {
@@ -88,12 +88,7 @@
 
 	const nameOf = (id: number) => detail.people.find((p) => p.id === id)?.name ?? 'Someone';
 
-	async function showErrors() {
-		const text = await focusProblem(formEl, errors);
-		if (text === undefined || errors.top) return;
-		errors = { ...errors, top: text };
-		await focusProblem(formEl, errors);
-	}
+	const showErrors = () => showProblems(formEl, errors, (p) => (errors = p));
 
 	const path = { params: { path: { groupId: entry.groupId, entryId: entry.entryId } } };
 

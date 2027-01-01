@@ -29,7 +29,7 @@
 	} from '#lib/account.ts';
 	import { billToSplit, canLink, canMakeBill, canSplit } from '#lib/links.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { formatMoney } from '#lib/overview.ts';
+	import { formatMoney } from '#lib/money.ts';
 	import { popupOpen } from '#lib/popup.ts';
 	import Button from './Button.svelte';
 	import LevelIcon from './LevelIcon.svelte';
@@ -62,7 +62,9 @@
 	import TransactionViewPicker from './TransactionViewPicker.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { isoDate } from '#lib/days.ts';
 	import { targetText } from '#lib/suggestions.ts';
+	import { accountHref, billHref } from '#lib/hrefs.ts';
 
 	type Transaction = components['schemas']['Transaction'];
 	type LinkSummary = components['schemas']['LinkSummary'];
@@ -153,7 +155,6 @@
 	let more = $state(false);
 	let moreError = $state('');
 	const uid = $props.id();
-	// The list's last row: where the balance starts.
 	// How the list is chosen, kept on this device, and the month or finance
 	// day picked, null for the current one.
 	const saved = loadView();
@@ -169,7 +170,7 @@
 				.then((me) => me.today)
 				.catch(() => {
 					const d = new Date();
-					return dateText(d.getFullYear(), d.getMonth() + 1, d.getDate());
+					return isoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
 				}),
 			call(api.GET('/me/finance-days'))
 				.then((d) => d.days)
@@ -194,10 +195,6 @@
 	const until = $derived(since ? null : (period?.until ?? null));
 	const pageSize = $derived(since || shownBy !== 'count' ? maxCount : count);
 	const waiting = $derived(!since && shownBy !== 'count' && !period);
-
-	function dateText(y: number, m: number, d: number): string {
-		return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-	}
 
 	function changeBy(v: ViewBy) {
 		by = v;
@@ -531,11 +528,6 @@
 		else expanded.add(t.id);
 	}
 
-	function billHref(billId: number, scheduledOn?: string): string {
-		const bill = resolve('/(app)/bills/[id]', { id: String(billId) });
-		return scheduledOn ? `${bill}?due=${scheduledOn}` : bill;
-	}
-
 	/** The bill that a match pays, for someone who can open it. */
 	function matchedBill(t: Transaction): string | undefined {
 		const l = t.links.find((x) => x.kind === 'bill' && x.billId != null);
@@ -547,7 +539,6 @@
 	function rowClick(e: MouseEvent, t: Transaction) {
 		if ((e.target as Element).closest('button, a, input, select, textarea')) return;
 		if (window.getSelection()?.toString()) return;
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it
 		if (t.billId != null) void goto(billHref(t.billId, t.scheduledOn));
 		else if (!t.billDue) toggle(t);
 	}
@@ -637,7 +628,7 @@
 	}
 
 	// Undo link removes a match or an automatic link, Unlink a hand-made one:
-	// the same request, from the row's menu.
+	// the same request.
 	async function unlink(t: Transaction, automatic: boolean) {
 		if (undoing !== null) return;
 		undoing = t.id;
@@ -742,12 +733,7 @@
 {#if since}
 	<p class="since">
 		<span>Since {formatDate(since)}</span>
-		<ButtonLink
-			variant="secondary"
-			href={resolve('/(app)/accounts/[id]', { id: String(accountId) })}
-		>
-			Show all
-		</ButtonLink>
+		<ButtonLink variant="secondary" href={accountHref(accountId)}>Show all</ButtonLink>
 	</p>
 {/if}
 
@@ -819,7 +805,6 @@
 						<td class="date">{formatDate(t.postedOn)}</td>
 						<td class="desc">
 							<span class="name">
-								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
 								{#if t.billId != null}<a href={billHref(t.billId, t.scheduledOn)}>
 										{name}
 									</a>{:else}{name}{/if}{#if tag && tag !== 'Expected'}<TagTip {tag}>
@@ -958,7 +943,6 @@
 											<div>
 												<dt>Linked to</dt>
 												<dd>
-													<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
 													{#if l.billId != null}<a href={billHref(l.billId, l.scheduledOn)}>
 															{target.name}
 														</a>{:else}{target.name}{/if}{#if l === removes}{const label = $derived(
@@ -1302,7 +1286,6 @@
 		align-items: center;
 		gap: var(--space-2);
 	}
-	/* Something waits on the person: a red circle with a "!". */
 	/* The starting balance is a balance, not a transaction: it does not open,
 	   and its label is quiet. */
 	table.data tbody tr.start:hover > td {
@@ -1414,8 +1397,7 @@
 		font-size: var(--text-xs);
 		font-weight: 600;
 	}
-	.suggestion,
-	.facts {
+	.suggestion {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
@@ -1431,14 +1413,13 @@
 		display: inline-flex;
 		align-items: center;
 	}
-	.facts {
-		margin: 0;
-	}
 	/* Terms in one column, values in the next, like a match's figures. */
 	.facts {
 		display: grid;
 		grid-template-columns: max-content 1fr;
 		gap: var(--space-1) var(--space-4);
+		margin: 0;
+		font-size: var(--text-sm);
 	}
 	.facts > div {
 		display: grid;

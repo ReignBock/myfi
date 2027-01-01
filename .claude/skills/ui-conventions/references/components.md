@@ -4,7 +4,7 @@ All in `web/src/lib/components/` unless a path is given.
 
 ## Page structure
 
-- **`Page`:** one surface per screen, centered, at most 1280px wide (`narrow`: 560px, for a short message). Its header holds the h1 (with `help`, a "?" after it that says what the page is for), one line under it (`note` or the `meta` snippet), and the actions at the right. On a phone the surface fills the screen.
+- **`Page`:** one surface per screen, centered, at most 1280px wide (`narrow`: 560px, for a short message). Its header holds the h1 (with `help`, a "?" after it that says what the page is for), the `meta` snippet under it, and the actions at the right. On a phone the surface fills the screen.
 - **`Figures`, `Figure`:** the key figures in one bordered row. A figure is a label, a value with cents, and optionally a tag, a note, a link or action, and `help`.
 - **`Prompt`:** one line for what waits on the person: its level's icon, what is wrong ("The Dec 20, 2026 payment is overdue"), and its button. The button opens the thing itself. It is greyed when the person is already there. A count at zero stays as a quiet prompt with its button greyed.
 - **`PageTabs`:** each tab sets `?tab=`. The first tab sets none. Back returns to the previous tab. A single tab is not shown.

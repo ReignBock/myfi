@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isMonth, monthLabel, monthName, monthShort, nextMonth, previousMonth } from './months';
+import {
+	isMonth,
+	monthLabel,
+	monthName,
+	monthShort,
+	monthYear,
+	nextMonth,
+	previousMonth
+} from './months';
 
 describe('monthLabel', () => {
 	it('names the month and year', () => {
@@ -44,5 +52,11 @@ describe('previousMonth', () => {
 		expect(previousMonth('2026-12')).toBe('2026-11');
 		expect(previousMonth('2027-01')).toBe('2026-12');
 		expect(previousMonth('2026-10')).toBe('2026-09');
+	});
+});
+
+describe('monthYear', () => {
+	it('reads a date as its month and year', () => {
+		expect(monthYear('2047-03-01')).toBe('Mar 2047');
 	});
 });

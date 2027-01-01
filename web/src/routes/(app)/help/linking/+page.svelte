@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/accounts/linking.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
@@ -74,7 +75,6 @@
 		direction, within 3 days. An account in another currency lists every amount in the other
 		direction, since each bank reports its own.
 	</p>
-
 	<p>
 		Between two currencies, myFi unlinks the two when the bank later changes its side and you added
 		the other one manually. Correct the amount you added, then link them again.
@@ -183,10 +183,10 @@
 		After you accept 3 suggestions in a row for the same split bill or account, myFi asks if it
 		should link to that bill or account automatically.
 	</p>
-	<ol>
+	<ul>
 		<li>Tap Turn on to link matching transactions without asking.</li>
 		<li>Or tap Not now.</li>
-	</ol>
+	</ul>
 	<p>
 		After Not now, the switch stays offered under Auto-confirm: in the account's Account Settings,
 		or in the bill's menu.

@@ -7,7 +7,6 @@ import {
 	sliderMaxDollars,
 	soonerText,
 	monthsText,
-	monthYear,
 	scheduleColumns,
 	splitSegments,
 	splitText,
@@ -85,12 +84,6 @@ describe('monthsText', () => {
 		expect(monthsText(24)).toBe('2 years');
 		expect(monthsText(3)).toBe('3 months');
 		expect(monthsText(1)).toBe('1 month');
-	});
-});
-
-describe('monthYear', () => {
-	it('reads a date as its month and year', () => {
-		expect(monthYear('2047-03-01')).toBe('Mar 2047');
 	});
 });
 

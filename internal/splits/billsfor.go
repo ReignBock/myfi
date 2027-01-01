@@ -178,6 +178,9 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill,
 			if d.ID != 0 {
 				b.DueID = &d.ID
 			}
+			if d.Closed && d.Actual == nil {
+				b.Actual = d.Expected
+			}
 			out = append(out, b)
 		}
 	}

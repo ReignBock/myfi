@@ -90,6 +90,7 @@ func getLoan(t *testing.T, e *apitest.Env, who money.PersonID, loan int64, query
 }
 
 func TestLoanDetailsFields(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	loan := carLoan(t, e, jordan)
@@ -113,6 +114,7 @@ func TestLoanDetailsFields(t *testing.T) {
 // TestLoanTypeField: a loan's type saves with its details and reads back on
 // the details and on the account; a card refuses one.
 func TestLoanTypeField(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	loan := createManual(t, e, jordan, "Car", "loan", -100000, "2026-11-01").ID
@@ -139,6 +141,7 @@ func TestLoanTypeField(t *testing.T) {
 }
 
 func TestGetLoan(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	loan := carLoan(t, e, jordan)
@@ -261,6 +264,7 @@ func TestGetLoan(t *testing.T) {
 }
 
 func TestSetEscrow(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	loan := carLoan(t, e, jordan)
@@ -286,6 +290,7 @@ func TestSetEscrow(t *testing.T) {
 }
 
 func TestRemoveEscrow(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	loan := carLoan(t, e, jordan)

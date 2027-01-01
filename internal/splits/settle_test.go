@@ -77,6 +77,7 @@ func readSettlement(t *testing.T, b []byte) settlementJSON {
 }
 
 func TestSettleRecordsTransfers(t *testing.T) {
+	t.Parallel()
 	b, _ := exampleMonth(t)
 	f := b.f
 	v := b.settle(t, b.casey, nov)
@@ -122,6 +123,7 @@ func TestSettleRecordsTransfers(t *testing.T) {
 }
 
 func TestSettleRejectsStaleVersion(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	b.create(t, b.input(t, "2026-11-03"))
@@ -155,6 +157,7 @@ func TestSettleRejectsStaleVersion(t *testing.T) {
 }
 
 func TestSettleBlocked(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	// December has no bills.
@@ -193,6 +196,7 @@ func TestSettleBlocked(t *testing.T) {
 }
 
 func TestSettleMovesOverdueToNextMonth(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	bt := b.halfType(t, "Rent")
@@ -252,6 +256,7 @@ func TestSettleMovesOverdueToNextMonth(t *testing.T) {
 }
 
 func TestSettledMonthLocked(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-10-05"))
@@ -269,6 +274,7 @@ func TestSettledMonthLocked(t *testing.T) {
 }
 
 func TestReopenOnlyLatest(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	b.create(t, b.input(t, "2026-10-05"))
@@ -316,6 +322,7 @@ func TestReopenOnlyLatest(t *testing.T) {
 }
 
 func TestReopenKeepsBillMonths(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	expected := b.expectedBill(t, b.halfType(t, "Rent"), b.jordan, "2026-10-02", 90000, nil)
@@ -344,6 +351,7 @@ func TestReopenKeepsBillMonths(t *testing.T) {
 }
 
 func TestEditReopenedBillOfRemovedMember(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	in := b.input(t, "2026-10-05")
@@ -386,6 +394,7 @@ func TestEditReopenedBillOfRemovedMember(t *testing.T) {
 // The test relies on the two goroutines overlapping. The loop makes that
 // likely but not certain.
 func TestConcurrentSettleAndAdd(t *testing.T) {
+	t.Parallel()
 	for i := range 20 {
 		b := newBillGroup(t)
 		f := b.f
@@ -443,6 +452,7 @@ func TestConcurrentSettleAndAdd(t *testing.T) {
 // TestMonthSaysWhereBillsMove: an open month names the month that its unpaid bills go
 // to, past the settled ones, and settling moves them there.
 func TestMonthSaysWhereBillsMove(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	r.insertRepeating("2026-10", 12)
 	r.generate(t)

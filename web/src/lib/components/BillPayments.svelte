@@ -16,9 +16,8 @@
 		type BillDue
 	} from '#lib/bills.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { formatBp } from '#lib/money.ts';
+	import { formatBp, formatMoney } from '#lib/money.ts';
 	import { monthLabel, monthName } from '#lib/months.ts';
-	import { formatMoney } from '#lib/overview.ts';
 	import BillDueForm from './BillDueForm.svelte';
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';

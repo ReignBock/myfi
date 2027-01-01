@@ -3,7 +3,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ApiError, call } from '#lib/api/client.ts';
+	import { api, ApiError, call, isGone } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import BillsTabs from '#lib/components/BillsTabs.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
@@ -22,7 +22,7 @@
 	import { saveLastGroup } from '#lib/lastGroup.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { popupOpen } from '#lib/popup.ts';
-	import { entryQuery } from '#lib/splitEntry.ts';
+	import { accountHref, billHref, entryHref } from '#lib/hrefs.ts';
 
 	type MonthView = components['schemas']['MonthView'];
 	type MonthSummary = components['schemas']['MonthSummary'];
@@ -63,10 +63,6 @@
 
 	function replace(id: number, m?: string) {
 		void goto(resolve(`/(app)/splits?${query(id, m)}`), { replace: true, reset: false });
-	}
-
-	function gone(e: unknown): boolean {
-		return e instanceof ApiError && (e.status === 403 || e.status === 404);
 	}
 
 	// A form that splits a bill starts with the group shown here.
@@ -118,13 +114,13 @@
 							params: { path: { groupId: g.id, entryId: id } }
 						})
 					).catch((e: unknown) => {
-						if (gone(e)) return null;
+						if (isGone(e)) return null;
 						throw e;
 					})
 				: null;
 			if (s !== seq) return;
 			if (id && shown) {
-				void goto(resolve(`/(app)/splits?${entryQuery(g.id, id, shown.entry.month)}`), {
+				void goto(entryHref(g.id, id, shown.entry.month), {
 					replace: true,
 					reset: false
 				});
@@ -138,7 +134,7 @@
 			replace(g.id, full.currentMonth);
 		} catch (e) {
 			if (s !== seq) return;
-			if (gone(e)) await lose(g);
+			if (isGone(e)) await lose(g);
 			else failure = e;
 		}
 	}
@@ -175,7 +171,7 @@
 			view = v;
 		} catch (e) {
 			if (s !== seq) return;
-			if (gone(e)) await lose(g);
+			if (isGone(e)) await lose(g);
 			else failure = e;
 		}
 	}
@@ -235,20 +231,15 @@
 		}
 	}
 
-	function billHref(id: number, due?: string): string {
-		return `${resolve('/(app)/bills/[id]', { id: String(id) })}${due ? `?due=${due}` : ''}`;
-	}
-
 	/**
 	 * What a row opens: its bill at the due date, or for one transaction split alone that
 	 * transaction on its account. Someone who can open neither gets a form for the
 	 * payment, over this page.
 	 */
-	function rowHref(b: MonthView['bills'][number]): string {
+	function rowHref(b: MonthView['bills'][number]) {
 		if (b.billId != null) return billHref(b.billId, b.scheduledOn);
-		if (b.accountId != null)
-			return `${resolve('/(app)/accounts/[id]', { id: String(b.accountId) })}?transaction=${b.transactionId}`;
-		return resolve(`/(app)/splits?${entryQuery(b.groupId, b.entryId, b.month)}`);
+		if (b.accountId != null) return accountHref(b.accountId, `?transaction=${b.transactionId}`);
+		return entryHref(b.groupId, b.entryId, b.month);
 	}
 
 	// The payment that ?entry= names, in a popup under its row. Closing it takes it
@@ -285,7 +276,7 @@
 			if (!still()) return;
 			notice = {
 				groupId,
-				text: gone(e) ? gonePayment : 'The bill could not be loaded. Try again.'
+				text: isGone(e) ? gonePayment : 'The bill could not be loaded. Try again.'
 			};
 			replace(groupId, month ?? undefined);
 			return;
@@ -298,7 +289,6 @@
 		}
 		const { billId, scheduledOn } = read.detail.entry;
 		if (billId != null) {
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it
 			void goto(billHref(billId, scheduledOn), { replace: true });
 			return;
 		}
@@ -422,7 +412,6 @@
 								{const payer = $derived(people.get(b.payerId)?.name ?? 'Unknown')}
 								<tr>
 									<td class="desc">
-										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- rowHref resolves it -->
 										<a id="entry-{b.entryId}" href={rowHref(b)}>{b.name}</a><span class="note">
 											<Facts facts={[b.billTypeName, formatDate(b.date)]} />
 										</span><span class="note phone">

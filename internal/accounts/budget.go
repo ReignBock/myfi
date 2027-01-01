@@ -378,7 +378,7 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 		if err := tx.QueryRow(ctx, `select default_account_id from budgets where id = $1`, id).Scan(&cur); err != nil {
 			return fmt.Errorf("read default account: %w", err)
 		}
-		if equalID(cur, defaultAccount) {
+		if money.Same(cur, defaultAccount) {
 			return nil
 		}
 		if _, err := tx.Exec(ctx, `update budgets set default_account_id = $2 where id = $1`, id, defaultAccount); err != nil {
@@ -388,7 +388,7 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 		// savings shows as none, so the change is recorded from what the panel
 		// showed. Clearing it records nothing.
 		shown := p.DefaultAccountID
-		if equalID(shown, defaultAccount) {
+		if money.Same(shown, defaultAccount) {
 			return nil
 		}
 		return recordBudget(ctx, tx, set, actor, ActionBudgetDefault, defaultRecord{shown}, defaultRecord{defaultAccount})
@@ -438,14 +438,7 @@ func setAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, set []money
 	if shown != nil {
 		before = amountRecord{Amount: *shown}
 	}
-	return recordBudget(ctx, tx, set, actor, ActionBudgetAmount, before, amountRecord{amount, from.Format("2006-01-02")})
-}
-
-func equalID(a, b *int64) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
+	return recordBudget(ctx, tx, set, actor, ActionBudgetAmount, before, amountRecord{amount, from.Format(time.DateOnly)})
 }
 
 // MaxBudgetHistoryLimit is the most entries BudgetHistory returns in one

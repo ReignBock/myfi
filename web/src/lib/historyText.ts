@@ -5,12 +5,11 @@
 // Anything unexpected in a record reads as a generic change and never throws.
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
-import { exactMoney } from './expectedMatch.ts';
 import { panelTitle } from './financeDayScreen.ts';
 import { closedDayLabels, scheduleText } from './income.ts';
-import { formatBp } from './money.ts';
+import { exactMoney, formatBp, formatMoney } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
-import { formatMoney, kindLabel } from './overview.ts';
+import { kindLabel } from './overview.ts';
 import { formatApy } from './savings.ts';
 
 type Schemas = components['schemas'];

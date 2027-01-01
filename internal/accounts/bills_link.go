@@ -55,8 +55,11 @@ const waiting = `d.deleted_at is null and d.actual_cents is null and d.closed_at
 	and not exists (select 1 from bill_links l where l.bill_due_id = d.id)`
 
 // noLinks is the SQL test that transaction t is in no link or match.
-const noLinks = `not exists (select 1 from bill_links l where l.transaction_id = t.id)
-	and not exists (select 1 from payment_links l where l.transaction_id = t.id)
+const noLinks = `not exists (select 1 from payment_links l where l.transaction_id = t.id) and ` + noOtherLinks
+
+// noOtherLinks is the SQL test that transaction t is in no link or match but that of a payment: a
+// suggestion can still find the other side of a payment in another account.
+const noOtherLinks = `not exists (select 1 from bill_links l where l.transaction_id = t.id)
 	and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 	and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`
 
@@ -368,8 +371,7 @@ func (s *Service) followAmounts(ctx context.Context, of followed) error {
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join bill_dues d on d.id = l.bill_due_id
 		where ($3 or a.connection_id = $1 or `+paysGroup+`) and a.removed_at is null and `+corrected+`
-		  and d.deleted_at is null and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
-			where e.bill_due_id = d.id and e.deleted_at is null)
+		  and d.deleted_at is null and not `+splits.DueSettledSQL("d.id")+`
 		order by t.id`, of.args()...)
 	if err != nil {
 		return fmt.Errorf("list corrected payments: %w", err)
@@ -409,7 +411,7 @@ func (s *Service) followAlone(ctx context.Context, of followed) error {
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join split_entries e on e.id = l.entry_id
 		where ($3 or a.connection_id = $1 or e.group_id = $2) and a.removed_at is null and (`+corrected+` or a.currency <> 'USD') and e.deleted_at is null
-		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
+		  and not `+splits.SettledSQL+`
 		order by t.id`, of.args()...)
 	if err != nil {
 		return fmt.Errorf("list corrected split transactions: %w", err)
@@ -547,7 +549,7 @@ func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID
 		where bill_due_id = $1`, dueID); err != nil {
 		return false, fmt.Errorf("clear the answers to a payment: %w", err)
 	}
-	if typed := p.group != 0 && !equalCents(p.due.Actual, was); !typed {
+	if typed := p.group != 0 && !money.Same(p.due.Actual, was); !typed {
 		if err := s.afterDueUnlink(ctx, tx, nil, p); err != nil {
 			return false, err
 		}
@@ -1113,8 +1115,8 @@ func paidPrivately(ctx context.Context, q querier, txID int64) (int64, error) {
 //
 // One that a group shares needs both p and owner in the group and an unsettled
 // month, and its bill's earlier payments help to recognize t. Before it has a
-// split entry it is for a t within expectedDays of it. While the running split covers a due date of a repeating bill, the bill has an
-// auto-confirm switch.
+// split entry it is for a t within expectedDays of it. While the running split covers a due
+// date of a repeating bill, the bill has an auto-confirm switch.
 //
 // A private one needs t to fit it (fitsDue) and p to be able to edit the bill. A
 // bill paid from an account takes charges of that account alone. One without an
@@ -1134,7 +1136,7 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 		  and case when g.id is not null then
 			exists (select 1 from group_members m where m.group_id = g.id and m.person_id = $1)
 			and exists (select 1 from group_members m where m.group_id = g.id and m.person_id = $2)
-			and not exists (select 1 from settled_months s where s.group_id = g.id and s.month = e.month)
+			and not `+splits.SettledSQL+`
 			and (e.id is not null or abs(d.due_on - $4::date) <= $5)
 		  else
 			abs(d.due_on - $4::date) <= $5
@@ -1226,7 +1228,7 @@ func (s *Service) describeBill(ctx context.Context, q querier, actor money.Perso
 	var open bool
 	var actual *money.Cents
 	if err := q.QueryRow(ctx, `select not exists (select 1 from bill_links l where l.bill_due_id = d.id)
-			and not exists (select 1 from settled_months s where s.group_id = e.group_id and s.month = e.month), e.actual_cents
+			and not `+splits.SettledSQL+`, e.actual_cents
 		from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null where d.id = $1`, p.due.ID).
 		Scan(&open, &actual); err != nil {
 		return false, fmt.Errorf("read due date %d: %w", p.due.ID, err)

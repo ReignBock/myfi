@@ -35,7 +35,7 @@
 
 # More
 
-- [Use myFi without a connection](offline.md)
+- [Using myFi without a connection](offline.md)
 - [Administrators](admin/admin.md)
 - [Deploy myFi](admin/deploy.md)
 - [API](api.md)

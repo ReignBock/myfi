@@ -143,6 +143,7 @@ func syncedTx(t *testing.T, e *apitest.Env, acct int64, on string, amount int64,
 }
 
 func TestManualAccountFlow(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	a := createManual(t, e, jordan, " Cash box ", "checking", 12345, "2026-11-01")
@@ -237,6 +238,7 @@ type personBody struct {
 // from every operation on it or its transactions, the same as for a missing
 // account.
 func TestPrivateAccountIs404(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, riley := e.Person("Jordan"), e.Person("Riley")
 	a := createManual(t, e, jordan, "Private", "card", -5000, "2026-11-01")
@@ -291,6 +293,7 @@ func TestPrivateAccountIs404(t *testing.T) {
 }
 
 func TestEntriesAndTransactionPages(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	a := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")
@@ -408,6 +411,7 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 // The unpaid months of a card paid in full are one item, which says since when, wherever it
 // is listed.
 func TestOverdueCardSaysSinceWhen(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	card := syncedAccount(t, e, jordan, "Visa", "card", -50000)
@@ -436,6 +440,7 @@ func TestOverdueCardSaysSinceWhen(t *testing.T) {
 }
 
 func TestDetailsDueAndPlannedPayments(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	card := syncedAccount(t, e, jordan, "Visa", "card", -50000)
@@ -518,6 +523,7 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 }
 
 func TestPromotionsPredictionsAndConfirm(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	card := createManual(t, e, jordan, "Store card", "card", -100000, "2026-11-01")
@@ -635,6 +641,7 @@ type entryDetailBody struct {
 }
 
 func TestLinkToBillAndEntryLinks(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	e := s.e
 	links := at("/transactions/%d/links", s.tx)
@@ -701,6 +708,7 @@ func TestLinkToBillAndEntryLinks(t *testing.T) {
 // TestSplitEntryEndpoints: a member who does not see the account reads, changes
 // and removes the split of a transaction, with write:splits.
 func TestSplitEntryEndpoints(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	e := s.e
 	res := e.As(s.jordan).Do("PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType,
@@ -760,6 +768,7 @@ func TestSplitEntryEndpoints(t *testing.T) {
 // TestEntriesToLinkEndpoint: a member clears the amount of an entry whose split ended,
 // finds it, and links a transaction to it, without a way to the bill.
 func TestEntriesToLinkEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	e := s.e
 	entry := s.readBill(t, s.casey, s.bill.ID).Dues[0].Entry.EntryID
@@ -815,6 +824,7 @@ func TestEntriesToLinkEndpoint(t *testing.T) {
 // TestBillDueRows: an account's list marks the due dates of bills, and a link says when
 // its bill can be split.
 func TestBillDueRows(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	private := newBill(t, s.e, s.jordan, map[string]any{"name": "Phone", "expectedCents": 12000, "firstOn": "2026-11-10", "repeat": "monthly", "paidFromAccountId": s.everyday})
 	// myFi linked the charge by itself.
@@ -838,6 +848,7 @@ func TestBillDueRows(t *testing.T) {
 // TestRemoveBillDueEndpoint: a due date nobody paid goes, and its day answers 404
 // after that.
 func TestRemoveBillDueEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.splitBill(t, map[string]any{"firstOn": "2026-11-10"})
 	one := at("/bills/%d/dues/2026-11-10", b.ID)
@@ -856,6 +867,7 @@ func TestRemoveBillDueEndpoint(t *testing.T) {
 
 // TestCentsAreWholeNumbers: a fraction or an exponent does not decode.
 func TestCentsAreWholeNumbers(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	for _, amounts := range []string{`"expectedCents": 12.5`, `"expectedCents": 1e3`, `"expectedCents": 1, "actualCents": 12.5`, `"expectedCents": 1, "actualCents": 1e3`} {
@@ -865,6 +877,7 @@ func TestCentsAreWholeNumbers(t *testing.T) {
 }
 
 func TestPaymentAndTransferLinks(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	e := s.e
 	pay := syncedTx(t, e, s.everyday, "2026-11-11", -5000, "VISA PAYMENT")
@@ -903,6 +916,7 @@ func TestPaymentAndTransferLinks(t *testing.T) {
 }
 
 func TestComments(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	e := s.e
 	wantStatus(t, e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.everyday, s.casey), map[string]any{"rights": "view"}), 204)
@@ -932,6 +946,7 @@ func TestComments(t *testing.T) {
 }
 
 func TestSuggestionsAndAutoConfirm(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	checking := createManual(t, e, jordan, "Cash box", "checking", 100000, "2026-11-01")
@@ -1014,6 +1029,7 @@ func TestSuggestionsAndAutoConfirm(t *testing.T) {
 }
 
 func TestFinanceDays(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	var fd struct {
@@ -1036,6 +1052,7 @@ func TestFinanceDays(t *testing.T) {
 }
 
 func TestOverview(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	createManual(t, e, jordan, "Cash box", "checking", 100000, "2026-11-01")
@@ -1140,6 +1157,7 @@ func connectAndSync(t *testing.T, e *apitest.Env, who money.PersonID) (connectio
 }
 
 func TestConnectionsSyncAndAttention(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	if p := wantProblem(t, e.As(jordan).Do("POST", at("/connections"), map[string]any{"setupToken": "not a token"}), 422); p.Field != "setupToken" {
@@ -1201,6 +1219,7 @@ func TestConnectionsSyncAndAttention(t *testing.T) {
 // TestSyncNowConflictHasNextAllowed: Sync now sooner than allowed answers
 // 409 with when it can next run.
 func TestSyncNowConflictHasNextAllowed(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	c, _ := connectAndSync(t, e, jordan)
@@ -1217,6 +1236,7 @@ func TestSyncNowConflictHasNextAllowed(t *testing.T) {
 }
 
 func TestConnectWithoutKeyIs409(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	e.Server.Accounts = accounts.NewService(e.DB, nil, &simplefin.Client{}, time.UTC, time.Now)
@@ -1229,6 +1249,7 @@ func TestConnectWithoutKeyIs409(t *testing.T) {
 // TestNoSecretInAnyResponseBody: after a connect and a sync, no answer and no
 // log line holds the setup token, the access URL, or its credentials.
 func TestNoSecretInAnyResponseBody(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	c, token := connectAndSync(t, e, jordan)
@@ -1263,6 +1284,7 @@ func TestNoSecretInAnyResponseBody(t *testing.T) {
 
 // TestPaymentInAnotherCurrencyNeedsWhatArrived: the account paid lists what arrived.
 func TestPaymentInAnotherCurrencyNeedsWhatArrived(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	cash := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")
@@ -1294,6 +1316,7 @@ func TestPaymentInAnotherCurrencyNeedsWhatArrived(t *testing.T) {
 // A new entry has no links, and a linked one is refused until it is
 // unlinked, so the links of a written row are always empty.
 func TestLinkedEntryIsNotChanged(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	cash := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")
@@ -1322,6 +1345,7 @@ func TestLinkedEntryIsNotChanged(t *testing.T) {
 }
 
 func TestSyncedAccountEarlierBalance(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	card := syncedAccount(t, e, jordan, "Card", "card", -50000)
@@ -1336,6 +1360,7 @@ func TestSyncedAccountEarlierBalance(t *testing.T) {
 // TestLoginLink: a synced account has the bank's website; a saved login page
 // is checked, kept beside it, and cleared by an empty string.
 func TestLoginLink(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	connectAndSync(t, e, jordan)
@@ -1364,6 +1389,7 @@ func TestLoginLink(t *testing.T) {
 // TestEntryBetweenAccounts: otherAccountId adds the other side too, and an
 // account the caller cannot see answers 404.
 func TestEntryBetweenAccounts(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	cash := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")

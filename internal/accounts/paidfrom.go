@@ -63,7 +63,7 @@ func pickPaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp *splits
 		}
 	}
 	cur := sp.PaidFrom
-	if equalID(cur, accountID) {
+	if money.Same(cur, accountID) {
 		return nil
 	}
 	if err := storePaying(ctx, tx, sp, accountID); err != nil {

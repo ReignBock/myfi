@@ -38,6 +38,7 @@
 	import { loadMe } from '#lib/session.ts';
 	import { transactionCount } from '#lib/suggestions.ts';
 	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Overview = components['schemas']['Overview'];
 	type Account = components['schemas']['Account'];
@@ -117,7 +118,7 @@
 				hidden = hiddenAccounts(all);
 			}
 		} catch (err) {
-			if (s === seq && !quiet) failure = err ?? new Error('The overview could not be loaded');
+			if (s === seq && !quiet) failure = err;
 		}
 	}
 
@@ -233,7 +234,7 @@
 							{#each cash as a (a.id)}
 								<tr>
 									<td class="desc">
-										<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>
+										<a href={accountHref(a.id)}>
 											{a.shownName}
 										</a><span class="note">{accountNote(a)}</span>
 									</td>
@@ -280,11 +281,7 @@
 									{const status = $derived(dueStatus(d, 'USD'))}
 									<tr>
 										<td class="desc">
-											<a
-												href="{resolve('/(app)/accounts/[id]', {
-													id: String(d.accountId)
-												})}{sinceQuery(d.sinceOn)}"
-											>
+											<a href={accountHref(d.accountId, sinceQuery(d.sinceOn))}>
 												{d.accountName}
 											</a><span class="note">
 												{d.overdueSince ? overdueText(d.overdueSince) : dueWhen(d)}
@@ -339,9 +336,7 @@
 	{#each hidden as a (a.id)}
 		<tr>
 			<td class="desc">
-				<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a><span
-					class="note"
-				>
+				<a href={accountHref(a.id)}>{a.shownName}</a><span class="note">
 					{accountNote(a)}
 				</span>
 			</td>
@@ -373,7 +368,7 @@
 					{#each group.items as d (`${d.accountId} ${d.promotionId ?? ''}`)}
 						<tr>
 							<td class="desc">
-								<a href={resolve('/(app)/accounts/[id]', { id: String(d.accountId) })}>
+								<a href={accountHref(d.accountId)}>
 									{d.name}
 								</a><span class="note">{debtNote(d)}</span>
 							</td>

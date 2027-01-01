@@ -1,4 +1,4 @@
-# Use myFi without a connection
+# Using myFi without a connection
 
 ## What works
 

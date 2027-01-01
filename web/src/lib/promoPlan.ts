@@ -4,10 +4,17 @@
 
 import type { components } from './api/schema';
 import { defaultPayoffDays, parsePayoffDays } from './account.ts';
-import { exactMoney } from './expectedMatch.ts';
-import { centsToInput, formatBp, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
+import {
+	centsToInput,
+	exactMoney,
+	formatBp,
+	formatMoney,
+	parseDollars,
+	parseDollarsOrZero,
+	parsePercent
+} from './money.ts';
 import { formatDate } from './dates.svelte.ts';
-import { formatMoney } from './overview.ts';
+import { daysBetween } from './days.ts';
 
 type Attention = components['schemas']['Attention'];
 type PromoPlan = components['schemas']['PromoPlan'];
@@ -84,15 +91,6 @@ export function warningText(w: Warning, today?: string): string {
 	const pay = `${passed ? 'The payoff date passed. ' : ''}${what}`;
 	if (back == null) return pay;
 	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back, w.currency)}.`;
-}
-
-/** Calendar days from one ISO day to another. */
-export function daysBetween(from: string, to: string): number {
-	const utc = (d: string) => {
-		const [y, m, day] = d.split('-').map(Number) as [number, number, number];
-		return Date.UTC(y, m - 1, day);
-	};
-	return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
 type PlanRow = {

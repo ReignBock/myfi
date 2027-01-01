@@ -421,8 +421,7 @@ func seenPaying(ctx context.Context, q querier, actor money.PersonID, b bills.Bi
 	}
 	var name string
 	var seen bool
-	if err := q.QueryRow(ctx, `select coalesce(a.display_name, a.name), a.removed_at is null and (a.owner_id = $2 or (not a.hidden
-			and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $2)))
+	if err := q.QueryRow(ctx, `select coalesce(a.display_name, a.name), `+seenAccount("$2")+`
 			and ($3::bigint is null or `+usablePaying("$3::bigint")+`)
 		from accounts a where a.id = $1`, *id, int64(actor), payer).Scan(&name, &seen); err != nil {
 		return nil, "", fmt.Errorf("read the paying account: %w", err)

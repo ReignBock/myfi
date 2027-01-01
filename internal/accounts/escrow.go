@@ -31,7 +31,7 @@ type escrowRecord struct {
 	Amount money.Cents `json:"amountCents"`
 }
 
-func (e Escrow) record() escrowRecord { return escrowRecord{e.FromOn.Format("2006-01-02"), e.Amount} }
+func (e Escrow) record() escrowRecord { return escrowRecord{e.FromOn.Format(time.DateOnly), e.Amount} }
 
 // escrowOn is the escrow of a payment on day: the amount of the latest entry
 // from on or before day, else the earliest entry's amount, else 0. The list may

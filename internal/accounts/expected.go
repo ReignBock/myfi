@@ -69,7 +69,7 @@ func (s *Service) MarkExpectedHandled(ctx context.Context, actor money.PersonID,
 		}
 		var after any
 		if next != nil {
-			after = expectedHandledRecord{NextOn: next.Format("2006-01-02")}
+			after = expectedHandledRecord{NextOn: next.Format(time.DateOnly)}
 		}
 		return record(ctx, tx, cur.AccountID, &actor, ActionExpectedHandled, cur.record(), after)
 	})

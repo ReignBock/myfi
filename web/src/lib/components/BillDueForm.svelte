@@ -7,14 +7,14 @@
 		dateWindow,
 		dueForm,
 		maxComment,
-		moneyUnit,
 		toDueInput,
 		validateDue,
 		type BillDetail,
 		type BillDue,
 		type DueFormState
 	} from '#lib/bills.ts';
-	import { focusProblem } from '#lib/formProblems.ts';
+	import { moneyUnit } from '#lib/money.ts';
+	import { showProblems } from '#lib/formProblems.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import EntrySplitFields from './EntrySplitFields.svelte';
@@ -56,12 +56,7 @@
 
 	onMount(() => formEl?.querySelector<HTMLElement>('input, textarea')?.focus());
 
-	async function showErrors() {
-		const text = await focusProblem(formEl, errors);
-		if (text === undefined || errors.top) return;
-		errors = { ...errors, top: text };
-		await focusProblem(formEl, errors);
-	}
+	const showErrors = () => showProblems(formEl, errors, (p) => (errors = p));
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();

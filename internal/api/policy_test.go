@@ -45,6 +45,7 @@ func loadFixture(t *testing.T, spec string) *openapi3.T {
 }
 
 func TestEveryGeneratedOperationHasAPolicy(t *testing.T) {
+	t.Parallel()
 	doc, err := gen.GetSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +68,7 @@ func TestEveryGeneratedOperationHasAPolicy(t *testing.T) {
 }
 
 func TestLoadPoliciesFailsClosedWithoutSecurity(t *testing.T) {
+	t.Parallel()
 	spec := strings.Replace(fixtureSpec, "      security:\n        - bearer: [write:splits]\n", "", 1)
 	if _, err := loadPolicies(loadFixture(t, spec)); err == nil {
 		t.Fatal("operation without security accepted")
@@ -77,6 +79,7 @@ func TestLoadPoliciesFailsClosedWithoutSecurity(t *testing.T) {
 }
 
 func TestAccessIsCheckedBeforeParsing(t *testing.T) {
+	t.Parallel()
 	doc := loadFixture(t, fixtureSpec)
 	pols, err := loadPolicies(doc)
 	if err != nil {
@@ -116,6 +119,7 @@ func TestAccessIsCheckedBeforeParsing(t *testing.T) {
 // auth. oapi-codegen's exclude-tags drops them from the embedded spec, so the
 // route guard never sees them and needs no policy for them.
 func TestEmbeddedSpecHasNoAuthOperations(t *testing.T) {
+	t.Parallel()
 	doc, err := gen.GetSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +134,7 @@ func TestEmbeddedSpecHasNoAuthOperations(t *testing.T) {
 }
 
 func TestLoadPoliciesFailsClosedOnAmbiguousSecurity(t *testing.T) {
+	t.Parallel()
 	for name, repl := range map[string]string{
 		"two bearer requirements": "      security:\n        - bearer: [write:splits]\n        - bearer: [read:splits]\n",
 		"empty security list":     "      security: []\n",
@@ -146,6 +151,7 @@ func TestLoadPoliciesFailsClosedOnAmbiguousSecurity(t *testing.T) {
 // principal, through the real handler. New operations are covered as they
 // are added to the spec.
 func TestAnonymousGets401OnEveryOperation(t *testing.T) {
+	t.Parallel()
 	doc, err := gen.GetSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +222,7 @@ func accountsOps(t *testing.T) []struct{ method, target, id string } {
 // token, reads need read:accounts and changes write:accounts, and a token
 // with only read:accounts or only the splits scopes cannot change anything.
 func TestAccountsPolicies(t *testing.T) {
+	t.Parallel()
 	doc, err := gen.GetSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -273,6 +280,7 @@ func TestAccountsPolicies(t *testing.T) {
 // TestAdminGets403OnAccounts: an administrator gets 403 on every accounts
 // operation, before anything is read.
 func TestAdminGets403OnAccounts(t *testing.T) {
+	t.Parallel()
 	h := NewHandler(&Server{}, nil)
 	admin := auth.Principal{Kind: auth.KindAdmin, Via: auth.ViaSession, Sub: "admin|avery", Name: "Admin Avery"}
 	for _, op := range accountsOps(t) {
@@ -286,6 +294,7 @@ func TestAdminGets403OnAccounts(t *testing.T) {
 // passes the API guard, whatever scopes it holds. MCP tools call the services
 // directly; the API is not a second door for MCP tokens.
 func TestMCPPrincipalRefusedEverywhere(t *testing.T) {
+	t.Parallel()
 	doc, err := gen.GetSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -319,6 +328,7 @@ func serveAs(h http.Handler, method, target string, p *auth.Principal) int {
 // and fails on a property whose name suggests a credential: a SimpleFIN
 // access URL or setup token must never be in an answer.
 func TestNoSecretInAnyResponse(t *testing.T) {
+	t.Parallel()
 	doc, err := gen.GetSpec()
 	if err != nil {
 		t.Fatal(err)

@@ -4,27 +4,12 @@
 // integer cents with the bank's sign until it is shown.
 
 import type { components } from './api/schema';
+import { exactMoney } from './money.ts';
 
 type ExpectedMatch = components['schemas']['ExpectedMatch'];
 
 /** Where a match shows: the account screen or step 3 of the finance day. */
 export type MatchPlace = 'account' | 'step';
-
-function group(digits: string): string {
-	return digits.replace(/\B(?=(\d{3})+$)/g, ',');
-}
-
-/** A size of money with its cents always shown: -128400 becomes "$1,284.00". */
-export function exactDollars(c: number): string {
-	const abs = Math.abs(c);
-	return `$${group(String(Math.floor(abs / 100)))}.${String(abs % 100).padStart(2, '0')}`;
-}
-
-/** The same in a currency: "$1,284.00", or "1,284.00 EUR". */
-export function exactMoney(c: number, currency: string): string {
-	const s = exactDollars(c);
-	return currency === 'USD' ? s : `${s.replace('$', '')} ${currency}`;
-}
 
 /** The actual amount, with the bank's sign. */
 function actualCents(m: ExpectedMatch): number {

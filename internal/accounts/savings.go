@@ -33,7 +33,7 @@ type rateRecord struct {
 	RateBP money.RateBP `json:"rateBp"`
 }
 
-func (r SavingsRate) record() rateRecord { return rateRecord{r.FromOn.Format("2006-01-02"), r.RateBP} }
+func (r SavingsRate) record() rateRecord { return rateRecord{r.FromOn.Format(time.DateOnly), r.RateBP} }
 
 // pickRecord is a savings account's interest pick as account history stores
 // it.
@@ -371,7 +371,7 @@ func readPick(ctx context.Context, q querier, accountID int64) (*pickedRecord, e
 		return nil, fmt.Errorf("read interest pick: %w", err)
 	}
 	if on != nil {
-		r.PostedOn = on.Format("2006-01-02")
+		r.PostedOn = on.Format(time.DateOnly)
 	}
 	if amount != nil {
 		c := money.Cents(*amount)
@@ -430,7 +430,7 @@ func (s *Service) SetInterestPick(ctx context.Context, actor money.PersonID, acc
 			return fmt.Errorf("store interest pick: %w", err)
 		}
 		c := money.Cents(amount)
-		after := pickedRecord{Description: desc, TransactionID: &transactionID, PostedOn: on.Format("2006-01-02"), AmountCents: &c}
+		after := pickedRecord{Description: desc, TransactionID: &transactionID, PostedOn: on.Format(time.DateOnly), AmountCents: &c}
 		return record(ctx, tx, accountID, &actor, ActionInterestPicked, before, after)
 	})
 }
@@ -465,7 +465,7 @@ func readMark(ctx context.Context, q querier, transactionID int64) (rec markReco
 	if err != nil {
 		return rec, "", false, false, fmt.Errorf("read transaction %d: %w", transactionID, err)
 	}
-	rec.TransactionID, rec.PostedOn, rec.AmountCents = transactionID, on.Format("2006-01-02"), money.Cents(amount)
+	rec.TransactionID, rec.PostedOn, rec.AmountCents = transactionID, on.Format(time.DateOnly), money.Cents(amount)
 	if mark != nil {
 		rec.Interest = *mark
 	}

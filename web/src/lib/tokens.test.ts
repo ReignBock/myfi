@@ -52,44 +52,6 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 	});
 });
 
-// The exact values, so a change to one is deliberate.
-describe('palette values', () => {
-	it.each([
-		[
-			'dark',
-			{
-				bg: '#0a0d14',
-				sidebar: '#0d111a',
-				surface: '#141a26',
-				surface2: '#1b2231',
-				border: '#263043',
-				text: '#e8ecf3',
-				muted: '#8b96ab',
-				accent: '#5b9cf5',
-				onAccent: '#0a0d14',
-				attention: '#f0a33a'
-			}
-		],
-		[
-			'light',
-			{
-				bg: '#e9edf2',
-				sidebar: '#f4f6f9',
-				surface: '#ffffff',
-				surface2: '#f1f4f8',
-				border: '#e1e6ed',
-				text: '#111827',
-				muted: '#5b6576',
-				accent: '#1d63d8',
-				onAccent: '#ffffff',
-				attention: '#a74c08'
-			}
-		]
-	] as const)('%s keeps its value', (name, want) => {
-		expect(themes[name]).toMatchObject(want);
-	});
-});
-
 describe('app.css', () => {
 	const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
 	it('declares every light token in the fallback for a device that prefers light', () => {

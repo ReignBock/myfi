@@ -2,10 +2,8 @@
 // whole-loan chart's columns, the what-if inputs, and the comparison text.
 // Amounts are integer cents; only bar widths and heights are fractions.
 import type { components } from './api/schema.d.ts';
-import { exactMoney } from './expectedMatch.ts';
-import { parseDollars, parsePercent } from './money.ts';
+import { exactMoney, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
-import { monthShort } from './months.ts';
 import { formatApy, rateInput } from './savings.ts';
 
 type LoanPayment = components['schemas']['LoanPayment'];
@@ -77,11 +75,6 @@ export function monthsText(n: number): string {
 	return out.join(' ');
 }
 
-/** "2047-03-01" becomes "Mar 2047": the month labels at the ends of the whole-loan chart. */
-export function monthYear(d: string): string {
-	return `${monthShort(d.slice(0, 7))} ${d.slice(0, 4)}`;
-}
-
 /**
  * Each side's savings less what it still owes, on the day paying faster
  * ends the loan, and which side is ahead and by how much.
@@ -148,10 +141,10 @@ export function whatIfQuery(
 	extra: string,
 	rate: string
 ): { query: WhatIfQuery } | { errors: Record<string, string> } {
-	if (/^\$?(0+\.?0{0,2}|\.0{1,2})?$/.test(extra.trim())) return { query: {} };
 	const errors: Record<string, string> = {};
 	const query: WhatIfQuery = {};
-	const e = parseDollars(extra);
+	const e = parseDollarsOrZero(extra);
+	if (/^\$?$/.test(extra.trim()) || ('cents' in e && e.cents === 0)) return { query: {} };
 	if ('error' in e) errors.extra = e.error;
 	else query.extraCents = e.cents;
 	if (rate.trim()) {

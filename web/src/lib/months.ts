@@ -39,6 +39,11 @@ export function monthShort(m: string): string {
 	return name === m ? m : name.slice(0, 3);
 }
 
+/** "2047-03-01" becomes "Mar 2047". */
+export function monthYear(d: string): string {
+	return `${monthShort(d.slice(0, 7))} ${d.slice(0, 4)}`;
+}
+
 /** The month after m: "2026-12" becomes "2027-01". */
 export function nextMonth(m: string): string {
 	const match = monthPattern.exec(m);

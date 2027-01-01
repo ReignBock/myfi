@@ -221,8 +221,8 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 
 	var earlier, later bool
 	if err := tx.QueryRow(ctx, `
-		select exists (select 1 from split_entries b where b.group_id = $1 and b.deleted_at is null and b.month < $2
-			and not exists (select 1 from settled_months sm where sm.group_id = b.group_id and sm.month = b.month)),
+		select exists (select 1 from split_entries e where e.group_id = $1 and e.deleted_at is null and e.month < $2
+			and not `+SettledSQL+`),
 			exists (select 1 from settled_months where group_id = $1 and month > $2)`,
 		groupID, m.FirstDay()).Scan(&earlier, &later); err != nil {
 		return v, fmt.Errorf("check neighbor months: %w", err)

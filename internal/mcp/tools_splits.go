@@ -406,8 +406,8 @@ func registerSaveSplit(s *sdk.Server, e env, t Tool) {
 			"group's month for each due date. " +
 			"action split_bill splits a bill from one of its due dates on: bill_id, group_id, bill_type_id, payer_id and from_on. On " +
 			"a bill that the group splits already it changes the split, and what you leave out stays, except that another bill type " +
-			"brings its percentages. Months already split stay as they are: change one with save_bill change_due. Another group ends " +
-			"the split before it. Splitting a loan or promotion shows the group its payments, never its balance or rate. A card's " +
+			"brings its percentages. Months already split stay as they are: change one with save_bill change_due. Only the bill's " +
+			"owner starts a split, or gives it to another group, which ends the split before it. Splitting a loan or promotion shows the group its payments, never its balance or rate. A card's " +
 			"payment cannot be split: split the purchase. " +
 			"action set_paid_from sets the account you pay a split bill from (bill_id and paid_from_account_id); only its payer can. For a " +
 			"bill that no group splits, use save_bill change. " +

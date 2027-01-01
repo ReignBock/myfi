@@ -86,6 +86,15 @@ func (sp *Split) Covers(d bills.Due) bool {
 	return sp != nil && !d.ScheduledOn.Before(sp.FromOn) && !d.Unshared && (d.Currency == "" || d.Currency == "USD")
 }
 
+// SettledSQL is the SQL test that the month of the entry e is settled.
+const SettledSQL = `exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)`
+
+// DueSettledSQL returns the SQL test that the due date whose ID the SQL expression dueID is
+// has its entry in a settled month.
+func DueSettledSQL(dueID string) string {
+	return `exists (select 1 from split_entries e where e.bill_due_id = ` + dueID + ` and e.deleted_at is null and ` + SettledSQL + `)`
+}
+
 // CoversSQL is the SQL test that a split, sp of bill_splits, covers the due date d of
 // its bill. See Covers.
 const CoversSQL = `(sp.from_on <= d.scheduled_on and not d.unshared and coalesce(d.currency, 'USD') = 'USD')`
@@ -371,7 +380,7 @@ func (s *Service) CheckUnsettled(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err := tx.QueryRow(ctx, `select coalesce(bool_or(x.settled and x.member), false),
 			coalesce(bool_or(x.settled and not x.member or x.id = any(coalesce($5::bigint[], '{}'))), false)
 		from (select d.id,
-				exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month) as settled,
+				`+SettledSQL+` as settled,
 				exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2) as member
 			from bill_dues d join bills b on b.id = d.bill_id join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 			where b.id = $1 and d.scheduled_on >= $3 and d.actual_cents is null and d.closed_at is null and d.deleted_at is null
@@ -393,17 +402,13 @@ func (s *Service) CheckUnsettled(ctx context.Context, tx pgx.Tx, actor money.Per
 // and are in a month that is not settled, for due dates due from from on and not
 // in except. Each lets go of its due date. actor is nil when no person made the change.
 func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor *money.PersonID, billID, groupID int64, from time.Time, except []int64) error {
-	rows, err := tx.Query(ctx, `select e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
+	unpaid, err := listIDs(ctx, tx, "unpaid entries", `select e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
 		where d.bill_id = $1 and e.group_id = $2 and e.actual_cents is null and e.deleted_at is null and d.due_on >= $3
 		  and d.id <> all(coalesce($4::bigint[], '{}'))
-		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
+		  and not `+SettledSQL+`
 		order by e.id`, billID, groupID, from, except)
 	if err != nil {
-		return fmt.Errorf("list unpaid entries: %w", err)
-	}
-	unpaid, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return fmt.Errorf("list unpaid entries: %w", err)
+		return err
 	}
 	for _, id := range unpaid {
 		if err := s.RemoveEntry(ctx, tx, actor, groupID, id); err != nil {
@@ -466,9 +471,7 @@ func (s *Service) BringEntryBack(ctx context.Context, tx pgx.Tx, groupID, id, du
 // settled month: a ConflictError.
 func CheckOpen(ctx context.Context, q querier, dueID int64) error {
 	var settled bool
-	if err := q.QueryRow(ctx, `select exists (select 1 from split_entries e
-		join settled_months m on m.group_id = e.group_id and m.month = e.month
-		where e.bill_due_id = $1 and e.deleted_at is null)`, dueID).Scan(&settled); err != nil {
+	if err := q.QueryRow(ctx, `select `+DueSettledSQL("$1"), dueID).Scan(&settled); err != nil {
 		return fmt.Errorf("check the month of due date %d: %w", dueID, err)
 	}
 	if settled {
@@ -833,50 +836,26 @@ func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[i
 // running split sp on that are its owner's alone: they have no entry, and the split
 // does not cover them.
 func PrivateDues(ctx context.Context, q querier, sp Split) ([]int64, error) {
-	rows, err := q.Query(ctx, `select d.id from bill_dues d join bill_splits sp on sp.id = $1
+	return listIDs(ctx, q, fmt.Sprintf("private due dates of bill %d", sp.BillID), `select d.id from bill_dues d join bill_splits sp on sp.id = $1
 		where d.bill_id = sp.bill_id and d.scheduled_on >= sp.from_on and d.deleted_at is null and not `+CoversSQL+`
 		  and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)
 		order by d.id`, sp.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list private due dates of bill %d: %w", sp.BillID, err)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return nil, fmt.Errorf("list private due dates of bill %d: %w", sp.BillID, err)
-	}
-	return out, nil
 }
 
 // HeldDues returns the IDs of the bill's due dates with an entry of a group the
 // actor is not in.
 func HeldDues(ctx context.Context, q querier, actor money.PersonID, billID int64) ([]int64, error) {
-	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+	return listIDs(ctx, q, fmt.Sprintf("due dates of other groups of bill %d", billID), `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1 and not exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2)
 		order by d.id`, billID, int64(actor))
-	if err != nil {
-		return nil, fmt.Errorf("list due dates of other groups of bill %d: %w", billID, err)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return nil, fmt.Errorf("list due dates of other groups of bill %d: %w", billID, err)
-	}
-	return out, nil
 }
 
 // SettledDues returns the IDs of the bill's due dates with an entry in a settled
 // month.
 func SettledDues(ctx context.Context, q querier, billID int64) ([]int64, error) {
-	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+	return listIDs(ctx, q, fmt.Sprintf("settled due dates of bill %d", billID), `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		join settled_months m on m.group_id = e.group_id and m.month = e.month
 		where d.bill_id = $1 order by d.id`, billID)
-	if err != nil {
-		return nil, fmt.Errorf("list settled due dates of bill %d: %w", billID, err)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return nil, fmt.Errorf("list settled due dates of bill %d: %w", billID, err)
-	}
-	return out, nil
 }
 
 // ClosedDues returns the IDs of the bill's due dates with an entry that the actor
@@ -888,20 +867,12 @@ func ClosedDues(ctx context.Context, q querier, actor money.PersonID, billID int
 	if sp != nil {
 		group, from = &sp.GroupID, &sp.FromOn
 	}
-	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+	return listIDs(ctx, q, fmt.Sprintf("closed due dates of bill %d", billID), `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1
 		  and not exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2)
 		  and ((e.group_id = $3 and d.scheduled_on >= $4) is not true
-			or exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month))
+			or `+SettledSQL+`)
 		order by d.id`, billID, int64(actor), group, from)
-	if err != nil {
-		return nil, fmt.Errorf("list closed due dates of bill %d: %w", billID, err)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return nil, fmt.Errorf("list closed due dates of bill %d: %w", billID, err)
-	}
-	return out, nil
 }
 
 // MoveStart returns the running split sp of a bill whose schedule changes from
@@ -950,16 +921,8 @@ func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedu
 // SharedDues returns the IDs of the due dates that the running split sp covers
 // and that have an entry of its group.
 func SharedDues(ctx context.Context, q querier, sp Split) ([]int64, error) {
-	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+	return listIDs(ctx, q, fmt.Sprintf("shared due dates of bill %d", sp.BillID), `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1 and e.group_id = $2 and d.scheduled_on >= $3 order by d.id`, sp.BillID, sp.GroupID, sp.FromOn)
-	if err != nil {
-		return nil, fmt.Errorf("list shared due dates of bill %d: %w", sp.BillID, err)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return nil, fmt.Errorf("list shared due dates of bill %d: %w", sp.BillID, err)
-	}
-	return out, nil
 }
 
 // CheckShared checks, after a change of the bill, that the split sp still covers
@@ -991,16 +954,12 @@ func StartOn(ctx context.Context, tx pgx.Tx, sp Split, on time.Time) (Split, err
 // except. An entry in a settled month is a ConflictError when its due date is in
 // dues. Every other entry keeps the bill's old name.
 func (s *Service) FollowBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, oldName string, dues, except []int64) error {
-	rows, err := tx.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+	ids, err := listIDs(ctx, tx, "entries to bring in line", `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1 and d.id <> all(coalesce($5::bigint[], '{}')) and (d.id = any($2) or ($3 and d.scheduled_on = $4
-			and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)))
+			and not `+SettledSQL+`))
 		order by d.id`, b.ID, dues, b.Schedule.Repeat == bills.Never, b.Schedule.First, except)
 	if err != nil {
-		return fmt.Errorf("list entries to bring in line: %w", err)
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return fmt.Errorf("list entries to bring in line: %w", err)
+		return err
 	}
 	if b.Name != oldName {
 		if err := keepNames(ctx, tx, b.ID, oldName, ids); err != nil {
@@ -1056,11 +1015,7 @@ func syncedValues(ctx context.Context, tx pgx.Tx, cur Entry, settled map[months.
 // equal reports whether v and o hold the same values, the percentages aside.
 func (v entryValues) equal(o entryValues) bool {
 	return v.billTypeID == o.billTypeID && v.payee == o.payee && v.comment == o.comment && v.payer == o.payer && v.date.Equal(o.date) &&
-		v.month == o.month && sameCents(v.expected, o.expected) && sameCents(v.actual, o.actual)
-}
-
-func sameCents(a, b *money.Cents) bool {
-	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+		v.month == o.month && money.Same(v.expected, o.expected) && money.Same(v.actual, o.actual)
 }
 
 // checkLinkPayer checks that payer, the owner of an account a transaction
@@ -1083,4 +1038,17 @@ func checkOwnerInGroup(ctx context.Context, q querier, groupID int64, owner mone
 		return &ConflictError{Reason: reasonPayerOutside}
 	}
 	return nil
+}
+
+// listIDs returns the IDs that the query sql selects. what names them in an error.
+func listIDs(ctx context.Context, q querier, what, sql string, args ...any) ([]int64, error) {
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", what, err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", what, err)
+	}
+	return ids, nil
 }

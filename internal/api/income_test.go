@@ -15,6 +15,7 @@ type payDateBody struct {
 // TestIncome: the income list, its dates and its history follow the accounts a
 // person can see.
 func TestIncome(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)

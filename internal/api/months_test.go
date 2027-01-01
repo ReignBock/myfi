@@ -37,6 +37,7 @@ type monthBody struct {
 }
 
 func TestBadMonthIs422(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	g := createHouse(t, e, jordan, casey)
@@ -52,6 +53,7 @@ func TestBadMonthIs422(t *testing.T) {
 }
 
 func TestMonthsReadAndScopes(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)
@@ -97,6 +99,7 @@ func TestMonthsReadAndScopes(t *testing.T) {
 }
 
 func TestSettleAndReopen(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	g := createHouse(t, e, jordan, casey)

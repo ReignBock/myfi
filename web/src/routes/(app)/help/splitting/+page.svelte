@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/bills/splitting.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
@@ -75,9 +76,9 @@
 	</ol>
 	<p>
 		The bill you added stops. Its split goes on with the account, from the oldest unpaid due date. A
-		month you paid on the bill you added shows Paid another way on the account. It has no Undo while
-		the bill you added has that month. Once you delete that bill or that due date, Undo makes the
-		month due on the account.
+		month you paid on the bill you added shows Paid another way on the account. If a group already
+		splits the account, it shares that month as paid. It has no Undo while the bill you added has
+		that month. Once you delete that bill or that due date, Undo makes the month due on the account.
 	</p>
 
 	<h2>What the group sees</h2>

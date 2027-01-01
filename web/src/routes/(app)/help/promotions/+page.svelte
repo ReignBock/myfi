@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/accounts/promotions.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
@@ -101,8 +102,8 @@
 		The warning names what is left to pay, the payoff date, and the back-interest. What is left is
 		the payoff and every overdue payment, so it can be more than the payoff amount. It says how much
 		is overdue, and whether savings cover it all: "Savings cover it." or, for example, "Savings are
-		$1,199.88 short of it." See
-		<a href={resolve('/(app)/help/savings')}>Savings</a>. Tap it to open the account.
+		$1,199.88 short of it." See <a href={resolve('/(app)/help/savings')}>Savings</a>. Tap it to open
+		the account.
 	</p>
 	<p>
 		It goes away when the promotion's balance reaches zero, or when the payments still to come clear

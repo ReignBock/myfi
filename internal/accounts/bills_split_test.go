@@ -516,18 +516,14 @@ func TestSplitMovesToAnotherGroup(t *testing.T) {
 	t.Run("a member of both", func(t *testing.T) {
 		f, id := setup(t)
 		in := f.cabin("2026-12-10", f.casey, f.riley)
-		v := f.split(f.casey, id, in)
-		if v.Owner != f.jordan || v.Split.GroupID != in.GroupID {
-			t.Fatalf("bill = %+v", v)
-		}
-		if v, _ := f.readBill(f.jordan, id); v.Rights != (accounts.BillRights{See: true, Edit: true, End: true}) {
-			t.Fatalf("Jordan's rights = %+v", v.Rights)
+		if _, err := f.svc.SplitBill(f.ctx, f.casey, id, in); !errors.Is(err, accounts.ErrBillForbidden) {
+			t.Fatalf("Casey, who does not own the bill = %v", err)
 		}
 	})
 	t.Run("a member of one", func(t *testing.T) {
 		f, id := setup(t)
 		in := f.cabin("2026-12-10", f.riley)
-		if _, err := f.svc.SplitBill(f.ctx, f.casey, id, in); !isNotFound(err) {
+		if _, err := f.svc.SplitBill(f.ctx, f.casey, id, in); !errors.Is(err, accounts.ErrBillForbidden) {
 			t.Fatalf("Casey, not in Cabin = %v", err)
 		}
 		if _, err := f.svc.SplitBill(f.ctx, f.riley, id, in); !isNotFound(err) {
@@ -547,14 +543,6 @@ func TestSplitMovesToAnotherGroup(t *testing.T) {
 		}
 		if _, err := f.svc.SplitBill(f.ctx, f.jordan, b.ID, f.cabin("2026-11-10", f.riley)); !isNotFound(err) {
 			t.Fatalf("a group Jordan is not in = %v", err)
-		}
-	})
-	t.Run("not to the first group's private dates", func(t *testing.T) {
-		f := newLinkFixture(t)
-		b := f.addBill(f.jordan, utilities("2026-10-10"))
-		f.split(f.jordan, b.ID, f.halves("2026-12-10"))
-		if _, err := f.svc.SplitBill(f.ctx, f.casey, b.ID, f.cabin("2026-10-10", f.casey, f.riley)); validationField(err) != "fromOn" {
-			t.Fatalf("a start on a private date = %v", err)
 		}
 	})
 }

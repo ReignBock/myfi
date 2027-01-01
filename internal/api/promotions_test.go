@@ -73,6 +73,7 @@ func storeCard(t *testing.T, e *apitest.Env, jordan money.PersonID) (int64, prom
 }
 
 func TestUpdatePromotion(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	card, promo := storeCard(t, e, jordan)
@@ -112,6 +113,7 @@ func TestUpdatePromotion(t *testing.T) {
 }
 
 func TestListPromotionPlans(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, riley := e.Person("Jordan"), e.Person("Riley")
 	// $3,000.00 bought on 2024-07-15 at 0% until 2027-07-15, $1,500.00 left,
@@ -188,6 +190,7 @@ func promotionWarnings(t *testing.T, e *apitest.Env, who money.PersonID) []promo
 }
 
 func TestAttentionPromotion(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	d := desk(t, e, jordan)
@@ -234,6 +237,7 @@ func TestAttentionPromotion(t *testing.T) {
 // A warning without payoff days shows the remaining balance with that
 // figure's own flag, even when a regular payment falls before the end.
 func TestAttentionPromotionPredictedFlag(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	// Lamp: $500.00 confirmed today, $100.00 due on the 1st, ending
@@ -276,6 +280,7 @@ func TestAttentionPromotionPredictedFlag(t *testing.T) {
 }
 
 func TestDismissPromotionWarning(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	d := desk(t, e, jordan)
@@ -311,6 +316,7 @@ func TestDismissPromotionWarning(t *testing.T) {
 }
 
 func TestDuePayoffFields(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	card := createManual(t, e, jordan, "Store card", "card", -100000, "2026-11-01")
@@ -353,6 +359,7 @@ func TestDuePayoffFields(t *testing.T) {
 
 // A payoff's handled mark is apart from the card's payment on the same day.
 func TestMarkPayoffHandled(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	card := createManual(t, e, jordan, "Store card", "card", -100000, "2026-10-01")
@@ -396,6 +403,7 @@ func TestMarkPayoffHandled(t *testing.T) {
 }
 
 func TestAddPromotionFromTransaction(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	card, _ := storeCard(t, e, jordan)

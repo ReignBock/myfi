@@ -26,18 +26,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 43 {
-		t.Fatalf("first Migrate version = %d, want 43", v)
+	if v != 44 {
+		t.Fatalf("first Migrate version = %d, want 44", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 43 {
-		t.Fatalf("second Migrate version = %d, want 43", v)
+	if v != 44 {
+		t.Fatalf("second Migrate version = %d, want 44", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -1517,5 +1517,33 @@ func TestTermsMigration(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("account %d: due = %q, want %q", account, got, want)
 		}
+	}
+}
+
+// TestLoanBillTakesItsDueDay: the bill of a loan whose details got another due day repeats
+// on that day. One that agrees stays as it is.
+func TestLoanBillTakesItsDueDay(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 43); err != nil {
+		t.Fatalf("migrate to 43: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `insert into people (id, sub, display_name) values (1, 's1', 'Jordan');
+		insert into simplefin_connections (id, person_id, access_url_enc, sync_minute) values (1, 1, 'x', 0);
+		insert into accounts (id, owner_id, connection_id, simplefin_id, bank_name, kind, name, currency) values
+			(1, 1, 1, 'A', 'Bank', 'loan', 'Changed', 'USD'), (2, 1, 1, 'B', 'Bank', 'loan', 'Same', 'USD');
+		insert into account_details (account_id, due_day, rate_bp, payment_cents) values (1, 31, 600, 185000), (2, 15, 600, 185000);
+		insert into bills (owner_id, account_id, name, repeat, first_on, due_day) values (1, 1, 'Changed', 'monthly', '2026-01-15', 15), (1, 2, 'Same', 'monthly', '2026-01-15', 15)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', name, first_on, due_day), ', ' order by account_id) from bills`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Changed 2026-01-31 31, Same 2026-01-15 15"; got != want {
+		t.Errorf("bills = %s, want %s", got, want)
 	}
 }

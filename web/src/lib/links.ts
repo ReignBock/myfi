@@ -5,7 +5,8 @@
 import type { components } from './api/schema';
 import { repeatLine, statusWords, type BillDue, type BillSummary } from './bills.ts';
 import { formatDate } from './dates.svelte.ts';
-import { formatMoney } from './overview.ts';
+import { addDays, daysBetween } from './days.ts';
+import { formatMoney } from './money.ts';
 
 type EntryToLink = components['schemas']['EntryToLink'];
 type LinkSummary = components['schemas']['LinkSummary'];
@@ -85,16 +86,12 @@ export function linkGroups<G extends { members: { id: number }[] }>(
 	return groups.filter((g) => g.members.some((m) => m.id === ownerId));
 }
 
-function day(d: string): number {
-	return Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
-}
-
 /** The most days apart the two halves of a transfer may be. */
 export const transferDays = 3;
 
 /** The first day the other half of a transfer posted on d may have posted. */
 export function transferSince(d: string): string {
-	return new Date(day(d) - transferDays * 86_400_000).toISOString().slice(0, 10);
+	return addDays(d, -transferDays);
 }
 
 /**
@@ -108,7 +105,7 @@ export function transferMatches<R extends Row>(t: Row, rows: R[], oneCurrency: b
 			(oneCurrency ? r.amountCents === -t.amountCents : r.amountCents * t.amountCents < 0) &&
 			!r.pending &&
 			r.source !== 'expected' &&
-			Math.abs(day(r.postedOn) - day(t.postedOn)) <= transferDays * 86_400_000 &&
+			Math.abs(daysBetween(r.postedOn, t.postedOn)) <= transferDays &&
 			!r.links.some((l) => l.kind === 'transfer' || l.kind === 'bill' || l.kind === 'split')
 	);
 }
@@ -172,7 +169,7 @@ export function linkDues(dues: BillDue[], currency: string): BillDue[] {
 /** The due date to start with: the unpaid one nearest to the transaction, else the nearest. */
 export function nearestDue(t: { postedOn: string }, dues: BillDue[]): BillDue | null {
 	const open = dues.filter((d) => d.status === 'notPaid' || d.status === 'overdue');
-	const off = (d: BillDue) => Math.abs(day(d.dueOn) - day(t.postedOn));
+	const off = (d: BillDue) => Math.abs(daysBetween(d.dueOn, t.postedOn));
 	return (open.length > 0 ? open : dues).reduce<BillDue | null>(
 		(x, d) => (x && off(x) <= off(d) ? x : d),
 		null

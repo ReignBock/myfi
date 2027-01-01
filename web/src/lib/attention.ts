@@ -5,7 +5,7 @@
 
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
-import { formatMoney } from './overview.ts';
+import { formatMoney } from './money.ts';
 import { duePromptText } from './promoPlan.ts';
 
 type Attention = components['schemas']['Attention'];

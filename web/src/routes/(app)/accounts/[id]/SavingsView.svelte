@@ -10,7 +10,7 @@
 	import Popup from '#lib/components/Popup.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
-	import { exactMoney } from '#lib/expectedMatch.ts';
+	import { exactMoney } from '#lib/money.ts';
 	import { monthName } from '#lib/months.ts';
 	import { checkReasonText } from '#lib/savings.ts';
 

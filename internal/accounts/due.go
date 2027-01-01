@@ -155,6 +155,22 @@ func keyOf(on time.Time, item DueItem) handledKey {
 	return k
 }
 
+// readHandled returns the handled marks of an account, each with whether it came with a
+// bill that moved there: see keptMonth.
+func readHandled(ctx context.Context, q querier, accountID int64) (map[handledKey]bool, error) {
+	out := map[handledKey]bool{}
+	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), `+keptMonth+` from due_handled h where account_id = $1`, accountID, func(r pgx.Rows) error {
+		var k handledKey
+		var moved bool
+		err := r.Scan(&k.on, &k.payoff, &k.promotion, &moved)
+		out[k] = moved
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("read handled dues: %w", err)
+	}
+	return out, nil
+}
+
 // dueAccount is what the amount due rules read about an account.
 type dueAccount struct {
 	id        int64
@@ -337,7 +353,6 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 	}
 
 	planned := map[time.Time]money.Cents{}
-	handled := map[handledKey]bool{} // with keptMonth
 	if err := collect(ctx, q, `select due_on, amount_cents from planned_payments where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var on time.Time
 		var amount int64
@@ -347,14 +362,9 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 	}); err != nil {
 		return nil, nil, fmt.Errorf("read planned payments: %w", err)
 	}
-	if err := collect(ctx, q, `select due_on, payoff, coalesce(promotion_id, 0), `+keptMonth+` from due_handled h where account_id = $1`, a.id, func(r pgx.Rows) error {
-		var k handledKey
-		var moved bool
-		err := r.Scan(&k.on, &k.payoff, &k.promotion, &moved)
-		handled[k] = moved
-		return err
-	}); err != nil {
-		return nil, nil, fmt.Errorf("read handled dues: %w", err)
+	handled, err := readHandled(ctx, q, a.id)
+	if err != nil {
+		return nil, nil, err
 	}
 	links, err := countingPayments(ctx, q, a.id)
 	if err != nil {
@@ -633,6 +643,31 @@ func byOrder(items []Due) []int {
 	return out
 }
 
+// payOldest gives payments to the amounts due items, each cent once: the first in byOrder
+// takes the payments of its days windows first, in the order of pays, up to its room. take
+// gets each part: the index of the amount due, that of the payment, and how much. room and
+// pays stay as they are.
+func payOldest(items []Due, windows []payWindow, room []money.Cents, pays []paymentLink, take func(item, pay int, part money.Cents)) {
+	left := make([]money.Cents, len(pays))
+	for k, payment := range pays {
+		left[k] = payment.amount
+	}
+	for _, i := range byOrder(items) {
+		need := room[i]
+		for k := range pays {
+			if need <= 0 {
+				break
+			}
+			if left[k] > 0 && windows[i].has(pays[k].on) {
+				part := min(left[k], need)
+				left[k] -= part
+				need -= part
+				take(i, k, part)
+			}
+		}
+	}
+}
+
 // payWindow are the days whose payments count toward an amount due: from from on, and
 // through until when that is set.
 type payWindow struct{ from, until time.Time }
@@ -676,6 +711,11 @@ func windows(items []Due, days financeday.Days, det *Details) []payWindow {
 	return out
 }
 
+// paymentCounts is the SQL test that a payment link counts for its account. t is its
+// transaction, left joined: a link whose account was removed has none and still counts. An
+// expected transaction has not happened.
+const paymentCounts = `(t.id is null or t.source <> 'expected')`
+
 // countingPayments returns the payments linked to an account, oldest first. Those of one day
 // are in the order of accountPayments, whenever each was linked. Each link counts once, for
 // what arrived. One from an expected transaction counts for nothing. A manually added payment
@@ -686,7 +726,7 @@ func countingPayments(ctx context.Context, q querier, accountID int64) ([]paymen
 	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false, l.transaction_id
 		from payment_links l
 		left join transactions t on t.id = l.transaction_id
-		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
+		where l.target_account_id = $1 and `+paymentCounts+`
 		union all
 		select h.posted_on, h.amount_cents, h.id, 0, true, h.id from transactions h join transactions e on e.other_side_id = h.id
 		where h.account_id = $1 and h.amount_cents > 0 and not exists (select 1 from transfer_pairs p where p.in_transaction_id = h.id)
@@ -861,7 +901,7 @@ func (s *Service) SetPlannedPayment(ctx context.Context, actor money.PersonID, a
 			return fmt.Errorf("read planned payment: %w", err)
 		}
 		before := toCents(cur)
-		day := on.Format("2006-01-02")
+		day := on.Format(time.DateOnly)
 		if amount == nil {
 			if before == nil {
 				return nil
@@ -1000,7 +1040,7 @@ func (s *Service) unmark(ctx context.Context, tx pgx.Tx, actor money.PersonID, a
 			return err
 		}
 	}
-	if err := record(ctx, tx, accountID, &actor, ActionUnhandled, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID}, nil); err != nil {
+	if err := record(ctx, tx, accountID, &actor, ActionUnhandled, handledRecord{on.Format(time.DateOnly), item.Payoff, item.PromotionID}, nil); err != nil {
 		return err
 	}
 	if !ok {
@@ -1050,7 +1090,7 @@ func (t dueTerms) checkHandled(on, today time.Time, item DueItem) error {
 	switch {
 	case item.Payoff:
 		ok = t.details != nil && slices.ContainsFunc(payoffsOf(t.account, t.details, t.promos), func(p payoffDue) bool {
-			return p.on.Equal(on) && sameID(p.terms.promotionID, item.PromotionID)
+			return p.on.Equal(on) && money.Same(p.terms.promotionID, item.PromotionID)
 		})
 	case item.PromotionID != nil:
 		return &ValidationError{Field: "promotionId", Message: "A promotion is named only for its payoff."}
@@ -1074,15 +1114,10 @@ func handleDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID i
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
-	return record(ctx, tx, accountID, &actor, ActionHandled, nil, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID})
+	return record(ctx, tx, accountID, &actor, ActionHandled, nil, handledRecord{on.Format(time.DateOnly), item.Payoff, item.PromotionID})
 }
 
 // dueAccountOf takes what the amount due rules need from a loaded account.
 func dueAccountOf(a Account, loc *time.Location) dueAccount {
 	return dueAccount{id: a.ID, name: a.ShownName(), kind: a.Kind, manual: a.Manual, createdAt: a.CreatedAt.In(loc)}
-}
-
-// sameID reports whether two optional IDs are both nil or equal.
-func sameID(a, b *int64) bool {
-	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }

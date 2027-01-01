@@ -6,14 +6,13 @@
 	import Notice from './Notice.svelte';
 
 	// A page's one surface: centered, at most 1280px wide, lighter than the edge around it. Its
-	// header holds the title, one muted note line under it (or meta, richer lines such as
-	// tags), and the page's actions on the right. On a phone the surface fills the screen. help
+	// header holds the title, meta under it (lines such as tags), and the page's actions
+	// on the right. On a phone the surface fills the screen. help
 	// puts a "?" after the title that says what the page is for. Under the header, Notice says
 	// what failed elsewhere. A narrow page, for a short message, is at most 560px wide.
 	let {
 		title,
 		help,
-		note,
 		meta,
 		actions,
 		narrow = false,
@@ -21,7 +20,6 @@
 	}: {
 		title: string;
 		help?: HelpPart[];
-		note?: string;
 		meta?: Snippet;
 		actions?: Snippet;
 		narrow?: boolean;
@@ -40,8 +38,7 @@
 			{:else}
 				<h1>{title}</h1>
 			{/if}
-			{#if meta}<div class="meta">{@render meta()}</div>
-			{:else if note}<p class="note">{note}</p>{/if}
+			{#if meta}<div class="meta">{@render meta()}</div>{/if}
 		</div>
 		{#if actions}<div class="actions">{@render actions()}</div>{/if}
 	</header>
@@ -77,12 +74,6 @@
 	h1 {
 		font-size: var(--text-xl);
 		font-weight: 650;
-		overflow-wrap: anywhere;
-	}
-	.note {
-		margin: var(--space-1) 0 0;
-		color: var(--muted);
-		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
 	.meta {

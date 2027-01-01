@@ -4,7 +4,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ApiError, call } from '#lib/api/client.ts';
+	import { api, ApiError, call, isGone } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import BillTypeEditor from '#lib/components/BillTypeEditor.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -57,8 +57,7 @@
 		} catch (e) {
 			if (s !== seq) return;
 			failure = e;
-			status =
-				e instanceof ApiError && (e.status === 403 || e.status === 404) ? 'missing' : 'failed';
+			status = isGone(e) ? 'missing' : 'failed';
 		}
 	}
 

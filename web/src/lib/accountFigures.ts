@@ -4,7 +4,6 @@ import type { HelpPart } from './account.ts';
 import type { components } from './api/schema';
 import { dueWhen } from './promoPlan.ts';
 import { formatDate } from './dates.svelte.ts';
-import { exactMoney } from './expectedMatch.ts';
 import {
 	afterAllocationHelp,
 	allocatedHelp,
@@ -13,9 +12,10 @@ import {
 	longTermDebtHelp
 } from './help.ts';
 import { overdueText } from './overview.ts';
-import { formatBp } from './money.ts';
+import { exactMoney, figureMoney, formatBp } from './money.ts';
 import { formatApy } from './savings.ts';
-import { monthShort } from './months.ts';
+import { monthYear } from './months.ts';
+import { joinNames } from './words.ts';
 
 type Loan = components['schemas']['Loan'];
 type Details = components['schemas']['AccountDetails'];
@@ -32,19 +32,6 @@ export type FigureData = {
 	help?: HelpPart[];
 };
 
-/**
- * A figure's amount, always with cents so figures side by side read alike:
- * "$45.00", "-$12.50", or "1,234.56 EUR" in another currency.
- */
-export function money(c: number, currency = 'USD'): string {
-	return (c < 0 ? '-' : '') + exactMoney(c, currency);
-}
-
-/** "2029-07-05" becomes "Jul 2029". */
-function monthYear(d: string): string {
-	return `${monthShort(d.slice(0, 7))} ${d.slice(0, 4)}`;
-}
-
 function plural(n: number, one: string, many: string): string {
 	return `${n} ${n === 1 ? one : many}`;
 }
@@ -56,12 +43,15 @@ function plural(n: number, one: string, many: string): string {
 export function loanFigures(loan: Loan, details: Details, currency: string): FigureData[] {
 	const coming = loan.payments.filter((p) => p.future);
 	const next = coming[0];
-	const owed: FigureData = { label: 'Owed', value: money(-loan.balanceCents, currency) };
+	const owed: FigureData = { label: 'Owed', value: figureMoney(-loan.balanceCents, currency) };
 	if (loan.balancePredicted) owed.tag = 'Estimate';
 	if (details.originalCents != null)
 		owed.note = `of ${exactMoney(details.originalCents, currency)} borrowed`;
 
-	const payment: FigureData = { label: 'Next payment', value: money(loan.paymentCents, currency) };
+	const payment: FigureData = {
+		label: 'Next payment',
+		value: figureMoney(loan.paymentCents, currency)
+	};
 	if (next) payment.note = `Due ${formatDate(next.on)}`;
 
 	const rate: FigureData = { label: 'Rate', value: formatBp(loan.rateBp) };
@@ -78,7 +68,7 @@ export function loanFigures(loan: Loan, details: Details, currency: string): Fig
 
 	const interest: FigureData = {
 		label: 'Interest',
-		value: money(loan.interestToComeCents, currency),
+		value: figureMoney(loan.interestToComeCents, currency),
 		note: `${exactMoney(loan.interestPaidCents, currency)} paid`
 	};
 	return [owed, payment, rate, end, interest];
@@ -99,7 +89,7 @@ type PromoPlan = components['schemas']['PromoPlan'];
 type CoveragePayoff = components['schemas']['CoveragePayoff'];
 
 function balance(a: Account, label: string, cents: number): FigureData {
-	const f: FigureData = { label, value: money(cents, a.currency) };
+	const f: FigureData = { label, value: figureMoney(cents, a.currency) };
 	if (a.predicted) f.tag = 'Estimate';
 	return f;
 }
@@ -118,7 +108,7 @@ export function checkingFigures(a: Account): FigureData[] {
 	if (a.availableCents != null)
 		f.push({
 			label: 'Available',
-			value: money(a.availableCents, a.currency),
+			value: figureMoney(a.availableCents, a.currency),
 			help: availableHelp
 		});
 	return f;
@@ -130,7 +120,7 @@ export function checkingFigures(a: Account): FigureData[] {
  */
 export function savingsFigures(a: Account, s: Savings): FigureData[] {
 	const bal = balance(a, 'Balance', a.balanceCents);
-	if (a.availableCents != null) bal.note = `Available ${money(a.availableCents, a.currency)}`;
+	if (a.availableCents != null) bal.note = `Available ${figureMoney(a.availableCents, a.currency)}`;
 	const rate: FigureData = s.current
 		? {
 				label: 'Rate',
@@ -141,7 +131,7 @@ export function savingsFigures(a: Account, s: Savings): FigureData[] {
 	return [
 		bal,
 		rate,
-		{ label: `Interest in ${s.year}`, value: money(s.yearTotalCents, a.currency) }
+		{ label: `Interest in ${s.year}`, value: figureMoney(s.yearTotalCents, a.currency) }
 	];
 }
 
@@ -154,7 +144,7 @@ export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): Fi
 	const nextFig: FigureData = next
 		? {
 				label: 'Next due',
-				value: money(next.amountCents, a.currency),
+				value: figureMoney(next.amountCents, a.currency),
 				note: next.overdue ? overdueText(next.overdueSince ?? next.dueOn) : dueWhen(next),
 				overdue: next.overdue || undefined
 			}
@@ -167,7 +157,7 @@ export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): Fi
 	const lastFig: FigureData = last
 		? {
 				label: 'Last payment',
-				value: money(last.amountCents, a.currency),
+				value: figureMoney(last.amountCents, a.currency),
 				note: `${formatDate(last.postedOn)}, from ${last.accountName}`
 			}
 		: { label: 'Last payment', value: 'None yet' };
@@ -190,7 +180,7 @@ export function promotionFigures(
 		balance(a, 'Owed', -a.balanceCents),
 		{ label: 'Ends', value: plan ? formatDate(plan.endOn) : 'Not set' },
 		next
-			? { label: 'Pay each month', value: money(next.amountCents, a.currency) }
+			? { label: 'Pay each month', value: figureMoney(next.amountCents, a.currency) }
 			: { label: 'Pay each month', value: 'Nothing due' }
 	];
 	if (cover)
@@ -200,10 +190,10 @@ export function promotionFigures(
 				? 'Unknown'
 				: cover.covered
 					? 'Covered'
-					: `Short ${money(cover.shortCents)}`,
+					: `Short ${figureMoney(cover.shortCents)}`,
 			...(cover.amountUnknown || savings.length === 0
 				? {}
-				: { note: `${formatDate(cover.on)}, from ${namesText(savings)}` }),
+				: { note: `${formatDate(cover.on)}, from ${joinNames(savings)}` }),
 			help: [
 				{
 					text: 'Your savings accounts added together, set against each 0% payoff in date order. An earlier payoff takes from the savings first, so a later one can be short.'
@@ -211,12 +201,6 @@ export function promotionFigures(
 			]
 		});
 	return f;
-}
-
-/** Names joined for a sentence: "A", "A and B", "A, B and C". */
-function namesText(names: string[]): string {
-	if (names.length <= 1) return names[0] ?? '';
-	return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /** A card's tabs; Promotions shows only when it carries 0% promotions. */
@@ -246,28 +230,28 @@ type Overview = components['schemas']['Overview'];
 export function overviewFigures(o: Overview): FigureData[] {
 	const tag = (p: boolean): Pick<FigureData, 'tag'> => (p ? { tag: 'Estimate' } : {});
 	return [
-		{ label: 'Current balance', value: money(o.cashCents) },
+		{ label: 'Current balance', value: figureMoney(o.cashCents) },
 		{
 			label: o.financeDaysSet ? 'Allocated on finance day' : 'Due by date',
-			value: money(o.cashCents - o.leftAfterCents),
+			value: figureMoney(o.cashCents - o.leftAfterCents),
 			help: allocatedHelp(o.financeDaysSet),
 			...tag(o.leftAfterPredicted)
 		},
 		{
 			label: 'Balance after allocation',
-			value: money(o.leftAfterCents),
+			value: figureMoney(o.leftAfterCents),
 			help: afterAllocationHelp(o.cashCents, o.leftAfterCents),
 			...tag(o.leftAfterPredicted)
 		},
 		{
 			label: 'Critical Debt',
-			value: money(-o.criticalDebt.totalCents),
+			value: figureMoney(-o.criticalDebt.totalCents),
 			help: criticalDebtHelp,
 			...tag(o.criticalDebt.predicted)
 		},
 		{
 			label: 'Long Term Debt',
-			value: money(-o.longTermDebt.totalCents),
+			value: figureMoney(-o.longTermDebt.totalCents),
 			help: longTermDebtHelp,
 			...tag(o.longTermDebt.predicted)
 		}

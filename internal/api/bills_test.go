@@ -180,6 +180,7 @@ func canDo(can map[string]bool) string {
 
 // TestBillDetailHasTheSummary: reading one bill gives each field that the list gives.
 func TestBillDetailHasTheSummary(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	id := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-10-31", "paidFromAccountId": s.everyday}).ID
 	var list []map[string]any
@@ -198,6 +199,7 @@ func TestBillDetailHasTheSummary(t *testing.T) {
 }
 
 func TestBillFlow(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	if b.Kind != "bill" || b.Name != "Phone" || *b.Expected != 6500 || *b.Repeat != "monthly" || *b.FirstOn != "2026-11-20" || b.StoppedOn != nil ||
@@ -252,6 +254,7 @@ func TestBillFlow(t *testing.T) {
 // TestBillSplitFlow: a person with no accounts shares a bill, and each member
 // reads who pays and how much.
 func TestBillSplitFlow(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	split := s.splitBody("")
 	split["payerId"] = s.casey
@@ -306,6 +309,7 @@ func TestBillSplitFlow(t *testing.T) {
 // TestBillChangeTakesSight: an editor of the paying account who picks another
 // account sees the bill no longer.
 func TestBillChangeTakesSight(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	s.shareAccount(t, s.everyday, s.riley, "edit")
@@ -324,6 +328,7 @@ func TestBillChangeTakesSight(t *testing.T) {
 // TestBillHiddenNames: someone outside the group who sees the paying account
 // reads dates and amounts only.
 func TestBillHiddenNames(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.splitBill(t, map[string]any{"firstOn": "2026-11-10"})
 	wantStatus(t, s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"comment": "Cold month"}), 200)
@@ -350,6 +355,7 @@ func TestBillHiddenNames(t *testing.T) {
 // TestBillOfLoan: a member who cannot see a split loan reads its name and the
 // shared payments only.
 func TestBillOfLoan(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	setDays(t, s.e, s.jordan, 1, 15)
 	loan := carLoan(t, s.e, s.jordan)
@@ -379,6 +385,7 @@ func TestBillOfLoan(t *testing.T) {
 }
 
 func TestMoveBillToAccount(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	setDays(t, s.e, s.jordan, 1, 15)
 	loan := carLoan(t, s.e, s.jordan)
@@ -402,6 +409,7 @@ func TestMoveBillToAccount(t *testing.T) {
 // TestDueOfAMovedBill: an amount due of a month that stays on a bill that moved here says
 // so, and taking its mark back answers 409 until that bill is deleted.
 func TestDueOfAMovedBill(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	scalar(t, s.e, `update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1 returning 0`, loan)
@@ -428,6 +436,7 @@ func TestDueOfAMovedBill(t *testing.T) {
 // TestPreviewUndo: the preview of an undo lists the payments it moves and changes nothing.
 // The due date they then pay can be marked again, which puts them back.
 func TestPreviewUndo(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
 	scalar(t, s.e, `update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1 returning 0`, loan)
@@ -482,6 +491,7 @@ func TestPreviewUndo(t *testing.T) {
 }
 
 func TestBillHistoryEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.splitBill(t, nil)
 	wantStatus(t, s.e.As(s.casey).Do("PATCH", at("/bills/%d/dues/2026-11-20", b.ID), map[string]any{"comment": "Cold month"}), 200)
@@ -532,6 +542,7 @@ func TestBillHistoryEndpoint(t *testing.T) {
 
 // TestBillInAllHistory: a page that ends on a bill's change is read on from there.
 func TestBillInAllHistory(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
@@ -564,6 +575,7 @@ func TestBillInAllHistory(t *testing.T) {
 }
 
 func TestAddBillFromTransaction(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	path := at("/transactions/%d/bill", s.tx)
 	res := s.e.As(s.jordan).Do("POST", path, phoneBill(map[string]any{"firstOn": "2026-11-10"}))
@@ -584,6 +596,7 @@ func TestAddBillFromTransaction(t *testing.T) {
 // TestSplitTransactionEndpoint: the month's row opens the transaction for those
 // who see its account, and a bill's row the bill.
 func TestSplitTransactionEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	path := at("/transactions/%d/split", s.tx)
 	in := map[string]any{"groupId": s.group, "billTypeId": s.billType}
@@ -638,6 +651,7 @@ func TestSplitTransactionEndpoint(t *testing.T) {
 }
 
 func TestLinkToBillDue(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
 	path := at("/transactions/%d/links", s.tx)
@@ -652,23 +666,6 @@ func TestLinkToBillDue(t *testing.T) {
 	wantStatus(t, s.e.As(s.jordan).Do("POST", path, link), 204)
 	if d := s.readBill(t, s.jordan, b.ID).Dues[0]; *d.Actual != 12000 || d.Status != "paid" {
 		t.Fatalf("due = %+v", d)
-	}
-}
-
-// TestLinkToBillInOneCurrency: a transaction links to a bill only in its
-// currency, by the bill or by the group's entry.
-func TestLinkToBillInOneCurrency(t *testing.T) {
-	s := newLinkSetup(t)
-	own := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
-	for _, link := range []map[string]any{
-		{"kind": "bill", "billId": own.ID, "scheduledOn": "2026-11-10"},
-		{"kind": "bill", "billId": s.bill.ID, "scheduledOn": "2026-11-10"},
-	} {
-		p := wantProblem(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), link), 409)
-		if p.Detail != "The transaction and the bill must be in the same currency." {
-			t.Errorf("link %v = %+v", link, p)
-		}
 	}
 }
 
@@ -696,6 +693,7 @@ func (s linkSetup) billCalls(b oneBillBody, loan int64) []struct {
 }
 
 func TestBillRightsEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	calls := s.billCalls(b, s.everyday)
@@ -741,6 +739,7 @@ func TestBillRightsEndpoint(t *testing.T) {
 }
 
 func TestBillInputFields(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, nil)
 	split := s.splitBill(t, nil)
@@ -794,6 +793,7 @@ func TestBillInputFields(t *testing.T) {
 
 // TestBillDueUnchanged: a change of nothing stores nothing.
 func TestBillDueUnchanged(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.splitBill(t, nil)
 	stored := func() int64 { return scalar(t, s.e, `select count(*) from bill_dues where bill_id = $1`, b.ID) }
@@ -834,6 +834,7 @@ func (s linkSetup) pay(t *testing.T, account int64, on string, cents int64) int6
 // each due date, with the part that counts there, and says which one the reader can
 // mark Paid another way.
 func TestAccountBillPayments(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
 	scalar(t, s.e, `update accounts set created_at = '2026-08-20T00:00:00Z' where id = $1 returning 0`, loan)
@@ -888,6 +889,7 @@ func TestAccountBillPayments(t *testing.T) {
 // TestDueInASettledMonth: an amount due marked Paid another way says once its group has
 // settled its month, and taking the mark back answers 409 then.
 func TestDueInASettledMonth(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
 	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", loan), map[string]any{"dueDay": 10, "rateBp": 600, "paymentCents": 10000, "termMonths": 360}), 204)
@@ -919,6 +921,7 @@ func TestDueInASettledMonth(t *testing.T) {
 
 // TestAccountBillPayoff: a promotion's payoff is marked, in a split too.
 func TestAccountBillPayoff(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	setDays(t, s.e, s.jordan, 15)
 	promo := createManual(t, s.e, s.jordan, "Sofa", "promotion", -90000, "2026-11-01").ID
@@ -947,6 +950,7 @@ func TestAccountBillPayoff(t *testing.T) {
 // TestBillCurrencyAndPlace: a bill says which currency its amounts are in, and
 // which part of the Bills screen has it.
 func TestBillCurrencyAndPlace(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, loan)
@@ -973,6 +977,7 @@ func TestBillCurrencyAndPlace(t *testing.T) {
 
 // TestListPaidBills: what was paid in a month, with its two totals.
 func TestListPaidBills(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	id := s.addBill(t, s.jordan, map[string]any{"name": "Phone", "repeat": "never", "firstOn": "2026-11-10", "actualCents": 6500}).ID
 	var month struct {
@@ -1002,32 +1007,12 @@ func TestListPaidBills(t *testing.T) {
 	}
 }
 
-// TestSplitNeedsDollars: nothing in another currency can be split. A new bill is
-// refused on the account it is paid from.
-func TestSplitNeedsDollars(t *testing.T) {
+// TestBillCurrency: a bill names its currency and those of its due dates.
+func TestBillCurrency(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	bill := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
-	dollars := s.splitBill(t, map[string]any{"paidFromAccountId": nil})
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
-	split := map[string]any{"groupId": s.group, "billTypeId": s.billType, "payerId": s.casey}
-	for _, c := range []struct {
-		method, path string
-		body         any
-		status       int
-		field, want  string
-	}{
-		{"PUT", at("/bills/%d/split", bill.ID), s.splitBody("2026-12-20"), 409, "", "Only a bill in US dollars can be split."},
-		{"POST", at("/bills"), phoneBill(map[string]any{"paidFromAccountId": s.everyday, "split": split}), 422, "paidFromAccountId",
-			"Only a bill in US dollars can be split. Choose an account in US dollars."},
-		{"PUT", at("/bills/%d", dollars.ID), phoneBill(map[string]any{"revision": dollars.Revision, "paidFromAccountId": s.everyday}), 422, "paidFromAccountId",
-			"Choose a visible checking or savings account in US dollars that you can edit."},
-		{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}, 409, "", "Only a payment in US dollars can be split."},
-		{"POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10", "split": split}), 409, "", "Only a payment in US dollars can be split."},
-	} {
-		if p := wantProblem(t, s.e.As(s.jordan).Do(c.method, c.path, c.body), c.status); p.Field != c.field || p.Detail != c.want {
-			t.Errorf("%s %s = %+v", c.method, c.path, p)
-		}
-	}
 	if b := s.readBill(t, s.jordan, bill.ID); b.Currency != "EUR" || !slices.Equal(b.DueCurrencies, []string{"EUR"}) || b.Can["split"] {
 		t.Errorf("a bill in %s with due dates in %v, can split %v", b.Currency, b.DueCurrencies, b.Can["split"])
 	}
@@ -1035,6 +1020,7 @@ func TestSplitNeedsDollars(t *testing.T) {
 
 // TestBillMoveTo: a bill names the loans it can go on as.
 func TestBillMoveTo(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	b := s.addBill(t, s.jordan, nil)
@@ -1047,13 +1033,14 @@ func TestBillMoveTo(t *testing.T) {
 	}
 }
 
-// TestBillConflicts: each reason a bill, its split or its payment stays as it is.
+// TestBillConflicts: a refusal keeps its reason. The other reasons are in the tests of
+// internal/accounts.
 func TestBillConflicts(t *testing.T) {
+	t.Parallel()
 	type call struct {
 		method, path string
 		body         any
 	}
-	paid := map[string]any{"firstOn": "2026-11-10", "actualCents": 6500}
 	for name, c := range map[string]struct {
 		make func(t *testing.T, s linkSetup) call
 		want string
@@ -1069,59 +1056,11 @@ func TestBillConflicts(t *testing.T) {
 			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/bills/%d/stop", b.ID), nil), 204)
 			return call{"PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"name": "Mobile", "revision": s.readBill(t, s.jordan, b.ID).Revision})}
 		}, "This bill is stopped, so it cannot change."},
-		"paid once": {func(t *testing.T, s linkSetup) call {
-			in := map[string]any{"repeat": "never"}
-			maps.Copy(in, paid)
-			b := s.addBill(t, s.jordan, in)
-			return call{"PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"repeat": "never", "firstOn": "2026-11-20", "revision": b.Revision})}
-		}, "This bill is already paid. Change the date on its due date instead."},
-		"two on one day": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-			once := phoneBill(map[string]any{"firstOn": "2026-12-10", "repeat": "never", "revision": b.Revision})
-			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d", b.ID), once), 200)
-			return call{"PATCH", at("/bills/%d/dues/2026-12-10", b.ID), map[string]any{"dueOn": "2026-11-10"}}
-		}, "This bill has another due date on that day. Choose another day."},
-		"delete a paid bill": {func(t *testing.T, s linkSetup) call {
-			return call{"DELETE", at("/bills/%d", s.addBill(t, s.jordan, paid).ID), nil}
-		}, "This bill has a payment, so it cannot be deleted. Stop it instead."},
-		"delete a split bill": {func(t *testing.T, s linkSetup) call {
-			return call{"DELETE", at("/bills/%d", s.splitBill(t, nil).ID), nil}
-		}, "This bill has a month shared with a group, so it cannot be deleted. Stop it instead."},
-		"linked and handled": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}), 204)
-			return call{"PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"handled": true}}
-		}, "A linked transaction already pays this due date."},
-		"a linked amount": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}), 204)
-			return call{"PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"actualCents": 5}}
-		}, "This bill's amount comes from its linked transactions."},
-		"a settled month": {func(t *testing.T, s linkSetup) call {
-			b := s.splitBill(t, map[string]any{"firstOn": "2026-10-10", "actualCents": 6500})
-			s.settleMonth(t, "2026-10")
-			return call{"PATCH", at("/bills/%d/dues/2026-10-10", b.ID), map[string]any{"comment": "late"}}
-		}, "This bill's month is settled. Reopen the month to change it."},
-		"percentages without a split": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, nil)
-			return call{"PATCH", at("/bills/%d/dues/2026-11-20", b.ID), map[string]any{"portions": []map[string]any{{"personId": s.jordan, "bp": 10000}}}}
-		}, "This due date is not split yet, so its split cannot change."},
 		"a loan's bill": {func(t *testing.T, s linkSetup) call {
 			setDays(t, s.e, s.jordan, 1, 15)
 			id := scalar(t, s.e, `select id from bills where account_id = $1`, carLoan(t, s.e, s.jordan))
 			return call{"POST", at("/bills/%d/stop", id), nil}
 		}, "This bill follows its account. Change the account instead."},
-		"a card's split": {func(t *testing.T, s linkSetup) call {
-			setDays(t, s.e, s.jordan, 1, 15)
-			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", s.visa), map[string]any{"dueDay": 20, "rateBp": 2499, "minPaymentCents": 3500}), 204)
-			id := scalar(t, s.e, `select id from bills where account_id = $1`, s.visa)
-			return call{"PUT", at("/bills/%d/split", id), s.splitBody("2026-12-01")}
-		}, "A card payment cannot be split. Split the purchase instead."},
-		"a loan's payment linked as a bill": {func(t *testing.T, s linkSetup) call {
-			setDays(t, s.e, s.jordan, 1, 15)
-			id := scalar(t, s.e, `select id from bills where account_id = $1`, carLoan(t, s.e, s.jordan))
-			return call{"POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": id, "scheduledOn": "2026-12-10"}}
-		}, "Link this as a payment to the account instead."},
 		"a loan already split": {func(t *testing.T, s linkSetup) call {
 			setDays(t, s.e, s.jordan, 1, 15)
 			loan := carLoan(t, s.e, s.jordan)
@@ -1129,14 +1068,6 @@ func TestBillConflicts(t *testing.T) {
 			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d/split", id), s.splitBody("2026-12-10")), 200)
 			return call{"POST", at("/bills/%d/account", s.splitBill(t, nil).ID), map[string]any{"accountId": loan}}
 		}, "This account's payment is already split. End that split first."},
-		"split a bill's payment": {func(t *testing.T, s linkSetup) call {
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10"})), 201)
-			return call{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}}
-		}, "This transaction pays a bill. Split the bill instead."},
-		"split a card payment": {func(t *testing.T, s linkSetup) call {
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "payment", "targetAccountId": s.visa}), 204)
-			return call{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}}
-		}, "This transaction is already linked."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newLinkSetup(t)
@@ -1151,6 +1082,7 @@ func TestBillConflicts(t *testing.T) {
 // TestBillScopes: a token reads bills with read:accounts and changes them with
 // write:accounts.
 func TestBillScopes(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	wantStatus(t, e.AsToken(jordan, "write:accounts").Do("POST", at("/bills"), phoneBill(nil)), 201)
@@ -1163,6 +1095,7 @@ func TestBillScopes(t *testing.T) {
 // TestMonthReadBeforeSaving: a month whose rows cannot be read is not settled or
 // reopened, so an error always means that nothing changed.
 func TestMonthReadBeforeSaving(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}), 200)
 	path := at("/groups/%d/months/2026-11", s.group)

@@ -129,6 +129,7 @@ func rateWarningsOf(t *testing.T, e *apitest.Env, who money.PersonID) []rateAtte
 }
 
 func TestGetSavings(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, true)
 
@@ -195,6 +196,7 @@ func TestGetSavings(t *testing.T) {
 }
 
 func TestSetSavingsRate(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, false)
 	path := at("/accounts/%d/savings-rates/2026-11-01", s.acct)
@@ -218,6 +220,7 @@ func TestSetSavingsRate(t *testing.T) {
 }
 
 func TestRemoveSavingsRate(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, false)
 	path := at("/accounts/%d/savings-rates/2026-09-01", s.acct)
@@ -231,6 +234,7 @@ func TestRemoveSavingsRate(t *testing.T) {
 }
 
 func TestInterestPick(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, false)
 	path := at("/accounts/%d/interest-pick", s.acct)
@@ -262,6 +266,7 @@ func TestInterestPick(t *testing.T) {
 }
 
 func TestMarkInterest(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, true)
 	path := at("/transactions/%d/interest", s.transfer)
@@ -290,6 +295,7 @@ func TestMarkInterest(t *testing.T) {
 }
 
 func TestDismissRateWarning(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, true)
 	path := at("/accounts/%d/rate-warning/dismiss", s.acct)
@@ -310,6 +316,7 @@ func TestDismissRateWarning(t *testing.T) {
 }
 
 func TestAttentionRate(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, true)
 
@@ -338,6 +345,7 @@ func TestAttentionRate(t *testing.T) {
 }
 
 func TestTransactionInterestFlag(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, true)
 
@@ -354,6 +362,7 @@ func TestTransactionInterestFlag(t *testing.T) {
 }
 
 func TestGetLoanSavingsChoices(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	s := newSavingsSeed(t, e, false)
 	loan := carLoan(t, e, s.jordan)
@@ -456,6 +465,7 @@ func attentionOfKind(t *testing.T, e *apitest.Env, who money.PersonID, kind stri
 }
 
 func TestGetSavingsCoverage(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	d := desk(t, e, jordan)
@@ -518,6 +528,7 @@ func TestGetSavingsCoverage(t *testing.T) {
 }
 
 func TestDismissShortfallWarning(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	desk(t, e, jordan)
@@ -541,6 +552,7 @@ func TestDismissShortfallWarning(t *testing.T) {
 }
 
 func TestAttentionShortfall(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	d := desk(t, e, jordan)
@@ -572,6 +584,7 @@ func TestAttentionShortfall(t *testing.T) {
 }
 
 func TestAttentionPromotionSavingsNote(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	desk(t, e, jordan)

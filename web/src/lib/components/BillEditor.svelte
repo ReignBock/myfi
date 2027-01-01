@@ -10,7 +10,6 @@
 		maxName,
 		mergeBillForm,
 		mergeSums,
-		moneyUnit,
 		payingAccounts,
 		toBillInput,
 		validateBill,
@@ -20,8 +19,9 @@
 		type BillSummary,
 		type Sums
 	} from '#lib/bills.ts';
+	import { moneyUnit } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { focusProblem } from '#lib/formProblems.ts';
+	import { showProblems } from '#lib/formProblems.ts';
 	import { paidFromHelp } from '#lib/help.ts';
 	import type { Me } from '#lib/session.ts';
 	import BillSplitForm from './BillSplitForm.svelte';
@@ -149,12 +149,7 @@
 		);
 	}
 
-	async function showErrors() {
-		const text = await focusProblem(formEl, errors);
-		if (text === undefined || errors.top) return;
-		errors = { ...errors, top: text };
-		await focusProblem(formEl, errors);
-	}
+	const showErrors = () => showProblems(formEl, errors, (p) => (errors = p));
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();

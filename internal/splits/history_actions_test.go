@@ -46,6 +46,7 @@ func field(t *testing.T, raw json.RawMessage, key string) any {
 }
 
 func TestCreateGroupRecordsHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	g := f.house(jordan)
@@ -56,6 +57,7 @@ func TestCreateGroupRecordsHistory(t *testing.T) {
 }
 
 func TestRenameGroupRecordsHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	g := f.house(jordan)
@@ -76,6 +78,7 @@ func TestRenameGroupRecordsHistory(t *testing.T) {
 }
 
 func TestMemberChangesRecordHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan)
@@ -103,6 +106,7 @@ func TestMemberChangesRecordHistory(t *testing.T) {
 }
 
 func TestBillTypeChangesRecordHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -140,6 +144,7 @@ func TestBillTypeChangesRecordHistory(t *testing.T) {
 }
 
 func TestGroupHistoryOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)

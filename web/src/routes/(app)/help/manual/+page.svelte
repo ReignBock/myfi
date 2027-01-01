@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/accounts/manual.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
@@ -39,12 +40,10 @@
 		<li>Tap Save details.</li>
 	</ol>
 	<p>A change of the details starts with the next due date. Past due dates stay as they were.</p>
-
 	<p>
 		Amounts due and predictions need these details. Synced cards and loans need them too. The
 		finance day look-ahead takes the payments out of the Paid from account.
 	</p>
-
 	<p>How you pay it decides what the finance day lists for a card:</p>
 	<ul>
 		<li>
@@ -64,8 +63,11 @@
 		the gift button in Transactions.
 	</p>
 	<p>
-		myFi predicts each promotion's remaining balance after each due date. See
-		<a href={resolve('/(app)/help/promotions')}>0% promotions</a> for the payoff plan.
+		myFi predicts each promotion's remaining balance after each due date. See <a
+			href={resolve('/(app)/help/promotions')}
+		>
+			0% promotions
+		</a> for the payoff plan.
 	</p>
 
 	<h2>Add a transaction</h2>

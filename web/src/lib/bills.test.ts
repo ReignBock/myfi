@@ -17,7 +17,6 @@ import {
 	otherCurrencies,
 	mergeBillForm,
 	mergeSums,
-	moneyUnit,
 	commentsShared,
 	newSplit,
 	offersAmount,
@@ -735,12 +734,6 @@ describe('dueNamed', () => {
 		const extra = { ...paid, paymentNumber: 2 };
 		expect(dueNamed([paid, extra], '2026-12-10')).toBe(paid);
 		expect(dueNamed([paid, extra], '2026-12-10', 2)).toBe(extra);
-	});
-});
-
-describe('moneyUnit', () => {
-	it('is a dollar sign for US dollars only', () => {
-		expect([moneyUnit('USD'), moneyUnit('EUR')]).toEqual(['$', 'EUR']);
 	});
 });
 

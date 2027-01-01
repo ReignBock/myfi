@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/start/ai.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>
@@ -24,8 +25,7 @@
 	<ol>
 		<li>Ask whoever runs myFi for the client ID.</li>
 		<li>
-			On your computer, run this command. Replace the client ID and the address with yours:
-			<code>
+			On your computer, run this command. Replace the client ID and the address with yours: <code>
 				claude mcp add --transport http --client-id &lt;client ID&gt; --callback-port 8765 myfi
 				https://myfi.example.com/mcp
 			</code>

@@ -181,14 +181,15 @@ func readPicks(ctx context.Context, q querier, sql string, ids []int64) (map[int
 // without names; the rest are in bills.
 //
 // private are the open due dates of private bills. The payer is the owner, and
-// the pick is the bill's own Paid from, on any kind of account in the panels (load
-// reads no others).
+// the pick is the bill's own Paid from, on any kind of account in the panels. While a
+// group splits the bill its amounts are US dollars, and a pick in another currency is read
+// as none.
 func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill, private []privateDue) error {
 	type unmade struct {
 		bill int64
 		on   string
 	}
-	unmadeOf := func(pb splits.PersonBill) unmade { return unmade{*pb.BillID, pb.Date.Format("2006-01-02")} }
+	unmadeOf := func(pb splits.PersonBill) unmade { return unmade{*pb.BillID, pb.Date.Format(time.DateOnly)} }
 	have, haveUnmade := map[int64]bool{}, map[unmade]bool{}
 	all := make([]placedBill, 0, len(bills)+len(others)+len(private))
 	opens := b.svc.billOpener(q, b.actor)
@@ -242,7 +243,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}
 	linked, linkAccount := map[target]bool{}, map[target]int64{}
 	rows, err := q.Query(ctx, `select x.entry, x.due, t.account_id from (
-			select l.id, l.transaction_id, e.id as entry, 0::bigint as due from bill_links l join split_entries e on `+linkOfEntry+` where e.id = any($1)
+			select l.id, l.transaction_id, e.id as entry, 0::bigint as due from bill_links l join split_entries e on `+linkOfSplitEntry+` where e.id = any($1)
 			union all
 			select l.id, l.transaction_id, 0, l.bill_due_id from bill_links l where l.bill_due_id = any($2)
 			union all
@@ -319,7 +320,8 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 				}
 			}
 		case pl.paidFrom != nil:
-			acct, ok = *pl.paidFrom, true
+			acct = *pl.paidFrom
+			_, ok = b.panelOf[acct]
 		}
 		if !ok {
 			acct, ok = defaults[pl.Payer]

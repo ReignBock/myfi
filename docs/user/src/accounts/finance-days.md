@@ -19,7 +19,9 @@ Each person sets their own finance days. A shared card or loan uses the finance 
 
 ## Which finance day a payment belongs to
 
-A payment belongs to your last finance day before its due date. A payment due on a finance day belongs to the finance day before it.
+A payment belongs to your last finance day before its due date.
+
+A payment due on a finance day belongs to the finance day before it.
 
 With finance days on the 1st and the 15th:
 

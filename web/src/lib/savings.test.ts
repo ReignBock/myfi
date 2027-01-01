@@ -187,6 +187,7 @@ describe('interestBars', () => {
 		);
 		expect(bars.map((b) => b.heightPct)).toEqual([50, 100, 0, 0, 0]);
 		expect(bars[1]).toEqual({
+			name: 'February',
 			label: 'Feb',
 			heightPct: 100,
 			amountText: '$62.10',

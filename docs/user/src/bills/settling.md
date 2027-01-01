@@ -14,7 +14,7 @@ myFi does not move money. Make the payments yourselves, in cash or by bank trans
 
 1. Make the payments.
 2. Open Splits and choose the month.
-3. Tap Mark Month settled, for example Mark March settled.
+3. Tap Mark *Month* settled, for example Mark March settled.
 4. Tap Settle.
 
 Anyone in the group can do this. myFi saves the payments shown at that moment.

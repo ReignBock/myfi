@@ -195,6 +195,7 @@ func isFalse(b *bool) bool { return b != nil && !*b }
 // finance days on the 1st and 15th) through the API, with every expected
 // value labeled.
 func TestFinanceDayEndpoint(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, riley := e.Person("Jordan"), e.Person("Riley")
 
@@ -296,6 +297,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 // TestSetBudgetNeedsEditOnPanel: a panel's settings need edit rights on all
 // its accounts; a panel the caller does not see is not found.
 func TestSetBudgetNeedsEditOnPanel(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	joint := syncedAccount(t, e, jordan, "Joint", "checking", 100000)
@@ -343,6 +345,7 @@ func TestSetBudgetNeedsEditOnPanel(t *testing.T) {
 // TestPaySourceCRUD: pay sources are added, changed and removed with edit
 // rights on their account.
 func TestPaySourceCRUD(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
@@ -414,6 +417,7 @@ func TestPaySourceCRUD(t *testing.T) {
 // TestAnswerPay: late pay shows on the current finance day until a deposit is
 // matched to it or it is not coming.
 func TestAnswerPay(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
@@ -485,6 +489,7 @@ func TestAnswerPay(t *testing.T) {
 // TestExpectedRepeatRoundTrip: an expected transaction's repeat is set when
 // added, kept when a change leaves it out, and shown in the list.
 func TestExpectedRepeatRoundTrip(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
@@ -538,6 +543,7 @@ func TestExpectedRepeatRoundTrip(t *testing.T) {
 // TestMarkExpectedHandled: a one-off expected transaction goes, a repeating
 // one moves to its next date, and anything else is refused.
 func TestMarkExpectedHandled(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
@@ -582,6 +588,7 @@ func TestMarkExpectedHandled(t *testing.T) {
 // TestSplitPaidFrom: only a split bill's payer picks the account it is paid
 // from; the pick moves the bill into that account's panel.
 func TestSplitPaidFrom(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	setDays(t, e, jordan, 1, 15)
@@ -692,6 +699,7 @@ func TestSplitPaidFrom(t *testing.T) {
 // TestBudgetHistoryEndpoint: a panel's history pages newest first, and only
 // people who see the panel read it.
 func TestBudgetHistoryEndpoint(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, riley := e.Person("Jordan"), e.Person("Riley")
 	setDays(t, e, jordan, 1, 15)
@@ -750,6 +758,7 @@ func TestBudgetHistoryEndpoint(t *testing.T) {
 // TestOverdueBillAttention: the alert of an overdue bill names what its button
 // opens: the account of a private one, and the split bill of a shared one.
 func TestOverdueBillAttention(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
@@ -792,6 +801,7 @@ func TestOverdueBillAttention(t *testing.T) {
 // TestBillAmountsNameTheirCurrency: what waits for a bill paid in euros, and a payment
 // suggested for it, say that the amounts are in euros.
 func TestBillAmountsNameTheirCurrency(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	euros := syncedAccount(t, e, jordan, "Lisbon", "checking", 100000)

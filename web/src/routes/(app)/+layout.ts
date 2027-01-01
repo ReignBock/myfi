@@ -35,7 +35,7 @@ export async function load() {
 			members: g.members.map((m) => ({ id: m.id }))
 		}));
 	} catch (err) {
-		groupsError = err ?? new Error('The groups could not be loaded');
+		groupsError = err;
 	}
 	return { groups, groupsError, name: me?.person?.name ?? null };
 }

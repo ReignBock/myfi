@@ -209,7 +209,7 @@ func main() {
 	var from time.Time
 	if *since != "" {
 		var err error
-		if from, err = time.Parse("2006-01-02", *since); err != nil {
+		if from, err = time.Parse(time.DateOnly, *since); err != nil {
 			log.Fatal(err)
 		}
 	}

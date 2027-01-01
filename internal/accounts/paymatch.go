@@ -265,10 +265,7 @@ func openDeposits(ctx context.Context, q querier, accts []int64, from, to time.T
 	rows, err := q.Query(ctx, `select t.id from transactions t
 		where t.account_id = any($1) and t.amount_cents > 0 and not t.pending and t.source <> 'expected'
 		  and t.posted_on between $2 and $3
-		  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-		  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
-		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, accts, from, to)
+		  and `+noLinks, accts, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("list deposits: %w", err)
 	}
@@ -405,13 +402,10 @@ func checkAutomaticPay(ctx context.Context, tx pgx.Tx, t Transaction, source int
 	var no bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from suggestions
 			where transaction_id = $1 and target_kind = $2 and target_id = $3 and state = 'rejected')
-		or exists (select 1 from transactions o join accounts a on a.id = o.account_id
-			where o.account_id <> $4 and o.amount_cents = $5 and not o.pending and o.source <> 'expected' and a.removed_at is null
-			  and a.owner_id = (select owner_id from accounts where id = $4) and abs(o.posted_on - $6::date) <= $7
-			  and not exists (select 1 from bill_links l where l.transaction_id = o.id)
-			  and not exists (select 1 from payment_links l where l.transaction_id = o.id)
-			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = o.id or p.in_transaction_id = o.id)
-			  and not exists (select 1 from expected_matches m where m.transaction_id = o.id))`,
+		or exists (select 1 from transactions t join accounts a on a.id = t.account_id
+			where t.account_id <> $4 and t.amount_cents = $5 and not t.pending and t.source <> 'expected' and a.removed_at is null
+			  and a.owner_id = (select owner_id from accounts where id = $4) and abs(t.posted_on - $6::date) <= $7
+			  and `+noLinks+`)`,
 		t.ID, TargetPay, source, t.AccountID, -int64(t.Amount), t.PostedOn, transferDays).Scan(&no); err != nil {
 		return time.Time{}, fmt.Errorf("check automatic pay: %w", err)
 	}
@@ -500,7 +494,7 @@ type payDateRecord struct {
 }
 
 func payDateRecordOf(p PaySource, on time.Time) payDateRecord {
-	return payDateRecord{Name: p.Name, On: on.Format("2006-01-02"), Amount: p.Amount, Currency: usd}
+	return payDateRecord{Name: p.Name, On: on.Format(time.DateOnly), Amount: p.Amount, Currency: usd}
 }
 
 // PayAnswer says what happened to one date of a pay source: the deposit it

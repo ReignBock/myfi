@@ -28,7 +28,7 @@
 		try {
 			current = await call(api.GET('/profile/ai-access'));
 		} catch (err) {
-			loadError = err ?? new Error('AI access could not be loaded');
+			loadError = err;
 		}
 	}
 

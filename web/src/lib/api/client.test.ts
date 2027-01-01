@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, call, isSignedOut, lateProblem, problemText } from './client';
+import { ApiError, call, isGone, isSignedOut, lateProblem, problemText } from './client';
 
 function answer<T>(status: number, body: { data?: T; error?: unknown }, statusText = '') {
 	return Promise.resolve({ ...body, response: new Response(null, { status, statusText }) });
@@ -151,5 +151,14 @@ describe('problemText', () => {
 			'Try again.'
 		);
 		expect(problemText(new TypeError('Failed to fetch'), 'Try again.')).toBe('Try again.');
+	});
+});
+
+describe('isGone', () => {
+	it('is true for what is not there or not for this person', () => {
+		for (const status of [403, 404])
+			expect(isGone(new ApiError(status, { title: 'x' }))).toBe(true);
+		expect(isGone(new ApiError(500, { title: 'x' }))).toBe(false);
+		expect(isGone(new Error('x'))).toBe(false);
 	});
 });

@@ -37,7 +37,9 @@ Each new account shows as a warning in Suggestions until you check its kind.
 
 myFi syncs each connection once a day.
 
-To sync sooner, tap Sync now at the top of Accounts, or in Profile. You can use it once every 15 minutes and 10 times in 24 hours. On Accounts, the number on the button is how many syncs are left, and while you wait the button says when it can run next. The dot beside it is green when the last sync was within a day, and amber when it is older or the bank is disconnected. Point at the time to see the exact date and time.
+To sync sooner, tap Sync now at the top of Accounts, or in Profile. You can use it once every 15 minutes and 10 times in 24 hours.
+
+On Accounts, the number on the button is how many syncs are left, and while you wait the button says when it can run next. The dot beside it is green when the last sync was within a day, and amber when it is older or the bank is disconnected. Point at the time to see the exact date and time.
 
 ## Open your bank's site
 

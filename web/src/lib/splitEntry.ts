@@ -21,14 +21,10 @@ import {
 	splitChanged,
 	type EntrySplitState
 } from './portions.ts';
+import { joinNames } from './words.ts';
 
 type Schemas = components['schemas'];
 export type SplitEntryDetail = Schemas['SplitEntryDetail'];
-
-/** The query of Splits for a payment. Without a month Splits finds it. */
-export function entryQuery(groupId: number, entryId: number, month?: string): string {
-	return `group=${groupId}${month ? `&month=${month}` : ''}&entry=${entryId}`;
-}
 
 export type EntryFormState = EntrySplitState & {
 	name: string;
@@ -134,6 +130,5 @@ export function splitLoss(
 		entry.comment !== '' && 'its comment',
 		splitChanged(entry.portions, type) && 'its own percentages'
 	].filter((x) => x !== false);
-	if (lost.length === 0) return null;
-	return lost.length === 1 ? lost[0]! : `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}`;
+	return lost.length === 0 ? null : joinNames(lost);
 }

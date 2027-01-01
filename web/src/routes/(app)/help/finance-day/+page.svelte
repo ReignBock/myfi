@@ -1,3 +1,4 @@
+<!-- Written by web/help.mjs from docs/user/src/budget/finance-day.md. Edit that file, then run just gen. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
@@ -155,6 +156,7 @@
 		If no charge will arrive, see <a href={resolve('/(app)/help/bills')}>Bills</a>. An overdue bill
 		stays in the list and in the look-ahead until it is paid.
 	</p>
+
 	<h2>Expected transactions</h2>
 	<p>
 		An expected transaction is a deposit you know is coming, or a transfer the bank has not reported

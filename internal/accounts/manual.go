@@ -133,7 +133,7 @@ type entryRecord struct {
 }
 
 func (t Transaction) record() entryRecord {
-	r := entryRecord{t.ID, t.Source, t.PostedOn.Format("2006-01-02"), t.Amount, t.Description, ""}
+	r := entryRecord{t.ID, t.Source, t.PostedOn.Format(time.DateOnly), t.Amount, t.Description, ""}
 	if t.Repeat != RepeatNone {
 		r.Repeat = t.Repeat
 	}

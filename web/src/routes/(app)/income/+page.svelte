@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { canEdit } from '#lib/account.ts';
+	import { paidFromChoices } from '#lib/account.ts';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
@@ -21,9 +21,9 @@
 	import { withSource } from '#lib/historyText.ts';
 	import { incomeFigures, scheduleDays } from '#lib/income.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { cashAccounts } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { refreshWaiting } from '#lib/waiting.svelte.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Income = components['schemas']['Income'];
 	type Source = components['schemas']['IncomeSource'];
@@ -45,8 +45,12 @@
 		void load();
 	});
 
+	// The latest load's number: an older answer never replaces a newer one.
+	let latest = 0;
+
 	// A quiet load keeps what the page shows while it runs and when it fails.
 	async function load(quiet = false) {
+		const loadId = ++latest;
 		if (!quiet) {
 			income = null;
 			failure = null;
@@ -57,11 +61,12 @@
 				loadMe(),
 				call(api.GET('/accounts'))
 			]);
+			if (loadId !== latest) return;
 			today = me.today;
-			cash = cashAccounts(accounts).filter((a) => !a.hidden && canEdit(a.rights));
+			cash = paidFromChoices(accounts);
 			income = got;
 		} catch (err) {
-			if (!quiet) failure = err ?? new Error('The income could not be loaded');
+			if (!quiet && loadId === latest) failure = err;
 		}
 	}
 
@@ -127,8 +132,6 @@
 			}
 		}
 	];
-
-	const accountHref = (id: number) => resolve('/(app)/accounts/[id]', { id: String(id) });
 </script>
 
 <Page title="Income" help={incomeHelp} actions={income ? actions : undefined}>

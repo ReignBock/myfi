@@ -4,11 +4,19 @@
 // person types.
 
 import type { components } from './api/schema';
-import { exactMoney, showsUndo } from './expectedMatch.ts';
-import { centsToInput, formatBp, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
+import { showsUndo } from './expectedMatch.ts';
+import {
+	centsToInput,
+	exactMoney,
+	formatBp,
+	formatMoney,
+	parseDollars,
+	parseDollarsOrZero,
+	parsePercent
+} from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 import { ordinal } from './financeday.ts';
-import { formatMoney } from './overview.ts';
+import type { Query } from './hrefs.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Rights = components['schemas']['Rights'];
@@ -27,7 +35,7 @@ export function canEdit(rights: Rights): boolean {
 }
 
 /** The query that lists an account's transactions since a day, when given. */
-export function sinceQuery(since: string | null): string {
+export function sinceQuery(since: string | null): Query {
 	return since ? `?since=${since}` : '';
 }
 
@@ -496,21 +504,12 @@ export function entryFormOf(t: {
 	return f;
 }
 
-const zero = /^\$?0*(\.0{0,2})?$/;
-
-/** Dollars typed as an amount that may be 0. */
-function parseAmountOrZero(s: string): { cents: number } | { error: string } {
-	const t = s.trim();
-	if (/\d/.test(t) && zero.test(t)) return { cents: 0 };
-	return parseDollars(t);
-}
-
 /**
  * A card, loan or promotion balance typed as dollars, as a balance with the
  * bank's sign: owed is negative, a credit positive.
  */
 export function parseOwed(s: string, credit = false): { cents: number } | { error: string } {
-	const r = parseAmountOrZero(s);
+	const r = parseDollarsOrZero(s);
 	if ('error' in r || r.cents === 0) return r;
 	return { cents: credit ? r.cents : -r.cents };
 }
@@ -546,15 +545,9 @@ export function startingBalance(
 	flipped = false
 ): { cents: number } | { error: string } {
 	if (owedKinds.has(kind)) return parseOwed(s, flipped);
-	const r = parseAmountOrZero(s);
+	const r = parseDollarsOrZero(s);
 	if ('error' in r || !flipped || r.cents === 0) return r;
 	return { cents: -r.cents };
-}
-
-/** The day before an ISO day: "2026-03-01" gives "2026-02-28". */
-export function dayBefore(d: string): string {
-	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
-	return new Date(Date.UTC(y, m - 1, day - 1)).toISOString().slice(0, 10);
 }
 
 export type DetailsForm = {
@@ -739,7 +732,8 @@ type DetailRow = { label: string; value: string; unset?: boolean };
 /** A titled group of details rows. */
 type DetailGroup = { title: string; rows: DetailRow[] };
 
-const loanTypeNames: Record<NonNullable<Details['loanType']>, string> = {
+/** The loan types, in the order the form offers them. */
+export const loanTypeNames: Record<NonNullable<Details['loanType']>, string> = {
 	mortgage: 'Mortgage',
 	auto: 'Auto',
 	student: 'Student',
@@ -855,7 +849,7 @@ type PaidFromCandidate = {
 };
 
 /**
- * The accounts a card, loan or promotion can be paid from:
+ * The accounts a card, loan or promotion can be paid from, and pay can arrive in:
  * US dollar checking and savings accounts the person can edit, not hidden.
  */
 export function paidFromChoices<T extends PaidFromCandidate>(list: T[]): T[] {

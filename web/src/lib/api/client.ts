@@ -101,6 +101,11 @@ export function isSignedOut(err: unknown): boolean {
 	return err instanceof ApiError && err.status === 401;
 }
 
+/** Whether err is the API saying that what was asked for is not there for this person. */
+export function isGone(err: unknown): boolean {
+	return err instanceof ApiError && (err.status === 403 || err.status === 404);
+}
+
 /**
  * Sends the browser to sign in, back to the current page after, unless it
  * already did so in the last 30 seconds. Reports whether it did. Every

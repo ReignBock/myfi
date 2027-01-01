@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
-	import { resolve } from '$app/paths';
 	import { formatTime } from '#lib/dates.svelte.ts';
 	import {
 		byDay,
@@ -9,7 +8,7 @@
 		type HistoryAction,
 		type HistoryRow
 	} from '#lib/historyText.ts';
-	import { entryQuery } from '#lib/splitEntry.ts';
+	import { accountHref, billHref, entryHref } from '#lib/hrefs.ts';
 	import { tagHelp } from '#lib/tagHelp.ts';
 	import HelpTip from './HelpTip.svelte';
 
@@ -30,12 +29,10 @@
 		places?: boolean;
 	} = $props();
 
-	function hrefOf(l: HistoryLink): string {
-		if ('billId' in l)
-			return `${resolve('/(app)/bills/[id]', { id: String(l.billId) })}${l.due ? `?due=${l.due}` : ''}`;
-		if ('accountId' in l)
-			return `${resolve('/(app)/accounts/[id]', { id: String(l.accountId) })}?transaction=${l.transactionId}`;
-		return resolve(`/(app)/splits?${entryQuery(l.groupId, l.entryId, l.month)}`);
+	function hrefOf(l: HistoryLink) {
+		if ('billId' in l) return billHref(l.billId, l.due);
+		if ('accountId' in l) return accountHref(l.accountId, `?transaction=${l.transactionId}`);
+		return entryHref(l.groupId, l.entryId, l.month);
 	}
 
 	const days = $derived(byDay(rows));
@@ -104,7 +101,6 @@
 							<time datetime={row.at}>{formatTime(row.at)}</time>
 							<span class="action"><span class="tag {tones[row.action]}">{row.action}</span></span>
 							<span class="what">
-								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- hrefOf resolves it -->
 								{#if link}<a href={hrefOf(link)}>{row.what}</a>{:else}<span class="name">
 										{row.what}
 									</span>{/if}

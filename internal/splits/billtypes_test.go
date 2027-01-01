@@ -15,6 +15,7 @@ func halves(a, b money.PersonID) []money.Portion {
 }
 
 func TestBillTypePortionsMustTotal10000(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -35,6 +36,7 @@ func TestBillTypePortionsMustTotal10000(t *testing.T) {
 }
 
 func TestBillTypePortionsMustMatchMembers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	g := f.house(jordan, casey)
@@ -64,6 +66,7 @@ func TestBillTypePortionsMustMatchMembers(t *testing.T) {
 }
 
 func TestBillTypeNameLength(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	g := f.house(jordan)
@@ -75,6 +78,7 @@ func TestBillTypeNameLength(t *testing.T) {
 }
 
 func TestUpdateDoesNotChangeExistingBills(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -99,6 +103,7 @@ func TestUpdateDoesNotChangeExistingBills(t *testing.T) {
 }
 
 func TestArchivedHiddenFromActiveOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -155,6 +160,7 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 }
 
 func TestDuplicateNameIs409(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -193,6 +199,7 @@ func TestDuplicateNameIs409(t *testing.T) {
 }
 
 func TestBillTypesNeedMembership(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	g := f.house(jordan, casey)
@@ -218,6 +225,7 @@ func TestBillTypesNeedMembership(t *testing.T) {
 }
 
 func TestBillTypeOfAnotherGroupIsNotFound(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	house := f.house(jordan, casey)
@@ -250,6 +258,7 @@ func TestBillTypeOfAnotherGroupIsNotFound(t *testing.T) {
 }
 
 func TestBillTypeOrderTieBreaksByName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -272,6 +281,7 @@ func TestBillTypeOrderTieBreaksByName(t *testing.T) {
 }
 
 func TestBillTypePortionsMustBeWellFormed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -289,6 +299,7 @@ func TestBillTypePortionsMustBeWellFormed(t *testing.T) {
 }
 
 func TestBillTypeCannotNameRemovedMember(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -303,6 +314,7 @@ func TestBillTypeCannotNameRemovedMember(t *testing.T) {
 }
 
 func TestRejectedUpdateChangesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -332,6 +344,7 @@ func TestRejectedUpdateChangesNothing(t *testing.T) {
 }
 
 func TestArchivedUpdateIs409BeforeValidation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)

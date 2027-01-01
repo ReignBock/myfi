@@ -104,6 +104,7 @@ func (r movedGroup) remove(t *testing.T, id int64) {
 }
 
 func TestSetSplit(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.newBill(t, "Internet", "2026-11-10", bills.Monthly)
 	// Nil percentages are the type's.
@@ -150,6 +151,7 @@ func TestSetSplit(t *testing.T) {
 }
 
 func TestSetSplitChecks(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.newBill(t, "Internet", "2026-11-10", bills.Monthly)
 	riley := r.f.person("Riley")
@@ -175,6 +177,7 @@ func TestSetSplitChecks(t *testing.T) {
 }
 
 func TestSplitChangeKeepsEntriesMade(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	rb := r.rent(t, "2026-11")
 	in := r.splitInput(t, "2026-11-01")
@@ -192,6 +195,7 @@ func TestSplitChangeKeepsEntriesMade(t *testing.T) {
 }
 
 func TestYearlyBillMakesItsEntryInItsMonth(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-28")
 	id := r.newBill(t, "Insurance", "2025-12-03", bills.Yearly)
 	if _, err := r.setSplit(t, id, r.splitInput(t, "2026-01-01")); err != nil {
@@ -214,6 +218,7 @@ func TestYearlyBillMakesItsEntryInItsMonth(t *testing.T) {
 }
 
 func TestSyncEntry(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	rb := r.rent(t, "2026-11")
 	id := r.bills(t, rb)[0].id
@@ -253,6 +258,7 @@ func TestSyncEntry(t *testing.T) {
 // TestEndSplit: a paid entry and a settled month stay. The unpaid entry goes
 // and lets go of its due date, which a new split can cover.
 func TestEndSplit(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-09-05")
 	rb := r.rent(t, "2026-09")
 	r.setNow(t, "2026-11-05")
@@ -288,6 +294,7 @@ func TestEndSplit(t *testing.T) {
 // TestGenerateMakesDueDatesOfBillsNoGroupSplits: the hourly run stores them,
 // and they give no entries.
 func TestGenerateMakesDueDatesOfBillsNoGroupSplits(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	id := r.newBill(t, "Phone", "2026-10-10", bills.Monthly)
 	if n := r.generate(t); n != 0 {
@@ -301,6 +308,7 @@ func TestGenerateMakesDueDatesOfBillsNoGroupSplits(t *testing.T) {
 // TestRenameKeepsNamesOfEntriesMade: a new name of the bill, and one due date's
 // own name, leave the others alone.
 func TestRenameKeepsNamesOfEntriesMade(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-10-05")
 	rb := r.rent(t, "2026-10")
 	r.setNow(t, "2026-11-05")
@@ -335,6 +343,7 @@ func TestRenameKeepsNamesOfEntriesMade(t *testing.T) {
 // TestTypePercentagesReachRunningSplits: bills not made yet take a type's new
 // percentages, unless their split has its own.
 func TestTypePercentagesReachRunningSplits(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-05")
 	follows := r.rent(t, "2026-11")
 	own := r.rent(t, "2026-11")
@@ -362,6 +371,7 @@ func TestTypePercentagesReachRunningSplits(t *testing.T) {
 // TestOneTimeBillMovesItsEntry: a new date moves the entry with the due date.
 // It is never shared twice.
 func TestOneTimeBillMovesItsEntry(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-12-26")
 	id := r.newBill(t, "Plumber", "2026-12-30", bills.Never)
 	if _, err := r.setSplit(t, id, r.splitInput(t, "2026-12-30")); err != nil {

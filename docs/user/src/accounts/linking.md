@@ -1,6 +1,8 @@
 # Link transactions and auto-confirm
 
-Link a transaction to the bill it pays, or to a card, loan, or 0% promotion as a payment. You need edit rights on the transaction's account.
+Link a transaction to the bill it pays, or to a card, loan, or 0% promotion as a payment.
+
+You need edit rights on the transaction's account.
 
 ## Link a transaction
 

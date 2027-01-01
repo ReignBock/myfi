@@ -12,6 +12,7 @@
 		rateWarningText,
 		shortfallText
 	} from '#lib/savings.ts';
+	import { accountHref, billHref, entryHref } from '#lib/hrefs.ts';
 	import Button from './Button.svelte';
 	import ButtonLink from './ButtonLink.svelte';
 	import Facts from './Facts.svelte';
@@ -42,9 +43,9 @@
 		const t = attentionHref(item);
 		if (t.to === 'profile') return resolve('/(app)/profile');
 		if (t.to === 'finance-day') return `${resolve('/(app)/finance-day')}${t.query}`;
-		if (t.to === 'splits') return `${resolve('/(app)/splits')}?${t.query}`;
-		if (t.to === 'bill') return `${resolve('/(app)/bills/[id]', { id: String(t.id) })}${t.query}`;
-		return `${resolve('/(app)/accounts/[id]', { id: String(t.id) })}${t.query ?? ''}`;
+		if (t.to === 'splits') return entryHref(t.groupId, t.entryId);
+		if (t.to === 'bill') return billHref(t.id, t.due);
+		return accountHref(t.id, t.query);
 	});
 	const promotion = $derived(item.promotionName ?? item.message);
 	const dismissable = $derived(
@@ -117,7 +118,7 @@
 					{#if item.totalShortPredicted}<WordTag tag="Estimate" />{/if}
 				{/if}
 			{:else if item.kind === 'rate'}
-				<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
+				<a href={accountHref(item.accountId!)}>
 					<strong>{item.accountName}</strong>
 				</a>:
 				{rateWarningText(item)}

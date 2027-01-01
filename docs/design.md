@@ -61,7 +61,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - A person enters a bill: a name, an amount, a first due date, a Repeat (Never, Monthly or Yearly) and an account it is paid from. That account can be a card, or left empty. The default paying account of the payer's own Personal panel pays then.
 - A card, loan or promotion account with its details has a bill of its own. Its amounts, dates and paid status come from the account (section 8). Nobody creates or deletes it.
-- When a loan is both an entered bill and an account, **This is a loan payment** makes them one. The split goes on with the account from the oldest unpaid due date, and the entered bill stops. A month stays on one of the two, so it is owed once. The account's due date is Paid another way in a month that stays on the entered bill, also one paid ahead. Nobody can take that mark back while a bill that moved to the account has the month. Once none has it, since the bill or its due date is deleted, Undo gives the month to the account.
+- When a loan is both an entered bill and an account, **This is a loan payment** makes them one. The split goes on with the account from the oldest unpaid due date, and the entered bill stops. A month stays on one of the two, so it is owed once. The account's due date is Paid another way in a month that stays on the entered bill, also one paid ahead. A group that splits the account already shares that month as paid. An unpaid month goes from the entered bill when the account has it paid. Nobody can take that mark back while a bill that moved to the account has the month. Once none has it, since the bill or its due date is deleted, Undo gives the month to the account.
 
 **Due dates**
 
@@ -91,6 +91,7 @@ Success means the family uses it. When a family member wants a change, the owner
 
 **Splits**
 
+- Only the owner of a bill splits it, or moves its split to another group. So the owner is in the group when a split starts. The members can then change the rest of the split, or end it. A split bill becomes the payment of a loan only for the owner of that loan.
 - A split group has up to 4 people with equal rights. Its creator is the first member. A person can be in several.
 - A bill type has a default percentage per member, which add up to 100%. A split takes them, or has its own.
 - A split makes one entry for each due date it covers, through the current month. The entry copies the payer and the percentages. Later changes to the split, the type or the members never change an entry already made (open).
@@ -107,7 +108,7 @@ Success means the family uses it. When a family member wants a change, the owner
 - A typed payment counts on the account at once. Its entry waits until the payment is linked.
 - The last payment shares what the account still owes. When what it owes falls, the amount shared goes down only after 7 days, because a bank can report a payment and the balance on different days.
 - Two people can pay the same loan. Each payment keeps its due date, and what one person links or unlinks never lowers what the other has paid. One exception: unlinking a payment right after linking it gives the state before the link. A payment that is not needed counts for nobody. When it takes a due date that an unlink left free, it gives that one back once the payment that had it is linked again.
-- An entry that an ended split kept stays with its group, and so do its payments, also when a split with another group covers its month. When its payment is unlinked, the entry goes and the running split takes the month.
+- An entry that an ended split kept stays with its group, and so do its payments, also when a split with another group covers its month. When its payment is unlinked, or its Paid another way mark is taken back, the entry goes and the running split takes the month.
 - When the account is removed, no longer has payments, or is no longer in US dollars, the split ends. Its paid and settled entries stay.
 
 **Settling**

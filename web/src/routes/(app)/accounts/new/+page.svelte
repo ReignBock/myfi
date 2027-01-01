@@ -4,7 +4,8 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { dayBefore, owedKinds, startingBalance } from '#lib/account.ts';
+	import { owedKinds, startingBalance } from '#lib/account.ts';
+	import { addDays } from '#lib/days.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import Page from '#lib/components/Page.svelte';
@@ -12,6 +13,7 @@
 	import { onScreen } from '#lib/onScreen.ts';
 	import { kindLabel } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Kind = components['schemas']['AccountKind'];
 
@@ -38,7 +40,7 @@
 	$effect(() => {
 		void loadMe()
 			.then((me) => {
-				if (!date) date = dayBefore(me.today);
+				if (!date) date = addDays(me.today, -1);
 			})
 			.catch(() => {
 				// The person picks the date.
@@ -75,7 +77,7 @@
 					body: { name: trimmed, kind, startingBalanceCents: balance.cents, startingOn: date }
 				})
 			);
-			if (here()) await goto(resolve('/(app)/accounts/[id]', { id: String(a.id) }));
+			if (here()) await goto(accountHref(a.id));
 		} catch (err) {
 			if (late.lost(err, unsaved, trimmed)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;

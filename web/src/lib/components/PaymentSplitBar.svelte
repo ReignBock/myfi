@@ -4,20 +4,15 @@
 	// One payment's split into principal, interest and escrow as one bar.
 	// The bar is SVG with classes only: the Content Security Policy blocks
 	// inline styles. A surface-colored stroke leaves a 2px gap between
-	// segments. With legend, each segment's amount is a text label under the
-	// bar, so nothing depends on color alone; without it, the bar's label
-	// reads the split.
+	// segments. Each segment's amount is a text label under the bar, so nothing
+	// depends on color alone.
 	let {
 		split,
-		currency,
-		thin = false,
-		legend = false
+		currency
 	}: {
 		split: { principalCents: number; interestCents: number; escrowCents: number };
 		/** The account's currency, such as USD. */
 		currency: string;
-		thin?: boolean;
-		legend?: boolean;
 	} = $props();
 
 	const segments = $derived(splitSegments(split, currency));
@@ -27,7 +22,7 @@
 	<p class="none">No payment</p>
 {:else}
 	<svg
-		class={['bar', { thin }]}
+		class="bar"
 		viewBox="0 0 100 10"
 		preserveAspectRatio="none"
 		role="img"
@@ -37,13 +32,11 @@
 			<rect class={s.key} x={s.x} y="0" width={s.width} height="10"><title>{s.label}</title></rect>
 		{/each}
 	</svg>
-	{#if legend}
-		<ul class="legend">
-			{#each segments as s (s.key)}
-				<li><span class="swatch {s.key}" aria-hidden="true"></span>{s.label}</li>
-			{/each}
-		</ul>
-	{/if}
+	<ul class="legend">
+		{#each segments as s (s.key)}
+			<li><span class="swatch {s.key}" aria-hidden="true"></span>{s.label}</li>
+		{/each}
+	</ul>
 {/if}
 
 <style>
@@ -52,9 +45,6 @@
 		width: 100%;
 		height: var(--space-5);
 		border-radius: var(--radius);
-	}
-	.bar.thin {
-		height: var(--space-3);
 	}
 	rect {
 		stroke: var(--surface);

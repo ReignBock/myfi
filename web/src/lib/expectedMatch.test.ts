@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	answerFor,
 	differenceText,
-	exactDollars,
 	expectLabel,
 	keepLabel,
 	matchFigures,
@@ -30,14 +29,6 @@ function m(actual: number, expected: number, more: Partial<ExpectedMatch> = {}):
 		...more
 	};
 }
-
-describe('exactDollars', () => {
-	it('always shows cents, and drops the sign', () => {
-		expect(exactDollars(128400)).toBe('$1,284.00');
-		expect(exactDollars(-4530)).toBe('$45.30');
-		expect(exactDollars(5)).toBe('$0.05');
-	});
-});
 
 describe('differenceText', () => {
 	it('says how much more a charge was than expected', () => {

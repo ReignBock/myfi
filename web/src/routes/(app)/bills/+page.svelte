@@ -34,10 +34,10 @@
 	import ViewSwitch from '#lib/components/ViewSwitch.svelte';
 	import WordTag from '#lib/components/WordTag.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { formatCents } from '#lib/money.ts';
+	import { formatCents, formatMoney } from '#lib/money.ts';
 	import { isMonth, monthLabel } from '#lib/months.ts';
-	import { formatMoney } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { billHref } from '#lib/hrefs.ts';
 
 	// Upcoming has every bill the person can see, one row each, on its oldest unpaid due
 	// date. Paid (?view=paid) has the paid due dates of one month (&month=).
@@ -89,7 +89,7 @@
 				void goto(resolve('/(app)/bills?view=paid'), { replace: true, reset: false });
 				return;
 			}
-			paidFailure = e ?? new Error('The paid bills could not be loaded');
+			paidFailure = e;
 		}
 	}
 
@@ -105,7 +105,7 @@
 			hasAccounts = accounts === null || accounts.length > 0;
 			bills = list;
 		} catch (e) {
-			failure = e ?? new Error('The bills could not be loaded');
+			failure = e;
 		}
 	}
 
@@ -151,7 +151,6 @@
 	}
 
 	const monthHref = (m: string | undefined) => m && resolve(`/(app)/bills?view=paid&month=${m}`);
-	const billHref = (id: number) => resolve('/(app)/bills/[id]', { id: String(id) });
 
 	// A click anywhere on a row opens its bill, as its name does.
 	function rowClick(e: MouseEvent, href: string) {
@@ -231,13 +230,11 @@
 		</thead>
 		<tbody>
 			{#each list as d, i (i)}
-				{const payment = $derived(d.paymentNumber ? `&payment=${d.paymentNumber}` : '')}
-				{const href = $derived(`${billHref(d.billId)}?due=${d.scheduledOn}${payment}`)}
+				{const href = $derived(billHref(d.billId, d.scheduledOn, d.paymentNumber))}
 				{const split = $derived(d.split ? splitText(d.split) : '')}
 				<tr onclick={(e) => rowClick(e, href)}>
 					<td class="date wide">{formatDate(d.dueOn)}</td>
 					<td class="desc">
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
 						<a {href}>{d.name}</a>
 						{#if dueNote(d)}<span class="note">{dueNote(d)}</span>{/if}
 						{#if d.status === 'handled'}<span class="note">{statusWords.handled}</span>{/if}

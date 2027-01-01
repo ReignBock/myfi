@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	// The accounts a finance day tab counts, under the tabs: each opens its
 	// account. On a phone the row scrolls sideways, like the tabs.
@@ -8,7 +8,7 @@
 
 <ul aria-label="Accounts in this tab">
 	{#each accounts as a (a.id)}
-		<li><a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a></li>
+		<li><a href={accountHref(a.id)}>{a.shownName}</a></li>
 	{/each}
 </ul>
 

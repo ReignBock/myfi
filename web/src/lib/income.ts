@@ -1,12 +1,12 @@
 // The Income screen: schedules in words, the pay form, and the key figures.
 // Display only: the server works out every pay date. Money is integer cents.
 
-import { money, type FigureData } from './accountFigures.ts';
+import type { FigureData } from './accountFigures.ts';
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
 import { ordinal } from './financeday.ts';
 import { incomeMonthHelp, nextPayHelp } from './help.ts';
-import { parseDollars } from './money.ts';
+import { figureMoney, parseDollars } from './money.ts';
 
 type ClosedDay = components['schemas']['ClosedDay'];
 type Income = components['schemas']['Income'];
@@ -150,14 +150,14 @@ export function incomeFigures(income: Income): FigureData[] {
 		const first = dated.filter((s) => s.next!.on === on);
 		out.push({
 			label: 'Next pay',
-			value: money(first.reduce((sum, s) => sum + s.paySource.amountCents, 0)),
+			value: figureMoney(first.reduce((sum, s) => sum + s.paySource.amountCents, 0)),
 			note: `${formatDate(on)}: ${first.map((s) => s.paySource.name).join(', ')}`,
 			help: nextPayHelp
 		});
 	}
 	out.push({
 		label: 'This month',
-		value: money(income.monthCents),
+		value: figureMoney(income.monthCents),
 		note: `${income.monthCount} ${income.monthCount === 1 ? 'payment' : 'payments'}`,
 		help: incomeMonthHelp
 	});
