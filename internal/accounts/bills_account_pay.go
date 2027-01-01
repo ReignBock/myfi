@@ -246,7 +246,7 @@ func (p accountPlan) spills() bool {
 
 // giveMore gives each of the payments without a due date to the shared one it would go to,
 // in at, when that takes more of it than the amounts due nobody shares. strict is as in
-// target.
+// target. Without it, as in a split that runs, a payment that counts for at least half stays.
 func (p accountPlan) giveMore(pays []accountPayment, at map[int64]int, strict bool) {
 	left := p.privateLeft()
 	p.pays = p.sinceFirst(pays)
@@ -254,7 +254,7 @@ func (p accountPlan) giveMore(pays []accountPayment, at map[int64]int, strict bo
 		takes, total := p.privateTakes(left, l.paymentLink)
 		// What the account owes today can leave a due date less than its payment, or nothing.
 		i, _ := p.target(l, strict)
-		if i >= 0 && l.payer != unknownPayer && min(l.amount, p.raisedBy(i, l)-p.dues[i].paid) > total {
+		if i >= 0 && l.payer != unknownPayer && min(l.amount, p.raisedBy(i, l)-p.dues[i].paid) > total && (strict || 2*total < l.amount) {
 			p.take(i, l)
 			at[l.id] = i
 			continue
