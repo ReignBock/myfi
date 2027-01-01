@@ -115,20 +115,22 @@ test("an open transaction's forms fit beside the sidebar", async ({ page }, info
 	const { cash } = await household(page);
 	const list = page.getByRole('region', { name: 'Transactions' });
 	// Two bills of one name: what tells them apart shows in full on a narrow phone.
-	const me = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	// A day of two digits: "monthly on the 1st" would fit in the box.
+	const today = await todayOf(page.request);
+	const firstOn = today.slice(8) < '10' ? `${today.slice(0, 8)}10` : today;
 	for (const repeat of ['monthly', 'yearly'])
 		await add(page.request, '/bills', {
 			name: 'County Water',
 			expectedCents: 1234567,
 			repeat,
-			firstOn: me.today,
+			firstOn,
 			paidFromAccountId: cash.id
 		});
 	await add(page.request, '/bills', {
 		name: 'Gas',
 		expectedCents: 8500,
 		repeat: 'monthly',
-		firstOn: me.today,
+		firstOn,
 		paidFromAccountId: cash.id
 	});
 	for (const width of [320, 390, 768, 820]) {
