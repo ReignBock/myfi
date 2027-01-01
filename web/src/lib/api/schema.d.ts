@@ -829,7 +829,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss the shortfall warning
-         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows, when another payoff falls short, or after savings covered every payoff: reading `listAttention`, `getOverview` or `getSavingsCoverage` while nothing is short clears the dismissal. Without a shortfall it answers 409.
+         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows, when another payoff falls short, or after savings covered every payoff: reading `listAttention`, `getOverview` or `getSavingsCoverage` while nothing is short clears the dismissal. When no shortfall warning shows it answers 409.
          */
         post: operations["dismissShortfallWarning"];
         delete?: never;
@@ -4006,7 +4006,7 @@ export interface components {
              * @example 661000
              */
             amountCents: number;
-            /** @description True when the amount is not known. The payoff takes nothing and is neither covered nor short. */
+            /** @description True when the amount is not known, or when myFi could not work out the payoff or the account. The payoff takes nothing and is neither covered nor short. */
             amountUnknown: boolean;
             /** @description True when `amountCents` is an estimate. */
             predicted: boolean;

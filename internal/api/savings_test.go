@@ -555,7 +555,7 @@ func TestDismissShortfallWarning(t *testing.T) {
 	}
 	// With savings covering, there is nothing to dismiss.
 	confirm(t, e, jordan, sav.ID, 100000)
-	if p := wantProblem(t, e.As(jordan).Do("POST", path, nil), 409); p.Detail != "Savings cover every payoff." {
+	if p := wantProblem(t, e.As(jordan).Do("POST", path, nil), 409); p.Detail != "No shortfall warning shows." {
 		t.Fatalf("covered: %+v", p)
 	}
 	wantProblem(t, e.Anonymous().Do("POST", path, nil), 401)

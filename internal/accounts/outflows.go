@@ -28,20 +28,18 @@ type toComeInput struct {
 	today, end time.Time
 }
 
-// readToCome reads the payments to come of a card, loan or promotion through end, by the
-// finance days days.
-func (s *Service) readToCome(ctx context.Context, q querier, a Account, days financeday.Days, today, end time.Time) (toComeInput, error) {
-	in := toComeInput{account: a, today: today, end: end}
+// readToCome reads the payments to come of a card, loan or promotion through end. planned
+// is the account with its plans, by the finance days days.
+func readToCome(ctx context.Context, q querier, a Account, planned plannedAccount, days financeday.Days, today, end time.Time) (toComeInput, error) {
+	in := toComeInput{account: a, details: planned.details, dues: planned.dues, plans: planned.plans, today: today, end: end}
 	in.current, _ = financeday.Current(today, days)
 	var err error
-	if in.details, err = readDetails(ctx, q, a.ID); err != nil {
-		return in, err
-	}
-	if in.dues, err = dueItems(ctx, q, dueAccountOf(a, s.loc), days, today); err != nil {
-		return in, err
-	}
-	if in.plans, err = readPlans(ctx, q, dueAccountOf(a, s.loc), days, today); err != nil {
-		return in, err
+	if a.Kind != KindPromotion {
+		items, _, err := countedDues(ctx, q, planned.account, in.details, days, today, in.current)
+		if err != nil {
+			return in, err
+		}
+		in.dues = listedDues(items)
 	}
 	if a.Kind != KindCard {
 		if in.shared, err = readShared(ctx, q, a.ID); err != nil {
@@ -179,10 +177,11 @@ func laterPayments(det *Details, plans []PromoPlan, escrow []Escrow, owed *money
 	return out
 }
 
-// payoffLeaves says which account a payoff leaves, and when.
-type payoffLeaves struct {
-	account int64
+// walkedPayoff is a payoff in the walk of an account: its day, and whether its amount is
+// not known.
+type walkedPayoff struct {
 	on      time.Time
+	unknown bool
 }
 
 // outflow is money out of an account. predicted says that its amount is an estimate.
@@ -192,21 +191,22 @@ type outflow struct {
 }
 
 // outflowsOf lists the money out of a cash account from today through end, other than
-// payoffs, for the cover check. It is the same for everyone: an account or a bill that a
-// viewer cannot see counts too. What is overdue leaves today. It has:
+// the payoffs in a walk, for the cover check. It is the same for everyone: an account or a
+// bill that a viewer cannot see counts too. What is overdue leaves today. It has:
 //
 //   - the amounts due and later payments of the cards, loans and promotions whose Paid from
-//     is the account (paymentsToCome),
+//     is the account (paymentsToCome), while someone can edit both,
 //   - the bills that are paid from it or from one of those cards, a split bill whole,
 //   - the expected money out on them.
 //
 // What nobody gave a Paid from, and the Spending Budget, are not in it.
 //
-// paidOff has the account that each payoff leaves, by payoffKey. Such a payoff is not in
-// it, nor is a payment of that promotion account from the payoff on. When the payoff
-// leaves this account, neither are its overdue payments: PromoPlan.left has them. A payoff
-// that is not in paidOff leaves the Paid from, as any other amount due.
-func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, paidOff map[string]payoffLeaves, today, end time.Time) ([]outflow, error) {
+// inWalk has the payoffs that are in the walk of any account, by payoffKey. Such a payoff is
+// not in it, nor is a payment of that promotion account from the payoff on, nor an overdue
+// one: the payoff's amount has those (PromoPlan.left), unless it is not known. A payoff in no
+// walk leaves the Paid from, as any other amount due.
+func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, inWalk map[string]walkedPayoff, reads *planReads, end time.Time) ([]outflow, error) {
+	today := reads.today
 	var out []outflow
 	add := func(on time.Time, amount money.Cents, predicted bool) {
 		if amount <= 0 || on.After(end) {
@@ -217,11 +217,11 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, pa
 		}
 		out = append(out, outflow{money.CoverOut{On: on, Amount: amount}, predicted})
 	}
-	// counted reports whether the payoff of a promotion account has a payment of it, that
-	// is scheduled on scheduled and due on on.
+	// counted reports whether the payoff of a promotion account stands for a payment of it
+	// that is scheduled on scheduled and due on on.
 	counted := func(promotion int64, scheduled, on time.Time) bool {
-		payoff, ok := paidOff[payoffKey(promotion, nil)]
-		return ok && (!scheduled.Before(payoff.on) || payoff.account == accountID && on.Before(today))
+		payoff, ok := inWalk[payoffKey(promotion, nil)]
+		return ok && (!scheduled.Before(payoff.on) || on.Before(today) && !payoff.unknown)
 	}
 
 	ids := []int64{accountID}
@@ -231,7 +231,9 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, pa
 	}
 	var payments []payment
 	if err := collect(ctx, tx, `select a.id, a.owner_id from accounts a join account_details d on d.account_id = a.id
-		where d.paid_from_account_id = $1 and a.removed_at is null and a.currency = 'USD' and a.kind in ('card', 'loan', 'promotion')
+			join accounts cash on cash.id = d.paid_from_account_id
+		where cash.id = $1 and a.removed_at is null and a.currency = 'USD' and a.kind in ('card', 'loan', 'promotion')
+			and exists (select 1 from people p where `+editsAccount("a", "p.id")+` and `+editsAccount("cash", "p.id")+`)
 		order by a.id`, accountID, func(r pgx.Rows) error {
 		var p payment
 		err := r.Scan(&p.id, &p.owner)
@@ -250,13 +252,17 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, pa
 		if err != nil {
 			return nil, err
 		}
-		in, err := s.readToCome(ctx, tx, a, days, today, end)
+		planned := reads.of(ctx, tx, p.id, days)
+		if planned.err != nil {
+			return nil, planned.err
+		}
+		in, err := readToCome(ctx, tx, a, planned.plannedAccount, days, today, end)
 		if err != nil {
 			return nil, err
 		}
 		for _, l := range paymentsToCome(in) {
 			if l.payoff != "" {
-				if _, ok := paidOff[payoffKey(a.ID, l.promotionID)]; ok {
+				if _, ok := inWalk[payoffKey(a.ID, l.promotionID)]; ok {
 					continue
 				}
 			}
@@ -295,6 +301,13 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, pa
 		}
 	}
 	return out, nil
+}
+
+// editsAccount returns the SQL test that the person whom the SQL expression person names
+// can edit the account with the SQL name account.
+func editsAccount(account, person string) string {
+	return `(` + account + `.owner_id = ` + person + ` or not ` + account + `.hidden and exists (select 1 from account_shares s
+		where s.account_id = ` + account + `.id and s.person_id = ` + person + ` and s.rights = 'edit'))`
 }
 
 // billsPaidFrom returns the due dates through end that wait for a payment from one of the

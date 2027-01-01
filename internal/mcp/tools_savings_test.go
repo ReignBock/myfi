@@ -433,7 +433,7 @@ func TestSaveSavingsDismissesShortfall(t *testing.T) {
 	h.rug(jordan)
 	cs := h.writer(oidctest.Jordan)
 
-	wantError(t, callTool(t, cs, "save_savings", map[string]any{"action": "dismiss_shortfall_warning"}), "Savings cover every payoff.")
+	wantError(t, callTool(t, cs, "save_savings", map[string]any{"action": "dismiss_shortfall_warning"}), "No shortfall warning shows.")
 
 	rainy := h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
 	var o overviewOut

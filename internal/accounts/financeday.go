@@ -400,7 +400,11 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 			if !paymentKind(a.Kind) {
 				continue
 			}
-			in, err := b.svc.readToCome(ctx, q, a, b.days, b.today, b.end)
+			planned, err := readPlanned(ctx, q, dueAccountOf(a, b.loc), b.days, b.today)
+			if err != nil {
+				return err
+			}
+			in, err := readToCome(ctx, q, a, planned, b.days, b.today, b.end)
 			if err != nil {
 				return err
 			}

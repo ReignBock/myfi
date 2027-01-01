@@ -5,16 +5,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
 )
 
 // wantOutflows checks the money out of an account through a day, each as "date amount",
-// in date order. leaves are the accounts that payoffs leave.
-func (f *linkFixture) wantOutflows(name string, acct int64, leaves map[string]accounts.PayoffLeaves, through string, want ...string) {
+// in date order. inWalk has the days of the payoffs in a walk, by key.
+func (f *linkFixture) wantOutflows(name string, acct int64, inWalk map[string]time.Time, through string, want ...string) {
 	f.t.Helper()
-	got, err := f.svc.OutflowsOf(f.ctx, acct, leaves, day(through))
+	got, err := f.svc.OutflowsOf(f.ctx, acct, inWalk, day(through))
 	f.check(err)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -96,14 +97,14 @@ func TestOutflowsOf(t *testing.T) {
 	f.wantOutflows("covered amount due", rainy, nil, end, slices.DeleteFunc(withBills, func(o string) bool { return o == "2026-12-20 30000" })...)
 }
 
-// TestOutflowsWithoutPayoffs: a payoff leaves the account its promotion is paid off
-// from, and the overdue payments of the promotion go with it.
+// TestOutflowsWithoutPayoffs: a payoff in the walk of an account leaves that account, and
+// the overdue payments of its promotion count there.
 func TestOutflowsWithoutPayoffs(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
 	f.moveTo("2027-01-16")
 	f.days(f.jordan, 1, 15)
-	rainy, other := f.savings(f.jordan, "Rainy day"), f.savings(f.jordan, "Vacation")
+	rainy := f.savings(f.jordan, "Rainy day")
 	sofa := f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -60000, "2026-12-20")
 	f.enter(sofa, detailsFrom(rainy, accounts.Details{DueDay: 10, PaymentCents: cents(5000), PromoEndOn: ptr(day("2027-03-25")),
 		PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(10)}))
@@ -111,25 +112,60 @@ func TestOutflowsWithoutPayoffs(t *testing.T) {
 	key := fmt.Sprintf("a%d", sofa)
 
 	f.wantOutflows("no payoff account", rainy, nil, end, "2027-01-16 5000", "2027-02-10 5000", "2027-03-10 5000", "2027-03-15 45000")
-	f.wantOutflows("paid off from it", rainy, map[string]accounts.PayoffLeaves{key: {Account: rainy, On: day("2027-03-15")}}, end,
-		"2027-02-10 5000", "2027-03-10 5000")
-	f.wantOutflows("paid off from another", rainy, map[string]accounts.PayoffLeaves{key: {Account: other, On: day("2027-03-15")}}, end,
-		"2027-01-16 5000", "2027-02-10 5000", "2027-03-10 5000")
+	f.wantOutflows("payoff in a walk", rainy, map[string]time.Time{key: day("2027-03-15")}, end, "2027-02-10 5000", "2027-03-10 5000")
 
 	// Without payoff days the end date stands for the payoff, and no payment follows it.
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, detailsFrom(rainy, accounts.Details{DueDay: 10, PaymentCents: cents(5000), PromoEndOn: ptr(day("2027-02-25")),
 		PostPromoRateBP: ptr(money.RateBP(2499))})))
-	f.wantOutflows("no payoff days", rainy, map[string]accounts.PayoffLeaves{key: {Account: rainy, On: day("2027-02-25")}}, end, "2027-02-10 5000")
+	f.wantOutflows("no payoff days", rainy, map[string]time.Time{key: day("2027-02-25")}, end, "2027-02-10 5000")
 }
 
 // TestOutflowsOfASharedPayoff: the payoff that a group shares is a split bill of its payer.
 func TestOutflowsOfASharedPayoff(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)
-	rainy, other := f.savings(f.jordan, "Rainy day"), f.savings(f.jordan, "Vacation")
+	rainy := f.savings(f.jordan, "Rainy day")
 	promo, _ := f.payoffOf(50000)
 	f.exec(`update bill_splits set paid_from_account_id = $2 where bill_id = (select id from bills where account_id = $1)`, promo, rainy)
 	f.wantOutflows("no payoff account", rainy, nil, "2027-01-31", "2026-12-20 50000")
-	f.wantOutflows("paid off from another", rainy,
-		map[string]accounts.PayoffLeaves{fmt.Sprintf("a%d", promo): {Account: other, On: day("2026-12-20")}}, "2027-01-31")
+	f.wantOutflows("payoff in a walk", rainy,
+		map[string]time.Time{fmt.Sprintf("a%d", promo): day("2026-12-20")}, "2027-01-31")
+}
+
+// TestOutflowsNeedEditRights: a Paid from counts while someone can edit both the card and
+// the account that pays it.
+func TestOutflowsNeedEditRights(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2027-01-16")
+	rainy := f.savings(f.jordan, "Rainy day")
+	f.share(rainy, f.casey, accounts.RightsEdit)
+	card := f.manualOf(f.casey, accounts.KindCard, "Casey's card", -500000, "2027-01-16")
+	f.check(f.svc.SetDetails(f.ctx, f.casey, card, detailsFrom(rainy, accounts.Details{DueDay: 20, RateBP: 2499, MinPaymentCents: cents(3500),
+		PaymentCents: cents(20000), CardPayment: accounts.CardPaymentAmount})))
+	f.promotion(f.jordan, "Desk", "2027-03-20", 47000+2*1000)
+	wantDesk := func(when string, left, short money.Cents) {
+		t.Helper()
+		if p := f.cover(f.jordan, rainy).Payoffs[0]; p.Left != left || p.Short != short {
+			t.Errorf("%s: desk = %+v, want %d left and %d short", when, p, left, short)
+		}
+	}
+	paid := []string{"2027-01-20 20000", "2027-02-20 20000", "2027-03-20 20000"}
+	f.wantOutflows("Casey can edit both", rainy, nil, "2027-03-20", paid...)
+	wantDesk("Casey can edit both", 0, 7000)
+	f.share(rainy, f.casey, accounts.RightsView)
+	f.wantOutflows("Casey can only view it", rainy, nil, "2027-03-20")
+	wantDesk("Casey can only view it", 53000, 0)
+	f.share(rainy, f.casey, accounts.RightsEdit)
+	f.wantOutflows("Casey can edit it again", rainy, nil, "2027-03-20", paid...)
+	f.share(rainy, f.casey, "")
+	f.wantOutflows("Casey cannot see it", rainy, nil, "2027-03-20")
+	wantDesk("Casey cannot see it", 53000, 0)
+	// Riley can edit both, though neither owns both.
+	f.share(rainy, f.riley, accounts.RightsEdit)
+	f.share(card, f.riley, accounts.RightsView)
+	f.wantOutflows("Riley can only view the card", rainy, nil, "2027-03-20")
+	f.share(card, f.riley, accounts.RightsEdit)
+	f.wantOutflows("Riley can edit both", rainy, nil, "2027-03-20", paid...)
+	wantDesk("Riley can edit both", 0, 7000)
 }

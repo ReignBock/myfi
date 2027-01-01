@@ -114,15 +114,15 @@ func (s *Service) DepositTotals(ctx context.Context, accountID int64, person mon
 }
 
 // OutflowsOf is outflowsOf from today through end, for tests: each as its date and
-// amount, in date order. leaves are the accounts that payoffs leave, by key.
-func (s *Service) OutflowsOf(ctx context.Context, accountID int64, leaves map[string]PayoffLeaves, end time.Time) ([]string, error) {
-	paidOff := map[string]payoffLeaves{}
-	for key, l := range leaves {
-		paidOff[key] = payoffLeaves{account: l.Account, on: l.On}
+// amount, in date order. inWalk has the days of the payoffs in a walk, by key.
+func (s *Service) OutflowsOf(ctx context.Context, accountID int64, inWalk map[string]time.Time, end time.Time) ([]string, error) {
+	walked := map[string]walkedPayoff{}
+	for key, on := range inWalk {
+		walked[key] = walkedPayoff{on: on}
 	}
 	out := []string{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		outs, err := s.outflowsOf(ctx, tx, accountID, paidOff, s.today(), end)
+		outs, err := s.outflowsOf(ctx, tx, accountID, walked, s.newPlanReads(), end)
 		for _, o := range outs {
 			out = append(out, fmt.Sprintf("%s %d", o.On.Format(time.DateOnly), o.Amount))
 		}
@@ -130,12 +130,6 @@ func (s *Service) OutflowsOf(ctx context.Context, accountID int64, leaves map[st
 	})
 	slices.Sort(out)
 	return out, err
-}
-
-// PayoffLeaves is payoffLeaves, for tests.
-type PayoffLeaves struct {
-	Account int64
-	On      time.Time
 }
 
 // WalkCover is CoverageAccount.walk today without a deposit, for tests. predictedOut is the

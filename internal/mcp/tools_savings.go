@@ -124,7 +124,7 @@ type coveragePayoffOut struct {
 	Name            string `json:"name,omitempty" jsonschema:"the promotion's name"`
 	On              string `json:"on" jsonschema:"the payoff date, else the end date, YYYY-MM-DD"`
 	Amount          string `json:"amount" jsonschema:"dollars left to pay, the payoff and the overdue payments, positive; 0.00 when amount_unknown"`
-	AmountUnknown   bool   `json:"amount_unknown" jsonschema:"true when the amount is not known: the payoff takes nothing and is neither covered nor short"`
+	AmountUnknown   bool   `json:"amount_unknown" jsonschema:"true when the amount is not known, or myFi could not work out the payoff or the account: the payoff takes nothing and is neither covered nor short"`
 	Predicted       bool   `json:"predicted" jsonschema:"true when amount is an estimate"`
 	ResultPredicted bool   `json:"result_predicted" jsonschema:"true when covered, left and short depend on a predicted balance or amount, or on an earlier amount not known"`
 	Covered         bool   `json:"covered" jsonschema:"true when the account holds the amount on that date"`
@@ -276,7 +276,7 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			"only way. action clear_interest_mark removes the mark. action dismiss_rate_warning hides the rate " +
 			"warning of one interest payment (transaction_id) from overview's needs_attention, for you only. action " +
 			"dismiss_shortfall_warning hides the shortfall warning (a savings account does not hold every 0% promotion it pays off) for you only; " +
-			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it), and it fails when savings cover every payoff.",
+			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it), and it fails when no shortfall warning shows.",
 	}, saveSavingsActions, func(ctx context.Context, in saveSavingsIn) (saveSavingsOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		var err error

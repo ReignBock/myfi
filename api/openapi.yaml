@@ -1788,7 +1788,7 @@ paths:
         when another payoff falls short, or after savings covered every
         payoff: reading `listAttention`, `getOverview` or
         `getSavingsCoverage` while nothing is short clears the dismissal.
-        Without a shortfall it answers 409.
+        When no shortfall warning shows it answers 409.
       tags:
         - accounts
       security:
@@ -7777,7 +7777,10 @@ components:
           example: 661000
         amountUnknown:
           type: boolean
-          description: True when the amount is not known. The payoff takes nothing and is neither covered nor short.
+          description: >-
+            True when the amount is not known, or when myFi could not work out
+            the payoff or the account. The payoff takes nothing and is neither
+            covered nor short.
         predicted:
           type: boolean
           description: True when `amountCents` is an estimate.

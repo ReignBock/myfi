@@ -272,14 +272,10 @@ func purchaseLeft(ctx context.Context, q querier, a dueAccount, det *Details, da
 // that less what is left to pay of each amount due before the payoff, overdue or to come. The
 // payoff in the amounts due is worked out the same way: see leavePayoffs. Its balance is from
 // its finance day, before the payments marked Paid another way since. Today's balance may not
-// have those yet, so the plan takes them off down to the listed payoff.
-func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details, t promoTerms, days financeday.Days, today time.Time) (owedToday, error) {
+// have those yet, so the plan takes them off down to the listed payoff. items and links are
+// its amounts due through the current finance day and its payments (countedDues).
+func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details, t promoTerms, items []Due, links []paymentLink, days financeday.Days, today time.Time) (owedToday, error) {
 	owed, predicted, unknown, asOf, err := promoAccountOwed(ctx, q, a, det, today, today)
-	if err != nil {
-		return owedToday{}, err
-	}
-	current, _ := financeday.Current(today, days)
-	items, links, err := countedDues(ctx, q, a, det, days, today, current)
 	if err != nil {
 		return owedToday{}, err
 	}
@@ -294,7 +290,7 @@ func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details
 	if i := slices.IndexFunc(items, func(d Due) bool { return d.Payoff && d.DueOn.Equal(until) }); i >= 0 {
 		payoffListed, listedLeft = true, max(0, items[i].Amount-items[i].Paid)
 	}
-	items = slices.DeleteFunc(items, func(d Due) bool { return d.Payoff || !d.order.Before(before) })
+	items = slices.DeleteFunc(slices.Clone(items), func(d Due) bool { return d.Payoff || !d.order.Before(before) })
 	left := leftToPay(items, links, today, asOf)
 	atPayoff, taken := t.leftBefore(max(0, owed-left), today, until, items)
 	marked := markedAfter(items, earlier(startOf(until, days, det), today), today)
@@ -326,13 +322,13 @@ func markedAfter(items []Due, after, through time.Time) money.Cents {
 // is marked handled is paid off (paidPayoffs): its payoff amount is 0,
 // PayoffPaid is true, and from the payoff date it owes 0, predicted. A balance
 // confirmed on or after the payoff date overrides that.
-func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, days financeday.Days, today time.Time) ([]PromoPlan, error) {
+func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, items []Due, links []paymentLink, days financeday.Days, today time.Time) ([]PromoPlan, error) {
 	out := []PromoPlan{}
 	if det == nil {
 		return out, nil
 	}
 	if t, ok := accountTerms(a, det); ok {
-		owed, err := promoAccountPlan(ctx, q, a, det, t, days, today)
+		owed, err := promoAccountPlan(ctx, q, a, det, t, items, links, days, today)
 		if err != nil {
 			return nil, err
 		}
@@ -414,17 +410,40 @@ func paidPayoffs(ctx context.Context, q querier, a dueAccount, det *Details, pro
 
 // readPlans reads an account's details and promotions and returns its plans.
 func readPlans(ctx context.Context, q querier, a dueAccount, days financeday.Days, today time.Time) ([]PromoPlan, error) {
-	det, err := readDetails(ctx, q, a.id)
-	if err != nil {
-		return nil, err
+	r, err := readPlanned(ctx, q, a, days, today)
+	return r.plans, err
+}
+
+// plannedAccount is an account with its plans, and what they were worked out from: the
+// details, and for a promotion account its amounts due as dueItems lists them.
+type plannedAccount struct {
+	account dueAccount
+	details *Details
+	dues    []Due
+	plans   []PromoPlan
+}
+
+func readPlanned(ctx context.Context, q querier, a dueAccount, days financeday.Days, today time.Time) (plannedAccount, error) {
+	out := plannedAccount{account: a}
+	var err error
+	if out.details, err = readDetails(ctx, q, a.id); err != nil {
+		return out, err
 	}
 	var promos []promoInfo
-	if a.kind == KindCard {
-		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
-			return nil, err
-		}
+	var links []paymentLink
+	switch a.kind {
+	case KindCard:
+		promos, err = readPromoInfos(ctx, q, a.id)
+	case KindPromotion:
+		current, _ := financeday.Current(today, days)
+		out.dues, links, err = countedDues(ctx, q, a, out.details, days, today, current)
 	}
-	return plansOf(ctx, q, a, det, promos, days, today)
+	if err != nil {
+		return out, err
+	}
+	out.plans, err = plansOf(ctx, q, a, out.details, promos, out.dues, links, days, today)
+	out.dues = listedDues(slices.Clone(out.dues))
+	return out, err
 }
 
 // PromotionPlans lists the payoff plans of an account: one for a promotion
@@ -613,8 +632,9 @@ type visiblePlan struct {
 // visiblePlans lists the plans of the 0% promotions on every account the
 // actor can see, by the actor's finance days, in account ID order. The
 // owner's own hidden accounts count too: a hidden account still has a
-// cutoff. An account whose plans fail is logged and left out.
-func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.PersonID, days financeday.Days, today time.Time) ([]visiblePlan, error) {
+// cutoff. An account whose plans fail is left out: one account's failure must not hide
+// every other plan.
+func visiblePlans(ctx context.Context, tx pgx.Tx, actor money.PersonID, days financeday.Days, reads *planReads) ([]visiblePlan, error) {
 	type promoAccount struct {
 		id       int64
 		currency string
@@ -632,33 +652,25 @@ func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	out := []visiblePlan{}
 	for _, pa := range accts {
-		plans, err := s.plansOrNone(ctx, tx, pa.id, pa.currency, days, today)
-		if err != nil {
-			return nil, err
+		read := reads.of(ctx, tx, pa.id, days)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		out = append(out, plans...)
+		if read.err == nil {
+			out = append(out, read.visible(pa.currency)...)
+		}
 	}
 	return out, nil
 }
 
-// plansOrNone returns the plans of an account. One account's failure must not hide every
-// other plan, so it is logged and gives none. Only an ended context is an error.
-func (s *Service) plansOrNone(ctx context.Context, tx pgx.Tx, id int64, currency string, days financeday.Days, today time.Time) ([]visiblePlan, error) {
-	a, plans, handled, err := s.accountPlans(ctx, tx, id, days, today)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, err
-		}
-		s.log.LogAttrs(ctx, slog.LevelError, "promotion plans of an account failed",
-			slog.Int64("account_id", id), slog.Any("error", err))
-		return nil, nil
+// visible returns the plans as visiblePlans lists them.
+func (r planRead) visible(currency string) []visiblePlan {
+	out := make([]visiblePlan, 0, len(r.plans))
+	for _, p := range r.plans {
+		out = append(out, visiblePlan{plan: p, accountName: r.account.name, currency: currency,
+			payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && r.handled[months.DateOf(*p.PayoffOn)]})
 	}
-	out := make([]visiblePlan, 0, len(plans))
-	for _, p := range plans {
-		out = append(out, visiblePlan{plan: p, accountName: a.name, currency: currency,
-			payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && handled[months.DateOf(*p.PayoffOn)]})
-	}
-	return out, nil
+	return out
 }
 
 // promotionWarningsOf turns the actor's visible plans into warnings, less
@@ -691,36 +703,60 @@ func promotionWarningsOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, p
 	return out, nil
 }
 
-// accountPlans reads one account, its plans, and for a promotion account the
-// dates of its payoff items marked handled, inside a savepoint, so a failure
-// leaves the transaction usable for the next account.
-func (s *Service) accountPlans(ctx context.Context, tx pgx.Tx, id int64, days financeday.Days, today time.Time) (dueAccount, []PromoPlan, map[time.Time]bool, error) {
-	sp, err := tx.Begin(ctx)
-	if err != nil {
-		return dueAccount{}, nil, nil, fmt.Errorf("savepoint for account %d: %w", id, err)
+// planReads reads the plans of accounts, each once for the same finance days: the warnings
+// and the cover check of one request need the same ones. It works in one transaction.
+type planReads struct {
+	s     *Service
+	today time.Time
+	read  map[string]planRead
+}
+
+// planRead is one account with its plans, and for a promotion account the dates of its
+// payoff items marked handled. With err they could not be worked out.
+type planRead struct {
+	plannedAccount
+	handled map[time.Time]bool
+	err     error
+}
+
+func (s *Service) newPlanReads() *planReads {
+	return &planReads{s: s, today: s.today(), read: map[string]planRead{}}
+}
+
+// of reads the plans of an account, and logs a failure.
+func (r *planReads) of(ctx context.Context, tx pgx.Tx, id int64, days financeday.Days) planRead {
+	key := fmt.Sprint(id, days)
+	out, ok := r.read[key]
+	if ok {
+		return out
 	}
-	defer func() { _ = sp.Rollback(ctx) }()
-	a, err := s.readDueAccount(ctx, sp, id)
-	if err != nil {
-		return dueAccount{}, nil, nil, err
-	}
-	plans, err := readPlans(ctx, sp, a, days, today)
-	if err != nil {
-		return dueAccount{}, nil, nil, err
-	}
-	handled := map[time.Time]bool{}
-	if a.kind == KindPromotion {
+	// A savepoint: a failure leaves the transaction usable for the next account.
+	out.err = pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
+		a, err := r.s.readDueAccount(ctx, sp, id)
+		if err != nil {
+			return err
+		}
+		if out.plannedAccount, err = readPlanned(ctx, sp, a, days, r.today); err != nil || a.kind != KindPromotion {
+			return err
+		}
+		out.handled = map[time.Time]bool{}
 		if err := collect(ctx, sp, `select due_on from due_handled where account_id = $1 and payoff and promotion_id is null`,
-			id, func(r pgx.Rows) error {
+			id, func(rows pgx.Rows) error {
 				var on time.Time
-				err := r.Scan(&on)
-				handled[months.DateOf(on)] = true
+				err := rows.Scan(&on)
+				out.handled[months.DateOf(on)] = true
 				return err
 			}); err != nil {
-			return dueAccount{}, nil, nil, fmt.Errorf("read handled payoffs of account %d: %w", id, err)
+			return fmt.Errorf("read handled payoffs of account %d: %w", id, err)
 		}
+		return nil
+	})
+	if out.err != nil && ctx.Err() == nil {
+		r.s.log.LogAttrs(ctx, slog.LevelError, "promotion plans of an account failed",
+			slog.Int64("account_id", id), slog.Any("error", out.err))
 	}
-	return a, plans, handled, nil
+	r.read[key] = out
+	return out
 }
 
 // warningDay is the day a warning sorts by: its payoff date, else its end

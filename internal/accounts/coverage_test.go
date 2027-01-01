@@ -1,17 +1,23 @@
 package accounts_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/simplefin"
 )
 
 // result is the part of a payoff the check decides, for comparing.
@@ -333,6 +339,10 @@ func TestCoverIsTheSameForEveryone(t *testing.T) {
 	if got := f.shortfalls(f.casey); len(got) != 0 {
 		t.Fatalf("Casey's shortfalls = %+v, want none", got)
 	}
+	var conflict *accounts.ConflictError
+	if err := f.svc.DismissShortfallWarning(f.ctx, f.casey); !errors.As(err, &conflict) || conflict.Reason != "No shortfall warning shows." {
+		t.Fatalf("Casey dismisses a shortfall that does not show: %v", err)
+	}
 	f.share(lamp, f.casey, accounts.RightsView)
 	f.share(desk, f.casey, accounts.RightsView)
 	wantResults(t, f.cover(f.casey, f.savings), want...)
@@ -361,6 +371,148 @@ func TestCoverCountsOverdueOnce(t *testing.T) {
 		t.Fatalf("plan = %+v, want 5000 overdue", p)
 	}
 	wantResults(t, f.cover(f.jordan, rainy), "Sofa covered=true left=40000 short=0 predicted=true")
+}
+
+// TestOverdueCountsOnOneAccount: an overdue payment of a promotion that one account pays off
+// does not come out of the Paid from account too.
+func TestOverdueCountsOnOneAccount(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2027-01-16")
+	a, b := f.savings(f.jordan, "A"), f.savings(f.jordan, "B")
+	sofa := f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -50000, "2027-01-01")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, detailsFrom(a, accounts.Details{DueDay: 10, PaymentCents: cents(5000), PromoEndOn: ptr(day("2027-02-18")),
+		PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(10)})))
+	desk := f.promotion(f.jordan, "Desk", "2027-02-20", 20000)
+	f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, sofa, nil, &b))
+	f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, desk, nil, &a))
+	wantResults(t, f.cover(f.jordan, b), "Sofa covered=true left=50000 short=0 predicted=true")
+	// The desk's own payment of $10.00 on Jan 20 comes off its payoff.
+	wantResults(t, f.cover(f.jordan, a), "Desk covered=true left=81000 short=0 predicted=true")
+
+	// A payoff with no known amount cannot have the overdue payment in it.
+	f.exec(`delete from confirmed_balances where account_id = $1`, sofa)
+	wantUnknown(t, f.cover(f.jordan, b).Payoffs[0], "Sofa", "2027-02-08")
+	wantResults(t, f.cover(f.jordan, a), "Desk covered=true left=76000 short=0 predicted=true")
+}
+
+// duesReads counts how often a pool works out the amounts due of an account: each time it
+// reads the planned payments once.
+type duesReads struct{ n atomic.Int64 }
+
+func (c *duesReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(q.SQL, "from planned_payments") {
+		c.n.Add(1)
+	}
+	return ctx
+}
+
+func (c *duesReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// TestCoverReadsEachAccountOnce: the plan of a promotion and its payments to come share one
+// reading of its amounts due, which has a query or more for each due date.
+func TestCoverReadsEachAccountOnce(t *testing.T) {
+	t.Parallel()
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	rainy := f.savings(jordan, "Rainy day")
+	for _, name := range []string{"Desk", "Lamp"} {
+		promotion := f.promotion(jordan, name, "2027-03-01", 30000)
+		f.exec(`update account_details set paid_from_account_id = $2 where account_id = $1`, promotion, rainy)
+	}
+	var c duesReads
+	cfg := f.db.Config()
+	cfg.ConnConfig.Tracer = &c
+	db, err := pgxpool.NewWithConfig(f.ctx, cfg)
+	f.check(err)
+	t.Cleanup(db.Close)
+	_, err = accounts.NewService(db, f.box, &simplefin.Client{}, time.UTC, f.clk.now).SavingsCoverage(f.ctx, jordan)
+	f.check(err)
+	if got := c.n.Load(); got != 2 {
+		t.Fatalf("the amounts due were read %d times for two promotions, want 2", got)
+	}
+}
+
+// breakPlan makes the plan of a promotion account fail: back-interest refuses a purchase
+// after the end date. fixPlan repairs it.
+func (f *dueFixture) breakPlan(promotion int64) {
+	f.t.Helper()
+	f.exec(`update account_details set purchase_on = '2035-01-01', purchase_cents = 100000 where account_id = $1`, promotion)
+}
+
+func (f *dueFixture) fixPlan(promotion int64) {
+	f.t.Helper()
+	f.exec(`update account_details set purchase_on = null, purchase_cents = null where account_id = $1`, promotion)
+}
+
+// wantUnknown checks a payoff with no amount and no result.
+func wantUnknown(t *testing.T, p accounts.CoveragePayoff, name, on string) {
+	t.Helper()
+	if p.Name != name || !p.On.Equal(day(on)) || !p.AmountUnknown || p.Amount != 0 || p.Predicted || p.Covered || p.Left != 0 || p.Short != 0 || p.ResultPredicted {
+		t.Fatalf("payoff = %+v, want %s on %s, unknown", p, name, on)
+	}
+}
+
+// TestCoverWithAPlanThatFails: the promotion is an unknown payoff, what comes after it is
+// predicted, and the shortfall it may hide keeps its dismissal.
+func TestCoverWithAPlanThatFails(t *testing.T) {
+	t.Parallel()
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	rainy := f.savings(jordan, "Rainy day")
+	desk := f.promotion(jordan, "Desk", "2027-02-01", 150000)
+	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
+	lamp := f.promotion(jordan, "Lamp", "2027-03-01", 30000)
+	f.breakPlan(desk)
+	c := f.cover(jordan, rainy)
+	if len(c.Payoffs) != 2 || c.ShortCount != 0 {
+		t.Fatalf("cover = %+v, want the desk and the lamp", c)
+	}
+	wantUnknown(t, c.Payoffs[0], "Desk", "2027-02-01")
+	if p := c.Payoffs[1]; p.AccountID != lamp || !p.Covered || !p.ResultPredicted {
+		t.Fatalf("lamp = %+v, want covered, predicted", p)
+	}
+	if got := f.shortfalls(jordan); len(got) != 0 {
+		t.Fatalf("shortfalls = %+v, want none", got)
+	}
+	if n := f.scalar(`select count(*) from shortfall_dismissals`); n != 1 {
+		t.Fatalf("%d dismissals, want it kept", n)
+	}
+	f.fixPlan(desk)
+	if c := f.cover(jordan, rainy); c.Payoffs[0].Short != 50000 {
+		t.Fatalf("cover = %+v, want the desk 50000 short again", c)
+	}
+}
+
+// TestCoverWhoseWalkFails: an account whose money out cannot be worked out stays in the
+// answer, with its payoffs unknown.
+func TestCoverWhoseWalkFails(t *testing.T) {
+	t.Parallel()
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	rainy, vacation := f.savings(jordan, "Rainy day"), f.savings(jordan, "Vacation")
+	desk, bed := f.promotion(jordan, "Desk", "2027-02-01", 150000), f.promotion(jordan, "Bed", "2027-02-01", 50000)
+	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, desk, nil, &rainy))
+	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, bed, nil, &vacation))
+	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
+	broken := f.promotion(jordan, "Chair", "2027-04-01", 10000)
+	f.exec(`update account_details set paid_from_account_id = $2 where account_id = $1`, broken, rainy)
+	f.breakPlan(broken)
+	c := f.cover(jordan, rainy)
+	if len(c.Payoffs) != 1 || c.Balance != 100000 || c.Short != 0 || c.ShortCount != 0 || c.ShortPredicted {
+		t.Fatalf("cover = %+v, want the desk alone, with no sums", c)
+	}
+	wantUnknown(t, c.Payoffs[0], "Desk", "2027-02-01")
+	wantResults(t, f.cover(jordan, vacation), "Bed covered=true left=50000 short=0 predicted=false")
+	if pick := f.coverage(jordan).Pick; len(pick) != 1 {
+		t.Fatalf("pick = %+v, want the chair", pick)
+	} else {
+		wantUnknown(t, pick[0], "Chair", "2027-04-01")
+	}
+	f.attention(jordan)
+	if n := f.scalar(`select count(*) from shortfall_dismissals`); n != 1 {
+		t.Fatalf("%d dismissals, want it kept", n)
+	}
 }
 
 // TestCoverOfASplitPromotion: the payer of the split pays the payoff, so it counts only on
@@ -675,7 +827,7 @@ func TestShortfallDismiss(t *testing.T) {
 	// Without a shortfall there is nothing to dismiss.
 	savings(3000000)
 	var conflict *accounts.ConflictError
-	if err := f.svc.DismissShortfallWarning(f.ctx, jordan); !errors.As(err, &conflict) || conflict.Reason != "Savings cover every payoff." {
+	if err := f.svc.DismissShortfallWarning(f.ctx, jordan); !errors.As(err, &conflict) || conflict.Reason != "No shortfall warning shows." {
 		t.Fatalf("dismiss without a shortfall: %v", err)
 	}
 }
