@@ -555,8 +555,9 @@ test('a yearly expected deposit repeats after it is marked paid another way', as
 	const opened = await openRow(list, 'Bonus');
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 
-	// The tip of Paid another way says when to use it.
-	const tip = page.getByRole('tooltip');
+	// The tip of Paid another way says when to use it. The tip of a tag that the mouse
+	// crossed can still be open for a moment.
+	const tip = page.getByRole('tooltip').filter({ hasText: /^Use this when/ });
 	if (info.project.name.startsWith('desktop')) {
 		await opened.getByRole('button', { name: 'Paid another way', exact: true }).hover();
 	} else {
