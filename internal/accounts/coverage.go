@@ -62,8 +62,8 @@ type CoveragePayoff struct {
 
 // Coverage is the cover check for one person. Accounts are the US dollar savings accounts
 // that the actor sees and that are not hidden, in Accounts order. Pick lists the
-// promotions that need a payoff account: the actor sees the promotion and two or
-// more accounts to choose from. They have no result.
+// promotions that wait for a choice of payoff account by the actor (accountPayoffs.waits).
+// They have no result.
 //
 // What cannot be worked out is an unknown amount: a payoff whose plan fails, and every
 // payoff of an account whose money out does.
@@ -125,12 +125,8 @@ func coveragePayoff(vp visiblePlan) (payoff CoveragePayoff, ok bool) {
 	if vp.currency != usd || p.PayoffPaid || vp.payoffHandled || (!p.AmountUnknown && (p.Remaining == 0 || left == 0)) {
 		return CoveragePayoff{}, false
 	}
-	on := p.EndOn
-	if p.PayoffOn != nil {
-		on = *p.PayoffOn
-	}
 	payoff = CoveragePayoff{Key: payoffKey(p.AccountID, p.PromotionID), AccountID: p.AccountID, AccountName: vp.accountName, PromotionID: p.PromotionID,
-		Name: p.Name, On: on, AmountUnknown: p.AmountUnknown}
+		Name: p.Name, On: p.until(), AmountUnknown: p.AmountUnknown}
 	if !p.AmountUnknown {
 		payoff.Amount, payoff.Predicted = left, predicted
 	}
@@ -155,7 +151,8 @@ func promotionOrder(id *int64) int64 {
 }
 
 // dollarPromotions are the 0% promotions of one account in US dollars: a promotion
-// account, or the promotions inside a card. seen says that the actor sees the account.
+// account, or the promotions inside a card. seen says that the actor sees the account, and
+// edits that the actor can change it.
 // payoffs has each promotion as a payoff with an amount not known, and chosen the stored
 // payoff account of each, by payoffKey.
 type dollarPromotions struct {
@@ -163,14 +160,16 @@ type dollarPromotions struct {
 	owner   money.PersonID
 	inCard  bool
 	seen    bool
+	edits   bool
 	payoffs []CoveragePayoff
 	chosen  map[string]*int64
 }
 
-// readDollarPromotions lists the 0% promotions in US dollars of every person, by account.
-func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID) ([]dollarPromotions, error) {
+// readDollarPromotions lists the 0% promotions in US dollars of every person, by account, or
+// only those of the account only, when it is not nil.
+func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID, only *int64) ([]dollarPromotions, error) {
 	var out []dollarPromotions
-	if err := collect(ctx, q, `select a.id, a.owner_id, a.kind = 'card', `+seenAccount("$1")+`, coalesce(a.display_name, a.name),
+	if err := collect(ctx, q, `select a.id, a.owner_id, a.kind = 'card', `+seenAccount("@actor")+`, `+editsAccount("a", "@actor")+`, coalesce(a.display_name, a.name),
 			p.promotion, coalesce(p.name, a.display_name, a.name), p.end_on - coalesce(p.payoff_days, 0), p.payoff_account_id
 		from accounts a join (
 			select account_id, null::bigint as promotion, null as name, promo_end_on as end_on, payoff_days, payoff_account_id
@@ -178,12 +177,12 @@ func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID) 
 			union all
 			select account_id, id, name, end_on, payoff_days, payoff_account_id from promotions
 		) p on p.account_id = a.id and (p.promotion is null) = (a.kind = 'promotion')
-		where a.kind in ('promotion', 'card') and a.currency = 'USD' and a.removed_at is null
-		order by a.id, p.promotion`, int64(actor), func(r pgx.Rows) error {
+		where a.kind in ('promotion', 'card') and a.currency = 'USD' and a.removed_at is null and (@only::bigint is null or a.id = @only)
+		order by a.id, p.promotion`, pgx.NamedArgs{"actor": int64(actor), "only": only}, func(r pgx.Rows) error {
 		var p dollarPromotions
 		payoff := CoveragePayoff{AmountUnknown: true}
 		var chosen *int64
-		if err := r.Scan(&p.account, &p.owner, &p.inCard, &p.seen, &payoff.AccountName, &payoff.PromotionID, &payoff.Name, &payoff.On, &chosen); err != nil {
+		if err := r.Scan(&p.account, &p.owner, &p.inCard, &p.seen, &p.edits, &payoff.AccountName, &payoff.PromotionID, &payoff.Name, &payoff.On, &chosen); err != nil {
 			return err
 		}
 		if n := len(out); n == 0 || out[n-1].account != p.account {
@@ -200,6 +199,98 @@ func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID) 
 	return out, nil
 }
 
+// accountPayoffs are the promotions of one account with what decides their payoff accounts.
+// The payoffs are those that the check counts, by the finance days of the payer. A promotion
+// goes by its owner. While a group splits it, the payer of the split pays the payoff.
+// choices are the accounts that the owner can choose from, and payers and actors those that
+// the payer and the actor can. err is why the plans could not be worked out. Each payoff then
+// has an amount not known.
+type accountPayoffs struct {
+	dollarPromotions
+	shared                  sharedDues
+	choices, payers, actors []PayoffAccount
+	err                     error
+}
+
+// readAccountPayoffs reads the payoffs of an account's promotions.
+func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p dollarPromotions, reads *planReads) (accountPayoffs, error) {
+	out := accountPayoffs{dollarPromotions: p}
+	var err error
+	if out.choices, err = reads.payoffAccountsOf(ctx, tx, p.owner); err != nil || len(out.choices) == 0 {
+		return out, err
+	}
+	payer := p.owner
+	if !p.inCard {
+		if out.shared, err = readShared(ctx, tx, p.account); err != nil {
+			return out, err
+		}
+		if out.shared.from != nil {
+			payer = out.shared.payer
+		}
+	}
+	if out.payers, err = reads.payoffAccountsOf(ctx, tx, payer); err != nil {
+		return out, err
+	}
+	if out.actors, err = reads.payoffAccountsOf(ctx, tx, actor); err != nil {
+		return out, err
+	}
+	days, err := reads.daysOf(ctx, tx, payer)
+	if err != nil {
+		return out, err
+	}
+	read := reads.of(ctx, tx, p.account, days)
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	if out.err = read.err; out.err != nil {
+		return out, nil
+	}
+	out.payoffs = nil
+	for _, plan := range read.visible(usd) {
+		if payoff, ok := coveragePayoff(plan); ok {
+			out.payoffs = append(out.payoffs, payoff)
+		}
+	}
+	return out, nil
+}
+
+// payerSees reports whether the person who pays a payoff on on sees the account.
+func (p accountPayoffs) payerSees(a PayoffAccount, on time.Time) bool {
+	return !p.shared.covers(on) || hasPayoffAccount(p.payers, a)
+}
+
+// accountOf returns the payoff account of the promotion named key with a payoff on on, or nil
+// without one. When the payer does not see it, the payoff leaves the payer's own Paid from
+// account, so it is nil too.
+func (p accountPayoffs) accountOf(key string, on time.Time) *PayoffAccount {
+	acct, _ := resolvePayoff(p.chosen[key], p.choices)
+	if acct == nil || !p.payerSees(*acct, on) {
+		return nil
+	}
+	return acct
+}
+
+// waits reports whether one of the payoffs waits for the actor to choose its payoff account:
+// the actor can edit the promotion and sees two or more of the accounts to choose from, and
+// the payer sees one of them. What the owner has beyond those the actor sees stays with the
+// owner.
+func (p accountPayoffs) waits(payoff CoveragePayoff) bool {
+	if _, pick := resolvePayoff(p.chosen[payoff.Key], p.choices); !pick || !p.edits {
+		return false
+	}
+	seen := 0
+	for _, a := range p.choices {
+		if hasPayoffAccount(p.actors, a) {
+			seen++
+		}
+	}
+	return seen > 1 && slices.ContainsFunc(p.choices, func(a PayoffAccount) bool { return p.payerSees(a, payoff.On) })
+}
+
+func hasPayoffAccount(in []PayoffAccount, a PayoffAccount) bool {
+	return slices.ContainsFunc(in, func(b PayoffAccount) bool { return b.ID == a.ID })
+}
+
 // resolvedPayoffs are the payoffs that the check counts, in order: those with a payoff
 // account, and those in pick, which wait for a choice. inWalk has the first by their keys, and
 // hidden the keys of those the actor cannot see. failed is as in Coverage, and failedOn has
@@ -213,93 +304,35 @@ type resolvedPayoffs struct {
 }
 
 // resolvePayoffs works out every payoff with the account it leaves, for everyone alike.
-// Only pick depends on the actor, who sees the savings accounts sees.
-//
-// A promotion goes by the finance days of its owner. While a group splits it, it goes by
-// those of the payer, who pays the payoff. When the payer does not see the payoff account,
-// the payoff leaves the payer's own Paid from account and is in neither list.
-func resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, sees []CoverageAccount, reads *planReads) (resolvedPayoffs, error) {
+// Only pick depends on the actor. A payoff that leaves the payer's own Paid from account is
+// in neither list.
+func resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, reads *planReads) (resolvedPayoffs, error) {
 	out := resolvedPayoffs{inWalk: map[string]walkedPayoff{}, hidden: map[string]bool{}, failedOn: map[int64]bool{}}
-	promotions, err := readDollarPromotions(ctx, tx, actor)
+	promotions, err := readDollarPromotions(ctx, tx, actor, nil)
 	if err != nil {
 		return out, err
 	}
-	from := map[money.PersonID][]PayoffAccount{}
-	accountsOf := func(person money.PersonID) ([]PayoffAccount, error) {
-		if accts, ok := from[person]; ok {
-			return accts, nil
-		}
-		accts, err := payoffAccounts(ctx, tx, person)
-		from[person] = accts
-		return accts, err
-	}
-	for _, p := range promotions {
-		choices, err := accountsOf(p.owner)
+	for _, promotion := range promotions {
+		p, err := readAccountPayoffs(ctx, tx, actor, promotion, reads)
 		if err != nil {
 			return out, err
 		}
-		if len(choices) == 0 {
-			continue
-		}
-		payer := p.owner
-		var shared sharedDues
-		if !p.inCard {
-			if shared, err = readShared(ctx, tx, p.account); err != nil {
-				return out, err
+		out.failed = out.failed || p.err != nil
+		for _, payoff := range p.payoffs {
+			if p.waits(payoff) {
+				out.pick = append(out.pick, payoff)
 			}
-			if shared.from != nil {
-				payer = shared.payer
+			acct := p.accountOf(payoff.Key, payoff.On)
+			if acct == nil {
+				continue
 			}
-		}
-		days, err := reads.daysOf(ctx, tx, payer)
-		if err != nil {
-			return out, err
-		}
-		payoffs := p.payoffs
-		read := reads.of(ctx, tx, p.account, days)
-		if ctx.Err() != nil {
-			return out, ctx.Err()
-		}
-		if read.err != nil {
-			out.failed = true
-		} else {
-			payoffs = nil
-			for _, plan := range read.visible(usd) {
-				if payoff, ok := coveragePayoff(plan); ok {
-					payoffs = append(payoffs, payoff)
-				}
+			payoff.PayoffAccountID = &acct.ID
+			out.inWalk[payoff.Key] = walkedPayoff{on: payoff.On, unknown: payoff.AmountUnknown}
+			out.hidden[payoff.Key] = !p.seen
+			if p.err != nil {
+				out.failedOn[acct.ID] = true
 			}
-		}
-		payers, err := accountsOf(payer)
-		if err != nil {
-			return out, err
-		}
-		for _, payoff := range payoffs {
-			payerSees := func(a PayoffAccount) bool {
-				return !shared.covers(payoff.On) || slices.ContainsFunc(payers, func(b PayoffAccount) bool { return b.ID == a.ID })
-			}
-			acct, pick := resolvePayoff(p.chosen[payoff.Key], choices)
-			if acct != nil && payerSees(*acct) {
-				payoff.PayoffAccountID = &acct.ID
-				out.inWalk[payoff.Key] = walkedPayoff{on: payoff.On, unknown: payoff.AmountUnknown}
-				out.hidden[payoff.Key] = !p.seen
-				if read.err != nil {
-					out.failedOn[acct.ID] = true
-				}
-				out.payoffs = append(out.payoffs, payoff)
-			}
-			if pick && p.seen && slices.ContainsFunc(choices, payerSees) {
-				// Two that the actor sees: what the owner has beyond them stays with the owner.
-				seen := 0
-				for _, a := range choices {
-					if slices.ContainsFunc(sees, func(c CoverageAccount) bool { return c.ID == a.ID }) {
-						seen++
-					}
-				}
-				if seen > 1 {
-					out.pick = append(out.pick, payoff)
-				}
-			}
+			out.payoffs = append(out.payoffs, payoff)
 		}
 	}
 	slices.SortStableFunc(out.payoffs, comparePayoffs)
@@ -326,7 +359,7 @@ func (s *Service) coverageIn(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	if len(out.Accounts) == 0 {
 		return out, nil
 	}
-	resolved, err := resolvePayoffs(ctx, tx, actor, out.Accounts, reads)
+	resolved, err := resolvePayoffs(ctx, tx, actor, reads)
 	if err != nil {
 		return Coverage{}, err
 	}

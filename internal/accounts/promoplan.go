@@ -60,7 +60,8 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 // before today. PayoffPaid is true when a card promotion's payoff item is
 // marked handled (plansOf). PurchaseOn is zero when a promotion account has none.
 // PayoffAccount and PickPayoffAccount are what the actor of PromotionPlans may know of the
-// payoff account (payoffAccountFor). No other read sets them.
+// payoff account: an account that the actor does not see reads the same as none. No other
+// read sets them.
 type PromoPlan struct {
 	AccountID          int64
 	PromotionID        *int64
@@ -90,6 +91,14 @@ type PromoPlan struct {
 // payments still to come can bring it to 0. predicted is true when it is an estimate.
 func (p PromoPlan) left() (amount money.Cents, predicted bool) {
 	return p.PayoffAmount + p.Overdue, p.leftPredicted
+}
+
+// until is the payoff date, or the end date without one.
+func (p PromoPlan) until() time.Time {
+	if p.PayoffOn != nil {
+		return *p.PayoffOn
+	}
+	return p.EndOn
 }
 
 // promoTerms are what a plan reads about one promotion, from a promotion
@@ -454,26 +463,36 @@ func readPlanned(ctx context.Context, q querier, a dueAccount, days financeday.D
 // account, one per promotion inside a card by purchase date, none for other
 // accounts or one without details. Anyone who can see the account can read
 // them. The actor's finance days decide which linked payments count
-// toward the next due date, as in DueFor.
+// toward the next due date, as in DueFor. Its payoff account is the one that the cover check
+// counts it on, and it asks for a choice when that check does.
 func (s *Service) PromotionPlans(ctx context.Context, actor money.PersonID, accountID int64) ([]PromoPlan, error) {
 	var out []PromoPlan
-	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, have Rights) error {
-		a, err := s.readDueAccount(ctx, tx, accountID)
+	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
+		reads := s.newPlanReads()
+		days, err := reads.daysOf(ctx, tx, actor)
 		if err != nil {
 			return err
 		}
-		days, err := financeDaysOf(ctx, tx, actor)
-		if err != nil {
+		read := reads.of(ctx, tx, accountID, days)
+		if read.err != nil {
+			return read.err
+		}
+		out = slices.Clone(read.plans)
+		promotions, err := readDollarPromotions(ctx, tx, actor, &accountID)
+		if err != nil || len(promotions) == 0 {
 			return err
 		}
-		if out, err = readPlans(ctx, tx, a, days, s.today()); err != nil {
+		payoffs, err := readAccountPayoffs(ctx, tx, actor, promotions[0], reads)
+		if err != nil {
 			return err
 		}
 		for i := range out {
 			p := &out[i]
-			if p.PayoffAccount, p.PickPayoffAccount, err = payoffAccountFor(ctx, tx, actor, have, accountID, p.PromotionID); err != nil {
-				return err
+			key := payoffKey(accountID, p.PromotionID)
+			if acct := payoffs.accountOf(key, p.until()); acct != nil && hasPayoffAccount(payoffs.actors, *acct) {
+				p.PayoffAccount = acct
 			}
+			p.PickPayoffAccount = slices.ContainsFunc(payoffs.payoffs, func(c CoveragePayoff) bool { return c.Key == key && payoffs.waits(c) })
 		}
 		return nil
 	})
@@ -716,13 +735,15 @@ func promotionWarningsOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, p
 }
 
 // planReads reads the plans of accounts, each once for the same finance days, and the
-// finance days of people, each once: the warnings and the cover check of one request need the
-// same ones. It works in one transaction.
+// finance days of people and the accounts that can pay off their promotions, each once: the
+// warnings and the cover check of one request need the same ones. It works in one
+// transaction.
 type planReads struct {
 	s     *Service
 	today time.Time
 	read  map[string]planRead
 	days  map[money.PersonID]financeday.Days
+	from  map[money.PersonID][]PayoffAccount
 }
 
 // planRead is one account with its plans, and for a promotion account the dates of its
@@ -734,7 +755,21 @@ type planRead struct {
 }
 
 func (s *Service) newPlanReads() *planReads {
-	return &planReads{s: s, today: s.today(), read: map[string]planRead{}, days: map[money.PersonID]financeday.Days{}}
+	return &planReads{s: s, today: s.today(), read: map[string]planRead{}, days: map[money.PersonID]financeday.Days{},
+		from: map[money.PersonID][]PayoffAccount{}}
+}
+
+// payoffAccountsOf reads the accounts that can pay off the promotions of a person.
+func (r *planReads) payoffAccountsOf(ctx context.Context, q querier, person money.PersonID) ([]PayoffAccount, error) {
+	if accts, ok := r.from[person]; ok {
+		return accts, nil
+	}
+	accts, err := payoffAccounts(ctx, q, person)
+	if err != nil {
+		return nil, err
+	}
+	r.from[person] = accts
+	return accts, nil
 }
 
 // daysOf reads the finance days of a person.

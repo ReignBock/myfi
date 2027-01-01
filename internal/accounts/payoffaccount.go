@@ -76,58 +76,22 @@ func payoffAccounts(ctx context.Context, q querier, owner money.PersonID) ([]Pay
 // is true when the owner of the promotion has two or more to choose from. promotionID is
 // nil for a promotion account. A promotion in another currency than US dollars has none.
 func payoffAccountOf(ctx context.Context, q querier, accountID int64, promotionID *int64) (acct *PayoffAccount, pick bool, err error) {
-	chosen, from, err := payoffOptions(ctx, q, accountID, promotionID)
-	if err != nil {
-		return nil, false, err
-	}
-	acct, pick = resolvePayoff(chosen, from)
-	return acct, pick, nil
-}
-
-// payoffOptions returns the chosen account of a promotion, nil without one, and the accounts
-// that can pay it off, none for a promotion that takes no part.
-func payoffOptions(ctx context.Context, q querier, accountID int64, promotionID *int64) (chosen *int64, from []PayoffAccount, err error) {
 	c, err := readPayoffChoice(ctx, q, accountID, promotionID)
 	if errors.Is(err, ErrNotFound) {
-		return nil, nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, false, err
 	}
 	if !c.exists || c.currency != usd || promotionID == nil && c.kind != KindPromotion {
-		return nil, nil, nil
+		return nil, false, nil
 	}
-	from, err = payoffAccounts(ctx, q, c.owner)
-	return c.account, from, err
-}
-
-// payoffAccountFor returns what the actor, with rights have on the promotion's account, may
-// know of its payoff account. An account that the actor does not see reads the same as none.
-// pick is true when the promotion waits for a choice that the actor can make: with edit
-// rights, and two or more accounts to choose from that they see.
-func payoffAccountFor(ctx context.Context, q querier, actor money.PersonID, have Rights, accountID int64, promotionID *int64) (acct *PayoffAccount, pick bool, err error) {
-	chosen, from, err := payoffOptions(ctx, q, accountID, promotionID)
+	from, err := payoffAccounts(ctx, q, c.owner)
 	if err != nil {
 		return nil, false, err
 	}
-	seen, err := payoffAccounts(ctx, q, actor)
-	if err != nil {
-		return nil, false, err
-	}
-	sees := func(a PayoffAccount) bool {
-		return slices.ContainsFunc(seen, func(b PayoffAccount) bool { return b.ID == a.ID })
-	}
-	acct, pick = resolvePayoff(chosen, from)
-	if acct != nil && !sees(*acct) {
-		acct = nil
-	}
-	choices := 0
-	for _, a := range from {
-		if sees(a) {
-			choices++
-		}
-	}
-	return acct, pick && have.atLeast(RightsEdit) && choices > 1, nil
+	acct, pick = resolvePayoff(c.account, from)
+	return acct, pick, nil
 }
 
 // resolvePayoff picks the payoff account of a promotion among from, the accounts that can

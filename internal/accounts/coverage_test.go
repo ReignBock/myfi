@@ -396,18 +396,20 @@ func TestOverdueCountsOnOneAccount(t *testing.T) {
 	wantResults(t, f.cover(f.jordan, a), "Desk covered=true left=76000 short=0 predicted=true")
 }
 
-// duesReads counts how often a pool works out the amounts due of an account: each time it
-// reads the planned payments once.
-type duesReads struct{ n atomic.Int64 }
+// readsOf counts the statements of a pool that have text in them.
+type readsOf struct {
+	text string
+	n    atomic.Int64
+}
 
-func (c *duesReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
-	if strings.Contains(q.SQL, "from planned_payments") {
+func (c *readsOf) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(q.SQL, c.text) {
 		c.n.Add(1)
 	}
 	return ctx
 }
 
-func (c *duesReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (c *readsOf) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 // TestCoverReadsEachAccountOnce: the plan of a promotion and its payments to come share one
 // reading of its amounts due, which has a query or more for each due date.
@@ -420,7 +422,7 @@ func TestCoverReadsEachAccountOnce(t *testing.T) {
 		promotion := f.promotion(jordan, name, "2027-03-01", 30000)
 		f.exec(`update account_details set paid_from_account_id = $2 where account_id = $1`, promotion, rainy)
 	}
-	var c duesReads
+	c := readsOf{text: "from planned_payments"} // once each time the amounts due are worked out
 	cfg := f.db.Config()
 	cfg.ConnConfig.Tracer = &c
 	db, err := pgxpool.NewWithConfig(f.ctx, cfg)
@@ -587,7 +589,7 @@ func TestCoverNeedsThePayoffAccount(t *testing.T) {
 }
 
 // TestCoverPick: a promotion whose owner has two accounts to choose from waits for the
-// choice, for the people who see it and two of the accounts.
+// choice, for the people who can edit it and see two of the accounts.
 func TestCoverPick(t *testing.T) {
 	t.Parallel()
 	f := newDueFixture(t, "2027-01-05")
@@ -614,6 +616,8 @@ func TestCoverPick(t *testing.T) {
 	f.check(f.svc.Share(f.ctx, jordan, vacation, casey, accounts.RightsView))
 	picks(casey, 0) // the promotion is not shared
 	f.check(f.svc.Share(f.ctx, jordan, desk, casey, accounts.RightsView))
+	picks(casey, 0) // Casey cannot choose
+	f.check(f.svc.Share(f.ctx, jordan, desk, casey, accounts.RightsEdit))
 	picks(casey, 1)
 	f.check(f.svc.Share(f.ctx, jordan, vacation, casey, ""))
 	picks(casey, 0)

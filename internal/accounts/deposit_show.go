@@ -10,15 +10,18 @@ import (
 
 // DepositDetails is the deposit into a savings account as someone who sees that account
 // reads it. FromAccountID is nil and FromName empty when they do not see the account it
-// comes from. Reason is why it counts nothing (DepositNoFinanceDays and the others), ""
-// when it counts. Only then do Arrived, the money in that counts, and Left, Done and Ticked,
-// as in DepositStep, say where the current period is.
+// comes from. Reason is why it does not count (DepositNoFinanceDays and the others). It is
+// empty when it counts, and for someone who does not see that account: they read the same
+// whatever the reason is, so it tells them nothing of the account. Only when Counts is true do
+// Arrived, the money in that counts, and Left, Done and Ticked, as in DepositStep, say where
+// the current period is.
 type DepositDetails struct {
 	Amount        money.Cents
 	FromAccountID *int64
 	FromName      string
 	Person        money.PersonID
 	PersonName    string
+	Counts        bool
 	Reason        string
 	Arrived, Left money.Cents
 	Done, Ticked  bool
@@ -31,8 +34,8 @@ func depositDetails(ctx context.Context, q querier, actor money.PersonID, accoun
 	if err != nil || d == nil {
 		return nil, err
 	}
-	out := &DepositDetails{Amount: d.Amount, Person: d.Person, Reason: d.stopped}
-	if d.stopped == "" {
+	out := &DepositDetails{Amount: d.Amount, Person: d.Person, Counts: d.stopped == ""}
+	if out.Counts {
 		out.Arrived, out.Left, out.Ticked = d.Arrived, d.allocated(), d.Ticked
 		out.Done = out.Left == 0
 	}
@@ -44,7 +47,7 @@ func depositDetails(ctx context.Context, q querier, actor money.PersonID, accoun
 		return nil, fmt.Errorf("read the names of the savings deposit of account %d: %w", accountID, err)
 	}
 	if seen {
-		out.FromAccountID, out.FromName = &d.FromAccountID, name
+		out.FromAccountID, out.FromName, out.Reason = &d.FromAccountID, name, d.stopped
 	}
 	return out, nil
 }

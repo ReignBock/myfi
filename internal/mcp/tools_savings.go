@@ -151,7 +151,7 @@ type coverageAccountOut struct {
 // coverageOut is the check that each savings account covers the 0% promotions it pays off.
 type coverageOut struct {
 	Accounts []coverageAccountOut `json:"accounts" jsonschema:"your US dollar savings accounts that are not hidden, in Accounts order, also those that pay off nothing"`
-	Pick     []coveragePayoffOut  `json:"pick" jsonschema:"the promotions that need a payoff account: you see two or more savings accounts to choose from, and none is chosen; they have no result"`
+	Pick     []coveragePayoffOut  `json:"pick" jsonschema:"the promotions that wait for you to choose a payoff account: you can edit the promotion and see two or more savings accounts to choose from; they have no result"`
 }
 
 func toCoverageOut(c accounts.Coverage) *coverageOut {
@@ -208,7 +208,7 @@ func registerGetSavings(s *sdk.Server, e env, t Tool) {
 			"and expected money out paid from the account, then each payoff in date order. covered says the account " +
 			"holds it and short what it lacks. A payoff with an unknown amount takes nothing, and result_predicted " +
 			"flags a result that rests on a predicted figure. Promotions and bills you cannot see count too: such a " +
-			"promotion is anonymous. pick lists the promotions that need a payoff account, which set_payoff_account chooses. With coverage true, " +
+			"promotion is anonymous. pick lists the promotions that wait for you to choose a payoff account with set_payoff_account. With coverage true, " +
 			"account_id may be left out: only coverage comes back then, and the account fields are missing. " +
 			"Amounts are dollar strings such as \"62.10\".",
 	}, func(ctx context.Context, in getSavingsIn) (getSavingsOut, error) {

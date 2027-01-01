@@ -36,6 +36,7 @@ const (
 	DepositNoFinanceDays = "no-finance-days" // its person has no finance days
 	DepositOtherCurrency = "other-currency"  // one of its accounts is not in US dollars
 	DepositNoAccess      = "no-access"       // its person lost access to myFi
+	DepositHidden        = "hidden"          // one of its accounts is hidden
 )
 
 // stoppedMessage says each reason to the person who ticks the deposit.
@@ -43,6 +44,7 @@ var stoppedMessage = map[string]string{
 	DepositNoFinanceDays: "Set your finance days first.",
 	DepositOtherCurrency: "A savings deposit counts only while both accounts are in US dollars.",
 	DepositNoAccess:      "A savings deposit counts only while its person has access.",
+	DepositHidden:        "A savings deposit counts only while neither account is hidden.",
 }
 
 // toCome is what the savings account still gets in this period. A tick does not change
@@ -232,10 +234,11 @@ func depositsOf(ctx context.Context, q querier, person money.PersonID, today tim
 // depositStopped returns why a stored deposit counts nothing for now, whatever the finance
 // days are, or "" when it counts.
 func depositStopped(ctx context.Context, q querier, d SavingsDeposit) (string, error) {
-	var dollars, access bool
+	var dollars, hidden, access bool
 	if err := q.QueryRow(ctx, `select (select bool_and(currency = $3) from accounts where id in ($1, $2)),
+			(select bool_or(hidden) from accounts where id in ($1, $2)),
 			(select access_removed_at is null from people where id = $4)`,
-		d.AccountID, d.FromAccountID, usd, int64(d.Person)).Scan(&dollars, &access); err != nil {
+		d.AccountID, d.FromAccountID, usd, int64(d.Person)).Scan(&dollars, &hidden, &access); err != nil {
 		return "", fmt.Errorf("check the savings deposit of account %d: %w", d.AccountID, err)
 	}
 	switch {
@@ -243,6 +246,8 @@ func depositStopped(ctx context.Context, q querier, d SavingsDeposit) (string, e
 		return DepositNoAccess, nil
 	case !dollars:
 		return DepositOtherCurrency, nil
+	case hidden:
+		return DepositHidden, nil
 	}
 	return "", nil
 }

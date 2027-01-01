@@ -13,7 +13,8 @@ import (
 
 // SavingsDeposit is what goes into a savings account on every finance day of Person,
 // who set it last, on SetOn. The bank can change the currency of either account after
-// that: a deposit counts only while both are in US dollars.
+// that, and a person can hide one: a deposit counts only while both are in US dollars and
+// neither is hidden.
 type SavingsDeposit struct {
 	AccountID, FromAccountID int64
 	Amount                   money.Cents

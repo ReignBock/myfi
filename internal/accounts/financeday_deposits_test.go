@@ -166,12 +166,12 @@ func TestDepositBetweenPanels(t *testing.T) {
 	want("savings", f.panelDay(fd, f.jordan, f.casey), none, 70000, 90000, 50000)
 	want("Casey", f.panelDay(f.financeDay(f.casey, ""), f.jordan, f.casey), none, 50000, 50000, 50000)
 
-	// Without the savings account in a panel, the money only leaves.
+	// While either account is hidden the deposit moves nothing.
 	f.hide(f.jordan, f.rainy, true)
-	want("savings hidden", f.panelDay(f.financeDay(f.jordan, ""), f.jordan), f.step(20000, false, false), 80000, 60000, 80000)
+	want("savings hidden", f.panelDay(f.financeDay(f.jordan, ""), f.jordan), none, 100000, 100000, 100000)
 	f.hide(f.jordan, f.rainy, false)
 	f.hide(f.jordan, f.everyday, true)
-	want("From hidden", f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey), none, 70000, 90000, 50000)
+	want("From hidden", f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey), none, 50000, 50000, 50000)
 }
 
 // TestDepositOnItsWay: a typed transfer has left the From account, and reaches the savings

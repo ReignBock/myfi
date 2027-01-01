@@ -1818,7 +1818,8 @@ paths:
         Marks the Savings deposit done for the period that holds today, before
         the money arrives, or takes that back. Only the deposit's person can:
         anyone else who sees the account gets 403. Without a deposit it answers
-        404. A deposit that counts nothing answers 409.
+        404. A deposit that counts nothing answers 409. A body without `done`
+        answers 400.
       tags:
         - accounts
       security:
@@ -1900,7 +1901,7 @@ paths:
         money. It needs edit rights on the promotion's account. An account that
         is not a savings account in US dollars, is hidden, or that the caller or
         the promotion's owner cannot see answers 422 on `payoffAccountId`. A
-        promotion in another currency or without details answers 409. The change
+        `promotionId` that is not on the card answers 404. A promotion in another currency or without details answers 409. The change
         is recorded in the account's history.
       tags:
         - accounts
@@ -7943,7 +7944,8 @@ components:
       properties:
         done:
           type: boolean
-          description: True marks the period done; false takes that back.
+          x-go-type: "*bool"
+          description: True marks the period done; false takes that back. Leaving it out answers 400.
     DepositSuggestionDismissal:
       type: object
       required:
@@ -8027,18 +8029,20 @@ components:
           description: True when the caller is `person`.
         counts:
           type: boolean
-          description: False when the deposit counts nothing for now. `reason` says why.
+          description: False when the deposit counts nothing for now.
         reason:
           type: string
           enum:
             - no-finance-days
             - other-currency
             - no-access
+            - hidden
           description: >-
             Why it counts nothing. no-finance-days: `person` has no finance
             days. other-currency: one of the two accounts is not in US dollars
-            any more. no-access: `person` lost access to myFi. Left out when it
-            counts.
+            any more. no-access: `person` lost access to myFi. hidden: one of the
+            two accounts is hidden. Left out when it counts, and when the caller
+            cannot see the From account, whatever the reason is.
         period:
           $ref: "#/components/schemas/SavingsDepositPeriod"
     SavingsDepositPeriod:
@@ -8257,9 +8261,10 @@ components:
         pick:
           type: array
           description: >-
-            The promotions that need a payoff account: the caller sees two or
-            more savings accounts to choose from, and none is chosen. They
-            have no result.
+            The promotions that wait for the caller to choose a Payoff account:
+            the caller can edit the promotion and sees two or more savings
+            accounts to choose from, and the person who pays the payoff sees one
+            of the accounts. They have no result.
           items:
             $ref: "#/components/schemas/CoveragePayoff"
     RateCheck:
@@ -8523,14 +8528,18 @@ components:
         payoffAccount:
           allOf:
             - $ref: "#/components/schemas/PayoffAccount"
-          description: The Payoff account. Left out without one, and when the caller cannot see it.
+          description: >-
+            The Payoff account. Left out without one, and when the caller cannot
+            see it. Left out too while a group splits the promotion and the person
+            who pays cannot see it: the payoff then leaves that person's own Paid
+            from account.
         pickPayoffAccount:
           type: boolean
           description: >-
-            True when the promotion waits for a choice of Payoff account: the
-            caller can edit it and sees two or more savings accounts to choose
-            from. Left out otherwise, also when it has a Payoff account that the
-            caller cannot see.
+            True when the promotion waits for the caller to choose a Payoff
+            account, as in `pick` of `getSavingsCoverage`. Left out otherwise, also
+            when nothing is left to pay off, and when it has a Payoff account that
+            the caller cannot see.
     Promotion:
       type: object
       required:

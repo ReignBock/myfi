@@ -132,6 +132,14 @@ func TestRaiseDeposit(t *testing.T) {
 		f.holds(122000)
 		f.wantSuggested("short again after the cover check", f.jordan, raiseTo(23000, 20000, 2, f.wallet))
 	})
+	run("the From account is hidden", func(_ *testing.T, f *raiseFixture) {
+		f.hide(f.jordan, f.wallet, true)
+		f.wantSuggested("hidden", f.jordan)
+		f.wantNoSuggestion(f.jordan, f.savings, accounts.KindAttentionDepositRaise)
+		f.wantShortfall("no deposit counts", f.jordan, 70000)
+		f.hide(f.jordan, f.wallet, false)
+		f.wantSuggested("shown again", f.jordan, raiseTo(23500, 20000, 2, f.wallet))
+	})
 	run("dismissed, then another is short", func(_ *testing.T, f *raiseFixture) {
 		f.check(f.svc.DismissDepositSuggestion(f.ctx, f.jordan, f.savings, accounts.KindAttentionDepositRaise))
 		f.holds(130000)
@@ -316,6 +324,12 @@ func TestCorrectDeposit(t *testing.T) {
 		f.wantSuggested("the deposit is not Casey's", f.casey)
 		f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings, 15000, f.wallet))
 		f.wantSuggested("accepted", f.jordan)
+	})
+	run("the From account is hidden", "2026-12-01", same, func(f *depositFixture) {
+		f.hide(f.jordan, f.wallet, true)
+		none(f)
+		f.hide(f.jordan, f.wallet, false)
+		f.wantSuggested("shown again", f.jordan, correctTo(15000, 20000, f.wallet))
 	})
 	run("two since it was set", "2026-12-02", same, none)
 	run("two periods", "2026-12-01", [3]money.Cents{0, 15000, 15000}, none)

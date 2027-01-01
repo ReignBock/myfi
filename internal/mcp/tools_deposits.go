@@ -17,8 +17,8 @@ type savingsDepositOut struct {
 	FromAccountName string    `json:"from_account_name,omitempty"`
 	Person          personOut `json:"person" jsonschema:"who makes the deposit"`
 	Mine            bool      `json:"mine" jsonschema:"true when the deposit is yours"`
-	Counts          bool      `json:"counts" jsonschema:"false when the deposit counts nothing for now; reason says why"`
-	Reason          string    `json:"reason,omitempty" jsonschema:"no-finance-days (person has none), other-currency (one of the accounts is not in US dollars any more) or no-access (person lost access to myFi)"`
+	Counts          bool      `json:"counts" jsonschema:"false when the deposit counts nothing for now; reason says why, when you can see the checking account"`
+	Reason          string    `json:"reason,omitempty" jsonschema:"no-finance-days (person has none), other-currency (one of the accounts is not in US dollars any more), hidden (one of the accounts is hidden) or no-access (person lost access to myFi); missing when the deposit counts, and when you cannot see the checking account"`
 	Arrived         string    `json:"arrived,omitempty" jsonschema:"dollars in so far that count toward it, in the finance-day period that holds today"`
 	Left            string    `json:"left,omitempty" jsonschema:"dollars still to set aside in that period"`
 	Done            *bool     `json:"done,omitempty" jsonschema:"true when the money of that period arrived or is on its way, or marked_done"`
@@ -30,7 +30,7 @@ func toSavingsDepositOut(me money.PersonID, d *accounts.DepositDetails) *savings
 		return nil
 	}
 	out := &savingsDepositOut{Amount: money.FormatDollars(d.Amount), FromAccountID: d.FromAccountID, FromAccountName: d.FromName,
-		Person: personOut{ID: int64(d.Person), Name: d.PersonName}, Mine: d.Person == me, Counts: d.Reason == "", Reason: d.Reason}
+		Person: personOut{ID: int64(d.Person), Name: d.PersonName}, Mine: d.Person == me, Counts: d.Counts, Reason: d.Reason}
 	if out.Counts {
 		out.Arrived, out.Left = money.FormatDollars(d.Arrived), money.FormatDollars(d.Left)
 		out.Done, out.MarkedDone = &d.Done, &d.Ticked

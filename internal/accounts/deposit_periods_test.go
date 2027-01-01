@@ -290,6 +290,10 @@ func TestDepositCountsNothing(t *testing.T) {
 		{"From account in euros", "A savings deposit counts only while both accounts are in US dollars.",
 			func(f *depositFixture) { f.exec(`update accounts set currency = 'EUR' where id = $1`, f.wallet) },
 			func(f *depositFixture) { f.exec(`update accounts set currency = 'USD' where id = $1`, f.wallet) }},
+		{"savings account hidden", "A savings deposit counts only while neither account is hidden.",
+			func(f *depositFixture) { f.hide(f.jordan, f.savings, true) }, func(f *depositFixture) { f.hide(f.jordan, f.savings, false) }},
+		{"From account hidden", "A savings deposit counts only while neither account is hidden.",
+			func(f *depositFixture) { f.hide(f.jordan, f.wallet, true) }, func(f *depositFixture) { f.hide(f.jordan, f.wallet, false) }},
 		{"access removed", "A savings deposit counts only while its person has access.",
 			func(f *depositFixture) {
 				f.exec(`update people set access_removed_at = now() where id = $1`, int64(f.jordan))

@@ -160,6 +160,10 @@ func TestSavingsDepositFlow(t *testing.T) {
 		t.Fatalf("deposit = %+v", d)
 	}
 	wantStatus(t, e.As(s.jordan).Do("PUT", s.path("/done"), map[string]any{"done": true}), 204)
+	// Nothing in the body keeps the mark.
+	for _, body := range []map[string]any{{}, {"done": nil}} {
+		wantProblem(t, e.As(s.jordan).Do("PUT", s.path("/done"), body), 400)
+	}
 	if p := s.deposit(t, e, s.jordan).Period; p.Left != 0 || !isTrue(p.Done) || !isTrue(p.Ticked) || p.Arrived != 5000 {
 		t.Fatalf("ticked = %+v", p)
 	}
@@ -172,6 +176,19 @@ func TestSavingsDepositFlow(t *testing.T) {
 	if d := s.deposit(t, e, s.jordan); !isFalse(d.Counts) || d.Reason == nil || *d.Reason != "no-finance-days" || d.Period != nil {
 		t.Fatalf("without finance days = %+v", d)
 	}
+	hide := func(hidden bool) {
+		t.Helper()
+		wantStatus(t, e.As(s.jordan).Do("PATCH", at("/accounts/%d", s.from), map[string]any{"hidden": hidden}), 200)
+	}
+	hide(true)
+	if d := s.deposit(t, e, s.jordan); !isFalse(d.Counts) || d.Reason == nil || *d.Reason != "hidden" {
+		t.Fatalf("with a hidden From account = %+v", d)
+	}
+	// Casey, who cannot see the From account, reads that the deposit does not count, and no more.
+	if d := s.deposit(t, e, s.casey); !isFalse(d.Counts) || d.Reason != nil || d.Period != nil || d.From != nil {
+		t.Fatalf("Casey's with a hidden From account = %+v", d)
+	}
+	hide(false)
 	wantProblem(t, e.As(s.jordan).Do("PUT", s.path("/done"), map[string]any{"done": true}), 409)
 
 	wantStatus(t, e.As(s.jordan).Do("DELETE", s.path(""), nil), 204)

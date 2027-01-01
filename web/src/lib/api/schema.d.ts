@@ -836,7 +836,7 @@ export interface paths {
         get?: never;
         /**
          * Mark this period's savings deposit done
-         * @description Marks the Savings deposit done for the period that holds today, before the money arrives, or takes that back. Only the deposit's person can: anyone else who sees the account gets 403. Without a deposit it answers 404. A deposit that counts nothing answers 409.
+         * @description Marks the Savings deposit done for the period that holds today, before the money arrives, or takes that back. Only the deposit's person can: anyone else who sees the account gets 403. Without a deposit it answers 404. A deposit that counts nothing answers 409. A body without `done` answers 400.
          */
         put: operations["tickSavingsDeposit"];
         post?: never;
@@ -882,7 +882,7 @@ export interface paths {
         get?: never;
         /**
          * Choose the payoff account of a promotion
-         * @description Chooses the Payoff account: the savings account that pays off a 0% promotion. Give `promotionId` for a promotion inside a card; leave it out for a promotion account. Null takes the choice back. myFi never moves money. It needs edit rights on the promotion's account. An account that is not a savings account in US dollars, is hidden, or that the caller or the promotion's owner cannot see answers 422 on `payoffAccountId`. A promotion in another currency or without details answers 409. The change is recorded in the account's history.
+         * @description Chooses the Payoff account: the savings account that pays off a 0% promotion. Give `promotionId` for a promotion inside a card; leave it out for a promotion account. Null takes the choice back. myFi never moves money. It needs edit rights on the promotion's account. An account that is not a savings account in US dollars, is hidden, or that the caller or the promotion's owner cannot see answers 422 on `payoffAccountId`. A `promotionId` that is not on the card answers 404. A promotion in another currency or without details answers 409. The change is recorded in the account's history.
          */
         put: operations["setPayoffAccount"];
         post?: never;
@@ -4085,7 +4085,7 @@ export interface components {
             fromAccountId: number;
         };
         SavingsDepositDone: {
-            /** @description True marks the period done; false takes that back. */
+            /** @description True marks the period done; false takes that back. Leaving it out answers 400. */
             done: boolean;
         };
         DepositSuggestionDismissal: {
@@ -4138,13 +4138,13 @@ export interface components {
             person: components["schemas"]["Person"];
             /** @description True when the caller is `person`. */
             mine: boolean;
-            /** @description False when the deposit counts nothing for now. `reason` says why. */
+            /** @description False when the deposit counts nothing for now. */
             counts: boolean;
             /**
-             * @description Why it counts nothing. no-finance-days: `person` has no finance days. other-currency: one of the two accounts is not in US dollars any more. no-access: `person` lost access to myFi. Left out when it counts.
+             * @description Why it counts nothing. no-finance-days: `person` has no finance days. other-currency: one of the two accounts is not in US dollars any more. no-access: `person` lost access to myFi. hidden: one of the two accounts is hidden. Left out when it counts, and when the caller cannot see the From account, whatever the reason is.
              * @enum {string}
              */
-            reason?: "no-finance-days" | "other-currency" | "no-access";
+            reason?: "no-finance-days" | "other-currency" | "no-access" | "hidden";
             period?: components["schemas"]["SavingsDepositPeriod"];
         };
         /** @description The Savings deposit in the period that holds today, from one of its person's finance days to the day before the next. Left out when the deposit does not count. */
@@ -4291,7 +4291,7 @@ export interface components {
         SavingsCoverage: {
             /** @description The caller's US dollar savings accounts that are not hidden, in Accounts order, also those that pay off nothing. */
             accounts: components["schemas"]["CoverageAccount"][];
-            /** @description The promotions that need a payoff account: the caller sees two or more savings accounts to choose from, and none is chosen. They have no result. */
+            /** @description The promotions that wait for the caller to choose a Payoff account: the caller can edit the promotion and sees two or more savings accounts to choose from, and the person who pays the payoff sees one of the accounts. They have no result. */
             pick: components["schemas"]["CoveragePayoff"][];
         };
         /** @description The check of the newest interest payment against the typed rate. `ran` is false with a `reason` when it could not run; the fields it reached are still given. The period runs from `periodFrom`, included, to `interestOn`, left out. `impliedBp` is an estimate. */
@@ -4458,9 +4458,9 @@ export interface components {
              * @example 2027-10-02
              */
             warnFrom: string;
-            /** @description The Payoff account. Left out without one, and when the caller cannot see it. */
+            /** @description The Payoff account. Left out without one, and when the caller cannot see it. Left out too while a group splits the promotion and the person who pays cannot see it: the payoff then leaves that person's own Paid from account. */
             payoffAccount?: components["schemas"]["PayoffAccount"];
-            /** @description True when the promotion waits for a choice of Payoff account: the caller can edit it and sees two or more savings accounts to choose from. Left out otherwise, also when it has a Payoff account that the caller cannot see. */
+            /** @description True when the promotion waits for the caller to choose a Payoff account, as in `pick` of `getSavingsCoverage`. Left out otherwise, also when nothing is left to pay off, and when it has a Payoff account that the caller cannot see. */
             pickPayoffAccount?: boolean;
         };
         Promotion: {

@@ -229,13 +229,15 @@ func toSavingsDeposit(me money.PersonID, d *accounts.DepositDetails) *gen.Saving
 		return nil
 	}
 	out := &gen.SavingsDeposit{AmountCents: int64(d.Amount), FromAccountId: d.FromAccountID, Person: gen.Person{Id: int64(d.Person), Name: d.PersonName},
-		Mine: d.Person == me, Counts: d.Reason == ""}
+		Mine: d.Person == me, Counts: d.Counts}
 	if d.FromAccountID != nil {
 		out.FromAccountName = &d.FromName
 	}
-	if !out.Counts {
+	if d.Reason != "" {
 		reason := gen.SavingsDepositReason(d.Reason)
 		out.Reason = &reason
+	}
+	if !d.Counts {
 		return out
 	}
 	out.Period = &gen.SavingsDepositPeriod{ArrivedCents: int64(d.Arrived), LeftCents: int64(d.Left), Done: d.Done, Ticked: d.Ticked}
@@ -276,12 +278,17 @@ func (s *Server) RemoveSavingsDeposit(ctx context.Context, req gen.RemoveSavings
 }
 
 // TickSavingsDeposit marks the caller's deposit done for the current period, or takes that back.
+// done is required: an omitted one answers 400, so it never takes the mark back.
 func (s *Server) TickSavingsDeposit(ctx context.Context, req gen.TickSavingsDepositRequestObject) (gen.TickSavingsDepositResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Accounts.TickSavingsDeposit(ctx, me, req.AccountId, req.Body.Done); err != nil {
+	if req.Body.Done == nil {
+		return gen.TickSavingsDeposit400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: badRequest("Send done, true or false.")}, nil
+	}
+	if err := s.Accounts.TickSavingsDeposit(ctx, me, req.AccountId, *req.Body.Done); err != nil {
 		return nil, err
 	}
 	return gen.TickSavingsDeposit204Response{}, nil
