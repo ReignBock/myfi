@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/db"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -25,18 +26,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 42 {
-		t.Fatalf("first Migrate version = %d, want 42", v)
+	if v != 43 {
+		t.Fatalf("first Migrate version = %d, want 43", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 42 {
-		t.Fatalf("second Migrate version = %d, want 42", v)
+	if v != 43 {
+		t.Fatalf("second Migrate version = %d, want 43", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -1457,3 +1458,64 @@ func TestOlderHistoryInDollars(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// TestTermsMigration: the due dates of a loan, a card with a promotion and a promotion account
+// stay as they were, with their payments and marks.
+func TestTermsMigration(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 41); err != nil {
+		t.Fatalf("migrate to 41: %v", err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`)
+	exec(`insert into finance_days (person_id, day) values (1, 1), (1, 15)`)
+	exec(`insert into simplefin_connections (id, person_id, access_url_enc, sync_minute) values (1, 1, 'x', 0)`)
+	exec(`insert into accounts (id, owner_id, connection_id, simplefin_id, bank_name, kind, name, currency, created_at) values
+		(1, 1, 1, 'A', 'Bank', 'checking', 'Checking', 'USD', '2026-08-01'), (2, 1, 1, 'B', 'Bank', 'loan', 'Mortgage', 'USD', '2026-09-01'),
+		(3, 1, 1, 'C', 'Bank', 'card', 'Visa', 'USD', '2026-09-01'), (4, 1, 1, 'D', 'Bank', 'promotion', 'Sofa', 'USD', '2026-09-01')`)
+	exec(`insert into account_balances (account_id, day, balance_cents) values (2, '2026-08-20', -25000000), (3, '2026-09-02', -200000), (4, '2026-11-20', -225000)`)
+	exec(`insert into account_details (account_id, due_day, rate_bp, payment_cents, term_months, min_payment_cents, card_payment, promo_end_on, post_promo_rate_bp, payoff_days) values
+		(2, 31, 600, 185000, 360, null, null, null, null, null), (3, 15, 2499, null, null, 3500, 'due_date', null, null, null),
+		(4, 5, 0, 25000, null, null, null, '2026-12-25', 2499, 3)`)
+	exec(`insert into promotions (id, account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp, payoff_days, purchase_cents, created_at) values
+		(1, 3, 'Laptop', '2026-08-10', '2026-12-20', 10000, 2499, 5, 60000, '2026-09-01')`)
+	exec(`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values
+		(1, 1, '2026-09-30', -185000, 'Lender', 'manual'), (2, 1, '2026-09-30', -25000, 'Sofa', 'manual'), (3, 1, '2026-11-04', -50000, 'Sofa', 'manual')`)
+	exec(`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, counted_cents, counted_currency)
+		select id, case id when 1 then 2 else 4 end, 1, false, posted_on, amount_cents, description, 'Checking', -amount_cents, 'USD' from transactions`)
+	exec(`insert into due_handled (account_id, due_on, by_person) values (2, '2026-10-31', 1), (3, '2026-09-15', 1), (4, '2026-12-05', 1)`)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	s := accounts.NewService(pool, nil, nil, time.UTC, func() time.Time { return now })
+	for account, want := range map[int64][]string{
+		2: {"2026-09-30 185000/185000", "2026-10-31 0/185000 marked", "2026-11-30 0/185000 overdue", "2026-12-31 0/185000"},
+		3: {"2026-10-15 0/200000 overdue", "2026-11-15 0/200000 overdue", "2026-12-15 0/200000", "2026-12-15 0/20000 payoff"},
+		4: {"2026-09-05 25000/25000", "2026-10-05 25000/25000", "2026-11-05 25000/25000", "2026-12-05 0/25000 marked", "2026-12-22 0/225000 payoff"},
+	} {
+		due, err := s.DueFor(ctx, 1, account)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range due {
+			line := fmt.Sprintf("%s %d/%d", d.DueOn.Format(time.DateOnly), d.Paid, d.Amount)
+			for word, is := range map[string]bool{" payoff": d.Payoff, " marked": d.Handled, " overdue": d.Overdue} {
+				if is {
+					line += word
+				}
+			}
+			got = append(got, line)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("account %d: due = %q, want %q", account, got, want)
+		}
+	}
+}

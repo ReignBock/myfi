@@ -165,17 +165,17 @@ func (s sharedDues) runs(k int, on time.Time) bool {
 
 // countShared works out the amounts that a group shares and fills in what is paid
 // of all the amounts due of a loan or promotion account.
-func countShared(ctx context.Context, q querier, a dueAccount, items []Due, links []paymentLink, shared sharedDues, days financeday.Days, today time.Time) error {
-	det, err := readDetails(ctx, q, a.id)
-	if err != nil {
-		return err
-	}
+func countShared(ctx context.Context, q querier, a dueAccount, det *Details, items []Due, links []paymentLink, shared sharedDues, days financeday.Days, today time.Time) error {
 	countPayments(items, links, shared, days, det, today)
-	if shared.from == nil {
-		return nil
+	if a.kind == KindPromotion {
+		leavePayoffs(items, links)
 	}
-	if err := shareAmounts(ctx, q, a, det, items, links, shared, days, today); err != nil {
-		return err
+	if shared.from != nil {
+		if err := shareAmounts(ctx, q, a, det, items, links, shared, days, today); err != nil {
+			return err
+		}
+	} else if a.kind != KindPromotion {
+		return nil
 	}
 	countPayments(items, links, shared, days, det, today)
 	return nil
@@ -209,9 +209,10 @@ func owesNow(ctx context.Context, q querier, a dueAccount, det *Details, due, to
 }
 
 // shareAmounts works out the amounts of the due dates the running split covers,
-// in the order in which they take payments. Each leaves the ones after it what
-// the account owes less what is still to pay of it, and so does an amount due nobody shares that is still to come.
-// The private ones already have what is paid of them.
+// in the order in which they take payments. Each leaves the ones after it what the account
+// owes less what is still to pay of it. So does an amount due nobody shares that is still to
+// come, and to a payoff also an overdue one: see leavePayoffs. The private ones already have
+// what is paid of them.
 func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, items []Due, links []paymentLink, shared sharedDues, days financeday.Days, today time.Time) error {
 	var escrow []Escrow
 	var err error
@@ -225,7 +226,7 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		on[i] = d.DueOn
 	}
 	since := startOf(*shared.from, days, det)
-	var taken, private money.Cents
+	var taken, toCome, late money.Cents
 	pair := shared.pair(on)
 	newest := newestPaid(shared, on, pair)
 	spare := leftOver(items, links, escrow, since)
@@ -233,8 +234,12 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		k, d := pair[i], &items[i]
 		in := escrowOn(escrow, d.DueOn)
 		if !shared.runs(k, d.DueOn) {
-			if !d.shared && !d.Covered && !d.Handled && !d.DueOn.Before(today) {
-				private += toLoan(d.Amount-d.Paid, in)
+			switch left := toLoan(d.Amount-d.Paid, in); {
+			case d.shared || d.Covered || d.Handled || d.older:
+			case d.DueOn.Before(today):
+				late += left
+			default:
+				toCome += left
 			}
 			continue
 		}
@@ -282,6 +287,10 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 				return 0
 			}
 			return min(limit, owed-taken+off+in)
+		}
+		private := toCome
+		if d.Payoff {
+			private += late
 		}
 		comes := result(private+taken, linked)
 		now := shareAmount{owed: &owed}
@@ -389,13 +398,18 @@ const sharedNow = `d.bill_id = $1 and d.closed_at is null and sp.bill_id = d.bil
 // newDetails is the shareChange of the details, for the due dates to come and the unpaid
 // ones that det does not list any more. One that is paid ahead has its new amount too, and
 // the rest is due, unless its month is settled. A payoff that keeps its date since was, with
-// no payment due before it, has nothing new.
+// no payment due before it then or now, has nothing new.
 func (s *Service) newDetails(was, det *Details) shareChange {
 	today := s.today()
 	payoff := det.term().payoffOn
 	same := payoff
-	if payoff != nil && (!equalDate(payoff, was.term().payoffOn) || len(det.dates().in(today.AddDate(0, 0, -1), payoff.AddDate(0, 0, -1))) > 0) {
-		same = nil
+	if payoff != nil {
+		paysFirst := func(d *Details) bool {
+			return len(d.dates().in(today.AddDate(0, 0, -1), payoff.AddDate(0, 0, -1))) > 0
+		}
+		if !equalDate(payoff, was.term().payoffOn) || paysFirst(was) || paysFirst(det) {
+			same = nil
+		}
 	}
 	return func(ctx context.Context, tx pgx.Tx, billID int64) error {
 		var first *time.Time

@@ -44,9 +44,9 @@ import (
 //
 // Payoff marks a promotion's payoff: it is dated the payoff date, and its
 // Amount is what the promotion owes on the item's balance day less the payment
-// at each due date before the payoff date. PromotionID and PromotionName name
-// the promotion inside a card; they are nil and empty for a promotion account,
-// which has no payment due on or after its payoff date. A payoff has its own
+// at each due date before the payoff date that the balance does not have yet.
+// PromotionID and PromotionName name the promotion inside a card; they are nil
+// and empty for a promotion account, which has no payment due on or after its payoff date. A payoff has its own
 // handled mark, apart from a regular due date on the same day.
 //
 // OnFinanceDay marks the extra payment of a card paid in full every finance
@@ -90,10 +90,14 @@ type Due struct {
 	// counted are the parts of payments that Paid is made of. For a due date that a
 	// group shares it has only those on their way.
 	counted []countedPayment
-	// older is one from before dueFloor: it takes its payments, and is not listed.
+	// older is one from before dueFloor: it takes its payments, and is not listed. See window.
 	// order is the day that says which payments it takes: see payoffDue.
 	older bool
 	order time.Time
+	// owedOn is the day of the balance that is the Amount of a promotion account's payoff,
+	// until leavePayoffs takes the payments before it off. paidBy is the last day whose
+	// payments that balance has.
+	owedOn, paidBy time.Time
 }
 
 // countedPayment is the part of a payment that counts toward one amount due.
@@ -149,8 +153,8 @@ type dueAccount struct {
 func dueFloor(today time.Time) time.Time { return today.AddDate(0, -12, 0) }
 
 // dueDates returns the account's due dates the rules look at, oldest first.
-// They start at the day the account was created. They run through the first due date on or after today, and on
-// through every later one that belongs to a finance day on or before through,
+// They start at the day the account was created. They run through the first due
+// date on or after today, and on through every later one that belongs to a finance day on or before through,
 // so that finance day's items are all there. Without finance days a due date
 // counts as its own. A zero through adds none. extra are more dates, such
 // as payoff dates, in any order. Each is listed once when it is on or after
@@ -283,11 +287,15 @@ func allDueItemsThrough(ctx context.Context, q querier, a dueAccount, days finan
 			return nil, err
 		}
 	}
-	items, links, err := amountsDue(ctx, q, a, days, today, through, shared)
+	det, err := readDetails(ctx, q, a.id)
+	if err != nil {
+		return nil, err
+	}
+	items, links, err := amountsDue(ctx, q, a, det, days, today, through, shared)
 	if err != nil || len(items) == 0 || a.kind == KindCard {
 		return items, err
 	}
-	if err := countShared(ctx, q, a, items, links, shared, days, today); err != nil {
+	if err := countShared(ctx, q, a, det, items, links, shared, days, today); err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(items, func(d Due) bool {
@@ -300,13 +308,9 @@ func allDueItemsThrough(ctx context.Context, q querier, a dueAccount, days finan
 // account are counted, with its payments, oldest first. Those of a card are
 // counted: what is paid of one amount due sets the next. One of 0 is listed when
 // the running split covers it: countShared works out its amount.
-func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Days, today, through time.Time, shared sharedDues) ([]Due, []paymentLink, error) {
-	if a.kind != KindCard && a.kind != KindLoan && a.kind != KindPromotion {
+func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time, shared sharedDues) ([]Due, []paymentLink, error) {
+	if det == nil || a.kind != KindCard && a.kind != KindLoan && a.kind != KindPromotion {
 		return nil, nil, nil
-	}
-	det, err := readDetails(ctx, q, a.id)
-	if err != nil || det == nil {
-		return nil, nil, err
 	}
 
 	planned := map[time.Time]money.Cents{}
@@ -354,11 +358,10 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 	listed := dueDates(dates, a.createdAt, today, through, days, extra)
 
 	out := []Due{}
-	// newItem starts an item due on due and returns it with its day: its
-	// finance day, or without finance days the due date before it. Its
-	// balance is read on that day, and payments on or after it may count
-	// toward it.
-	newItem := func(due time.Time) (Due, time.Time) {
+	// newItem starts an item due on due and returns it with its window. Its
+	// balance is read on the first day of that: its finance day, or without
+	// finance days the due date before it.
+	newItem := func(due time.Time) (Due, payWindow) {
 		d := Due{AccountID: a.id, AccountName: a.name, Kind: a.kind, DueOn: due}
 		d.FinanceDay, d.HasFinanceDay = financeday.For(due, days)
 		d.SinceOn, d.older, d.order = dates.before(due), due.Before(dueFloor(today)), due
@@ -368,13 +371,13 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 			}
 			d.SinceOn = l.on
 		}
-		return d, d.countsFrom(days, det)
+		return d, d.window(days, det)
 	}
 	// unpaid is what is left to pay of the extra payments listed so far.
 	var unpaid money.Cents
 	// add applies the payments to d and lists it, unless its amount is 0 and no
 	// group shares it.
-	add := func(d Due, start time.Time) {
+	add := func(d Due, window payWindow) {
 		if d.Amount <= 0 && (a.kind == KindCard || !shared.covers(d.DueOn)) {
 			return
 		}
@@ -387,7 +390,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 			if a.kind != KindCard || d.Handled || d.Paid == d.Amount { // others: countPayments
 				break
 			}
-			if links[i].amount > 0 && !links[i].on.Before(start) {
+			if links[i].amount > 0 && window.has(links[i].on) {
 				take := min(links[i].amount, d.Amount-d.Paid)
 				d.count(links[i], take)
 				links[i].amount -= take
@@ -419,19 +422,20 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 			next := dates.next(on.AddDate(0, 0, -1))
 			outside, _, inPromos := cardAmount(owed, promosAt(promos, next), dates, on, next, today)
 			d.Amount, d.Predicted = outside-unpaid, predicted || inPromos
-			add(d, on)
+			add(d, d.window(days, det))
 		}
 		return nil
 	}
 
 	regular := func(due time.Time) error {
-		d, start := newItem(due)
+		d, window := newItem(due)
+		start := window.from
 		if err := addExtra(start); err != nil {
 			return err
 		}
 		if plan, ok := planned[due]; ok && a.kind == KindCard {
 			d.Planned, d.Amount = &plan, plan
-			add(d, start)
+			add(d, window)
 			return nil
 		}
 		under, held := det.at(due), promosAt(promos, due) // what it is due under
@@ -468,21 +472,28 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, days financeday.Da
 		case under.PaymentCents != nil:
 			d.Amount = *under.PaymentCents
 		}
-		add(d, start)
+		add(d, window)
 		return nil
 	}
 	payoff := func(p payoffDue) error {
-		d, start := newItem(p.on)
+		d, window := newItem(p.on)
+		start := window.from
 		d.PromotionID, d.Payoff, d.order = p.terms.promotionID, true, p.order
 		if p.promo != nil {
 			d.PromotionName = p.promo.name
 		}
-		if p.kept > 0 {
+		switch {
+		case p.kept > 0:
 			d.Amount = p.kept
-		} else if d.Amount, d.Predicted, err = p.amount(ctx, q, a, det, days, start, today); err != nil {
-			return err
+		case p.promo != nil:
+			d.Amount, d.Predicted = p.amount(det.dates(), start, today)
+		default:
+			if d.Amount, d.Predicted, _, d.paidBy, err = promoAccountOwed(ctx, q, a, det, start, today); err != nil {
+				return err
+			}
+			d.owedOn = earlier(start, today)
 		}
-		add(d, start)
+		add(d, window)
 		return nil
 	}
 	type item struct {
@@ -524,13 +535,39 @@ func byOrder(items []Due) []int {
 	return out
 }
 
-// countsFrom returns the first day whose payments count toward d, for a viewer with the
-// finance days days.
-func (d Due) countsFrom(days financeday.Days, det *Details) time.Time {
+// payWindow are the days whose payments count toward an amount due: from from on, and
+// through until when that is set.
+type payWindow struct{ from, until time.Time }
+
+func (w payWindow) has(day time.Time) bool {
+	return !day.Before(w.from) && (w.until.IsZero() || !day.After(w.until))
+}
+
+// window returns the days whose payments count toward d, for a viewer with the finance days
+// days. Nobody sees an older one, so it takes no payment that can be for the next due date:
+// it takes those before that one's finance day, or without finance days those through its
+// own date.
+func (d Due) window(days financeday.Days, det *Details) payWindow {
 	if d.OnFinanceDay {
-		return d.DueOn
+		return payWindow{from: d.DueOn}
 	}
-	return startOf(d.DueOn, days, det)
+	w := payWindow{from: startOf(d.DueOn, days, det)}
+	if d.older {
+		w.until = d.DueOn
+		if next, ok := financeday.For(det.dates().next(d.DueOn), days); ok {
+			w.until = next.AddDate(0, 0, -1)
+		}
+	}
+	return w
+}
+
+// windows returns the window of each of an account's amounts due.
+func windows(items []Due, days financeday.Days, det *Details) []payWindow {
+	out := make([]payWindow, len(items))
+	for i, d := range items {
+		out[i] = d.window(days, det)
+	}
+	return out
 }
 
 // countingPayments returns the payments linked to an account, oldest first. Those of one day

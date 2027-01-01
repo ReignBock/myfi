@@ -1170,9 +1170,10 @@ func sharedTwoPayers(t *testing.T, seed int64, redate, marking bool) {
 		return text(`select id::text from bill_dues where bill_id = $1 and closed_at is not null`, bill)
 	}
 	// quiet makes a change that is about no payment: a month begins, is settled or is
-	// opened again, or the loan's payment changes. It ends the earlier moments when it changes the state, and nobody
-	// has less after it. Only the corrections that waited for a settled month count when
-	// it is opened again, and a due date takes no more than its new amount.
+	// opened again, or the loan's payment changes. It ends the earlier moments when it
+	// changes the state, and nobody has less after it. Only the corrections that waited for
+	// a settled month count when it is opened again, and a due date takes no more than its
+	// new amount.
 	// With back set, the change may also bring the payments back to that state.
 	var back []string
 	quiet := func(name string, act func()) {

@@ -321,13 +321,23 @@ const (
 )
 
 // dueGone is the SQL test that a payment in the links of the remembered row s paid a due
-// date that was removed for good. It cannot come back, so neither can the row's state.
-const dueGone = `exists (select 1 from jsonb_to_recordset(s.links) was(bill_due_id bigint)
-	where was.bill_due_id is not null and not exists (select 1 from bill_dues d where d.id = was.bill_due_id))`
+// date that was removed since and cannot come back, so neither can the row's state: the
+// running split does not cover it, or another one has its place.
+const dueGone = `exists (select 1 from jsonb_to_recordset(s.links) l(bill_due_id bigint)
+	left join jsonb_populate_recordset(null::bill_dues, s.dues) was on was.id = l.bill_due_id
+	where l.bill_due_id is not null and not exists (select 1 from bill_dues d where d.id = l.bill_due_id)
+		and (not exists (select 1 from bill_splits r where r.bill_id = was.bill_id and r.ended_on is null and r.from_on <= was.scheduled_on)
+			or exists (select 1 from bill_dues d where d.bill_id = was.bill_id and d.scheduled_on = was.scheduled_on)))`
 
 // bringBack gives the due dates of an account's locked bill the amounts they had, and its
 // payments the due dates they had. It returns the payments that this moves, by linkKey.
 func bringBack(ctx context.Context, tx pgx.Tx, b bills.Bill, was paidBefore) ([]int64, error) {
+	// A paid due date that is not in the details any more goes with its last payment.
+	if _, err := tx.Exec(ctx, `insert into bill_dues select was.* from jsonb_populate_recordset(null::bill_dues, $1) was
+		where not exists (select 1 from bill_dues d where d.id = was.id)
+			and exists (select 1 from jsonb_to_recordset($2) l(bill_due_id bigint) where l.bill_due_id = was.id)`, was.dues, was.links); err != nil {
+		return nil, fmt.Errorf("bring the removed due dates of bill %d back: %w", b.ID, err)
+	}
 	if _, err := tx.Exec(ctx, `update bill_dues d set expected_cents = was.expected_cents, actual_cents = was.actual_cents, name = was.name, deleted_at = was.deleted_at,
 			highest_cents = was.highest_cents, highest_on = was.highest_on, unraised_cents = was.unraised_cents, lower_on = was.lower_on, higher_on = was.higher_on,
 			owed_cents = was.owed_cents
@@ -702,7 +712,8 @@ func (p accountPlan) giveBack(start []splitDue, pays []accountPayment, at placed
 // release takes the payments off the due dates that wait for them and returns those
 // to give out again. A payment stays where it is when it names a due date that is
 // settled, marked Paid another way or not in the running split, when it counts for
-// an amount due nobody shares and is not in shared, or when its payer has left the group or is unknown.
+// an amount due nobody shares and is not in shared, or when its payer has left the
+// group or is unknown.
 func (p accountPlan) release(pays []accountPayment, added int64, shared []int64) []accountPayment {
 	for i := range p.dues {
 		if d := &p.dues[i]; d.takes() {
@@ -877,7 +888,7 @@ func (p accountPlan) privateLeft() []money.Cents {
 func (p accountPlan) privateTakes(left []money.Cents, l paymentLink) (takes []money.Cents, total money.Cents) {
 	takes = make([]money.Cents, len(left))
 	for _, i := range byOrder(p.private) {
-		if !l.on.Before(p.privateStarts[i]) {
+		if p.privateWindows[i].has(l.on) {
 			takes[i] = min(l.amount-total, left[i])
 			total += takes[i]
 		}

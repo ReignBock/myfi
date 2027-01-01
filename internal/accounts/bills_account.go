@@ -249,6 +249,7 @@ func releaseDues(ctx context.Context, tx pgx.Tx, billID int64) error {
 	for _, sql := range []string{
 		`update payment_links set bill_due_id = null where bill_due_id in ` + free,
 		`delete from bill_dues where id in ` + free,
+		`delete from changed_details where account_id = (select account_id from bills where id = $1)`,
 	} {
 		if _, err := tx.Exec(ctx, sql, billID); err != nil {
 			return fmt.Errorf("remove the due dates of bill %d: %w", billID, err)
@@ -312,16 +313,15 @@ func (d splitDue) kept() bool { return d.settled || d.links > 0 || d.was.Actual 
 
 // accountPlan is what the bill of an account's payment is due: private are the
 // amounts due nobody shares, dues the rest in the order in which they take
-// payments. privateStarts are the days whose payments count toward private from
-// then on. from is the start of the split. While it is to come it moves with the
-// due day.
+// payments. privateWindows are the days whose payments count toward each of private. from is
+// the start of the split. While it is to come it moves with the due day.
 type accountPlan struct {
-	private       []Due
-	privateStarts []time.Time
-	dues          []splitDue
-	from          time.Time
-	det           *Details
-	pays          []accountPayment // those that giveOut gives out, since the first due date
+	private        []Due
+	privateWindows []payWindow
+	dues           []splitDue
+	from           time.Time
+	det            *Details
+	pays           []accountPayment // those that giveOut gives out, since the first due date
 }
 
 // planAccount works out the due dates of an account's bill through a day, with
@@ -385,7 +385,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 			of[k] = items[i]
 		}
 	}
-	window := today.AddDate(0, -11, 0) // older amounts due are not listed
+	floor := dueFloor(today)
 	for k := range stored {
 		d := &stored[k]
 		it, has := of[k]
@@ -411,7 +411,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 			}
 			continue
 		}
-		if !has && !d.kept() && p.det != nil && !d.was.ScheduledOn.Before(window) && !d.was.ScheduledOn.After(through) {
+		if !has && !d.kept() && p.det != nil && !d.was.ScheduledOn.Before(floor) && !d.was.ScheduledOn.After(through) {
 			d.gone, d.share = true, shareAmount{}
 			continue
 		}
@@ -438,7 +438,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		}
 		if !shared.covers(it.DueOn) {
 			p.private = append(p.private, it)
-			p.privateStarts = append(p.privateStarts, it.countsFrom(days, p.det))
+			p.privateWindows = append(p.privateWindows, it.window(days, p.det))
 			continue
 		}
 		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.Amount, Closed: it.Handled}, covered: true, listed: true, payoff: it.Payoff, moved: it.Moved,
@@ -458,12 +458,17 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 }
 
 // movedStart returns the start of the split sp when its due day has changed since. A start
-// that is past stays, and so does one on the payoff date payoff.
+// that is past stays, and so does one on the payoff date payoff. It never moves past a payoff
+// that the split covers.
 func (p accountPlan) movedStart(sp splits.Split, payoff *time.Time, today time.Time) (time.Time, bool) {
 	if p.det == nil || sp.ID == 0 || sp.FromOn.Before(today) || payoff != nil && payoff.Equal(sp.FromOn) {
 		return time.Time{}, false
 	}
-	return p.det.dates().on(months.Of(sp.FromOn))
+	on, ok := p.det.dates().on(months.Of(sp.FromOn))
+	if ok && payoff != nil && !payoff.Before(sp.FromOn) && on.After(*payoff) {
+		on = *payoff
+	}
+	return on, ok
 }
 
 // settle gives the due date its actual amount, the amount due, once it is Paid
@@ -534,7 +539,7 @@ func (s *Service) paymentsThrough(ctx context.Context, q querier, owner money.Pe
 			last = soon
 		}
 	}
-	items, links, err := amountsDue(ctx, q, a, days, today, last, shared)
+	items, links, err := amountsDue(ctx, q, a, det, days, today, last, shared)
 	if err != nil {
 		return nil, err
 	}
@@ -547,7 +552,7 @@ func (s *Service) paymentsThrough(ctx context.Context, q querier, owner money.Pe
 		}
 	}
 	if a.kind != KindCard { // amountsDue counts those of a card
-		if err := countShared(ctx, q, a, items, links, shared, days, today); err != nil {
+		if err := countShared(ctx, q, a, det, items, links, shared, days, today); err != nil {
 			return nil, err
 		}
 	}
@@ -965,6 +970,9 @@ func (s *Service) SplitDues(ctx context.Context, tx pgx.Tx, b bills.Bill, sp spl
 // line with its account, for splits.AccountBills.
 func (s *Service) MakeSplitDues(ctx context.Context) (int, error) {
 	made, errs := s.followSplits(ctx, `b.id > $1`, 0)
+	if err := s.forgetChanges(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	return made, errors.Join(errs...)
 }
 
@@ -1068,7 +1076,7 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	if err != nil {
 		return nil, err
 	}
-	movable(p.private, p.privateStarts, links, undone, today)
+	movable(p.private, p.privateWindows, links, undone, today)
 	can := p.movableDues(pays, undone, today)
 	out := []BillDue{}
 	for i, d := range p.private {

@@ -117,10 +117,10 @@ func (s sharedDues) covers(on time.Time) bool {
 // linked yet, and counts for the due date it would go to.
 func countPayments(items []Due, links []paymentLink, shared sharedDues, days financeday.Days, det *Details, today time.Time) {
 	on := make([]time.Time, len(items))
-	starts := make([]time.Time, len(items))
 	for i, d := range items {
-		on[i], starts[i] = d.DueOn, d.countsFrom(days, det)
+		on[i] = d.DueOn
 	}
+	counts := windows(items, days, det)
 	for i, k := range shared.pair(on) {
 		d := &items[i]
 		d.Paid, d.counted, d.shared = 0, nil, k >= 0 || shared.covers(d.DueOn)
@@ -153,7 +153,7 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 		if l.onWay {
 			i = slices.IndexFunc(items, func(d Due) bool { return d.shared && !d.Handled && d.Paid < d.Amount })
 		}
-		if i >= 0 && !l.on.Before(starts[i]) {
+		if i >= 0 && counts[i].has(l.on) {
 			items[i].count(l, min(l.amount, items[i].Amount-items[i].Paid))
 		} else {
 			free = append(free, l)
@@ -165,7 +165,7 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			if d.shared || d.Handled || d.Paid == d.Amount {
 				break
 			}
-			if free[k].amount > 0 && !free[k].on.Before(starts[i]) {
+			if free[k].amount > 0 && counts[i].has(free[k].on) {
 				take := min(free[k].amount, d.Amount-d.Paid)
 				d.count(free[k], take)
 				free[k].amount -= take

@@ -272,7 +272,8 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 		InputSchema: updateAccountSchema,
 		Description: "Changes an account (account_id from overview). action update sets any of display_name, login_link, " +
 			"kind and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
-			"create_account; details.paid_from_account_id names the checking or savings account its payments come " +
+			"create_account, from the next due date on: past ones keep their date and amount; " +
+			"details.paid_from_account_id names the checking or savings account its payments come " +
 			"from. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
 			"is the positive amount still owed and purchase the amount of the purchase. action update_promotion " +
 			"changes a promotion inside a card (promotion_id) with promotion_update: any of name, purchase (dollars), " +

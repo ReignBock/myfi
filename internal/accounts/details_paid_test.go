@@ -549,6 +549,185 @@ func TestUndoAMarkAfterANewSplit(t *testing.T) {
 	f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan")
 }
 
+// sofaPromo makes a synced promotion of Jordan's that owes $3,000, with the details given
+// entered the day before.
+func (f *linkFixture) sofaPromo(added string, dueDay int, payment money.Cents, end string) (int64, accounts.Details) {
+	f.t.Helper()
+	sofa := f.syncedAccount(f.jordan, accounts.KindPromotion, "Sofa")
+	f.addedOn(sofa, added)
+	f.balance(sofa, added, -300000)
+	terms := accounts.Details{DueDay: dueDay, PaymentCents: cents(payment), PromoEndOn: ptr(day(end)), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}
+	f.enter(sofa, terms)
+	return sofa, terms
+}
+
+// TestEndDateCorrectedUnderASplit: a wrong end date, corrected on the same day, leaves the
+// group the payoff that its split started with.
+func TestEndDateCorrectedUnderASplit(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-20")
+	sofa, terms := f.sofaPromo("2026-12-10", 31, 25000, "2026-12-25")
+	bill := f.billOf(sofa)
+	f.split(f.jordan, bill, f.halves("2026-12-22"))
+	f.wantEntries(bill, "2026-12-22 300000/- Jordan")
+	f.moveTo("2026-12-21")
+	typo := terms
+	typo.PromoEndOn = ptr(day("2027-05-25"))
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, typo))
+	f.wantEntries(bill, "2026-12-31 25000/- Jordan")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+	f.wantEntries(bill, "2026-12-22 300000/- Jordan")
+	f.moveTo("2027-01-05")
+	f.generate()
+	f.wantEntries(bill, "2026-12-22 300000/- Jordan")
+}
+
+// TestSharedPayoffWithoutAPaymentBefore: a payoff is the whole amount at once when a new due
+// day leaves no payment before it.
+func TestSharedPayoffWithoutAPaymentBefore(t *testing.T) {
+	t.Parallel()
+	for name, from := range map[string]string{"the split runs": "2026-12-08", "it starts with the payment before": "2027-01-08"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sharedPayoffAlone(t, from)
+		})
+	}
+}
+
+func sharedPayoffAlone(t *testing.T, from string) {
+	f := newLinkFixture(t)
+	f.moveTo("2027-01-04")
+	sofa, terms := f.sofaPromo("2026-12-01", 8, 25000, "2027-01-15")
+	bill := f.billOf(sofa)
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, sofa, day("2026-12-08"), accounts.DueItem{})) // the balance has it
+	f.split(f.jordan, bill, f.halves(from))
+	january := func(want ...string) {
+		t.Helper()
+		if got := slices.DeleteFunc(f.entryAmounts(bill), func(s string) bool { return s < "2027" }); !slices.Equal(got, want) {
+			t.Fatalf("entries = %q, want %q", got, want)
+		}
+	}
+	january("2027-01-08 25000/- Jordan", "2027-01-12 275000/- Jordan")
+	f.moveTo("2027-01-05")
+	terms.DueDay = 28
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+	january("2027-01-12 300000/- Jordan")
+}
+
+// TestPayoffAfterOverduePayments: a payoff is what the overdue payments before it leave, so
+// one payment of all that is owed pays everything.
+func TestPayoffAfterOverduePayments(t *testing.T) {
+	t.Parallel()
+	for name, split := range map[string]string{"nobody shares it": "", "a group shares all": "2026-10-05", "a group shares the payoff": "2026-12-16"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			f.moveTo("2026-12-20")
+			sofa, terms := f.sofaPromo("2026-10-01", 5, 25000, "2027-08-20")
+			if split == "2026-10-05" {
+				f.split(f.jordan, f.billOf(sofa), f.halves(split))
+			}
+			terms.PromoEndOn = ptr(day("2026-12-19"))
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, terms))
+			if split == "2026-12-16" {
+				f.split(f.jordan, f.billOf(sofa), f.halves(split))
+			}
+			f.wantDue(f.jordan, sofa, "2026-10-05 0/25000 overdue", "2026-11-05 0/25000 overdue", "2026-12-05 0/25000 overdue", "2026-12-16 0/225000 overdue")
+			f.pay(sofa, "2026-12-20", 300000)
+			if split != "" { // a payment goes whole to one shared due date
+				return
+			}
+			f.wantDue(f.jordan, sofa, "2026-10-05 25000/25000 covered", "2026-11-05 25000/25000 covered", "2026-12-05 25000/25000 covered", "2026-12-16 225000/225000 covered")
+			f.balance(sofa, "2026-12-21", 0)
+			f.moveTo("2026-12-22")
+			f.wantDue(f.jordan, sofa, "2026-10-05 25000/25000 covered", "2026-11-05 25000/25000 covered", "2026-12-05 25000/25000 covered", "2026-12-16 225000/225000 covered")
+		})
+	}
+}
+
+// TestPaymentGoesToTheOlderDueDate: a new due day gives this month a due date. The payment
+// that a group's later one had goes to it, and the undo brings it back.
+func TestPaymentGoesToTheOlderDueDate(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-10")
+	loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Mortgage")
+	f.addedOn(loan, "2026-12-08")
+	f.balance(loan, "2026-12-08", -25000000)
+	terms := mortgageTerms
+	terms.DueDay = 5
+	f.enter(loan, terms)
+	f.split(f.jordan, f.billOf(loan), f.halves("2027-01-05"))
+	f.pay(loan, "2026-12-09", mortgagePayment)
+	f.wantPays(loan, "2026-12-09 for 2027-01-05")
+	was := terms
+	terms.DueDay = 20
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+	f.wantDue(f.jordan, loan, "2026-12-20 185000/185000 covered")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, was))
+	f.wantPays(loan, "2026-12-09 for 2027-01-05")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+	f.moveTo("2026-12-22")
+	f.generate()
+	f.wantDue(f.jordan, loan, "2026-12-20 185000/185000 covered", "2027-01-20 0/185000")
+}
+
+// TestChangedDetailsAreForgotten: what a change of the details remembers under a split goes
+// with the split, and on the next day.
+func TestChangedDetailsAreForgotten(t *testing.T) {
+	t.Parallel()
+	for name, act := range map[string]func(f *linkFixture, bill int64){
+		"the split ends": func(f *linkFixture, bill int64) { f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill)) },
+		"the next day":   func(f *linkFixture, _ int64) { f.moveTo("2026-12-11"); f.generate() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLinkFixture(t)
+			loan, bill := f.splitHomeLoan()
+			terms := mortgageTerms
+			terms.DueDay = 20
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+			if n := f.count(`changed_details where account_id = $1`, loan); n != 1 {
+				t.Fatalf("%d remembered, want 1", n)
+			}
+			act(f, bill)
+			if n := f.count(`changed_details where account_id = $1`, loan); n != 0 {
+				t.Errorf("%d remembered, want none", n)
+			}
+		})
+	}
+}
+
+// TestPaidDateOutOfTheDetailsComesBack: a paid due date that a group shares stays when a new
+// due day leaves it out. Unlinking its payment removes it, and linking it again brings it back.
+func TestPaidDateOutOfTheDetailsComesBack(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-08")
+	loan := f.loan(f.jordan, "Loan", 1, 185000)
+	f.addedOn(loan, "2026-12-08")
+	f.moveTo("2026-12-16")
+	set := func(day int) {
+		terms := mortgageTerms
+		terms.DueDay = day
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
+	}
+	set(31)
+	bill := f.billOf(loan)
+	f.split(f.jordan, bill, f.halves("2026-12-31"))
+	paid := f.pay(loan, "2026-12-15", 185000)
+	set(5)
+	f.moveTo("2027-01-05")
+	f.generate()
+	want := []string{"2026-12-31 185000/185000 Jordan", "2027-01-05 185000/- Jordan"}
+	f.wantEntries(bill, want...)
+	f.check(f.svc.Unlink(f.ctx, f.jordan, paid))
+	f.wantEntries(bill, want[1])
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paid, loan, nil))
+	f.wantEntries(bill, want...)
+}
+
 // TestPayoffOnAPastDueDate: a payoff cannot move to the day of a past payment, which stays.
 func TestPayoffOnAPastDueDate(t *testing.T) {
 	t.Parallel()
@@ -589,7 +768,7 @@ func TestPaymentOlderThanTheList(t *testing.T) {
 			t.Fatalf("due = %+v, want them from %s with December open", d, first)
 		}
 	}
-	// November and December 2025 take the two oldest, so one of the twelve since is open.
+	// November and December 2025 take the two oldest, so the last one that is past is open.
 	open := func() (out []string) {
 		for _, d := range f.dueFor(f.jordan, loan) {
 			if d.Overdue {
@@ -602,7 +781,8 @@ func TestPaymentOlderThanTheList(t *testing.T) {
 	was := open()
 	f.moveTo("2026-12-16")
 	want("2026-01-15")
-	if now := open(); !slices.Equal(now, append(was, "2026-12")) {
-		t.Fatalf("overdue = %v, want %v and December", now, was)
+	// December 2025 is not listed any more, so January's payment counts for January.
+	if now := open(); !slices.Equal(was, []string{"2026-11"}) || !slices.Equal(now, []string{"2026-12"}) {
+		t.Fatalf("overdue = %v and then %v, want November and then December", was, now)
 	}
 }

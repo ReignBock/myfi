@@ -14,6 +14,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // More history actions.
@@ -421,30 +422,20 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if before != nil && reflect.DeepEqual(*before, after) {
 		return nil
 	}
+	was := cur
+	if cur != nil {
+		if was, err = s.startOfDay(ctx, tx, actor, accountID, cur); err != nil {
+			return err
+		}
+	}
 	var shown []Due
 	if kind == KindPromotion && cur != nil {
 		if shown, err = s.ownersDue(ctx, tx, accountID); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
-				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp,
-				paid_from_account_id, purchase_on, purchase_cents, payoff_days,
-				original_cents, first_payment_on, loan_type, card_payment)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, nullif($19, ''))
-			on conflict (account_id) do update set due_day = excluded.due_day, rate_bp = excluded.rate_bp,
-				min_payment_cents = excluded.min_payment_cents, min_payment_bp = excluded.min_payment_bp,
-				min_payment_floor_cents = excluded.min_payment_floor_cents, payment_cents = excluded.payment_cents,
-				term_months = excluded.term_months, payoff_on = excluded.payoff_on,
-				promo_end_on = excluded.promo_end_on, post_promo_rate_bp = excluded.post_promo_rate_bp,
-				paid_from_account_id = excluded.paid_from_account_id, purchase_on = excluded.purchase_on,
-				purchase_cents = excluded.purchase_cents, payoff_days = excluded.payoff_days,
-				original_cents = excluded.original_cents, first_payment_on = excluded.first_payment_on,
-				loan_type = excluded.loan_type, card_payment = excluded.card_payment`,
-		accountID, d.DueDay, int32(d.RateBP), d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
-		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP, d.PaidFromAccountID,
-		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType, d.CardPayment); err != nil {
-		return fmt.Errorf("store details: %w", err)
+	if err := storeDetails(ctx, tx, accountID, d); err != nil {
+		return err
 	}
 	a, err := s.readDueAccount(ctx, tx, accountID)
 	if err != nil {
@@ -452,8 +443,8 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	}
 	if b, sp, ok, err := accountBill(ctx, tx, accountID); err != nil {
 		return err
-	} else if ok && sp != nil {
-		if err := s.noteDetails(ctx, tx, b); err != nil {
+	} else if ok && sp != nil && was != nil {
+		if err := s.noteDetails(ctx, tx, b, *sp, *was); err != nil {
 			return err
 		}
 	}
@@ -485,14 +476,60 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 			}
 		}
 	}
-	terms := after
-	if before != nil {
-		terms.PaidFromAccountID = before.PaidFromAccountID
+	return s.followDetails(ctx, tx, actor, accountID, was)
+}
+
+// storeDetails stores the details d of an account.
+func storeDetails(ctx context.Context, tx pgx.Tx, accountID int64, d Details) error {
+	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
+				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp,
+				paid_from_account_id, purchase_on, purchase_cents, payoff_days,
+				original_cents, first_payment_on, loan_type, card_payment)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, nullif($19, ''))
+			on conflict (account_id) do update set due_day = excluded.due_day, rate_bp = excluded.rate_bp,
+				min_payment_cents = excluded.min_payment_cents, min_payment_bp = excluded.min_payment_bp,
+				min_payment_floor_cents = excluded.min_payment_floor_cents, payment_cents = excluded.payment_cents,
+				term_months = excluded.term_months, payoff_on = excluded.payoff_on,
+				promo_end_on = excluded.promo_end_on, post_promo_rate_bp = excluded.post_promo_rate_bp,
+				paid_from_account_id = excluded.paid_from_account_id, purchase_on = excluded.purchase_on,
+				purchase_cents = excluded.purchase_cents, payoff_days = excluded.payoff_days,
+				original_cents = excluded.original_cents, first_payment_on = excluded.first_payment_on,
+				loan_type = excluded.loan_type, card_payment = excluded.card_payment`,
+		accountID, d.DueDay, int32(d.RateBP), d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
+		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP, d.PaidFromAccountID,
+		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType, d.CardPayment); err != nil {
+		return fmt.Errorf("store details: %w", err)
 	}
-	if cur == nil || reflect.DeepEqual(*before, terms) {
-		return s.followAccount(ctx, tx, actor, accountID, nil)
+	return nil
+}
+
+// startOfDay makes the changes of the details on one day one change. It brings a locked
+// account whose bill a group splits back to how it was before the first of them, while
+// nothing but the details changed since, and returns the details of then. Else it returns
+// cur, the details of now. The caller makes the next change and brings the entries in line.
+func (s *Service) startOfDay(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, cur *Details) (*Details, error) {
+	b, sp, ok, err := accountBill(ctx, tx, accountID)
+	if err != nil || !ok || sp == nil {
+		return cur, err
 	}
-	return s.followDetails(ctx, tx, actor, accountID, cur)
+	was, err := s.detailsBefore(ctx, tx, b)
+	if err != nil || was == nil {
+		return cur, err
+	}
+	if err := storeDetails(ctx, tx, accountID, was.details); err != nil {
+		return nil, err
+	}
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.startTerm(ctx, tx, termChange{account: a, to: was.details.term()}); err != nil {
+		return nil, err
+	}
+	if err := s.bringDetailsBack(ctx, tx, actor, b, *sp, *was); err != nil {
+		return nil, err
+	}
+	return readDetails(ctx, tx, accountID)
 }
 
 // followDetails is followAccount after the details of a locked account changed from was. The
@@ -506,17 +543,12 @@ func (s *Service) followDetails(ctx context.Context, tx pgx.Tx, actor money.Pers
 	if err != nil {
 		return err
 	}
-	if !ok || sp == nil {
+	if !ok || sp == nil || was == nil {
 		return s.followAccount(ctx, tx, actor, accountID, nil)
 	}
-	back, err := detailsBack(ctx, tx, b)
-	if err != nil {
+	if same, err := sameTerms(ctx, tx, accountID); err != nil {
 		return err
-	}
-	if back != nil {
-		if err := s.bringDetailsBack(ctx, tx, actor, b, sp, *back); err != nil {
-			return err
-		}
+	} else if same {
 		if err := s.followAccount(ctx, tx, actor, accountID, nil); err != nil {
 			return err
 		}
@@ -528,10 +560,42 @@ func (s *Service) followDetails(ctx context.Context, tx pgx.Tx, actor money.Pers
 	if b, sp, ok, err = accountBill(ctx, tx, accountID); err != nil || !ok || sp == nil {
 		return err
 	}
+	if err := s.freeForNew(ctx, tx, accountID, sp, was, det); err != nil {
+		return err
+	}
 	if err := s.givePayments(ctx, tx, &actor, b, sp, change{}); err != nil {
 		return err
 	}
 	return noteDetailsAfter(ctx, tx, b)
+}
+
+// freeForNew takes the payments off the due dates that the split sp shares when the new
+// details give this month a due date before them, and the old ones gave it none. So the
+// oldest goes to that one, which nobody shares, and givePayments brings the others back.
+func (s *Service) freeForNew(ctx context.Context, tx pgx.Tx, accountID int64, sp *splits.Split, was, det *Details) error {
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	month := months.Of(s.today())
+	if had, ok := was.dates().on(month); ok && !had.Before(months.DateOf(a.createdAt)) {
+		return nil
+	}
+	on, ok := det.dates().on(month)
+	if !ok || on.Before(s.today()) || !on.Before(sp.FromOn) {
+		return nil
+	}
+	days, err := financeDaysOf(ctx, tx, sp.Payer)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update payment_links l set bill_due_id = null from bill_dues d
+		where d.id = l.bill_due_id and l.target_account_id = $1 and l.snap_posted_on >= $2 and d.scheduled_on >= $3 and d.closed_at is null
+			and not exists (select 1 from split_entries e join settled_months m on m.group_id = e.group_id and m.month = e.month
+				where e.bill_due_id = d.id and e.deleted_at is null)`, accountID, startOf(on, days, det), sp.FromOn); err != nil {
+		return fmt.Errorf("free the payments of account %d: %w", accountID, err)
+	}
+	return nil
 }
 
 // ownersDue returns an account's amounts due as its owner sees them.

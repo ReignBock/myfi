@@ -534,7 +534,7 @@ export interface paths {
         get: operations["getAccountDetails"];
         /**
          * Set a card, loan or promotion's details
-         * @description Replaces the account's details. It needs edit rights. Each kind takes its own fields; a field the kind does not take answers 422. The change is recorded in the account's history.
+         * @description Replaces the account's details. It needs edit rights. Each kind takes its own fields; a field the kind does not take answers 422. A change starts with the next due date: past ones keep their date and amount. The change is recorded in the account's history.
          */
         put: operations["setAccountDetails"];
         post?: never;

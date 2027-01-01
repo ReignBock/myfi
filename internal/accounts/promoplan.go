@@ -334,9 +334,8 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 
 // paidPayoffs returns the promotions inside a card whose payoff item, on its
 // current payoff date or the kept one that stands for it, is marked handled.
-// Coverage does not count: card payments go to the oldest item first, so a routine card payment can cover
-// a payoff item while the promotion still owes it.
-// paid is false for a promotion without payoff days.
+// Coverage does not count: card payments go to the oldest item first, so a routine
+// card payment can cover a payoff item while the promotion still owes it. paid is false for a promotion without payoff days.
 func paidPayoffs(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo) (map[int64]bool, error) {
 	paid := map[int64]bool{}
 	payoffOn := map[int64][]time.Time{}
@@ -461,25 +460,60 @@ func payoffsOf(a dueAccount, det *Details, promos []promoInfo) []payoffDue {
 	return out
 }
 
-// amount is the payoff's amount due: what the promotion owes on the item's
-// balance day less the payment at each due date after it (or after today,
-// when that is earlier) and before the payoff date. For a promotion account
-// the first of those loses only what is still unpaid (promoAccountAhead).
-// An unknown balance gives 0, so dueItems lists no item; the warning and the
-// plan still say a payoff is needed.
-func (p payoffDue) amount(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, balanceDay, today time.Time) (money.Cents, bool, error) {
-	var owed, paidAhead money.Cents
-	var predicted bool
-	if p.promo != nil {
-		owed, predicted, _ = p.promo.owedFrom(det.dates(), balanceDay, today)
-	} else {
-		var err error
-		if owed, predicted, _, paidAhead, err = promoAccountAhead(ctx, q, a, det, p.terms, days, balanceDay, today, p.on); err != nil {
-			return 0, false, err
+// amount is the amount due of the payoff of a promotion inside a card with the due dates
+// dates: what the promotion owes on the item's balance day less the payment at each due date
+// after it (or after today, when that is earlier) and before the payoff date. An unknown
+// balance gives 0, so dueItems lists no item; the warning and the plan still say a payoff is
+// needed. leavePayoffs has the amount for a promotion account.
+func (p payoffDue) amount(dates schedule, balanceDay, today time.Time) (money.Cents, bool) {
+	owed, predicted, _ := p.promo.owedFrom(dates, balanceDay, today)
+	left, taken := p.terms.leftBefore(owed, earlier(balanceDay, today), p.on, 0)
+	return left, predicted || taken
+}
+
+// leavePayoffs takes off the payoff of a promotion account what its balance still has of the
+// listed amounts due before it: what the payments in that balance left unpaid. One marked
+// Paid another way and due by the day of the balance is in it. links are the payments of the
+// account, which countPayments has counted.
+func leavePayoffs(items []Due, links []paymentLink) {
+	order := byOrder(items)
+	for n, i := range order {
+		p := &items[i]
+		if p.owedOn.IsZero() {
+			continue
+		}
+		for _, j := range order[:n] {
+			d := items[j]
+			if d.Payoff || d.older || d.Handled && !d.DueOn.After(p.owedOn) {
+				continue
+			}
+			left := d.Amount
+			if !d.Handled {
+				left -= d.paidThrough(p.paidBy, links)
+			}
+			if left > 0 {
+				p.Amount, p.Predicted = max(0, p.Amount-left), true
+			}
+		}
+		p.owedOn = time.Time{}
+	}
+}
+
+// paidThrough returns what the payments through a day pay of the amount due. Those of a
+// shared one name it.
+func (d Due) paidThrough(day time.Time, links []paymentLink) money.Cents {
+	var n money.Cents
+	for _, c := range d.counted {
+		if !c.on.After(day) {
+			n += c.amount
 		}
 	}
-	left, taken := p.terms.leftBefore(owed, earlier(balanceDay, today), p.on, paidAhead)
-	return left, predicted || taken, nil
+	for _, l := range links {
+		if d.dueID != 0 && l.dueID == d.dueID && !l.on.After(day) {
+			n += l.amount
+		}
+	}
+	return n
 }
 
 // endedOnlyMessage is the reason a promotion warning cannot be dismissed yet.

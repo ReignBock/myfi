@@ -316,6 +316,17 @@ func (s *Service) startTerm(ctx context.Context, tx pgx.Tx, c termChange) error 
 	return put(&month, to)
 }
 
+// forgetChanges removes what the changes of the days before today left for a correction on
+// their day.
+func (s *Service) forgetChanges(ctx context.Context) error {
+	for _, sql := range []string{`delete from changed_details where changed_on < $1`, `delete from due_terms where replaced_on < $1`} {
+		if _, err := s.db.Exec(ctx, sql, s.today()); err != nil {
+			return fmt.Errorf("forget the changes of earlier days: %w", err)
+		}
+	}
+	return nil
+}
+
 // checkPayoff refuses a payoff of a promotion account on the day of a past payment: that one
 // stays, and a bill has one due date a day.
 func (s *Service) checkPayoff(ctx context.Context, tx pgx.Tx, a dueAccount) error {
