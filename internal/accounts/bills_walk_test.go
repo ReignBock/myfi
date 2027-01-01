@@ -1691,8 +1691,10 @@ func (w *billWalk) markStep(who money.PersonID, v *walkView, mark bool) *walkSte
 	if !mark {
 		s.text = "undo Paid another way " + d.at(w)
 	}
-	// Opening a due date takes a typed amount with it.
-	if d.bill == w.loanBill || d.Actual == nil {
+	// Opening a due date takes a typed amount with it, and the entry that an ended split kept.
+	running := v.pages[w.jordan][w.loanBill].view.Split
+	kept := !mark && (d.EntryHidden || d.Entry != nil && (running == nil || running.GroupID != d.Entry.GroupID || !running.Covers(d.Due)))
+	if d.bill == w.loanBill && !kept || d.bill == w.bill && d.Actual == nil {
 		s.undo = set(!mark)
 	}
 	return s
