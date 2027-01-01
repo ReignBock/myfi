@@ -96,12 +96,14 @@ type CoverageAccount struct {
 
 	// canEdit says that the actor can edit the account. deposit is what is stored, also
 	// when it counts nothing. raise is the larger deposit to suggest to the actor, nil for none.
-	// failed is true when a plan of a promotion it pays off, or its money out, could not be
+	// tooSmall says that a larger deposit of the actor would help, also when it would be more
+	// than a deposit can be, so that there is no raise. failed is true when a plan of a promotion it pays off, or its money out, could not be
 	// worked out.
-	canEdit bool
-	deposit *depositState
-	raise   *depositRaise
-	failed  bool
+	canEdit  bool
+	deposit  *depositState
+	raise    *depositRaise
+	tooSmall bool
+	failed   bool
 }
 
 // payoffKey names a payoff: a<account ID> for a promotion account,
@@ -498,20 +500,13 @@ func (s *Service) SavingsCoverage(ctx context.Context, actor money.PersonID) (Co
 		if out, err = s.coverageIn(ctx, tx, actor, s.newPlanReads()); err != nil {
 			return err
 		}
-		if out.failed {
-			return nil
-		}
-		if len(shortfallOf(out).payoffs) == 0 {
+		if !out.failed && len(shortfallOf(out).payoffs) == 0 {
 			if _, _, stale.shortfall, err = readShortfallDismissal(ctx, tx, actor); err != nil {
 				return err
 			}
 		}
 		dismissed, err := readDepositDismissals(ctx, tx, actor)
-		for _, d := range dismissed {
-			if d.kind == KindAttentionDepositRaise && !out.raises(d.accountID) {
-				stale.deposits = append(stale.deposits, d)
-			}
-		}
+		stale.deposits = out.staleDismissals(dismissed, nil)
 		return err
 	})
 	if err != nil {
@@ -567,8 +562,8 @@ func (s *Service) clearStale(ctx context.Context, actor money.PersonID, stale st
 		}
 	}
 	for _, d := range stale.deposits {
-		if err := remove(`delete from deposit_dismissals where person_id = $1 and account_id = $2 and kind = $3 and amount_cents = $4`,
-			int64(actor), d.accountID, storedKind[d.kind], int64(d.amount)); err != nil {
+		if err := remove(`delete from deposit_dismissals where person_id = $1 and account_id = $2 and kind = $3 and at = $4`,
+			int64(actor), d.accountID, storedKind[d.kind], d.at); err != nil {
 			return err
 		}
 	}
@@ -674,7 +669,8 @@ func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Co
 // DismissShortfallWarning hides the shortfall warning from the actor only, at
 // today's total short and short payoffs. It shows again when the total short
 // grows or another payoff falls short, and after the actor reads Needs
-// attention or the cover check while no shortfall is left (clearStale). Without a shortfall it is a ConflictError.
+// attention or the cover check while no shortfall is left (clearStale).
+// Without a shortfall it is a ConflictError.
 func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.PersonID) error {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return err

@@ -132,6 +132,48 @@ func TestRaiseDeposit(t *testing.T) {
 		f.holds(122000)
 		f.wantSuggested("short again after the cover check", f.jordan, raiseTo(23000, 20000, 2, f.wallet))
 	})
+	run("dismissed, then another is short", func(_ *testing.T, f *raiseFixture) {
+		f.check(f.svc.DismissDepositSuggestion(f.ctx, f.jordan, f.savings, accounts.KindAttentionDepositRaise))
+		f.holds(130000)
+		f.promotion(f.jordan, "Sofa", "2027-03-20", 45000) // $20.00 of it before the payoff
+		f.wantSuggested("the sofa is $30.00 short", f.jordan, raiseTo(21000, 20000, 3, f.wallet))
+	})
+	run("dismissed again while a read clears it", func(_ *testing.T, f *raiseFixture) {
+		dismiss := func() {
+			f.check(f.svc.DismissDepositSuggestion(f.ctx, f.jordan, f.savings, accounts.KindAttentionDepositRaise))
+		}
+		dismiss()
+		f.holds(140000)
+		f.check(f.svc.ReadWarningsThen(f.ctx, f.jordan, func() {
+			f.holds(120000)
+			dismiss()
+		}))
+		f.wantSuggested("the new dismissal", f.jordan)
+	})
+	run("predicted", func(t *testing.T, f *raiseFixture) {
+		predicted := func(want bool) {
+			t.Helper()
+			for _, a := range f.attention(f.jordan) {
+				if a.Kind == accounts.KindAttentionDepositRaise && a.Predicted == want {
+					return
+				}
+			}
+			t.Fatalf("no raise with predicted %v", want)
+		}
+		predicted(true) // the payment of the Lamp on January 20
+		f.check(f.svc.RemoveAccount(f.ctx, f.jordan, f.lamp))
+		f.holds(70000)
+		predicted(false)
+	})
+	run("stopped deposit", func(_ *testing.T, f *raiseFixture) {
+		f.exec(`update accounts set currency = 'EUR' where id = $1`, f.wallet)
+		f.days(f.casey, 1, 15)
+		f.share(f.lamp, f.casey, accounts.RightsView)
+		for _, who := range []money.PersonID{f.jordan, f.casey} {
+			f.wantSuggested("stopped", who)
+			f.wantShortfall("stopped", who, 70000)
+		}
+	})
 	run("no finance day before the payoff", func(t *testing.T, f *raiseFixture) {
 		// The Chair takes all $1,200.00 and is $300.00 short, so the deposits pay for the rest.
 		f.promotion(f.jordan, "Chair", "2027-01-12", 150000)
@@ -236,6 +278,14 @@ func TestRaiseDeposit(t *testing.T) {
 	})
 }
 
+// since makes the deposit one that was set on a day, with Jordan's finance days set a
+// month before.
+func (f *depositFixture) since(on string) {
+	f.t.Helper()
+	f.exec(`update savings_deposits set set_on = $1`, day(on))
+	f.exec(`update person_history set at = $2 where person_id = $1`, int64(f.jordan), day(on).AddDate(0, -1, 0))
+}
+
 func TestCorrectDeposit(t *testing.T) {
 	t.Parallel()
 	// The three finished periods on January 16 begin on these days.
@@ -244,7 +294,7 @@ func TestCorrectDeposit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newDepositFixture(t)
-			f.exec(`update savings_deposits set set_on = $1`, day(setOn))
+			f.since(setOn)
 			for i, amount := range in {
 				if amount > 0 {
 					f.arrives(starts[i], amount)
@@ -261,7 +311,7 @@ func TestCorrectDeposit(t *testing.T) {
 		f.wantNoSuggestion(f.jordan, f.savings, accounts.KindAttentionDepositCorrect)
 	}
 	run("three the same", "2026-12-01", same, func(f *depositFixture) {
-		f.days(f.casey, 1, 15)
+		f.daysSince(f.casey, "2026-11-01", 1, 15)
 		f.wantSuggested("three the same", f.jordan, correctTo(15000, 20000, f.wallet))
 		f.wantSuggested("the deposit is not Casey's", f.casey)
 		f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings, 15000, f.wallet))
@@ -316,9 +366,9 @@ func TestCorrectDeposit(t *testing.T) {
 
 	run("no deposit", "2026-12-01", [3]money.Cents{}, func(f *depositFixture) {
 		f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, f.savings))
-		f.days(f.casey, 1, 15)
+		f.daysSince(f.casey, "2026-12-01", 1, 15)
 		f.share(f.savings, f.riley, accounts.RightsView)
-		f.days(f.riley, 1, 15)
+		f.daysSince(f.riley, "2026-12-01", 1, 15)
 		for _, on := range []string{"2026-12-01", "2026-12-02", "2026-12-15", "2026-12-16", "2027-01-01"} {
 			f.check(f.svc.LinkTransfer(f.ctx, f.jordan, f.tx(f.everyday, on, -7500, "TO SAVINGS"), f.arrives(on, 7500)))
 		}
@@ -342,10 +392,10 @@ func TestCorrectDeposit(t *testing.T) {
 func TestNoCorrectionWhenTheCheckFails(t *testing.T) {
 	t.Parallel()
 	f := newDepositFixture(t)
-	f.days(f.casey, 1, 15)
+	f.daysSince(f.casey, "2026-11-01", 1, 15)
 	from := f.checking(f.casey, "Casey's")
 	f.check(f.svc.SetSavingsDeposit(f.ctx, f.casey, f.savings, 20000, from))
-	f.exec(`update savings_deposits set set_on = '2026-12-01'`)
+	f.since("2026-12-01")
 	for _, on := range []string{"2026-12-01", "2026-12-15", "2027-01-01"} {
 		f.arrives(on, 15000)
 	}
@@ -365,11 +415,91 @@ func TestNoCorrectionWhenTheCheckFails(t *testing.T) {
 	}
 }
 
+// TestCorrectAfterChangedFinanceDays: periods of other finance days say nothing about a
+// deposit on the new ones.
+func TestCorrectAfterChangedFinanceDays(t *testing.T) {
+	t.Parallel()
+	for _, deposit := range []bool{true, false} {
+		t.Run(fmt.Sprintf("deposit %v", deposit), func(t *testing.T) {
+			t.Parallel()
+			f := newDepositFixture(t)
+			f.since("2026-09-01")
+			now, from := money.Cents(20000), f.wallet
+			if !deposit {
+				f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, f.savings))
+				now, from = 0, 0
+			}
+			for d := day("2026-09-01"); d.Before(day("2027-05-01")); d = d.AddDate(0, 1, 0) {
+				f.arrives(d.Format("2006-01-02"), 20000)
+				f.arrives(d.AddDate(0, 0, 14).Format("2006-01-02"), 20000)
+			}
+			if deposit {
+				f.wantSuggested("the deposit arrives", f.jordan)
+			} else {
+				f.wantSuggested("no deposit", f.jordan, correctTo(20000, 0, 0))
+			}
+			f.days(f.jordan, 1)
+			f.wantSuggested("other finance days", f.jordan)
+			f.today("2027-04-30")
+			f.wantSuggested("two periods and a part of the third", f.jordan)
+			f.today("2027-05-01")
+			f.wantSuggested("three periods", f.jordan, correctTo(40000, now, from))
+		})
+	}
+}
+
+// TestCorrectThenRaise: a correction says what is really moved, also when that is too little.
+// Once it is accepted, a raise says so.
+func TestCorrectThenRaise(t *testing.T) {
+	t.Parallel()
+	f := newRaiseFixture(t)
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings, 23500, f.wallet))
+	f.since("2026-11-15")
+	for _, on := range []string{"2026-11-15", "2026-12-01", "2026-12-15"} {
+		f.arrives(on, 20000)
+	}
+	f.wantSuggested("less than the deposit", f.jordan, correctTo(20000, 23500, f.wallet))
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings, 20000, f.wallet))
+	f.wantSuggested("corrected", f.jordan, raiseTo(23500, 20000, 2, f.wallet))
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings, 23500, f.wallet))
+	f.wantSuggested("raised", f.jordan)
+	for _, on := range []string{"2027-01-15", "2027-02-01", "2027-02-15"} {
+		f.arrives(on, 20000)
+	}
+	f.today("2027-02-28")
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, f.desk, day("2027-01-20"), accounts.DueItem{Payoff: true}))
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, f.lamp, day("2027-02-20"), accounts.DueItem{Payoff: true}))
+	f.wantSuggested("two periods later", f.jordan)
+	f.today("2027-03-01")
+	f.wantSuggested("three periods later", f.jordan, correctTo(20000, 23500, f.wallet))
+}
+
+// TestNoLowerDepositWhileShort: no deposit there can be covers the Boat and the Barn, so
+// there is no raise. A correction still does not lower the deposit.
+func TestNoLowerDepositWhileShort(t *testing.T) {
+	t.Parallel()
+	f := newRaiseFixture(t)
+	f.since("2026-11-15")
+	for _, on := range []string{"2026-11-15", "2026-12-01", "2026-12-15"} {
+		f.arrives(on, 15000)
+	}
+	f.holds(140000)
+	f.check(f.svc.DismissDepositSuggestion(f.ctx, f.jordan, f.savings, accounts.KindAttentionDepositCorrect))
+	boat, barn := f.promotion(f.jordan, "Boat", "2027-01-15", money.MaxBillCents), f.promotion(f.jordan, "Barn", "2027-01-15", money.MaxBillCents)
+	f.wantSuggested("too much", f.jordan)
+	f.wantNoSuggestion(f.jordan, f.savings, accounts.KindAttentionDepositCorrect)
+	f.check(f.svc.RemoveAccount(f.ctx, f.jordan, boat))
+	f.check(f.svc.RemoveAccount(f.ctx, f.jordan, barn))
+	f.wantSuggested("still dismissed", f.jordan)
+	f.exec(`delete from deposit_dismissals`)
+	f.wantSuggested("covered", f.jordan, correctTo(15000, 20000, f.wallet))
+}
+
 // TestOneDepositSuggestion: a raise stands for its account, also once it is dismissed.
 func TestOneDepositSuggestion(t *testing.T) {
 	t.Parallel()
 	f := newRaiseFixture(t)
-	f.exec(`update savings_deposits set set_on = '2026-11-15'`)
+	f.since("2026-11-15")
 	for _, on := range []string{"2026-11-15", "2026-12-01", "2026-12-15"} {
 		f.arrives(on, 15000)
 	}

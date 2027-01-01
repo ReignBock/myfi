@@ -63,6 +63,20 @@ func RemoveSQL() []string {
 	return out
 }
 
+// ReadWarningsThen reads the warnings of a person, runs then, and clears the stale dismissals
+// that the read found.
+func (s *Service) ReadWarningsThen(ctx context.Context, actor money.PersonID, then func()) error {
+	var stale staleDismissals
+	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		_, stale, err = s.topWarnings(ctx, tx, actor)
+		return err
+	}); err != nil {
+		return err
+	}
+	then()
+	return s.clearStale(ctx, actor, stale)
+}
+
 // TryMark returns what MarkHandled answers for an account's regular payment due on on, and
 // changes nothing.
 func (s *Service) TryMark(ctx context.Context, actor money.PersonID, accountID int64, on time.Time) error {

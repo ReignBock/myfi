@@ -237,7 +237,7 @@ func TestDepositDismissalsGoWithTheSavingsAccount(t *testing.T) {
 			jordan := f.person("Jordan")
 			savings, other := f.savings(jordan, "Rainy day"), f.savings(jordan, "Other")
 			for _, acct := range []int64{savings, other} {
-				f.exec(`insert into deposit_dismissals (person_id, account_id, kind, amount_cents) values ($1, $2, 'raise', 100)`, int64(jordan), acct)
+				f.exec(`insert into deposit_dismissals (person_id, account_id, kind, amount_cents, payoff_keys) values ($1, $2, 'raise', 100, '{a1}')`, int64(jordan), acct)
 			}
 			f.check(change(f, jordan, savings))
 			if n := f.scalar(`select count(*) from deposit_dismissals where account_id = $1`, savings); n != 0 {

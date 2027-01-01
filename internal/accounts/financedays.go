@@ -2,13 +2,16 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // SetFinanceDays replaces the actor's finance days. Each is 1 to 31 and
@@ -59,6 +62,21 @@ func (s *Service) FinanceDays(ctx context.Context, actor money.PersonID) ([]int,
 		return nil, err
 	}
 	return []int(d), nil
+}
+
+// financeDaysSetOn returns the day a person last changed their finance days, in the install
+// time zone, or the zero time when they never did.
+func (s *Service) financeDaysSetOn(ctx context.Context, q querier, person money.PersonID) (time.Time, error) {
+	var at time.Time
+	err := q.QueryRow(ctx, `select at from person_history where person_id = $1 and action = $2 order by id desc limit 1`,
+		int64(person), ActionFinanceDaysSet).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read when finance days changed: %w", err)
+	}
+	return months.DateOf(at.In(s.loc)), nil
 }
 
 func financeDaysOf(ctx context.Context, q querier, actor money.PersonID) (financeday.Days, error) {

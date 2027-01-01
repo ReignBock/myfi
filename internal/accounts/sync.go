@@ -126,7 +126,8 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // deposit it suggests, and Expected the deposit now, 0 for none. FromAccountID is the account
 // the deposit comes from, nil when it is not known. Only the person whose deposit it is gets
 // one, and without a deposit each person who can edit the account and has finance days. A
-// raise covers Count promotions, those the actor cannot see among them. At is today.
+// raise covers Count promotions, those the actor cannot see among them, and is Predicted
+// when it rests on a predicted balance or amount. At is today.
 //
 // A rate warning has AccountID and AccountName of the savings account,
 // TransactionID and InterestOn of the newest interest payment, the implied and
@@ -776,13 +777,14 @@ func upsertError(ctx context.Context, tx pgx.Tx, connID int64, accountID *int64,
 // warnings (topWarnings): those of the 0% promotions on every account the
 // actor can see, soonest payoff date (else end date) first, then the
 // shortfall warning, then the suggestions to change a savings deposit, then the
-// rate warnings of the savings accounts they can see, newest interest payment first. Then, newest first: open errors
-// of their open connections, their synced accounts whose kind is not
-// confirmed, and their disconnected connections that still have accounts.
-// Only the actor's own connections and accounts appear there. Removed
-// accounts never do. It clears the actor's dismissals of a shortfall and of deposit
-// suggestions that are no longer there (clearStale). Last comes what waits for an answer on
-// an account or the finance day (answers, dayAnswers).
+// rate warnings of the savings accounts they can see, newest interest payment
+// first. Then, newest first: open errors of their open connections, their
+// synced accounts whose kind is not confirmed, and their disconnected
+// connections that still have accounts. Only the actor's own connections and
+// accounts appear there. Removed accounts never do. It clears the actor's
+// dismissals of a shortfall and of deposit suggestions that are no longer there
+// (clearStale). Last comes what waits for an answer on an account or the
+// finance day (answers, dayAnswers).
 func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err

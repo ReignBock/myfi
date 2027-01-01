@@ -667,17 +667,22 @@ func TestSavingsDepositConstraints(t *testing.T) {
 func TestDepositDismissalConstraints(t *testing.T) {
 	ctx := context.Background()
 	pool := depositAccounts(t)
-	ins := `insert into deposit_dismissals (person_id, account_id, kind, amount_cents) values (1, 1, $1, $2)`
-	_, err := pool.Exec(ctx, ins, "lower", 100)
+	ins := `insert into deposit_dismissals (person_id, account_id, kind, amount_cents, payoff_keys) values (1, 1, $1, $2, $3)`
+	keys := map[string][]string{"raise": {"a3"}, "correct": {}}
+	_, err := pool.Exec(ctx, ins, "lower", 100, keys["raise"])
 	wantCode(t, "kind lower", err, "23514")
-	_, err = pool.Exec(ctx, ins, "raise", 0)
+	_, err = pool.Exec(ctx, ins, "raise", 0, keys["raise"])
 	wantCode(t, "amount 0", err, "23514")
+	_, err = pool.Exec(ctx, ins, "raise", 100, keys["correct"])
+	wantCode(t, "a raise for no payoff", err, "23514")
+	_, err = pool.Exec(ctx, ins, "correct", 100, keys["raise"])
+	wantCode(t, "a correction for a payoff", err, "23514")
 	for _, kind := range []string{"raise", "correct"} {
-		if _, err := pool.Exec(ctx, ins, kind, 100); err != nil {
+		if _, err := pool.Exec(ctx, ins, kind, 100, keys[kind]); err != nil {
 			t.Errorf("kind %s rejected: %v", kind, err)
 		}
 	}
-	_, err = pool.Exec(ctx, ins, "raise", 200)
+	_, err = pool.Exec(ctx, ins, "raise", 200, keys["raise"])
 	wantCode(t, "a second dismissal of one kind", err, "23505")
 }
 

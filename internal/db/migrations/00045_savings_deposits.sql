@@ -34,7 +34,10 @@ create table deposit_dismissals (
     account_id   bigint not null references accounts (id) on delete restrict,
     kind         text not null check (kind in ('raise', 'correct')),
     amount_cents bigint not null check (amount_cents > 0),
-    primary key (person_id, account_id, kind)
+    payoff_keys  text[] not null,
+    at           timestamptz not null default now(),
+    primary key (person_id, account_id, kind),
+    check ((kind = 'raise') = (cardinality(payoff_keys) > 0))
 );
 create index deposit_dismissals_account_id_idx on deposit_dismissals (account_id);
 
@@ -52,3 +55,4 @@ comment on column expected_matches.other_side_id is 'transactions.other_side_id 
 comment on table deposit_dismissals is 'The suggestions to change a savings deposit that a person dismissed.';
 comment on column deposit_dismissals.kind is 'raise is a deposit that does not cover the promotions of the account. correct is one that differs from the deposits made.';
 comment on column deposit_dismissals.amount_cents is 'What a raise was for: the total that its promotions were short. For correct, the deposit that the suggestion gave.';
+comment on column deposit_dismissals.payoff_keys is 'The short payoffs that a raise was for, as in shortfall_dismissals. The person may not see all of them, so they are never sent out. Empty for correct.';
