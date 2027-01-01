@@ -440,3 +440,83 @@ func TestPartPaidLateCardOwesItsBalance(t *testing.T) {
 		})
 	}
 }
+
+// A balance is stored on the day of its sync, which can be later than the card's own date of
+// the payment it has by then.
+func TestCardPaymentSyncedTheNextDay(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                 string
+		days                 []int
+		paid, before, synced string
+		amount, charges      money.Cents
+		stored               bool // the card's transaction came with the later balance, not the earlier
+		want                 money.Cents
+	}{
+		{"no finance days", nil, "2026-12-10", "2026-12-10", "2026-12-11", 300000, 0, true, 0},
+		{"a finance day on the due date", []int{10}, "2026-12-10", "2026-12-10", "2026-12-11", 300000, 0, true, 0},
+		{"a part before the finance day", []int{1, 15}, "2026-12-31", "2027-01-01", "2027-01-02", 100000, 0, true, 200000},
+		{"under the charges of that sync", []int{1, 15}, "2026-12-31", "2027-01-01", "2027-01-02", 100000, 70000, true, 200000},
+		{"a balance behind its transactions", nil, "2026-12-10", "2026-12-10", "2026-12-11", 300000, 0, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+			f.days(f.jordan, tc.days...)
+			f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+			f.balance(visa, tc.before, -300000)
+			f.balance(visa, tc.synced, -(300000 - tc.amount + tc.charges))
+			credit := f.tx(visa, tc.paid, tc.amount, "PAYMENT RECEIVED")
+			if tc.stored {
+				f.exec(`update transactions set created_at = $2::date + interval '18 hours' where id = $1`, credit, tc.synced)
+			}
+			f.today("2027-01-08")
+			f.payCard(visa, tc.paid, tc.amount)
+			var left money.Cents
+			for _, d := range f.cardRows(visa) {
+				if d.On <= "2027-01-10" {
+					left += d.Amount - d.Paid
+				}
+			}
+			if left != tc.want {
+				t.Errorf("left %d, want %d of %+v", left, tc.want, f.cardRows(visa))
+			}
+		})
+	}
+}
+
+// A payment of the last days that the card shows no sign of is not in its balance yet.
+func TestCardPaymentNotCreditedYet(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.days(f.jordan)
+	f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+	f.balance(visa, "2026-12-10", -300000)
+	f.balance(visa, "2026-12-11", -300000)
+	f.today("2026-12-11")
+	f.payCard(visa, "2026-12-10", 300000)
+	f.wantCard(visa, cardRow{On: "2026-12-10", Amount: 300000, Paid: 300000, Status: "covered"})
+}
+
+// Money into the card that is paired as something else is not the payment.
+func TestAnotherTransferIntoTheCardIsNotThePayment(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+	f.balance(visa, "2026-12-30", -300000)
+	f.balance(visa, "2026-12-31", -200000)
+	f.balance(visa, "2027-01-02", -100000)
+	out, in := f.tx(f.everyday, "2026-12-31", -100000, "TRANSFER"), f.tx(visa, "2026-12-31", 100000, "TRANSFER")
+	f.exec(`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by) values ($1, $2, $3)`, out, in, f.jordan)
+	f.today("2027-01-08")
+	f.payCard(visa, "2026-12-31", 100000)
+	var left money.Cents
+	for _, d := range f.cardRows(visa) {
+		if d.On <= "2027-01-10" {
+			left += d.Amount - d.Paid
+		}
+	}
+	if left != 100000 {
+		t.Errorf("left %d, want 100000 of %+v", left, f.cardRows(visa))
+	}
+}

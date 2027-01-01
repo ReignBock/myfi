@@ -220,7 +220,7 @@ func dueDates(dates schedule, created, today, through time.Time, days financeday
 // transaction on the account, else that of the link.
 type paymentLink struct {
 	id       int64
-	credited time.Time // the day a card's balance has it from: see creditLinks
+	credited time.Time // the day a card's balance has it from: see creditPayments
 	on       time.Time
 	amount   money.Cents
 	dueID    int64
@@ -365,16 +365,8 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
 			return nil, nil, err
 		}
-		if a.manual { // its balance has what was paid through its day
-			for i := range links {
-				links[i].credited = links[i].on
-			}
-		} else {
-			balances, credits, err := readCardDays(ctx, q, a.id)
-			if err != nil {
-				return nil, nil, err
-			}
-			creditLinks(links, balances, credits)
+		if err := creditPayments(ctx, q, a, links, today); err != nil {
+			return nil, nil, err
 		}
 	}
 	var escrow []Escrow

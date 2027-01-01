@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // A card's balance on a later finance day still has what an earlier amount due left unpaid.
@@ -41,7 +42,8 @@ func (d Due) leftOn(day time.Time) money.Cents {
 	return max(0, left)
 }
 
-// creditedDays is how many days apart the bank and a card can date one payment.
+// creditedDays is how many days apart the bank, a card and the card's balance can have one
+// payment.
 const creditedDays = 5
 
 // cardDay is a day a synced card has a balance: what it owed less than on the one before it.
@@ -50,119 +52,172 @@ type cardDay struct {
 	drop money.Cents
 }
 
-// cardCredit is money into a card, as the card itself dates it. pairOf is the link of the
-// payment it is paired with, 0 for none.
+// cardCredit is money into a card: the day its balance can have it from, and the link of the
+// payment it is paired with, 0 for none. other says that it is paired with something else.
 type cardCredit struct {
 	on     time.Time
 	amount money.Cents
 	pairOf int64
+	other  bool
 }
 
 // notYet is later than every balance.
 var notYet = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// creditLinks sets the first balance day of a synced card that has each payment. Days are at
-// most creditedDays from the payment's own, and each credit and drop counts once:
+func daysApart(a, b time.Time) int { return int(a.Sub(b).Abs().Hours() / 24) }
+
+// creditLinks sets the first balance day of a synced card that has each payment:
 //
-//  1. The card's transaction that the payment is paired with, whatever its day, else the
-//     nearest one of the same amount, says on which day the card had it.
-//  2. Else a day on which the card came to owe less by at least half of the payment does:
-//     the one that fits its amount best, then the nearest.
-//  3. Else the payment's own day does.
+//   - With a transaction of the card for it, the one it is paired with, else the nearest of
+//     the same amount, the first balance that can have that one. When the card did not come
+//     to owe less by then, a drop of about the payment in the days after says that its
+//     balance is behind.
+//   - Else the day on which the card came to owe less by at least half of the payment: the
+//     one that fits its amount best, then the nearest.
+//   - Else no balance yet while the payment is new, and then the first from its own day on.
 //
-// The balance of a day that has none is an earlier one, so the first balance from then on has
-// the payment.
-func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit) {
-	apart := func(a, b time.Time) time.Duration { return a.Sub(b).Abs() }
-	near := func(a, b time.Time) bool { return apart(a, b) <= creditedDays*24*time.Hour }
+// Each transaction and each drop counts once, the best fit of all first. Money paired with
+// something else takes its part of a drop before any payment does. Days are at most
+// creditedDays apart, except those of a pair.
+func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit, today time.Time) {
 	balances, credits = slices.Clone(balances), slices.Clone(credits)
-	// from sets the link's day to the first balance on or after day, and uses up its drop.
-	from := func(l *paymentLink, day time.Time) {
-		l.credited = notYet
-		if i := slices.IndexFunc(balances, func(b cardDay) bool { return !b.on.Before(day) }); i >= 0 {
-			l.credited = balances[i].on
-			balances[i].drop -= l.amount
-		}
+	first := func(day time.Time) int {
+		return slices.IndexFunc(balances, func(b cardDay) bool { return !b.on.Before(day) })
 	}
-	for i := range links {
-		for j, c := range credits {
-			if c.pairOf != 0 && c.pairOf == links[i].id && !links[i].onWay {
-				from(&links[i], c.on)
-				credits[j].amount = 0
+	for j, c := range credits {
+		if c.other {
+			if i := first(c.on); i >= 0 {
+				balances[i].drop -= c.amount
 			}
+			credits[j].amount = 0
 		}
 	}
-	// best gives each link still open the candidate that fits it best, the best fit of all
-	// first, until none is left.
-	best := func(n int, fit func(l paymentLink, j int) (on time.Time, off money.Cents, ok bool), use func(j int)) {
-		for {
-			var link *paymentLink
-			var at int
-			var day time.Time
-			var least money.Cents
-			for i := range links {
-				if !links[i].credited.IsZero() {
-					continue
-				}
+	// match gives each of the open links the candidate that fits it best.
+	match := func(open []int, n int, fit func(link, j int) (off money.Cents, apart int, ok bool), use func(link, j int)) {
+		for len(open) > 0 {
+			at, to, off, apart := -1, 0, money.Cents(0), 0
+			for k, link := range open {
 				for j := range n {
-					on, off, ok := fit(links[i], j)
-					if !ok || !near(on, links[i].on) {
-						continue
-					}
-					if link == nil || cmp.Or(cmp.Compare(off, least), cmp.Compare(apart(on, links[i].on), apart(day, link.on))) < 0 {
-						link, at, day, least = &links[i], j, on, off
+					o, a, ok := fit(link, j)
+					if ok && a <= creditedDays && (at < 0 || cmp.Or(cmp.Compare(o, off), cmp.Compare(a, apart)) < 0) {
+						at, to, off, apart = k, j, o, a
 					}
 				}
 			}
-			if link == nil {
+			if at < 0 {
 				return
 			}
-			use(at)
-			from(link, day)
+			use(open[at], to)
+			open = slices.Delete(open, at, at+1)
 		}
 	}
-	best(len(credits), func(l paymentLink, j int) (time.Time, money.Cents, bool) {
-		return credits[j].on, 0, credits[j].pairOf == 0 && credits[j].amount == l.amount && l.amount > 0
-	}, func(j int) { credits[j].amount = 0 })
-	best(len(balances), func(l paymentLink, j int) (time.Time, money.Cents, bool) {
-		b := balances[j]
-		return b.on, abs(b.drop - l.amount), b.drop > 0 && b.drop >= l.amount/2
-	}, func(int) {})
+
+	credited := map[int]time.Time{} // by link: the day its transaction of the card counts from
+	for i, l := range links {
+		for j, c := range credits {
+			if c.pairOf != 0 && c.pairOf == l.id && !l.onWay {
+				credited[i], credits[j].amount = c.on, 0
+			}
+		}
+	}
+	var open []int
 	for i := range links {
-		if links[i].credited.IsZero() {
-			from(&links[i], links[i].on)
+		if _, ok := credited[i]; !ok && links[i].amount > 0 {
+			open = append(open, i)
+		}
+	}
+	match(open, len(credits), func(i, j int) (money.Cents, int, bool) {
+		return 0, daysApart(credits[j].on, links[i].on), credits[j].pairOf == 0 && credits[j].amount == links[i].amount
+	}, func(i, j int) { credited[i], credits[j].amount = credits[j].on, 0 })
+
+	open = open[:0]
+	for i := range links {
+		open = append(open, i)
+	}
+	match(open, len(balances), func(i, j int) (money.Cents, int, bool) {
+		b, amount := balances[j], links[i].amount
+		off, enough := abs(b.drop-amount), b.drop > 0 && b.drop >= amount/2
+		day, ok := credited[i]
+		switch {
+		case !ok:
+			return off, daysApart(b.on, links[i].on), enough
+		case j == first(day):
+			return 0, 0, enough
+		}
+		return off, daysApart(b.on, day), enough && !b.on.Before(day) && off <= amount/2
+	}, func(i, j int) {
+		links[i].credited = balances[j].on
+		balances[j].drop -= links[i].amount
+	})
+	for i := range links {
+		l := &links[i]
+		if !l.credited.IsZero() {
+			continue
+		}
+		day, ok := credited[i]
+		if !ok {
+			day = l.on
+		}
+		l.credited = notYet
+		if j := first(day); j >= 0 && (ok || daysApart(today, l.on) > creditedDays) {
+			l.credited = balances[j].on
 		}
 	}
 }
 
-// readCardDays returns the days a synced card has a balance, and the money into it, oldest
-// first.
-func readCardDays(ctx context.Context, q querier, accountID int64) ([]cardDay, []cardCredit, error) {
+// creditPayments sets the day from which the account's balance has each payment. A manual
+// card's has what was paid through its day, and payments from long before the list need no
+// other day.
+func creditPayments(ctx context.Context, q querier, a dueAccount, links []paymentLink, today time.Time) error {
+	from := dueFloor(today).AddDate(0, -2, 0)
+	recent := len(links)
+	for i := range links {
+		if links[i].on.Before(from) || a.manual {
+			links[i].credited = links[i].on
+		} else {
+			recent = min(recent, i)
+		}
+	}
+	if recent == len(links) {
+		return nil
+	}
 	var balances []cardDay
 	if err := collect(ctx, q, `select day, coalesce(balance_cents - lag(balance_cents) over (order by day), 0)
-		from account_balances where account_id = $1 order by day`, accountID, func(r pgx.Rows) error {
+		from account_balances where account_id = $1 order by day`, a.id, func(r pgx.Rows) error {
 		var b cardDay
 		err := r.Scan(&b.on, &b.drop)
-		balances = append(balances, b)
+		if !b.on.Before(from) {
+			balances = append(balances, b)
+		}
 		return err
 	}); err != nil {
-		return nil, nil, fmt.Errorf("read the balances of account %d: %w", accountID, err)
+		return fmt.Errorf("read the balances of account %d: %w", a.id, err)
 	}
 	var credits []cardCredit
-	if err := collect(ctx, q, `select t.posted_on, t.amount_cents, coalesce(l.id, 0)
+	if err := collect(ctx, q, `select t.posted_on, t.created_at, t.amount_cents, coalesce(l.id, 0), p.in_transaction_id is not null and l.id is null
 		from transactions t
 		left join transfer_pairs p on p.in_transaction_id = t.id
 		left join payment_links l on l.transaction_id = p.out_transaction_id and l.target_account_id = t.account_id
 		where t.account_id = $1 and t.source = 'synced' and t.amount_cents > 0
-		order by t.posted_on, t.id`, accountID, func(r pgx.Rows) error {
+		order by t.posted_on, t.id`, a.id, func(r pgx.Rows) error {
 		var c cardCredit
-		err := r.Scan(&c.on, &c.amount, &c.pairOf)
+		var stored time.Time
+		err := r.Scan(&c.on, &stored, &c.amount, &c.pairOf, &c.other)
+		if c.on.Before(from) {
+			return err
+		}
+		// A sync stores the day's balance with the transactions it brings, so a balance
+		// from before that does not have them.
+		if day := months.DateOf(stored.In(a.createdAt.Location())); day.After(c.on) && daysApart(day, c.on) <= creditedDays {
+			c.on = day
+		}
 		credits = append(credits, c)
 		return err
 	}); err != nil {
-		return nil, nil, fmt.Errorf("read the credits of account %d: %w", accountID, err)
+		return fmt.Errorf("read the credits of account %d: %w", a.id, err)
 	}
-	return balances, credits, nil
+	creditLinks(links[recent:], balances, credits, today)
+	return nil
 }
 
 // setAmount sets the amount of d, and what follows from it.
