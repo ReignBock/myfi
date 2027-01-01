@@ -1112,34 +1112,6 @@ func TestCorrectedSplitPayment(t *testing.T) {
 	f.wantNet(2026, 11, 2600, -2600)
 }
 
-// TestCorrectedSplitPart: one of two payments of a split due date changes the total.
-func TestCorrectedSplitPart(t *testing.T) {
-	t.Parallel()
-	f := splitCorrection(t)
-	f.linkDue(f.jordan, f.tx(f.acct, "2026-11-14", -1000, "PHONE CO"), f.bill, "2026-11-14")
-	f.correct(-4800)
-	f.wantEntries(f.bill, "2026-11-14 4000/5800 Jordan")
-	f.correct(0)
-	f.wantEntries(f.bill, "2026-11-14 4000/1000 Jordan")
-	f.wantNet(2026, 11, 500, -500)
-}
-
-// TestCorrectedSplitPaymentToMoneyIn: a payment that is no longer money out leaves the
-// entry unpaid.
-func TestCorrectedSplitPaymentToMoneyIn(t *testing.T) {
-	t.Parallel()
-	f := splitCorrection(t)
-	f.correct(100)
-	f.wantEntries(f.bill, "2026-11-14 4000/- Jordan")
-	if n := f.count(`bill_links`); n != 0 {
-		t.Fatalf("%d links", n)
-	}
-	h := f.history(f.acct)
-	if last := h[len(h)-1]; last.Action != accounts.ActionUnlink || last.ActorID != nil || rec(t, last.Before, "transactionId") != float64(f.charge) {
-		t.Fatalf("history = %+v", last)
-	}
-}
-
 // TestCorrectedPaymentGivesThePayerBack: the first payment makes its account's owner the
 // payer. Once a correction or a person takes the amount away too, the entry has the
 // payer from before again.

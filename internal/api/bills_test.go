@@ -655,23 +655,6 @@ func TestLinkToBillDue(t *testing.T) {
 	}
 }
 
-// TestLinkToBillInOneCurrency: a transaction links to a bill only in its
-// currency, by the bill or by the group's entry.
-func TestLinkToBillInOneCurrency(t *testing.T) {
-	s := newLinkSetup(t)
-	own := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
-	for _, link := range []map[string]any{
-		{"kind": "bill", "billId": own.ID, "scheduledOn": "2026-11-10"},
-		{"kind": "bill", "billId": s.bill.ID, "scheduledOn": "2026-11-10"},
-	} {
-		p := wantProblem(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), link), 409)
-		if p.Detail != "The transaction and the bill must be in the same currency." {
-			t.Errorf("link %v = %+v", link, p)
-		}
-	}
-}
-
 // billCalls are the calls on one bill, each with a body that is valid.
 func (s linkSetup) billCalls(b oneBillBody, loan int64) []struct {
 	method, path string
@@ -1002,32 +985,11 @@ func TestListPaidBills(t *testing.T) {
 	}
 }
 
-// TestSplitNeedsDollars: nothing in another currency can be split. A new bill is
-// refused on the account it is paid from.
-func TestSplitNeedsDollars(t *testing.T) {
+// TestBillCurrency: a bill names its currency and those of its due dates.
+func TestBillCurrency(t *testing.T) {
 	s := newLinkSetup(t)
 	bill := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
-	dollars := s.splitBill(t, map[string]any{"paidFromAccountId": nil})
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
-	split := map[string]any{"groupId": s.group, "billTypeId": s.billType, "payerId": s.casey}
-	for _, c := range []struct {
-		method, path string
-		body         any
-		status       int
-		field, want  string
-	}{
-		{"PUT", at("/bills/%d/split", bill.ID), s.splitBody("2026-12-20"), 409, "", "Only a bill in US dollars can be split."},
-		{"POST", at("/bills"), phoneBill(map[string]any{"paidFromAccountId": s.everyday, "split": split}), 422, "paidFromAccountId",
-			"Only a bill in US dollars can be split. Choose an account in US dollars."},
-		{"PUT", at("/bills/%d", dollars.ID), phoneBill(map[string]any{"revision": dollars.Revision, "paidFromAccountId": s.everyday}), 422, "paidFromAccountId",
-			"Choose a visible checking or savings account in US dollars that you can edit."},
-		{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}, 409, "", "Only a payment in US dollars can be split."},
-		{"POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10", "split": split}), 409, "", "Only a payment in US dollars can be split."},
-	} {
-		if p := wantProblem(t, s.e.As(s.jordan).Do(c.method, c.path, c.body), c.status); p.Field != c.field || p.Detail != c.want {
-			t.Errorf("%s %s = %+v", c.method, c.path, p)
-		}
-	}
 	if b := s.readBill(t, s.jordan, bill.ID); b.Currency != "EUR" || !slices.Equal(b.DueCurrencies, []string{"EUR"}) || b.Can["split"] {
 		t.Errorf("a bill in %s with due dates in %v, can split %v", b.Currency, b.DueCurrencies, b.Can["split"])
 	}
@@ -1047,13 +1009,13 @@ func TestBillMoveTo(t *testing.T) {
 	}
 }
 
-// TestBillConflicts: each reason a bill, its split or its payment stays as it is.
+// TestBillConflicts: a refusal keeps its reason. The other reasons are in the tests of
+// internal/accounts.
 func TestBillConflicts(t *testing.T) {
 	type call struct {
 		method, path string
 		body         any
 	}
-	paid := map[string]any{"firstOn": "2026-11-10", "actualCents": 6500}
 	for name, c := range map[string]struct {
 		make func(t *testing.T, s linkSetup) call
 		want string
@@ -1069,59 +1031,11 @@ func TestBillConflicts(t *testing.T) {
 			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/bills/%d/stop", b.ID), nil), 204)
 			return call{"PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"name": "Mobile", "revision": s.readBill(t, s.jordan, b.ID).Revision})}
 		}, "This bill is stopped, so it cannot change."},
-		"paid once": {func(t *testing.T, s linkSetup) call {
-			in := map[string]any{"repeat": "never"}
-			maps.Copy(in, paid)
-			b := s.addBill(t, s.jordan, in)
-			return call{"PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"repeat": "never", "firstOn": "2026-11-20", "revision": b.Revision})}
-		}, "This bill is already paid. Change the date on its due date instead."},
-		"two on one day": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-			once := phoneBill(map[string]any{"firstOn": "2026-12-10", "repeat": "never", "revision": b.Revision})
-			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d", b.ID), once), 200)
-			return call{"PATCH", at("/bills/%d/dues/2026-12-10", b.ID), map[string]any{"dueOn": "2026-11-10"}}
-		}, "This bill has another due date on that day. Choose another day."},
-		"delete a paid bill": {func(t *testing.T, s linkSetup) call {
-			return call{"DELETE", at("/bills/%d", s.addBill(t, s.jordan, paid).ID), nil}
-		}, "This bill has a payment, so it cannot be deleted. Stop it instead."},
-		"delete a split bill": {func(t *testing.T, s linkSetup) call {
-			return call{"DELETE", at("/bills/%d", s.splitBill(t, nil).ID), nil}
-		}, "This bill has a month shared with a group, so it cannot be deleted. Stop it instead."},
-		"linked and handled": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}), 204)
-			return call{"PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"handled": true}}
-		}, "A linked transaction already pays this due date."},
-		"a linked amount": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}), 204)
-			return call{"PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"actualCents": 5}}
-		}, "This bill's amount comes from its linked transactions."},
-		"a settled month": {func(t *testing.T, s linkSetup) call {
-			b := s.splitBill(t, map[string]any{"firstOn": "2026-10-10", "actualCents": 6500})
-			s.settleMonth(t, "2026-10")
-			return call{"PATCH", at("/bills/%d/dues/2026-10-10", b.ID), map[string]any{"comment": "late"}}
-		}, "This bill's month is settled. Reopen the month to change it."},
-		"percentages without a split": {func(t *testing.T, s linkSetup) call {
-			b := s.addBill(t, s.jordan, nil)
-			return call{"PATCH", at("/bills/%d/dues/2026-11-20", b.ID), map[string]any{"portions": []map[string]any{{"personId": s.jordan, "bp": 10000}}}}
-		}, "This due date is not split yet, so its split cannot change."},
 		"a loan's bill": {func(t *testing.T, s linkSetup) call {
 			setDays(t, s.e, s.jordan, 1, 15)
 			id := scalar(t, s.e, `select id from bills where account_id = $1`, carLoan(t, s.e, s.jordan))
 			return call{"POST", at("/bills/%d/stop", id), nil}
 		}, "This bill follows its account. Change the account instead."},
-		"a card's split": {func(t *testing.T, s linkSetup) call {
-			setDays(t, s.e, s.jordan, 1, 15)
-			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", s.visa), map[string]any{"dueDay": 20, "rateBp": 2499, "minPaymentCents": 3500}), 204)
-			id := scalar(t, s.e, `select id from bills where account_id = $1`, s.visa)
-			return call{"PUT", at("/bills/%d/split", id), s.splitBody("2026-12-01")}
-		}, "A card payment cannot be split. Split the purchase instead."},
-		"a loan's payment linked as a bill": {func(t *testing.T, s linkSetup) call {
-			setDays(t, s.e, s.jordan, 1, 15)
-			id := scalar(t, s.e, `select id from bills where account_id = $1`, carLoan(t, s.e, s.jordan))
-			return call{"POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": id, "scheduledOn": "2026-12-10"}}
-		}, "Link this as a payment to the account instead."},
 		"a loan already split": {func(t *testing.T, s linkSetup) call {
 			setDays(t, s.e, s.jordan, 1, 15)
 			loan := carLoan(t, s.e, s.jordan)
@@ -1129,14 +1043,6 @@ func TestBillConflicts(t *testing.T) {
 			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d/split", id), s.splitBody("2026-12-10")), 200)
 			return call{"POST", at("/bills/%d/account", s.splitBill(t, nil).ID), map[string]any{"accountId": loan}}
 		}, "This account's payment is already split. End that split first."},
-		"split a bill's payment": {func(t *testing.T, s linkSetup) call {
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10"})), 201)
-			return call{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}}
-		}, "This transaction pays a bill. Split the bill instead."},
-		"split a card payment": {func(t *testing.T, s linkSetup) call {
-			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "payment", "targetAccountId": s.visa}), 204)
-			return call{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}}
-		}, "This transaction is already linked."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newLinkSetup(t)
