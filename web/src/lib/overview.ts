@@ -3,8 +3,8 @@
 
 import type { components } from './api/schema';
 import { formatMoney } from './money.ts';
+import type { Query } from './hrefs.ts';
 import { rateWarningQuery } from './savings.ts';
-import { entryQuery } from './splitEntry.ts';
 import { owedKinds } from './account.ts';
 import { formatDate } from './dates.svelte.ts';
 
@@ -305,10 +305,10 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 }
 
 type AttentionTarget =
-	| { to: 'account'; id: number; query?: string }
+	| { to: 'account'; id: number; query?: Query }
 	| { to: 'finance-day'; query: string }
-	| { to: 'bill'; id: number; query: string }
-	| { to: 'splits'; query: string }
+	| { to: 'bill'; id: number; due?: string }
+	| { to: 'splits'; groupId: number; entryId: number }
 	| { to: 'profile' };
 
 /**
@@ -343,9 +343,9 @@ export function attentionHref(a: {
 	if (a.kind === 'shortfall' && a.savingsAccountId != null)
 		return { to: 'account', id: a.savingsAccountId };
 	if (a.kind === 'bill' && a.billId != null)
-		return { to: 'bill', id: a.billId, query: `?due=${a.scheduledOn ?? a.on}` };
+		return { to: 'bill', id: a.billId, due: a.scheduledOn ?? a.on };
 	if (a.kind === 'bill' && a.groupId != null && a.entryId != null)
-		return { to: 'splits', query: entryQuery(a.groupId, a.entryId) };
+		return { to: 'splits', groupId: a.groupId, entryId: a.entryId };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')

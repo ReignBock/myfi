@@ -13,6 +13,7 @@
 	import { onScreen } from '#lib/onScreen.ts';
 	import { kindLabel } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Kind = components['schemas']['AccountKind'];
 
@@ -76,7 +77,7 @@
 					body: { name: trimmed, kind, startingBalanceCents: balance.cents, startingOn: date }
 				})
 			);
-			if (here()) await goto(resolve('/(app)/accounts/[id]', { id: String(a.id) }));
+			if (here()) await goto(accountHref(a.id));
 		} catch (err) {
 			if (late.lost(err, unsaved, trimmed)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;

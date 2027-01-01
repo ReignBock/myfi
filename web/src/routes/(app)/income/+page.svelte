@@ -23,6 +23,7 @@
 	import { formatCents } from '#lib/money.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { refreshWaiting } from '#lib/waiting.svelte.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Income = components['schemas']['Income'];
 	type Source = components['schemas']['IncomeSource'];
@@ -65,7 +66,7 @@
 			cash = paidFromChoices(accounts);
 			income = got;
 		} catch (err) {
-			if (!quiet && loadId === latest) failure = err ?? new Error('The income could not be loaded');
+			if (!quiet && loadId === latest) failure = err;
 		}
 	}
 
@@ -131,8 +132,6 @@
 			}
 		}
 	];
-
-	const accountHref = (id: number) => resolve('/(app)/accounts/[id]', { id: String(id) });
 </script>
 
 <Page title="Income" help={incomeHelp} actions={income ? actions : undefined}>

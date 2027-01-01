@@ -10,7 +10,7 @@
 		type SplitFormState
 	} from '#lib/bills.ts';
 	import { lateAnswers } from '#lib/late.ts';
-	import { focusProblem } from '#lib/formProblems.ts';
+	import { showProblems } from '#lib/formProblems.ts';
 	import { toTransactionSplit, validateTransactionSplit } from '#lib/splitEntry.ts';
 	import { untrack } from 'svelte';
 	import BillSplitForm from './BillSplitForm.svelte';
@@ -48,12 +48,7 @@
 	const told = untrack(() => onsaved);
 	const unsaved = 'The split could not be saved. Try again.';
 
-	async function showErrors() {
-		const text = await focusProblem(formEl, errors);
-		if (text === undefined || errors.top) return;
-		errors = { ...errors, top: text };
-		await focusProblem(formEl, errors);
-	}
+	const showErrors = () => showProblems(formEl, errors, (p) => (errors = p));
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();

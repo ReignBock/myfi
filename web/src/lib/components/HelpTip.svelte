@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HelpPart } from '#lib/account.ts';
+	import { placeTip } from '#lib/popup.ts';
 
 	// A "?" beside a control that says what it does. Hovering with a mouse or
 	// focusing it from the keyboard shows the tip; a click or a tap keeps it
@@ -46,21 +47,8 @@
 			return;
 		}
 		if (!tip.matches(':popover-open')) tip.showPopover();
-		place(pinned || !wrapped ? button : wrapped, tip);
+		placeTip(pinned || !wrapped ? button : wrapped, tip);
 	});
-
-	// Under the button, centred on it, kept inside the window.
-	function place(from: HTMLElement, el: HTMLElement) {
-		const r = from.getBoundingClientRect();
-		const gap = 8;
-		const left = r.left + r.width / 2 - el.offsetWidth / 2;
-		el.style.left = `${Math.max(gap, Math.min(left, window.innerWidth - el.offsetWidth - gap))}px`;
-		const below = r.bottom + gap;
-		el.style.top =
-			below + el.offsetHeight > window.innerHeight - gap
-				? `${Math.max(gap, r.top - gap - el.offsetHeight)}px`
-				: `${below}px`;
-	}
 
 	// A tap or click outside closes a pinned tip; some browsers never focus a
 	// tapped button, so blur alone would miss it.

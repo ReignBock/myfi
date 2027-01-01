@@ -392,11 +392,11 @@ describe('attentionHref', () => {
 	});
 	it('opens an overdue payment in Splits when there is no bill to open', () => {
 		const a = { kind: 'bill', groupId: 3, entryId: 8, on: '2026-10-10' };
-		expect(attentionHref(a)).toEqual({ to: 'splits', query: 'group=3&entry=8' });
+		expect(attentionHref(a)).toEqual({ to: 'splits', groupId: 3, entryId: 8 });
 		expect(attentionHref({ ...a, billId: 5, scheduledOn: '2026-10-10' })).toEqual({
 			to: 'bill',
 			id: 5,
-			query: '?due=2026-10-10'
+			due: '2026-10-10'
 		});
 	});
 	it('opens the account of a promotion warning', () => {
@@ -448,7 +448,7 @@ describe('attentionHref', () => {
 	});
 	it('opens the due date of an overdue bill, whoever pays it from where', () => {
 		const about = { kind: 'bill', billId: 7, scheduledOn: '2026-12-20', on: '2026-12-22' };
-		const target = { to: 'bill', id: 7, query: '?due=2026-12-20' };
+		const target = { to: 'bill', id: 7, due: '2026-12-20' };
 		expect(attentionHref(about)).toEqual(target);
 		expect(attentionHref({ ...about, accountId: 4 })).toEqual(target);
 	});

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { placeTip } from '#lib/popup.ts';
 
 	// An icon button whose name shows as a tip when a mouse hovers it or the
 	// keyboard focuses it. The tip is a popover, so a table cell or a popup
@@ -22,15 +23,7 @@
 			return;
 		}
 		if (!tip.matches(':popover-open')) tip.showPopover();
-		const r = button.getBoundingClientRect();
-		const gap = 8;
-		const left = r.left + r.width / 2 - tip.offsetWidth / 2;
-		tip.style.left = `${Math.max(gap, Math.min(left, window.innerWidth - tip.offsetWidth - gap))}px`;
-		const below = r.bottom + gap;
-		tip.style.top =
-			below + tip.offsetHeight > window.innerHeight - gap
-				? `${Math.max(gap, r.top - gap - tip.offsetHeight)}px`
-				: `${below}px`;
+		placeTip(button, tip);
 	});
 </script>
 

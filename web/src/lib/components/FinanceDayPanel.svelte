@@ -1,7 +1,6 @@
 <script lang="ts">
 	import WordTag from './WordTag.svelte';
 	import { tick } from 'svelte';
-	import { resolve } from '$app/paths';
 	import { api, call, lateProblem, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, sinceQuery } from '#lib/account.ts';
@@ -38,6 +37,7 @@
 	import Prompt from './Prompt.svelte';
 	import Section from './Section.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { accountHref, billHref } from '#lib/hrefs.ts';
 
 	type Panel = components['schemas']['BudgetPanel'];
 	type Transaction = components['schemas']['Transaction'];
@@ -83,11 +83,6 @@
 	function accountName(id: number): string {
 		return names.get(id) ?? accountNames.get(id) ?? 'another account';
 	}
-
-	const billHref = (id: number, due?: string) =>
-		`${resolve('/(app)/bills/[id]', { id: String(id) })}${due ? `?due=${due}` : ''}`;
-
-	const accountHref = (id: number) => resolve('/(app)/accounts/[id]', { id: String(id) });
 
 	function canChange(accountId: number): boolean {
 		const a = panel.accounts.find((x) => x.id === accountId);
@@ -509,7 +504,6 @@
 						<tr>
 							<td class="date">{formatDate(b.bill.date)}</td>
 							<td class="desc">
-								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
 								{#if b.bill.billId != null}<a href={billHref(b.bill.billId, b.bill.scheduledOn)}>
 										{b.bill.payee}
 									</a>{:else}{b.bill.payee}{/if}<span class="note">{b.bill.billTypeName}</span>
@@ -546,7 +540,7 @@
 						{const t = $derived(item.transaction)}
 						<tr>
 							<td class="desc">
-								<a href={resolve('/(app)/accounts/[id]', { id: String(t.accountId) })}>
+								<a href={accountHref(t.accountId)}>
 									{item.name}
 								</a><span class="note">
 									<Facts facts={[`Expected ${formatDate(item.on)}`, accountName(t.accountId)]} />
@@ -576,21 +570,17 @@
 							<td class="desc">
 								{#if item.kind === 'due'}
 									<a
-										href="{resolve('/(app)/accounts/[id]', {
-											id: String(item.due?.accountId ?? item.refId)
-										})}{sinceQuery(item.due?.sinceOn ?? null)}"
+										href={accountHref(
+											(item.due?.accountId ?? item.refId)!,
+											sinceQuery(item.due?.sinceOn ?? null)
+										)}
 									>
 										{item.name}
 									</a>
 								{:else if item.kind === 'bill' && item.billId != null}
-									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
 									<a href={billHref(item.billId, item.scheduledOn)}>{item.name}</a>
 								{:else if item.accountId != null || item.transaction}
-									<a
-										href={resolve('/(app)/accounts/[id]', {
-											id: String(item.accountId ?? item.transaction?.accountId)
-										})}
-									>
+									<a href={accountHref((item.accountId ?? item.transaction?.accountId)!)}>
 										{item.name}
 									</a>
 								{:else}

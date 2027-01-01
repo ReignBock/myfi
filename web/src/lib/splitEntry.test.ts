@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	entryForm,
 	entryProblem,
-	entryQuery,
 	splitLoss,
 	toEntryInput,
 	toTransactionSplit,
@@ -38,13 +37,6 @@ const detail = {
 	people: members
 } as unknown as SplitEntryDetail;
 const was = entryForm(detail, members, today);
-
-describe('entryQuery', () => {
-	it('names the group and payment, and the month when it is known', () => {
-		expect(entryQuery(5, 7, '2026-12')).toBe('group=5&month=2026-12&entry=7');
-		expect(entryQuery(5, 7)).toBe('group=5&entry=7');
-	});
-});
 
 describe('the form of a payment', () => {
 	it('sends nothing that did not change', () => {

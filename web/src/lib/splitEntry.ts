@@ -26,11 +26,6 @@ import { joinNames } from './words.ts';
 type Schemas = components['schemas'];
 export type SplitEntryDetail = Schemas['SplitEntryDetail'];
 
-/** The query of Splits for a payment. Without a month Splits finds it. */
-export function entryQuery(groupId: number, entryId: number, month?: string): string {
-	return `group=${groupId}${month ? `&month=${month}` : ''}&entry=${entryId}`;
-}
-
 export type EntryFormState = EntrySplitState & {
 	name: string;
 	date: string;

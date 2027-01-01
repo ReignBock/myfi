@@ -84,7 +84,7 @@
 			entries = page.entries;
 			next = page.next;
 		} catch (e) {
-			if (s === seq) failure = e ?? new Error(`The ${label} could not be loaded`);
+			if (s === seq) failure = e;
 		}
 	}
 

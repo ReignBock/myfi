@@ -16,6 +16,7 @@ import {
 } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 import { ordinal } from './financeday.ts';
+import type { Query } from './hrefs.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Rights = components['schemas']['Rights'];
@@ -34,7 +35,7 @@ export function canEdit(rights: Rights): boolean {
 }
 
 /** The query that lists an account's transactions since a day, when given. */
-export function sinceQuery(since: string | null): string {
+export function sinceQuery(since: string | null): Query {
 	return since ? `?since=${since}` : '';
 }
 

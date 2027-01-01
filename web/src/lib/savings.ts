@@ -6,6 +6,7 @@
 
 import type { components } from './api/schema';
 import { exactDollars, exactMoney } from './money.ts';
+import type { Query } from './hrefs.ts';
 import { monthShort, monthName } from './months.ts';
 import { formatDate } from './dates.svelte.ts';
 
@@ -39,7 +40,7 @@ export function rateWarningDate(a: Pick<Attention, 'interestOn'>): string {
 }
 
 /** The query Update the rate adds to the account: "?rate=385&from=2026-11-01". */
-export function rateWarningQuery(a: Pick<Attention, 'impliedBp' | 'rateFrom'>): string {
+export function rateWarningQuery(a: Pick<Attention, 'impliedBp' | 'rateFrom'>): Query {
 	return `?rate=${a.impliedBp ?? 0}&from=${a.rateFrom ?? ''}`;
 }
 

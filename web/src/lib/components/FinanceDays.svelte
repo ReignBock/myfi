@@ -33,7 +33,7 @@
 		try {
 			days = (await call(api.GET('/me/finance-days'))).days;
 		} catch (err) {
-			loadError = err ?? new Error('Finance days could not be loaded');
+			loadError = err;
 		}
 	}
 

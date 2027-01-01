@@ -6,6 +6,7 @@
 	import { backgroundApi, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { accountGroups } from '#lib/accountList.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	let {
 		path,
@@ -76,7 +77,7 @@
 	function childrenOf(item: NavItem): Child[] {
 		if (item.path === '/accounts') {
 			return accounts.map((a) => {
-				const href = resolve('/(app)/accounts/[id]', { id: String(a.id) });
+				const href = accountHref(a.id);
 				return { key: String(a.id), href, label: a.shownName, current: path === href, count: 0 };
 			});
 		}

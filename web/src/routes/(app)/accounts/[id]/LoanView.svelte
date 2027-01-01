@@ -109,7 +109,7 @@
 				<strong>{exactMoney(latest.paidCents, currency)}</strong>
 				{#if latest.estimated}<WordTag tag="Estimate" />{/if}
 			</p>
-			<PaymentSplitBar split={latest} {currency} legend />
+			<PaymentSplitBar split={latest} {currency} />
 		</section>
 	{/if}
 {:else if details && loanError}

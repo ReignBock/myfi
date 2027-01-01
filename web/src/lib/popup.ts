@@ -34,3 +34,16 @@ export function fitTop(top: number, height: number, viewportHeight: number): num
 export function popupOpen(): boolean {
 	return document.querySelector('dialog[open]') !== null;
 }
+
+/** Puts a tip under what it describes, centred on it and kept inside the window. */
+export function placeTip(from: HTMLElement, tip: HTMLElement): void {
+	const gap = 8;
+	const r = from.getBoundingClientRect();
+	const left = r.left + r.width / 2 - tip.offsetWidth / 2;
+	tip.style.left = `${Math.max(gap, Math.min(left, window.innerWidth - tip.offsetWidth - gap))}px`;
+	const below = r.bottom + gap;
+	tip.style.top =
+		below + tip.offsetHeight > window.innerHeight - gap
+			? `${Math.max(gap, r.top - gap - tip.offsetHeight)}px`
+			: `${below}px`;
+}

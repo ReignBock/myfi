@@ -19,6 +19,7 @@
 		showViews,
 		type View
 	} from '#lib/overview.ts';
+	import { accountHref } from '#lib/hrefs.ts';
 
 	type Account = components['schemas']['Account'];
 	type Connection = components['schemas']['Connection'];
@@ -79,7 +80,7 @@
 			const list = await call(api.GET('/accounts', { params: { query: { view: v } } }));
 			if (s === seq) accounts = list;
 		} catch (err) {
-			if (s === seq && !quiet) failure = err ?? new Error('The accounts could not be loaded');
+			if (s === seq && !quiet) failure = err;
 		}
 	}
 </script>
@@ -149,9 +150,7 @@
 				{#each items as a (a.id)}
 					<tr>
 						<td class="desc">
-							<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a><Tags
-								tags={accountTags(a, isHidden)}
-							/>
+							<a href={accountHref(a.id)}>{a.shownName}</a><Tags tags={accountTags(a, isHidden)} />
 						</td>
 						<td class="amt">
 							{#if a.predicted && !isHidden}<Tags
