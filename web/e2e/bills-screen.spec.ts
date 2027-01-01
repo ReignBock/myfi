@@ -15,7 +15,12 @@ import { closeSeeds, monthName, ok, origin, ownGroup, seedGroup } from './seed';
 
 // Each test signs in as someone new or makes a group of its own, so no list
 // holds another test's bills.
-test.afterEach(closeSeeds);
+test.afterEach(async ({ page }) => {
+	// A test can end while the page still loads an answer that a route changes.
+	await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+	await page.unrouteAll({ behavior: 'ignoreErrors' });
+	await closeSeeds();
+});
 
 type Made = { id: number; dues: { scheduledOn: string; dueOn: string; status: string }[] };
 
@@ -38,11 +43,17 @@ async function addCash(request: APIRequestContext, name: string, on: string) {
 	);
 }
 
-async function addOwn(request: APIRequestContext, name: string, cents: number, firstOn: string) {
+async function addOwn(
+	request: APIRequestContext,
+	name: string,
+	cents: number,
+	firstOn: string,
+	repeat = 'monthly'
+) {
 	const made = await ok<{ id: number }>(
 		await request.post('/api/v1/bills', {
 			headers: origin,
-			data: { name, expectedCents: cents, firstOn, repeat: 'monthly' }
+			data: { name, expectedCents: cents, firstOn, repeat }
 		})
 	);
 	return ok<Made>(await request.get(`/api/v1/bills/${made.id}`));
@@ -896,7 +907,8 @@ test('a bill in another currency never shows dollars', async ({ page }, info) =>
 	await expect(main.getByRole('checkbox', { name: /^Split with/ })).toBeEnabled();
 
 	// The totals name what they leave out, and the full History has no dollars either.
-	await addOwn(page.request, 'Lisbon water', 9000, addDays(today, -1));
+	// It does not repeat: on the first of a month, a monthly one would be due twice in it.
+	await addOwn(page.request, 'Lisbon water', 9000, addDays(today, -1), 'never');
 	await page.goto('/bills');
 	const left = main.getByRole('listitem').filter({ hasText: 'Left to pay this month' });
 	await expect(left).toContainText('$0');
