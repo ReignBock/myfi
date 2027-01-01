@@ -101,6 +101,10 @@ type Due struct {
 	counted []countedPayment
 	// inFull says that it is a card's whole balance, not a set amount.
 	inFull bool
+	// promoEnd is the end of the promotion inside a card that a payoff is for.
+	promoEnd time.Time
+	// closedBy is the later due date whose handled mark closes this one of a card, zero for none.
+	closedBy time.Time
 	// older is one from before dueFloor: it takes its payments, and is not listed. See window.
 	// order is the day that says which payments it takes: see payoffDue.
 	older bool
@@ -437,29 +441,42 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 			d.FinanceDay, d.OnFinanceDay = on, true
 			next := dates.next(on.AddDate(0, 0, -1))
 			outside, _, inPromos := cardAmount(owed, promosAt(promos, next), dates, on, next, today)
-			d.Amount, d.Predicted, d.inFull = outside-inBalance(out, outside, true, on), predicted || inPromos, true
+			d.Amount, d.Predicted, d.inFull = outside-inBalance(out, outside, true, on, next), predicted || inPromos, true
 			add(d, d.window(days, det))
 		}
 		return nil
 	}
 
+	// closedBy returns the first later due date of a card's whole balance that is marked handled.
+	closedBy := func(due time.Time) (first time.Time) {
+		for k := range handled {
+			if a.kind == KindCard && !k.payoff && k.on.After(due) && k.on.Before(today) && (first.IsZero() || k.on.Before(first)) &&
+				dates.is(k.on) && det.at(k.on).CardPayment != CardPaymentAmount {
+				first = k.on
+			}
+		}
+		return first
+	}
 	// capPast caps the past amounts due listed so far by what the card owed on day.
 	capPast := func(day time.Time) error {
 		if a.kind != KindCard || len(out) == 0 {
 			return nil
 		}
-		held := promosAt(promos, day)
-		owed, known, _, err := owedOn(ctx, q, a, det, held, day, today)
+		due := out[len(out)-1].DueOn // its terms: a change since leaves the past as it was
+		held := promosAt(promos, due)
+		owed, known, _, err := owedOn(ctx, q, a, det.at(due), held, day, today)
 		if err != nil || !known {
 			return err
 		}
-		outside, payments, _ := cardAmount(owed, held, dates, day, day, today)
-		capCard(out, outside+payments, day, today)
+		outside, payments, _ := cardAmount(owed, held, dates, day, due, today)
+		capCard(out, outside+payments, day, due, today)
 		return nil
 	}
 
 	regular := func(due time.Time) error {
-		d, window := newItem(due)
+		d, _ := newItem(due)
+		d.closedBy = closedBy(due)
+		window := d.window(days, det)
 		start := window.from
 		if due.Before(today) {
 			if err := capPast(start); err != nil {
@@ -486,13 +503,13 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 			d.Planned, d.Amount = &plan, plan
 			if known {
 				outside, payments, _ := cardAmount(owed, held, dates, start, due, today)
-				if before := inBalance(out, outside, d.inFull, start); before > 0 {
+				if before := inBalance(out, outside, d.inFull, start, due); before > 0 {
 					d.Amount = min(plan, outside-before+payments)
 				}
 			}
 		case a.kind == KindCard && known:
 			outside, payments, inPromos := cardAmount(owed, held, dates, start, due, today)
-			d.Amount = outside - inBalance(out, outside, d.inFull, start) + payments
+			d.Amount = outside - inBalance(out, outside, d.inFull, start, due) + payments
 			d.Predicted = predicted || inPromos
 			// Predicted only when the prediction set the amount.
 			if under.CardPayment == CardPaymentAmount && under.PaymentCents != nil && *under.PaymentCents < d.Amount {
@@ -521,7 +538,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		start := window.from
 		d.PromotionID, d.Payoff, d.order = p.terms.promotionID, true, p.order
 		if p.promo != nil {
-			d.PromotionName = p.promo.name
+			d.PromotionName, d.promoEnd = p.promo.name, p.promo.end
 		}
 		switch {
 		case p.kept > 0:
@@ -609,6 +626,7 @@ func (w payWindow) has(day time.Time) bool {
 // days. Nobody sees an older one, so it takes no payment that can be for the next due date:
 // it takes those before that one's finance day, or without finance days those through its
 // own date.
+// One that the mark of a later due date closes takes none for the due date after that either.
 func (d Due) window(days financeday.Days, det *Details) payWindow {
 	if d.OnFinanceDay {
 		return payWindow{from: d.DueOn}
@@ -617,9 +635,13 @@ func (d Due) window(days financeday.Days, det *Details) payWindow {
 	if d.OverdueSince != nil {
 		w.from = startOf(*d.OverdueSince, days, det)
 	}
+	last := d.closedBy // what is paid after the marked months is not for them
 	if d.older {
-		w.until = d.DueOn
-		if next, ok := financeday.For(det.dates().next(d.DueOn), days); ok {
+		last = d.DueOn
+	}
+	if !last.IsZero() {
+		w.until = last
+		if next, ok := financeday.For(det.dates().next(last), days); ok {
 			w.until = next.AddDate(0, 0, -1)
 		}
 	}

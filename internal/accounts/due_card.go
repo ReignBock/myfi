@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"slices"
 	"time"
 
 	"github.com/ReignBock/myfi/internal/money"
@@ -14,18 +15,46 @@ import (
 func (d Due) left() money.Cents { return max(0, d.Amount-d.Paid) }
 
 // carries reports whether what is left to pay of d is in a later balance as far as the list
-// goes: not that of a payoff, of a marked one, or of one older than the list.
+// goes: not that of a marked one, or of one older than the list. A payoff is inCard.
 func (d Due) carries() bool { return !d.Payoff && !d.Handled && !d.older }
 
-// leftOn is what was left to pay of d at the start of day.
-func (d Due) leftOn(day time.Time) money.Cents {
-	left := d.Amount
-	for _, c := range d.counted {
-		if c.on.Before(day) {
-			left -= c.amount
+// inCard reports whether d is the payoff of a promotion that the card's balance outside its
+// promotions has on day, for the amount due on due: see cardAmount.
+func (d Due) inCard(day, due time.Time) bool {
+	return d.Payoff && !d.Handled && !d.older && (!day.Before(d.DueOn) || d.promoEnd.Before(due))
+}
+
+// creditedDays is how many days after a card credits a payment the bank can date it.
+const creditedDays = 5
+
+// leftOn returns what the items that count reports had left to pay on day, when the card owed
+// outside. A payment of that day is in its balance. When the card owed less than they had
+// left, a payment the bank dates a few days later is in it too.
+func leftOn(items []Due, outside money.Cents, day time.Time, count func(Due) bool) money.Cents {
+	var sum money.Cents
+	var later []countedPayment
+	for _, d := range items {
+		if !count(d) {
+			continue
 		}
+		left := d.Amount
+		for _, c := range d.counted {
+			if !c.on.After(day) {
+				left -= c.amount
+			} else if !c.on.After(day.AddDate(0, 0, creditedDays)) {
+				later = append(later, c)
+			}
+		}
+		sum += max(0, left)
 	}
-	return max(0, left)
+	slices.SortStableFunc(later, func(a, b countedPayment) int { return a.on.Compare(b.on) })
+	for _, c := range later {
+		if sum <= outside {
+			break
+		}
+		sum -= min(sum, c.amount)
+	}
+	return sum
 }
 
 // setAmount sets the amount of d, and what follows from it.
@@ -36,33 +65,27 @@ func (d *Due) setAmount(amount money.Cents, today time.Time) {
 }
 
 // inBalance returns how much of outside, what a card owed outside its promotions on day, is
-// left from its earlier amounts due items. inFull says that the next amount due is the whole
-// balance; a set amount only leaves out those that are.
-func inBalance(items []Due, outside money.Cents, inFull bool, day time.Time) money.Cents {
-	var sum money.Cents
-	for _, d := range items {
-		if d.carries() && (inFull || d.inFull) {
-			sum += d.leftOn(day)
-		}
-	}
-	return min(sum, outside)
+// left from its earlier amounts due items. inFull says that the next amount due, on due, is
+// the whole balance; a set amount only leaves out those that are.
+func inBalance(items []Due, outside money.Cents, inFull bool, day, due time.Time) money.Cents {
+	return min(outside, leftOn(items, outside, day, func(d Due) bool {
+		return d.carries() && (inFull || d.inFull) || d.inCard(day, due)
+	}))
 }
 
-// capCard lowers what is left to pay of a card's past amounts due items to owed, what it owed
-// on day, oldest first. Something paid the rest that is not linked.
-func capCard(items []Due, owed money.Cents, day, today time.Time) {
-	over := -owed
-	for _, d := range items {
-		if d.carries() && !d.OnFinanceDay {
-			over += d.leftOn(day)
-		}
-	}
+// capCard lowers what is left to pay of the past amounts due items of a card's whole balance
+// to owed, what it owed on day by the rules of due, oldest first. Something paid the rest that
+// is not linked.
+func capCard(items []Due, owed money.Cents, day, due, today time.Time) {
+	over := leftOn(items, owed, day, func(d Due) bool {
+		return d.carries() && d.inFull && !d.OnFinanceDay || d.inCard(day, due)
+	}) - owed
 	for i := range items {
 		d := &items[i]
 		if over <= 0 {
 			return
 		}
-		if d.carries() && !d.OnFinanceDay && d.DueOn.Before(today) {
+		if d.carries() && d.inFull && !d.OnFinanceDay && d.DueOn.Before(today) {
 			cut := min(over, d.left())
 			d.setAmount(d.Amount-cut, today)
 			over -= cut

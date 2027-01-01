@@ -154,6 +154,7 @@ func TestLateCardKeepsItsLineWhenThePaymentChanges(t *testing.T) {
 	f.balance(visa, "2026-12-15", -120000) // paid without a link
 	late := cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 120000, Status: "overdue"}
 	f.wantCard(visa, late)
+	f.exec(`update due_terms set entered_on = null where account_id = $1`, visa) // not today, so this is a change
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, visa, accounts.Details{DueDay: 10, RateBP: 2000, MinPaymentCents: ptr[money.Cents](2500), CardPayment: accounts.CardPaymentFinanceDay}))
 	f.wantCard(visa, late)
 }
@@ -216,5 +217,110 @@ func TestLateCardIsOneBillDueDateAndOneAlert(t *testing.T) {
 	if bill.OverdueCount != 1 || bill.Overdue != 300000 || len(billDues) != 1 || billDues[0].Status != accounts.BillOverdue ||
 		billDues[0].Left != 300000 || !billDues[0].AmountDue.OverdueSince.Equal(day("2026-09-10")) {
 		t.Fatalf("bill %+v, due %+v", bill, billDues)
+	}
+}
+
+// A payment dated on the day a balance is read is in that balance, and so is one the bank
+// dates a few days after the card credited it.
+func TestCardPaymentOnTheBalanceDay(t *testing.T) {
+	t.Parallel()
+	paid := []cardRow{{On: "2026-12-10", Amount: 300000, Paid: 300000, Status: "covered"}, {On: "2027-01-10", Amount: 20000}}
+	part := []cardRow{{On: "2026-12-10", Amount: 300000, Paid: 100000, Status: "overdue"}}
+	for _, tc := range []struct {
+		name            string
+		days            []int
+		paid, balanceOn string
+		amount, owes    money.Cents
+		want            []cardRow
+	}{
+		{"on the due date, no finance days", nil, "2026-12-10", "2026-12-10", 300000, 20000, paid},
+		{"on the due date, a finance day", []int{10}, "2026-12-10", "2026-12-10", 300000, 20000, paid},
+		{"dated a day after the credit", []int{10}, "2026-12-11", "2026-12-10", 300000, 20000, paid},
+		{"a part on the due date", nil, "2026-12-10", "2026-12-10", 100000, 200000, part},
+		{"a part on the next finance day", []int{1, 15}, "2026-12-15", "2026-12-15", 100000, 200000, part},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+			f.days(f.jordan, tc.days...)
+			f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+			f.payCard(visa, tc.paid, tc.amount)
+			f.balance(visa, tc.balanceOn, -tc.owes)
+			f.wantCard(visa, tc.want...)
+		})
+	}
+}
+
+// What is paid after the marked months counts for the months after them.
+func TestPaymentAfterAMarkedLateCard(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 300000, 300000, 300000, 300000)
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, visa, day("2026-12-10"), accounts.DueItem{}))
+	f.balance(visa, "2026-12-20", 0)
+	f.balance(visa, "2027-01-01", -50000)
+	f.today("2027-01-12")
+	f.payCard(visa, "2027-01-05", 50000)
+	f.balance(visa, "2027-01-05", 0)
+	f.wantCard(visa, cardRow{On: "2026-12-10", Since: "2026-09-10", Amount: 300000, Status: "handled"},
+		cardRow{On: "2027-01-10", Amount: 50000, Paid: 50000, Status: "covered"})
+}
+
+// A promotion that ends before the due date is in its amount, and stays in it after.
+func TestLateCardWithAnEndedPromotion(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 400000, 400000, 400000, 400000)
+	f.exec(`update accounts set created_at = '2026-11-20T00:00:00Z' where id = $1`, visa)
+	f.today("2026-12-02")
+	_, err := f.svc.AddPromotion(f.ctx, f.jordan, visa, accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-10-01"),
+		EndOn: day("2026-12-05"), PaymentCents: 10000, PostPromoRateBP: 2000, Balance: 100000, PurchaseCents: 100000})
+	f.check(err)
+	f.wantCard(visa, cardRow{On: "2026-12-10", Amount: 400000})
+	for _, today := range []string{"2026-12-11", "2026-12-22"} {
+		f.today(today)
+		f.wantCard(visa, cardRow{On: "2026-12-10", Amount: 400000, Status: "overdue"})
+	}
+}
+
+// A payoff that is not paid is in the card's balance from then on, and counts once.
+func TestUnpaidPayoffInsideALateCardCountsOnce(t *testing.T) {
+	t.Parallel()
+	f, visa := lateCard(t, accounts.CardPaymentDueDate, 120000, 120000, 120000, 120000)
+	_, err := f.svc.AddPromotion(f.ctx, f.jordan, visa, accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-08-01"),
+		EndOn: day("2027-01-19"), PaymentCents: 2000, PostPromoRateBP: 2000, Balance: 120000, PurchaseCents: 120000, PayoffDays: ptr(30)})
+	f.check(err)
+	f.today("2027-01-12")
+	dues, err := f.svc.DueFor(f.ctx, f.jordan, visa)
+	f.check(err)
+	var sum money.Cents
+	payoff := false
+	for _, d := range dues {
+		if !d.Covered && !d.Handled {
+			sum += d.Amount - d.Paid
+			payoff = payoff || d.Payoff
+		}
+	}
+	if sum != 120000 || !payoff {
+		t.Fatalf("left to pay %d, payoff listed %v, want 120000 of %+v", sum, payoff, f.cardRows(visa))
+	}
+}
+
+// A new rate starts with the next due date: it does not change what a manual card owed.
+func TestNewRateLeavesALateManualCard(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.today("2026-12-22")
+	f.days(f.jordan, 1, 15)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -300000, "2026-09-01")
+	terms := accounts.Details{DueDay: 10, RateBP: 2000, MinPaymentCents: ptr[money.Cents](2500), CardPayment: accounts.CardPaymentDueDate}
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, terms))
+	f.exec(`update due_terms set entered_on = null where account_id = $1`, card)
+	before := f.cardRows(card)
+	if len(before) == 0 || before[0].Amount <= 300000 || before[0].Since != "2026-09-10" {
+		t.Fatalf("amounts due = %+v, want one with interest", before)
+	}
+	terms.RateBP = 0
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, terms))
+	if after := f.cardRows(card); after[0] != before[0] {
+		t.Fatalf("after the new rate %+v, want %+v", after[0], before[0])
 	}
 }
