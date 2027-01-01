@@ -727,7 +727,8 @@ func TestRemoveAccountNamesEveryReference(t *testing.T) {
 	f.check(err)
 	named := map[string]bool{
 		"bills.account_id": true, "bills.paid_from_account_id": true, // changed with the bill they are of
-		"expected_matches.account_id": true, // each goes with its transaction
+		"expected_matches.account_id": true,                                           // each goes with its transaction
+		"savings_deposits.account_id": true, "savings_deposits.from_account_id": true, // endDeposits removes and records them
 	}
 	statement := regexp.MustCompile(`^(?:delete from|update) (\w+) .*?where (\w+) = \$1`)
 	for _, sql := range accounts.RemoveSQL() {

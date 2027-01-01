@@ -1,0 +1,50 @@
+-- +goose Up
+-- A 0% promotion has the savings account that pays it off. A savings account has the
+-- deposit that goes into it on every finance day of the person who set it.
+
+alter table account_details add column payoff_account_id bigint references accounts (id) on delete restrict;
+create index account_details_payoff_account_id_idx on account_details (payoff_account_id) where payoff_account_id is not null;
+alter table promotions add column payoff_account_id bigint references accounts (id) on delete restrict;
+create index promotions_payoff_account_id_idx on promotions (payoff_account_id) where payoff_account_id is not null;
+
+create table savings_deposits (
+    account_id      bigint primary key references accounts (id) on delete restrict,
+    amount_cents    bigint not null check (amount_cents between 1 and 99999999999),
+    from_account_id bigint not null references accounts (id) on delete restrict,
+    person_id       bigint not null references people (id) on delete restrict,
+    set_on          date not null,
+    check (from_account_id <> account_id)
+);
+create index savings_deposits_from_account_id_idx on savings_deposits (from_account_id);
+create index savings_deposits_person_id_idx on savings_deposits (person_id);
+
+create table savings_deposit_ticks (
+    account_id bigint not null references savings_deposits (account_id) on delete cascade,
+    on_day     date not null,
+    person_id  bigint not null references people (id) on delete restrict,
+    primary key (account_id, on_day)
+);
+create index savings_deposit_ticks_person_id_idx on savings_deposit_ticks (person_id);
+
+create table deposit_dismissals (
+    person_id    bigint not null references people (id) on delete restrict,
+    account_id   bigint not null references accounts (id) on delete restrict,
+    kind         text not null check (kind in ('raise', 'correct')),
+    amount_cents bigint not null check (amount_cents > 0),
+    primary key (person_id, account_id, kind)
+);
+create index deposit_dismissals_account_id_idx on deposit_dismissals (account_id);
+
+comment on column account_details.payoff_account_id is 'The savings account that a person chose to pay off this promotion account. Null when nobody chose. A choice that is hidden, or that the owner of the promotion does not see, does not count until that changes.';
+comment on column promotions.payoff_account_id is 'As in account_details, for a promotion inside a card.';
+comment on table savings_deposits is 'What a person moves into a savings account on every finance day of theirs.';
+comment on column savings_deposits.account_id is 'The savings account that the money goes into.';
+comment on column savings_deposits.from_account_id is 'The checking account that the money comes from.';
+comment on column savings_deposits.person_id is 'The person who set the deposit last. It repeats on their finance days.';
+comment on column savings_deposits.set_on is 'The day the deposit was last set or changed.';
+comment on table savings_deposit_ticks is 'The deposits that a person ticked Done before the money arrived.';
+comment on column savings_deposit_ticks.on_day is 'The finance day that was ticked. The tick is for the period that holds this date, also after the finance days change.';
+comment on column savings_deposit_ticks.person_id is 'The person who ticked it.';
+comment on table deposit_dismissals is 'The suggestions to change a savings deposit that a person dismissed.';
+comment on column deposit_dismissals.kind is 'raise is a deposit that does not cover the promotions of the account. correct is one that differs from the deposits made.';
+comment on column deposit_dismissals.amount_cents is 'The deposit that the dismissed suggestion gave.';

@@ -158,8 +158,9 @@ func (s *Service) RemoveSavingsRate(ctx context.Context, actor money.PersonID, a
 	})
 }
 
-// dropSavings removes a savings account's rate rows, interest pick and
-// interest marks, and adds the rows and the pick to rec.
+// dropSavings removes a savings account's rate rows, interest pick, interest
+// marks and dismissed deposit suggestions, and adds the rows and the pick to rec.
+// It is no longer the payoff account of any promotion.
 func dropSavings(ctx context.Context, tx pgx.Tx, id int64, rec *kindRecord) error {
 	rates, err := readSavingsRates(ctx, tx, id)
 	if err != nil {
@@ -180,6 +181,9 @@ func dropSavings(ctx context.Context, tx pgx.Tx, id int64, rec *kindRecord) erro
 		{"savings rates", `delete from savings_rates where account_id = $1`},
 		{"interest pick", `delete from savings_interest where account_id = $1`},
 		{"interest marks", `delete from interest_marks where transaction_id in (select id from transactions where account_id = $1)`},
+		{"deposit dismissals", `delete from deposit_dismissals where account_id = $1`},
+		{"payoff account of promotion accounts", `update account_details set payoff_account_id = null where payoff_account_id = $1`},
+		{"payoff account of promotions", `update promotions set payoff_account_id = null where payoff_account_id = $1`},
 	} {
 		if _, err := tx.Exec(ctx, st.sql, id); err != nil {
 			return fmt.Errorf("remove %s: %w", st.what, err)

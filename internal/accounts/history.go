@@ -29,6 +29,9 @@ const (
 	ActionSuggestionRejected = "suggestion.rejected"
 	ActionFinanceDaysSet     = "financedays.set"
 	ActionAIAccessSet        = "aiaccess.set"
+	ActionPayoffAccount      = "promotion.payoffaccount"
+	ActionDepositSet         = "deposit.set"
+	ActionDepositRemoved     = "deposit.removed"
 )
 
 // Budget history actions. They go to a panel's history, budget_history, not to

@@ -23,7 +23,8 @@ type shareRecord struct {
 // Share gives person view or edit rights on an account, or removes them when
 // r is empty. Only the owner shares. The person must exist, must still have
 // access, and must not be the owner. A person who loses edit rights has the
-// account cleared as the one their own bills are paid from.
+// account cleared as the one their own bills are paid from. Their savings
+// deposits that need the rights they lost end.
 func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, person money.PersonID, r Rights) error {
 	return s.writePaying(ctx, actor, id, RightsOwner, func(tx pgx.Tx, _ Rights) error {
 		if r != "" && r != RightsView && r != RightsEdit {
@@ -52,6 +53,9 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 			if err := clearBillAccounts(ctx, tx, id); err != nil {
 				return err
 			}
+			if err := endLostDeposits(ctx, tx, actor, id); err != nil {
+				return err
+			}
 			return clearMovedDefaults(ctx, tx, actor, id)
 		}
 		if person == actor {
@@ -76,6 +80,9 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 			return err
 		}
 		if err := clearBillAccounts(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := endLostDeposits(ctx, tx, actor, id); err != nil {
 			return err
 		}
 		return clearMovedDefaults(ctx, tx, actor, id)

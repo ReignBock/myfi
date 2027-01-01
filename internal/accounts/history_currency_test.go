@@ -146,6 +146,7 @@ var historyKinds = map[string]map[string]string{
 		accounts.ActionInterestMarked: "account", accounts.ActionInterestUnmarked: "account",
 		accounts.ActionMatchAmount: "bill", accounts.ActionPayMatched: "dollars",
 		accounts.ActionLink: "account", accounts.ActionUnlink: "account", accounts.ActionPaymentChanged: "account",
+		accounts.ActionDepositSet: "dollars", accounts.ActionDepositRemoved: "dollars", accounts.ActionPayoffAccount: "",
 		accounts.ActionMatchAcknowledged: "",
 		accounts.ActionRenamed:           "", accounts.ActionHidden: "", accounts.ActionLoginLink: "", accounts.ActionShareSet: "",
 		accounts.ActionShareRemoved: "", accounts.ActionAutoConfirmSet: "", accounts.ActionCommentAdded: "",
@@ -283,6 +284,13 @@ func TestEveryAmountInHistoryHasACurrency(t *testing.T) {
 	f.check(f.svc.AnswerPay(f.ctx, f.jordan, pay.ID, accounts.PayAnswer{On: day("2026-11-13"), TransactionID: ptr(f.tx(job, "2026-11-13", 190000, "ACME"))}))
 	f.check(f.svc.AnswerPay(f.ctx, f.jordan, pay.ID, accounts.PayAnswer{On: day("2026-10-13")}))
 	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, cents(50000), nil))
+
+	// A savings deposit, in dollars also when its accounts are not any more.
+	rainy, from := f.savings(f.jordan, "Rainy day"), f.checking(f.jordan, "From")
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, rainy, 20000, from))
+	inEuros(rainy)
+	inEuros(from)
+	f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, rainy))
 
 	// Bills, in euros and with a group, in dollars.
 	own := f.paidFrom(phone("2026-11-10"), cash)
