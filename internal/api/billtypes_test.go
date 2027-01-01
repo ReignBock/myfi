@@ -25,6 +25,7 @@ func halfBody(name string, a, b int64) map[string]any {
 }
 
 func TestBillTypesFlow(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)
@@ -62,6 +63,7 @@ func TestBillTypesFlow(t *testing.T) {
 }
 
 func TestBillTypeInOtherGroupIs404(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	g := createHouse(t, e, jordan, casey)
@@ -82,6 +84,7 @@ func TestBillTypeInOtherGroupIs404(t *testing.T) {
 }
 
 func TestBillTypeDuplicateNameIs409(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)
@@ -97,6 +100,7 @@ func TestBillTypeDuplicateNameIs409(t *testing.T) {
 }
 
 func TestBillTypeBadInput(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)
@@ -123,6 +127,7 @@ func TestBillTypeBadInput(t *testing.T) {
 }
 
 func TestBillTypeReadScopeCannotWrite(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)

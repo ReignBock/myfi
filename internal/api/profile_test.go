@@ -13,6 +13,7 @@ import (
 // TestAIAccessIsSessionOnly: a bearer token with every scope gets 403 on both
 // AI access operations, and the session still works.
 func TestAIAccessIsSessionOnly(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	all := []string{"read:splits", "write:splits", "read:accounts", "write:accounts"}
@@ -53,6 +54,7 @@ type profileHistoryBody struct {
 }
 
 func TestProfileHistoryEndpoint(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	e.As(jordan).Do("PUT", "/api/v1/me/finance-days", map[string]any{"days": []int{1, 15}})
@@ -108,6 +110,7 @@ func TestProfileHistoryEndpoint(t *testing.T) {
 // TestHistoryCarriesViaAI: group, account and profile history items say
 // whether the AI endpoint made the change.
 func TestHistoryCarriesViaAI(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	ai := origin.WithAI(context.Background())
@@ -152,6 +155,7 @@ func TestHistoryCarriesViaAI(t *testing.T) {
 // TestProfileHistoryHidesAIAccessFromTokens: a bearer token never sees the
 // AI switch state; an app session does.
 func TestProfileHistoryHidesAIAccessFromTokens(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	e.As(jordan).Do("PUT", "/api/v1/me/finance-days", map[string]any{"days": []int{1}})

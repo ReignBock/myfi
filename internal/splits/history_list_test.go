@@ -37,6 +37,7 @@ func billEntries(all []splits.HistoryEntry) []splits.HistoryEntry {
 }
 
 func TestHistoryNewestFirstAndPaged(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	for _, d := range []string{"2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"} {
 		b.create(t, b.input(t, d))
@@ -78,6 +79,7 @@ func TestHistoryNewestFirstAndPaged(t *testing.T) {
 }
 
 func TestHistoryHidesOtherGroups(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	b.create(t, b.input(t, "2026-11-01"))
 	riley := b.f.person("Riley")
@@ -96,6 +98,7 @@ func TestHistoryHidesOtherGroups(t *testing.T) {
 }
 
 func TestSystemEntriesHaveNoActor(t *testing.T) {
+	t.Parallel()
 	r := newMovedGroup(t, "2026-11-15")
 	r.insertRepeating("2026-11", 5)
 	if n := r.generate(t); n == 0 {
@@ -108,6 +111,7 @@ func TestSystemEntriesHaveNoActor(t *testing.T) {
 }
 
 func TestHistoryLimitAndBeforeBounds(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	for _, limit := range []int{0, -1, 101} {
 		_, err := b.f.svc.ListHistory(b.f.ctx, b.jordan, b.group.ID, 0, limit)
@@ -123,6 +127,7 @@ func TestHistoryLimitAndBeforeBounds(t *testing.T) {
 }
 
 func TestHistoryKeepsActorWhoLeft(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	riley := b.f.person("Riley")
 	if _, err := b.f.svc.AddMember(b.f.ctx, b.jordan, b.group.ID, riley); err != nil {
@@ -142,6 +147,7 @@ func TestHistoryKeepsActorWhoLeft(t *testing.T) {
 }
 
 func TestHistoryShowsSettleAndReopen(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	b.create(t, b.input(t, "2026-11-03"))
 	b.settle(t, b.jordan, nov)
@@ -167,6 +173,7 @@ func TestHistoryShowsSettleAndReopen(t *testing.T) {
 }
 
 func TestHistoryNamesPeopleInRecords(t *testing.T) {
+	t.Parallel()
 	b, riley, bill := rileyLeaves(t)
 	all := b.historyPage(t, 0, 50)
 	want := map[money.PersonID]string{b.jordan: "Jordan", b.casey: "Casey", riley: "Riley"}

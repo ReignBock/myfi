@@ -115,6 +115,7 @@ func (b billGroup) billType(t *testing.T, name string, p []money.Portion) splits
 }
 
 func TestCreateEntryCopiesTypePortions(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	// A 0% row of someone who is not a member is skipped.
@@ -144,6 +145,7 @@ func TestCreateEntryCopiesTypePortions(t *testing.T) {
 }
 
 func TestCreateEntryOverridePortions(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	riley := f.person("Riley")
@@ -178,6 +180,7 @@ func TestCreateEntryOverridePortions(t *testing.T) {
 }
 
 func TestCreateEntryInSettledMonthGoesToNextUnsettled(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	b.f.settle(b.group.ID, "2026-10-01", b.jordan)
 	bill := b.create(t, b.input(t, "2026-10-20"))
@@ -191,6 +194,7 @@ func TestCreateEntryInSettledMonthGoesToNextUnsettled(t *testing.T) {
 }
 
 func TestEditInSettledMonthIs409(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-10-05"))
@@ -210,6 +214,7 @@ func TestEditInSettledMonthIs409(t *testing.T) {
 }
 
 func TestChangeTypeWithoutPortionsCopiesNewType(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	water := b.billType(t, "Water", []money.Portion{{Person: b.jordan, BP: 2500}, {Person: b.casey, BP: 7500}})
@@ -237,6 +242,7 @@ func TestChangeTypeWithoutPortionsCopiesNewType(t *testing.T) {
 // TestChangeKeepsTheRest: what a change leaves out stays, the entry's own
 // percentages too.
 func TestChangeKeepsTheRest(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	in := b.input(t, "2026-11-05")
@@ -252,6 +258,7 @@ func TestChangeKeepsTheRest(t *testing.T) {
 }
 
 func TestEveryChangeRecorded(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	bill, err := f.enter(b.casey, b.group.ID, b.input(t, "2026-11-05"))
@@ -349,6 +356,7 @@ func TestEveryChangeRecorded(t *testing.T) {
 }
 
 func TestRevisionIncrements(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-11-05"))
@@ -377,6 +385,7 @@ func TestRevisionIncrements(t *testing.T) {
 }
 
 func TestBillInOtherGroupIs404(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-11-05"))
@@ -413,6 +422,7 @@ func TestBillInOtherGroupIs404(t *testing.T) {
 }
 
 func TestAmountBounds(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	for _, a := range []money.Cents{0, -1, money.MaxBillCents + 1} {
@@ -431,6 +441,7 @@ func TestAmountBounds(t *testing.T) {
 }
 
 func TestPayerMustBeMember(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	riley := f.person("Riley")
@@ -447,6 +458,7 @@ func TestPayerMustBeMember(t *testing.T) {
 }
 
 func TestArchivedTypeOnCreate(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	water := b.billType(t, "Water", []money.Portion{{Person: b.jordan, BP: 5000}, {Person: b.casey, BP: 5000}})
@@ -471,6 +483,7 @@ func TestArchivedTypeOnCreate(t *testing.T) {
 }
 
 func TestBillTextLimits(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	for _, p := range []string{"", "   ", strings.Repeat("a", 81)} {
@@ -496,6 +509,7 @@ func TestBillTextLimits(t *testing.T) {
 }
 
 func TestNoOpSaveWritesNothing(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	in := b.input(t, "2026-11-05")
@@ -524,6 +538,7 @@ func TestNoOpSaveWritesNothing(t *testing.T) {
 }
 
 func TestBillDateWindow(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	// The clock reads 2026-11-15: a date may be 2024-11-15 to 2027-11-15.
@@ -564,6 +579,7 @@ func (b billGroup) everyday() {
 }
 
 func TestSetLinkedActual(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	b.everyday()
@@ -594,6 +610,7 @@ func TestSetLinkedActual(t *testing.T) {
 }
 
 func TestLockEntryForLinkRules(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-10-03"))

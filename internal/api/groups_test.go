@@ -56,6 +56,7 @@ func wantProblem(t *testing.T, res *apitest.Response, status int) problemBody {
 }
 
 func TestGroupsFlow(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)
@@ -97,6 +98,7 @@ func TestGroupsFlow(t *testing.T) {
 }
 
 func TestNonMemberGets404(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	g := createHouse(t, e, jordan, casey)
@@ -116,6 +118,7 @@ func TestNonMemberGets404(t *testing.T) {
 }
 
 func TestReadScopeCannotWrite(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	body := map[string]any{"name": "House"}
@@ -130,6 +133,7 @@ func TestReadScopeCannotWrite(t *testing.T) {
 }
 
 func TestAdminCannotListGroups(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	for _, path := range []string{"/api/v1/groups", "/api/v1/people", "/api/v1/groups/1"} {
 		wantProblem(t, e.AsAdmin().Do("GET", path, nil), 403)
@@ -138,6 +142,7 @@ func TestAdminCannotListGroups(t *testing.T) {
 }
 
 func TestNameLength(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	for _, name := range []string{"", strings.Repeat("a", 61)} {
@@ -152,6 +157,7 @@ func TestNameLength(t *testing.T) {
 }
 
 func TestFifthMemberRejected(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	g := createHouse(t, e, jordan, e.Person("Casey"), e.Person("Riley"), e.Person("Sam"))
@@ -163,6 +169,7 @@ func TestFifthMemberRejected(t *testing.T) {
 }
 
 func TestRemoveMemberBlocked(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 	g := createHouse(t, e, jordan, casey)
@@ -179,17 +186,20 @@ func TestRemoveMemberBlocked(t *testing.T) {
 }
 
 func TestBadGroupIDIs400(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	wantProblem(t, e.As(e.Person("Jordan")).Do("GET", "/api/v1/groups/house", nil), 400)
 }
 
 func TestRenameByNonMemberWithBadNameIs404(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	g := createHouse(t, e, e.Person("Jordan"))
 	wantProblem(t, e.As(e.Person("Riley")).Do("PATCH", fmt.Sprintf("/api/v1/groups/%d", g.ID), map[string]any{"name": ""}), 404)
 }
 
 func TestAdminGroupPersonCannotBeAdded(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, avery := e.Person("Jordan"), e.Person("Avery")
 	if _, err := e.DB.Exec(context.Background(), `update people set groups = '{admins,family}' where id = $1`, int64(avery)); err != nil {

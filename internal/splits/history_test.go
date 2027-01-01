@@ -3,6 +3,7 @@ package splits
 import "testing"
 
 func TestJSONOrNullTypedNil(t *testing.T) {
+	t.Parallel()
 	var (
 		ptr *entryRecord
 		sl  []transferRecord

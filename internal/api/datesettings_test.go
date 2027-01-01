@@ -27,6 +27,7 @@ func readDates(t *testing.T, c *apitest.Client) meDates {
 // TestDateSettings: the defaults, a save that /me returns afterwards, a value
 // outside the listed ones refused with 400, and each person's own settings.
 func TestDateSettings(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
 
@@ -68,6 +69,7 @@ func TestDateSettings(t *testing.T) {
 // TestDateSettingsIsSessionOnly: a bearer token gets 403, and an
 // administrator has no settings to change.
 func TestDateSettingsIsSessionOnly(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	all := []string{"read:splits", "write:splits", "read:accounts", "write:accounts"}

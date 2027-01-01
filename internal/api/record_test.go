@@ -8,6 +8,7 @@ import (
 // A record's numbers keep every digit, even past what float64 holds
 // exactly (2^53 + 1 here).
 func TestToRecordKeepsDigits(t *testing.T) {
+	t.Parallel()
 	raw := json.RawMessage(`{"actualCents": 9007199254740993, "portions": [{"personId": 7, "bp": 5000}]}`)
 	m, err := toRecord(raw)
 	if err != nil {

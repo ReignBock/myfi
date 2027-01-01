@@ -56,6 +56,7 @@ func exampleMonth(t *testing.T) (billGroup, int64) {
 }
 
 func TestMonthViewHouseholdMonth(t *testing.T) {
+	t.Parallel()
 	b, electric := exampleMonth(t)
 	v := b.month(t, b.casey, nov)
 	if len(v.Bills) != 3 {
@@ -83,6 +84,7 @@ func TestMonthViewHouseholdMonth(t *testing.T) {
 }
 
 func TestExpectedWithoutActualExcludedFromBalances(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	bt := b.halfType(t, "Rent")
 	b.expectedBill(t, bt, b.jordan, "2026-11-01", 90000, nil)
@@ -103,6 +105,7 @@ func TestExpectedWithoutActualExcludedFromBalances(t *testing.T) {
 }
 
 func TestVersionChangesOnEdit(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	bill := b.create(t, b.input(t, "2026-11-03"))
 	v1 := b.month(t, b.jordan, nov).Version
@@ -139,6 +142,7 @@ func TestVersionChangesOnEdit(t *testing.T) {
 }
 
 func TestSettleBlockedByEarlierMonth(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	b.create(t, b.input(t, "2026-10-03"))
 	b.create(t, b.input(t, "2026-11-03"))
@@ -177,6 +181,7 @@ func TestSettleBlockedByEarlierMonth(t *testing.T) {
 }
 
 func TestSettledMonthUsesRecordedTransfers(t *testing.T) {
+	t.Parallel()
 	b, _ := exampleMonth(t)
 	// The record differs from what the bills give, so the view must read it.
 	b.f.exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers)
@@ -195,6 +200,7 @@ func TestSettledMonthUsesRecordedTransfers(t *testing.T) {
 func itoa(p money.PersonID) string { return strconv.FormatInt(int64(p), 10) }
 
 func TestRemovedMemberStaysInBalances(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	riley := b.f.person("Riley")
 	g, err := b.f.svc.AddMember(b.f.ctx, b.jordan, b.group.ID, riley)
@@ -213,6 +219,7 @@ func TestRemovedMemberStaysInBalances(t *testing.T) {
 }
 
 func TestCanReopenOnlyLatestSettled(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	b.create(t, b.input(t, "2026-10-03"))
 	b.create(t, b.input(t, "2026-11-03"))
@@ -230,6 +237,7 @@ func TestCanReopenOnlyLatestSettled(t *testing.T) {
 }
 
 func TestMonthViewOrdering(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	bt := b.halfType(t, "Rent")
 	// The clock reads 2026-11-15, so the unpaid bill dated the 2nd is overdue.
@@ -251,6 +259,7 @@ func TestMonthViewOrdering(t *testing.T) {
 }
 
 func TestListMonthsNewestFirst(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	bt := b.halfType(t, "Rent")
 	b.create(t, b.input(t, "2026-09-03"))
@@ -281,6 +290,7 @@ func TestListMonthsNewestFirst(t *testing.T) {
 }
 
 func TestMonthViewNonMemberGets404(t *testing.T) {
+	t.Parallel()
 	b := newBillGroup(t)
 	riley := b.f.person("Riley")
 	if _, err := b.f.svc.GetMonth(b.f.ctx, riley, b.group.ID, nov); !errors.Is(err, splits.ErrNotFound) {
@@ -328,6 +338,7 @@ func names(people []splits.Member) map[money.PersonID]string {
 }
 
 func TestMonthViewNamesRemovedMember(t *testing.T) {
+	t.Parallel()
 	b, riley, _ := rileyLeaves(t)
 	v := b.month(t, b.casey, nov)
 	if v.Settled == nil || v.Settled.By.ID != riley || len(v.Transfers) != 1 || v.Transfers[0].To != riley {
@@ -348,6 +359,7 @@ func TestMonthViewNamesRemovedMember(t *testing.T) {
 }
 
 func TestListMonthsSettledDetails(t *testing.T) {
+	t.Parallel()
 	b, riley, _ := rileyLeaves(t)
 	// An unsettled December bill.
 	b.create(t, b.input(t, "2026-12-03"))

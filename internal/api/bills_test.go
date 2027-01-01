@@ -180,6 +180,7 @@ func canDo(can map[string]bool) string {
 
 // TestBillDetailHasTheSummary: reading one bill gives each field that the list gives.
 func TestBillDetailHasTheSummary(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	id := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-10-31", "paidFromAccountId": s.everyday}).ID
 	var list []map[string]any
@@ -198,6 +199,7 @@ func TestBillDetailHasTheSummary(t *testing.T) {
 }
 
 func TestBillFlow(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	if b.Kind != "bill" || b.Name != "Phone" || *b.Expected != 6500 || *b.Repeat != "monthly" || *b.FirstOn != "2026-11-20" || b.StoppedOn != nil ||
@@ -252,6 +254,7 @@ func TestBillFlow(t *testing.T) {
 // TestBillSplitFlow: a person with no accounts shares a bill, and each member
 // reads who pays and how much.
 func TestBillSplitFlow(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	split := s.splitBody("")
 	split["payerId"] = s.casey
@@ -306,6 +309,7 @@ func TestBillSplitFlow(t *testing.T) {
 // TestBillChangeTakesSight: an editor of the paying account who picks another
 // account sees the bill no longer.
 func TestBillChangeTakesSight(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	s.shareAccount(t, s.everyday, s.riley, "edit")
@@ -324,6 +328,7 @@ func TestBillChangeTakesSight(t *testing.T) {
 // TestBillHiddenNames: someone outside the group who sees the paying account
 // reads dates and amounts only.
 func TestBillHiddenNames(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.splitBill(t, map[string]any{"firstOn": "2026-11-10"})
 	wantStatus(t, s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"comment": "Cold month"}), 200)
@@ -350,6 +355,7 @@ func TestBillHiddenNames(t *testing.T) {
 // TestBillOfLoan: a member who cannot see a split loan reads its name and the
 // shared payments only.
 func TestBillOfLoan(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	setDays(t, s.e, s.jordan, 1, 15)
 	loan := carLoan(t, s.e, s.jordan)
@@ -379,6 +385,7 @@ func TestBillOfLoan(t *testing.T) {
 }
 
 func TestMoveBillToAccount(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	setDays(t, s.e, s.jordan, 1, 15)
 	loan := carLoan(t, s.e, s.jordan)
@@ -402,6 +409,7 @@ func TestMoveBillToAccount(t *testing.T) {
 // TestDueOfAMovedBill: an amount due of a month that stays on a bill that moved here says
 // so, and taking its mark back answers 409 until that bill is deleted.
 func TestDueOfAMovedBill(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	scalar(t, s.e, `update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1 returning 0`, loan)
@@ -428,6 +436,7 @@ func TestDueOfAMovedBill(t *testing.T) {
 // TestPreviewUndo: the preview of an undo lists the payments it moves and changes nothing.
 // The due date they then pay can be marked again, which puts them back.
 func TestPreviewUndo(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
 	scalar(t, s.e, `update accounts set created_at = '2026-10-20T00:00:00Z' where id = $1 returning 0`, loan)
@@ -482,6 +491,7 @@ func TestPreviewUndo(t *testing.T) {
 }
 
 func TestBillHistoryEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.splitBill(t, nil)
 	wantStatus(t, s.e.As(s.casey).Do("PATCH", at("/bills/%d/dues/2026-11-20", b.ID), map[string]any{"comment": "Cold month"}), 200)
@@ -532,6 +542,7 @@ func TestBillHistoryEndpoint(t *testing.T) {
 
 // TestBillInAllHistory: a page that ends on a bill's change is read on from there.
 func TestBillInAllHistory(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
@@ -564,6 +575,7 @@ func TestBillInAllHistory(t *testing.T) {
 }
 
 func TestAddBillFromTransaction(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	path := at("/transactions/%d/bill", s.tx)
 	res := s.e.As(s.jordan).Do("POST", path, phoneBill(map[string]any{"firstOn": "2026-11-10"}))
@@ -584,6 +596,7 @@ func TestAddBillFromTransaction(t *testing.T) {
 // TestSplitTransactionEndpoint: the month's row opens the transaction for those
 // who see its account, and a bill's row the bill.
 func TestSplitTransactionEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	path := at("/transactions/%d/split", s.tx)
 	in := map[string]any{"groupId": s.group, "billTypeId": s.billType}
@@ -638,6 +651,7 @@ func TestSplitTransactionEndpoint(t *testing.T) {
 }
 
 func TestLinkToBillDue(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
 	path := at("/transactions/%d/links", s.tx)
@@ -679,6 +693,7 @@ func (s linkSetup) billCalls(b oneBillBody, loan int64) []struct {
 }
 
 func TestBillRightsEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	calls := s.billCalls(b, s.everyday)
@@ -724,6 +739,7 @@ func TestBillRightsEndpoint(t *testing.T) {
 }
 
 func TestBillInputFields(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, nil)
 	split := s.splitBill(t, nil)
@@ -777,6 +793,7 @@ func TestBillInputFields(t *testing.T) {
 
 // TestBillDueUnchanged: a change of nothing stores nothing.
 func TestBillDueUnchanged(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	b := s.splitBill(t, nil)
 	stored := func() int64 { return scalar(t, s.e, `select count(*) from bill_dues where bill_id = $1`, b.ID) }
@@ -817,6 +834,7 @@ func (s linkSetup) pay(t *testing.T, account int64, on string, cents int64) int6
 // each due date, with the part that counts there, and says which one the reader can
 // mark Paid another way.
 func TestAccountBillPayments(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
 	scalar(t, s.e, `update accounts set created_at = '2026-08-20T00:00:00Z' where id = $1 returning 0`, loan)
@@ -871,6 +889,7 @@ func TestAccountBillPayments(t *testing.T) {
 // TestDueInASettledMonth: an amount due marked Paid another way says once its group has
 // settled its month, and taking the mark back answers 409 then.
 func TestDueInASettledMonth(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
 	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", loan), map[string]any{"dueDay": 10, "rateBp": 600, "paymentCents": 10000, "termMonths": 360}), 204)
@@ -902,6 +921,7 @@ func TestDueInASettledMonth(t *testing.T) {
 
 // TestAccountBillPayoff: a promotion's payoff is marked, in a split too.
 func TestAccountBillPayoff(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	setDays(t, s.e, s.jordan, 15)
 	promo := createManual(t, s.e, s.jordan, "Sofa", "promotion", -90000, "2026-11-01").ID
@@ -930,6 +950,7 @@ func TestAccountBillPayoff(t *testing.T) {
 // TestBillCurrencyAndPlace: a bill says which currency its amounts are in, and
 // which part of the Bills screen has it.
 func TestBillCurrencyAndPlace(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, loan)
@@ -956,6 +977,7 @@ func TestBillCurrencyAndPlace(t *testing.T) {
 
 // TestListPaidBills: what was paid in a month, with its two totals.
 func TestListPaidBills(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	id := s.addBill(t, s.jordan, map[string]any{"name": "Phone", "repeat": "never", "firstOn": "2026-11-10", "actualCents": 6500}).ID
 	var month struct {
@@ -987,6 +1009,7 @@ func TestListPaidBills(t *testing.T) {
 
 // TestBillCurrency: a bill names its currency and those of its due dates.
 func TestBillCurrency(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	bill := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
@@ -997,6 +1020,7 @@ func TestBillCurrency(t *testing.T) {
 
 // TestBillMoveTo: a bill names the loans it can go on as.
 func TestBillMoveTo(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	loan := carLoan(t, s.e, s.jordan)
 	b := s.addBill(t, s.jordan, nil)
@@ -1012,6 +1036,7 @@ func TestBillMoveTo(t *testing.T) {
 // TestBillConflicts: a refusal keeps its reason. The other reasons are in the tests of
 // internal/accounts.
 func TestBillConflicts(t *testing.T) {
+	t.Parallel()
 	type call struct {
 		method, path string
 		body         any
@@ -1057,6 +1082,7 @@ func TestBillConflicts(t *testing.T) {
 // TestBillScopes: a token reads bills with read:accounts and changes them with
 // write:accounts.
 func TestBillScopes(t *testing.T) {
+	t.Parallel()
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
 	wantStatus(t, e.AsToken(jordan, "write:accounts").Do("POST", at("/bills"), phoneBill(nil)), 201)
@@ -1069,6 +1095,7 @@ func TestBillScopes(t *testing.T) {
 // TestMonthReadBeforeSaving: a month whose rows cannot be read is not settled or
 // reopened, so an error always means that nothing changed.
 func TestMonthReadBeforeSaving(t *testing.T) {
+	t.Parallel()
 	s := newLinkSetup(t)
 	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}), 200)
 	path := at("/groups/%d/months/2026-11", s.group)

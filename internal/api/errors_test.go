@@ -21,6 +21,7 @@ import (
 // TestDescribeMatchesServiceError: Describe gives the status, field and
 // message that serviceError writes, for every error it maps.
 func TestDescribeMatchesServiceError(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  error

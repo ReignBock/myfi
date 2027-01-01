@@ -140,6 +140,7 @@ func wantConflict(t *testing.T, err error, reason string) {
 }
 
 func TestCreateGroupCreatorIsMember(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	g, err := f.svc.CreateGroup(f.ctx, jordan, "  House  ")
@@ -166,6 +167,7 @@ func TestCreateGroupCreatorIsMember(t *testing.T) {
 }
 
 func TestNameLength(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	for _, name := range []string{"", "   ", strings.Repeat("a", 61), strings.Repeat("é", 61)} {
@@ -185,6 +187,7 @@ func TestNameLength(t *testing.T) {
 }
 
 func TestAddMemberGetsZeroInBillTypes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan)
@@ -210,6 +213,7 @@ func TestAddMemberGetsZeroInBillTypes(t *testing.T) {
 }
 
 func TestAddMemberRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, removed := f.person("Jordan"), f.person("Casey"), f.person("Gone")
 	f.exec(`update people set access_removed_at = now() where id = $1`, int64(removed))
@@ -226,6 +230,7 @@ func TestAddMemberRules(t *testing.T) {
 }
 
 func TestFifthMemberRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	g := f.house(jordan, f.person("Casey"), f.person("Riley"), f.person("Sam"))
@@ -237,6 +242,7 @@ func TestFifthMemberRejected(t *testing.T) {
 }
 
 func TestNonMemberGets404(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
 	g := f.house(jordan, casey)
@@ -262,6 +268,7 @@ func TestNonMemberGets404(t *testing.T) {
 }
 
 func TestRemoveMemberBlocked(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		seed   func(f *fixture, g int64, jordan, casey money.PersonID)
 		reason string
@@ -327,6 +334,7 @@ func TestRemoveMemberBlocked(t *testing.T) {
 }
 
 func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -371,6 +379,7 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 }
 
 func TestRemoveSelfAndLastMember(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	g := f.house(jordan, casey)
@@ -386,6 +395,7 @@ func TestRemoveSelfAndLastMember(t *testing.T) {
 }
 
 func TestCurrentMonth(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	g := f.house(jordan)
@@ -419,6 +429,7 @@ func TestCurrentMonth(t *testing.T) {
 }
 
 func TestListPeople(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	riley, casey, gone := f.person("Riley"), f.person("Casey"), f.person("Gone")
 	f.exec(`update people set access_removed_at = now(), picture_url = 'https://pictures.example/c.png' where id = $1`, int64(gone))
@@ -436,6 +447,7 @@ func TestListPeople(t *testing.T) {
 }
 
 func TestMe(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	m, err := f.svc.Me(f.ctx, jordan)
@@ -448,6 +460,7 @@ func TestMe(t *testing.T) {
 }
 
 func TestCurrentMonthSkipsSettled(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	g := f.house(jordan)
@@ -472,6 +485,7 @@ func TestCurrentMonthSkipsSettled(t *testing.T) {
 // A person row stays after sign-in moves the login into an admin group or
 // out of every user group. Such a person is not listed and cannot join.
 func TestPeopleOutsideUserGroupsHaveNoAccess(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, admin, outsider := f.person("Jordan"), f.person("Avery"), f.person("Outsider")
 	f.exec(`update people set groups = '{admins,family}' where id = $1`, int64(admin))
@@ -491,6 +505,7 @@ func TestPeopleOutsideUserGroupsHaveNoAccess(t *testing.T) {
 }
 
 func TestServiceWithoutAccessGroupsListsNobody(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	svc := splits.NewService(f.db, time.UTC, time.Now)
@@ -501,6 +516,7 @@ func TestServiceWithoutAccessGroupsListsNobody(t *testing.T) {
 }
 
 func TestRenameByNonMemberIsNotFoundBeforeValidation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	jordan, riley := f.person("Jordan"), f.person("Riley")
 	g := f.house(jordan)
