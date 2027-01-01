@@ -15,7 +15,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 
 ## Commands
 
-- `just db` starts the local PostgreSQL.
+- `just db` starts the local PostgreSQL, and a second server that only the Go tests use (`scripts/pg.sh`).
 - `just lint` runs the linters. `just test` runs the tests. `just check` runs the generated-code drift check, then both (the CI `check` job).
 - `just gen` regenerates `internal/api/gen` and `web/src/lib/api/schema.d.ts` from `api/openapi.yaml`.
 - `just e2e` runs Playwright, all four projects. `just audit` runs govulncheck and `just audit-web` (`npm audit`). `just audit-image <image>` runs govulncheck on the binary in an image (default `myfi:ci`).

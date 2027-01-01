@@ -4,11 +4,11 @@
 default:
     @just --list
 
-# Start the local PostgreSQL in .direnv/postgres (idempotent).
+# Start the local PostgreSQL, and a second one for the Go tests (idempotent).
 db:
     scripts/pg.sh start
 
-# Stop the local PostgreSQL.
+# Stop both.
 db-stop:
     scripts/pg.sh stop
 

@@ -39,7 +39,7 @@
           export PGHOST="$root/.direnv/postgres"
           export PGUSER=postgres
           export PGDATABASE=postgres
-          export MYFI_TEST_DATABASE_URL="postgres:///postgres?host=$root/.direnv/postgres"
+          export MYFI_TEST_DATABASE_URL="postgres:///postgres?host=$root/.direnv/postgres-test"
           export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
           export PLAYWRIGHT_NIX_VERSION=${pkgs.playwright-driver.version}
           export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
