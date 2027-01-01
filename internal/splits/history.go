@@ -427,6 +427,78 @@ func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: kind, Before: before, After: after})
 }
 
+// entryLines are what tx recorded of one entry: the records before the first line and after
+// the last one.
+type entryLines struct {
+	entry         int64
+	ids           []int64
+	actor         *int64
+	before, after map[string]any
+}
+
+// JoinHistory makes one line of what tx recorded in a group's history when it made an entry
+// anew. An added entry has the values that tx left it with. A removed entry and an added one
+// of the same date are one change, and have no line when everything is as it was.
+func (s *Service) JoinHistory(ctx context.Context, tx pgx.Tx, groupID int64) error {
+	rows, err := tx.Query(ctx, `select entry_id, array_agg(id order by id), (array_agg(actor_id order by id))[1],
+			(array_agg(before order by id))[1], (array_agg(after order by id desc))[1]
+		from history where group_id = $1 and at = now() and entry_id is not null group by entry_id order by min(id)`, groupID)
+	if err != nil {
+		return fmt.Errorf("read the new history: %w", err)
+	}
+	entries, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (entryLines, error) {
+		var e entryLines
+		err := r.Scan(&e.entry, &e.ids, &e.actor, &e.before, &e.after)
+		return e, err
+	})
+	if err != nil {
+		return fmt.Errorf("read the new history: %w", err)
+	}
+	var drop []int64
+	removed := map[any]entryLines{} // by date
+	for _, e := range entries {
+		switch {
+		case e.before == nil && e.after == nil:
+			drop = append(drop, e.ids...)
+		case e.after == nil:
+			removed[e.before["date"]] = e
+		}
+	}
+	for _, e := range entries {
+		if e.before != nil || e.after == nil {
+			continue
+		}
+		line, last := e.ids[0], e.ids[len(e.ids)-1]
+		drop = append(drop, e.ids[1:]...)
+		if _, err := tx.Exec(ctx, `update history h set after = now.after, month = now.month from history now where h.id = $1 and now.id = $2`, line, last); err != nil {
+			return fmt.Errorf("join the history of entry %d: %w", e.entry, err)
+		}
+		was, ok := removed[e.after["date"]]
+		if !ok {
+			continue
+		}
+		delete(removed, e.after["date"])
+		drop = append(drop, was.ids...)
+		// The older lines then open the entry that is there.
+		if _, err := tx.Exec(ctx, `update history set entry_id = $2 where entry_id = $1`, was.entry, e.entry); err != nil {
+			return fmt.Errorf("join the history of entry %d: %w", e.entry, err)
+		}
+		was.before["id"] = e.after["id"]
+		if reflect.DeepEqual(was.before, e.after) {
+			drop = append(drop, line)
+			continue
+		}
+		if _, err := tx.Exec(ctx, `update history h set kind = $2, actor_id = $3, before = was.before from history was where h.id = $1 and was.id = $4`,
+			line, KindBillUpdated, was.actor, was.ids[0]); err != nil {
+			return fmt.Errorf("join the history of entry %d: %w", e.entry, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `delete from history where id = any($1)`, drop); err != nil {
+		return fmt.Errorf("join the new history: %w", err)
+	}
+	return nil
+}
+
 // WasMember reports whether a person was in a group at a time, by the group's
 // history.
 func WasMember(ctx context.Context, q querier, groupID int64, p money.PersonID, at time.Time) (bool, error) {

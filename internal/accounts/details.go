@@ -476,7 +476,14 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 			}
 		}
 	}
-	return s.followDetails(ctx, tx, actor, accountID, was)
+	if err := s.followDetails(ctx, tx, actor, accountID, was); err != nil {
+		return err
+	}
+	_, sp, _, err := accountBill(ctx, tx, accountID)
+	if err != nil || sp == nil {
+		return err
+	}
+	return s.splits.JoinHistory(ctx, tx, sp.GroupID)
 }
 
 // storeDetails stores the details d of an account.
