@@ -967,9 +967,10 @@ func (s *Service) SplitDues(ctx context.Context, tx pgx.Tx, b bills.Bill, sp spl
 }
 
 // MakeSplitDues brings the due dates and entries of every split account bill in
-// line with its account, for splits.AccountBills.
+// line with its account, for splits.AccountBills. It gives the payments out again too: a due
+// date that leaves the list can free some.
 func (s *Service) MakeSplitDues(ctx context.Context) (int, error) {
-	made, errs := s.followSplits(ctx, `b.id > $1`, 0)
+	made, errs := s.followSplits(ctx, `b.id > $1`, 0, true)
 	if err := s.forgetChanges(ctx); err != nil {
 		errs = append(errs, err)
 	}
@@ -978,9 +979,9 @@ func (s *Service) MakeSplitDues(ctx context.Context) (int, error) {
 
 // followSplit brings the running split of an account's payment, if it has one, in
 // line with the account, in its own transaction. Groups count US dollars, so the split
-// ends when the account is in another currency by now. It returns how many entries it
-// made.
-func (s *Service) followSplit(ctx context.Context, accountID int64) (int, error) {
+// ends when the account is in another currency by now. give gives its payments out again.
+// It returns how many entries it made.
+func (s *Service) followSplit(ctx context.Context, accountID int64, give bool) (int, error) {
 	made := 0
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		made = 0
@@ -1015,6 +1016,11 @@ func (s *Service) followSplit(ctx context.Context, accountID int64) (int, error)
 		}
 		if err := s.syncSplit(ctx, tx, nil, b, sp); err != nil {
 			return err
+		}
+		if give {
+			if err := s.givePayments(ctx, tx, nil, b, sp, change{}); err != nil {
+				return err
+			}
 		}
 		if err := count(&is); err != nil {
 			return err

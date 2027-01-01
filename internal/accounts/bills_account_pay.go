@@ -330,9 +330,9 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 
 // followSplits brings the running splits that where selects in line with their
 // accounts, each in its own transaction. where can name bill b and its split sp,
-// with arg as $1. It returns how many entries it made. An error in one does not
-// stop the others.
-func (s *Service) followSplits(ctx context.Context, where string, arg any) (int, []error) {
+// with arg as $1. give gives their payments out again. It returns how many entries it
+// made. An error in one does not stop the others.
+func (s *Service) followSplits(ctx context.Context, where string, arg any, give bool) (int, []error) {
 	rows, err := s.db.Query(ctx, `select b.account_id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
 		where b.account_id is not null and `+where+` order by b.id`, arg)
 	if err != nil {
@@ -345,7 +345,7 @@ func (s *Service) followSplits(ctx context.Context, where string, arg any) (int,
 	made := 0
 	var errs []error
 	for _, id := range accts {
-		n, err := s.followSplit(ctx, id)
+		n, err := s.followSplit(ctx, id, give)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("account %d: %w", id, err))
 		}
@@ -361,7 +361,7 @@ func (s *Service) followSplitsQuietly(ctx context.Context, where string, arg any
 	if s.splits == nil {
 		return
 	}
-	_, errs := s.followSplits(ctx, where, arg)
+	_, errs := s.followSplits(ctx, where, arg, false)
 	for _, err := range errs {
 		if ctx.Err() == nil {
 			s.log.LogAttrs(ctx, slog.LevelError, "bringing a split account in line failed", slog.Any("error", err))

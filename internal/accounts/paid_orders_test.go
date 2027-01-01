@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,18 +30,22 @@ import (
 //   - Paid has the paid rows of the bills' pages, for everyone who sees the account.
 //   - A step and its undo leave the due dates as they were.
 //
-// Five cases are left out:
+// Six cases are left out:
 //
 //   - A due date that a group keeps after its split ended leaves it for good once it is no
 //     longer paid: see held.
 //   - A payment to a loan that was a card can raise the due date of a small balance. When
-//     the bank lowers the payment, the lower amount waits some days: see step.
+//     the bank lowers the payment, the lower amount waits some days. So does that of a
+//     payoff that a group shares: see step.
 //   - A typed payment that lost its bank record gets it back when the record is linked
 //     again: see typed.
 //   - The first entry of the details can be corrected on its day, past months included,
 //     while no due date is marked or split: see firstEntry.
 //   - A payoff date that changes twice on one day, with a payment linked between, takes
-//     that payment by the second change: see payoffGap.
+//     that payment by the second change: see payoffGap. Other details that change twice
+//     with a link between can keep a payoff with the amount it had: see change.
+//   - A payment that the bank makes smaller can go to an older due date that a group
+//     shares. It stays there when the bank makes it larger again: see step.
 //
 // MYFI_TEST_TWO_PAYER_RUNS sets how many orders run.
 func TestPaidInAnyOrder(t *testing.T) {
@@ -72,6 +77,7 @@ type paidOrder struct {
 	other     bool      // the kind has changed, and a loan may owe nothing
 	entered   time.Time // the day of the first details
 	moved     string    // the day the payoff date changed, and the payments linked then
+	entry     string    // the day and the payments at its first change of the details
 	log       []string
 }
 
@@ -108,11 +114,14 @@ func (o *paidOrder) state() string {
 	return strings.Join(out, "\n    ")
 }
 
+// payoffAmount finds the amount of a payoff in a state.
+var payoffAmount = regexp.MustCompile(`(payoff true extra false: \d+ of) \d+`)
+
 // step makes a change, and then takes it back and makes it again: the state after the undo
 // is the one before.
 func (o *paidOrder) step(name string, act, undo func() error) bool {
 	o.t.Helper()
-	before, past, held, typed := o.state(), o.past(false), o.held(), o.typed()
+	before, past, held, typed, pays := o.state(), o.past(false), o.held(), o.typed(), o.pays()
 	if !o.try(name, act) {
 		return false
 	}
@@ -126,8 +135,12 @@ func (o *paidOrder) step(name string, act, undo func() error) bool {
 	}
 	// A loan that was a card can owe less than its payment. A correction then raises the due
 	// date, and the lower amount waits some days: see TestPaidInAnyOrder.
-	waits := o.split && o.other && strings.Contains(name, " now")
-	if after := o.state(); after != before && !left && !waits && o.typed() == typed {
+	waits := o.split && strings.Contains(name, " now") && (o.other || o.pays() != pays)
+	after := o.state()
+	if o.split && strings.Contains(name, " now") { // the same for a payoff
+		before, after = payoffAmount.ReplaceAllString(before, "$1"), payoffAmount.ReplaceAllString(after, "$1")
+	}
+	if after != before && !left && !waits && o.typed() == typed {
 		o.fail("%s and its undo change\n    %s\nto\n    %s", name, before, after)
 	}
 	if o.r.Intn(3) == 0 {
@@ -242,6 +255,13 @@ func (o *paidOrder) payments() string {
 	return o.today.Format(time.DateOnly) + " " + out
 }
 
+// pays are the shared due dates that the payments name.
+func (o *paidOrder) pays() string {
+	var out string
+	o.linkFixture.check(o.db.QueryRow(o.ctx, `select coalesce(string_agg(concat_ws(' ', transaction_id, bill_due_id), ',' order by id), '') from payment_links where target_account_id = $1`, o.account).Scan(&out))
+	return out
+}
+
 func (o *paidOrder) movedToday() bool {
 	return strings.HasPrefix(o.moved, o.today.Format(time.DateOnly))
 }
@@ -278,11 +298,19 @@ func (o *paidOrder) change(name string, terms accounts.Details) {
 	if !gap && !equalDay(was.PromoEndOn, terms.PromoEndOn) {
 		o.moved = o.payments()
 	}
+	if !strings.HasPrefix(o.entry, o.today.Format(time.DateOnly)) {
+		o.entry = o.payments()
+	}
+	between := o.entry != o.payments()
 	o.check()
 	if !o.try("take back "+name, set(was)) {
 		o.fail("UNDO: %s cannot be taken back", name)
 	}
-	if now := o.state(); now != state && !gap {
+	now := o.state()
+	if between { // a payoff that was part-paid then keeps its amount of then
+		state, now = payoffAmount.ReplaceAllString(state, "$1"), payoffAmount.ReplaceAllString(now, "$1")
+	}
+	if now != state && !gap {
 		o.fail("UNDO: %s and its undo change\n    %s\nto\n    %s", name, state, now)
 	}
 	o.terms = was
@@ -518,6 +546,7 @@ func paidInOrder(t *testing.T, seed int64) {
 			o.today = o.today.AddDate(0, 0, 3+r.Intn(18))
 			o.log = append(o.log, "today is "+o.today.Format(time.DateOnly))
 			o.moveTo(o.today.Format(time.DateOnly))
+			o.generate()
 		}
 		o.check()
 	}

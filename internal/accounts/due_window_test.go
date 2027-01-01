@@ -94,3 +94,22 @@ func TestOldMonthTakesItsLatePayment(t *testing.T) {
 		t.Fatalf("overdue = %v, want 2026 from February", got)
 	}
 }
+
+// TestPaymentsMoveUpWhenAMonthLeavesTheList: an open month over 12 months old frees the
+// payment that counted for it. The shared due dates follow in the hourly run.
+func TestPaymentsMoveUpWhenAMonthLeavesTheList(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-28")
+	loan := f.loan(f.jordan, "Loan", 31, 185000)
+	f.addedOn(loan, "2025-12-10")
+	for on := day("2026-01-22"); on.Before(day("2026-12-01")); on = on.AddDate(0, 1, 0) {
+		f.pay(loan, on.Format(time.DateOnly), 185000)
+	}
+	bill := f.billOf(loan)
+	f.split(f.jordan, bill, f.halves("2026-10-31"))
+	f.wantEntries(bill, "2026-10-31 185000/185000 Jordan", "2026-11-30 185000/- Jordan", "2026-12-31 185000/- Jordan")
+	f.moveTo("2027-01-10")
+	f.generate()
+	f.wantEntries(bill, "2026-10-31 185000/185000 Jordan", "2026-11-30 185000/185000 Jordan", "2026-12-31 185000/- Jordan", "2027-01-31 185000/- Jordan")
+}
