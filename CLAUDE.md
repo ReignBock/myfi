@@ -53,6 +53,16 @@ Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles
 - The flake lives in `nix/` and is loaded as `path:./nix`, because the repository uses SHA-256 object IDs, which Nix cannot read as a flake yet.
 - Where `.claude/skills/svelte-core-bestpractices` conflicts with this project, the project wins. Never pass `--css-prop` attributes to a component: Svelte's wrapper uses an inline style, which the Content Security Policy blocks. Do not enable `experimental.async` or use `hydratable`: the app is an SPA with `ssr = false`. Do not rewrite existing stores, `use:` actions, or `class:` directives unless that rewrite is the task.
 
+## Code
+
+- A SQL rule used a second time becomes a named constant or function, and its comment says what it leaves out.
+- A money decision is a function without a database. It returns a value and changes none of its inputs.
+- When a third fault turns up in one function, change its shape before fixing it again.
+- One word per concept. A name of one or two letters lives at most about ten lines.
+- A rule is tested where it lives. Higher layers test only what they add. A review finding becomes a case in an existing table if one fits.
+- An expected value comes from `docs/design.md`. A test that needs an exception to pass is a finding.
+- `TestBillWalk` takes random steps as several people and checks the rules after each. A new operation on bills joins it.
+
 ## MCP rule
 
 Every new API operation gets an MCP tool (its operation ID in the tool's `Ops` in `internal/mcp`), or an entry with a reason in `internal/mcp/excluded.go`. `TestEveryOperationHasAToolOrAReason` fails otherwise.
