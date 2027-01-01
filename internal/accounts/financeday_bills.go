@@ -94,12 +94,18 @@ func (pl placedBill) paid() bool {
 // pickedBills returns the bills for which the payer of a split, running or
 // ended, picked an account the person owns or that is shared with them, hidden or
 // not. Their due dates may land in the person's panels though the person is not in
-// them.
+// them. The payoff of a promotion account can leave a savings account that nobody picked
+// for its split, so the split payments of a promotion are among them when the person and
+// the promotion's owner both see a savings account.
 func pickedBills(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
 	var out []int64
 	err := collect(ctx, q, `select distinct sp.bill_id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
 		where a.removed_at is null
 		  and (a.owner_id = $1 or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $1))
+		union
+		select sp.bill_id from bill_splits sp join bills b on b.id = sp.bill_id join accounts p on p.id = b.account_id
+		where p.kind = 'promotion' and exists (select 1 from accounts a
+			where a.kind = 'savings' and `+seenAccount("$1")+` and `+seenAccount("p.owner_id")+`)
 		order by 1`, int64(person), func(r pgx.Rows) error {
 		var id int64
 		err := r.Scan(&id)
@@ -166,10 +172,11 @@ func readPicks(ctx context.Context, q querier, sql string, ids []int64) (map[int
 // placeBills finds each bill's paying account and the panel it lands in for the
 // viewer.
 //
-// The paying account is the account of the bill's first linked transaction,
-// else the payer's pick for the split, else the payer's Mine default
-// paying account. A split entry made by a split that has ended keeps that split's
-// pick. A pick or default that can no longer pay is read as none: the account
+// The paying account of an unpaid payoff of a promotion account is its payoff account, when
+// the payer and the viewer both see that one (splitPayoffFrom). Of any other bill it is the
+// account of its first linked transaction, else the payer's pick for the split, else the
+// payer's Mine default paying account. A split entry made by a split that has ended keeps
+// that split's pick. A pick or default that can no longer pay is read as none: the account
 // must be checking or savings the payer can still edit, and a default must still
 // be in the payer's Mine panel.
 //
@@ -279,6 +286,10 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}); err != nil {
 		return fmt.Errorf("read the accounts of bills: %w", err)
 	}
+	payoffs, err := b.splitPayoffs(ctx, q, loans)
+	if err != nil {
+		return err
+	}
 	// What is paid of their due dates, by their payer.
 	type payment struct {
 		account int64
@@ -315,7 +326,13 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		pl := &all[k]
 		var acct int64
 		var ok bool
+		from, err := splitPayoffFrom(ctx, q, *pl, payoffs)
+		if err != nil {
+			return err
+		}
 		switch {
+		case from != 0:
+			acct, ok = from, true
 		case !pl.private:
 			if acct, ok = linkAccount[targetOf(*pl)]; !ok && pl.BillID != nil {
 				if pl.ID != 0 {
@@ -391,6 +408,62 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		b.bills = append(b.bills, pl)
 	}
 	return nil
+}
+
+// splitPayoff is the payoff account of a promotion account whose payment a group splits, and
+// the days of its payoffs.
+type splitPayoff struct {
+	from int64
+	on   []time.Time
+}
+
+// splitPayoffs reads the payoff accounts that the viewer sees, by the bill of the promotion
+// account. loans has the account of each bill that is a payment of one.
+func (b *dayBuilder) splitPayoffs(ctx context.Context, q querier, loans map[int64]int64) (map[int64]splitPayoff, error) {
+	out := map[int64]splitPayoff{}
+	for bill, acct := range loans {
+		from, _, err := payoffAccountOf(ctx, q, acct, nil)
+		if err != nil {
+			return nil, err
+		}
+		if from == nil {
+			continue
+		}
+		if _, seen := b.panelOf[from.ID]; !seen {
+			continue
+		}
+		a, err := b.svc.readDueAccount(ctx, q, acct)
+		if err != nil {
+			return nil, err
+		}
+		details, err := readDetails(ctx, q, acct)
+		if err != nil {
+			return nil, err
+		}
+		payoff := splitPayoff{from: from.ID}
+		for _, p := range payoffsOf(a, details, nil) {
+			payoff.on = append(payoff.on, p.on)
+		}
+		out[bill] = payoff
+	}
+	return out, nil
+}
+
+// splitPayoffFrom returns the payoff account that a bill leaves, 0 when it is not an unpaid
+// payoff in payoffs, or when its payer does not see that account.
+func splitPayoffFrom(ctx context.Context, q querier, pl placedBill, payoffs map[int64]splitPayoff) (int64, error) {
+	if pl.private || pl.Actual != nil || pl.BillID == nil || pl.ScheduledOn == nil {
+		return 0, nil
+	}
+	payoff := payoffs[*pl.BillID]
+	if !slices.ContainsFunc(payoff.on, pl.ScheduledOn.Equal) {
+		return 0, nil
+	}
+	sees, err := payoffAccounts(ctx, q, pl.Payer)
+	if err != nil || !slices.ContainsFunc(sees, func(a PayoffAccount) bool { return a.ID == payoff.from }) {
+		return 0, err
+	}
+	return payoff.from, nil
 }
 
 // dollarDues returns the private due dates through end that wait for a payment in US

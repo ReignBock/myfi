@@ -90,6 +90,50 @@ func depositStateOf(ctx context.Context, q querier, accountID int64, today time.
 	return out, nil
 }
 
+// ownDeposit is a deposit of one person that counts today, with the names of its accounts.
+type ownDeposit struct {
+	depositState
+	name, from string
+}
+
+// step is the deposit as a step of the current finance day.
+func (d ownDeposit) step() DepositStep {
+	left := d.allocated()
+	return DepositStep{AccountID: d.AccountID, AccountName: d.name, FromAccountID: d.FromAccountID, FromName: d.from,
+		Amount: d.Amount, Left: left, Done: left == 0, Ticked: d.Ticked}
+}
+
+// depositsOf lists the deposits of a person that count today, by the name of the savings
+// account. Each has the finance days of that person.
+func depositsOf(ctx context.Context, q querier, person money.PersonID, today time.Time) ([]ownDeposit, error) {
+	rows, err := q.Query(ctx, `select d.account_id, coalesce(a.display_name, a.name), coalesce(f.display_name, f.name)
+		from savings_deposits d join accounts a on a.id = d.account_id join accounts f on f.id = d.from_account_id
+		where d.person_id = $1 order by lower(coalesce(a.display_name, a.name)), a.id`, int64(person))
+	if err != nil {
+		return nil, fmt.Errorf("list savings deposits: %w", err)
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ownDeposit, error) {
+		var d ownDeposit
+		err := r.Scan(&d.AccountID, &d.name, &d.from)
+		return d, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list savings deposits: %w", err)
+	}
+	var out []ownDeposit
+	for _, d := range all {
+		state, err := depositStateOf(ctx, q, d.AccountID, today)
+		if err != nil {
+			return nil, err
+		}
+		if state != nil && len(state.Days) > 0 {
+			d.depositState = *state
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
 // depositStopped says why a stored deposit counts nothing for now, whatever the finance
 // days are, or "" when it counts.
 func depositStopped(ctx context.Context, q querier, d SavingsDeposit) (string, error) {

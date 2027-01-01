@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -22,11 +23,17 @@ import (
 // lowers what it owes by the payment less escrow, and is never more than it
 // owes plus escrow. A promotion's payoff after the listed due dates comes off
 // once on its payoff date, for its plan's PayoffAmount, and a promotion
-// account's payments stop there. Expected transactions count on the dates
+// account's payments stop there. A payoff leaves its payoff account, in the panel of that
+// account, when the viewer sees it (payoffAccount). Expected transactions count on the dates
 // expectedDates gives, so an overdue one comes off once, today. What is left of
 // the current period's spending amount comes off today, and so do the card
 // charges no amount due holds yet (periodSpending); the amount in effect at
 // each later finance day comes off whole on that day.
+//
+// A savings deposit of the viewer leaves its From account and reaches the savings account,
+// each in its own panel: what is still allocated today, and the whole amount on each later
+// finance day. A typed transfer on its way has left the From account, and its other side is
+// among the expected transactions.
 //
 // A card paid in full every finance day pays its next amount due on that
 // amount's finance day. A card paid a set amount goes on at each later due
@@ -81,12 +88,15 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 				Kind: budget.ItemExpected, RefID: e.ID})
 		}
 	}
-	for _, a := range p.Accounts {
-		if !paymentKind(a.Kind) {
-			continue
-		}
-		acct := paidFrom(a.ID)
+	for _, a := range b.owing() {
 		for _, l := range paymentsToCome(b.toCome[a.ID]) {
+			if b.payingPanel(a.ID, l.payoff != "", l.promotionID) != i {
+				continue
+			}
+			acct := paidFrom(a.ID)
+			if l.payoff != "" {
+				acct = cmp.Or(b.payoffAccount(a.ID, l.promotionID), acct)
+			}
 			items = append(items, budget.Item{AccountID: acct, On: l.on, Amount: -l.amount, Label: l.label(a.ShownName()), Predicted: l.predicted,
 				Expected: !l.listed && l.payoff == "", Kind: budget.ItemDue, RefID: a.ID})
 		}
@@ -123,6 +133,28 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 	for d := financeday.Next(b.today, b.days); !d.After(b.end); d = financeday.Next(d, b.days) {
 		fdays = append(fdays, d)
 		spend(d, d)
+	}
+	for _, d := range b.deposits {
+		from, to := b.inPanel(d.FromAccountID, i), b.inPanel(d.AccountID, i)
+		move := budget.Item{Label: labelDeposit + d.name, Inside: from && to, Kind: budget.ItemDeposit, RefID: d.AccountID}
+		for k, on := range fdays {
+			amount := d.Amount
+			if k == 0 {
+				amount = d.allocated()
+			}
+			if amount == 0 {
+				continue
+			}
+			move.On, move.Expected = on, k > 0
+			if from {
+				move.AccountID, move.Amount = d.FromAccountID, -amount
+				items = append(items, move)
+			}
+			if to {
+				move.AccountID, move.Amount = d.AccountID, amount
+				items = append(items, move)
+			}
+		}
 	}
 
 	res := budget.LookAhead(start, items, b.today, lookAheadDays+1)
@@ -183,9 +215,11 @@ func (b *dayBuilder) spentThisPeriod(p Panel, i int) periodSpending {
 // afterFinanceDay is the balance once everything step 3 lists is paid: first,
 // the look-ahead's first point, which has taken off what is overdue or due
 // today and the spending, less each later item to pay and the card charges a
-// later amount due holds. Pay still to come is not in it.
-func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later money.Cents) AfterDay {
-	out := AfterDay{Balance: first.Balance - later, Expected: first.Expected || later > 0, Predicted: first.Predicted}
+// later amount due holds. Pay still to come is not in it. Nor is arriving, what the savings
+// deposits still to make today bring into the panel: that money is set aside, wherever it
+// comes from.
+func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later, arriving money.Cents) AfterDay {
+	out := AfterDay{Balance: first.Balance - later - arriving, Expected: first.Expected || later > 0, Predicted: first.Predicted}
 	for _, it := range toPay {
 		if it.Covered || !it.On.After(b.today) {
 			continue
@@ -198,6 +232,18 @@ func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later 
 		out.Predicted = out.Predicted || it.Predicted
 	}
 	return out
+}
+
+// arrivingToday is what the look-ahead moves today into the savings accounts of panel i. A
+// move inside the panel leaves the first point as it is, so this takes it off once.
+func (b *dayBuilder) arrivingToday(i int) money.Cents {
+	var sum money.Cents
+	for _, d := range b.deposits {
+		if b.inPanel(d.AccountID, i) {
+			sum += d.allocated()
+		}
+	}
+	return sum
 }
 
 // itemsAtDays groups the look-ahead items by the finance-day point they lead

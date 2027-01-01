@@ -1,0 +1,427 @@
+package accounts_test
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/budget"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// stepFixture is a link fixture on January 16, 2027. Everyday holds $1,000.00 and the
+// synced savings account Rainy Day $500.00. Jordan's finance days are the 1st and the
+// 15th, and $200.00 goes from Everyday into Rainy Day on each.
+type stepFixture struct {
+	*linkFixture
+	rainy int64
+}
+
+func newStepFixture(t *testing.T) *stepFixture {
+	t.Helper()
+	f := &stepFixture{linkFixture: newLinkFixture(t)}
+	f.today("2027-01-16")
+	f.days(f.jordan, 1, 15)
+	f.rainy = f.syncedAccount(f.jordan, accounts.KindSavings, "Rainy Day")
+	f.balance(f.everyday, "2027-01-16", 100000)
+	f.balance(f.rainy, "2027-01-16", 50000)
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.rainy, 20000, f.everyday))
+	return f
+}
+
+// step is the step of the deposit with what is left of it.
+func (f *stepFixture) step(left money.Cents, done, ticked bool) []accounts.DepositStep {
+	return []accounts.DepositStep{{AccountID: f.rainy, AccountName: "Rainy Day", FromAccountID: f.everyday, FromName: "Everyday",
+		Amount: 20000, Left: left, Done: done, Ticked: ticked}}
+}
+
+func wantSteps(t *testing.T, when string, got, want []accounts.DepositStep) {
+	t.Helper()
+	if got == nil || !slices.Equal(got, want) {
+		t.Fatalf("%s: steps = %+v, want %+v", when, got, want)
+	}
+}
+
+// wantPoint checks the balance of a line of the look-ahead on a day.
+func wantPoint(t *testing.T, what string, line []budget.Point, on string, want money.Cents) {
+	t.Helper()
+	if got := pointAt(t, line, on).Balance; got != want {
+		t.Fatalf("%s on %s = %d, want %d", what, on, got, want)
+	}
+}
+
+// depositMoves returns the savings deposits among the items of a look-ahead on one account.
+func depositMoves(p accounts.PanelDay, acct int64) []budget.Item {
+	var out []budget.Item
+	for _, group := range p.LookAheadItems {
+		for _, it := range group {
+			if it.Kind == budget.ItemDeposit && it.AccountID == acct {
+				out = append(out, it)
+			}
+		}
+	}
+	return out
+}
+
+func TestFinanceDayDeposit(t *testing.T) {
+	t.Parallel()
+	f := newStepFixture(t)
+	f.days(f.casey, 1, 15)
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	f.share(f.rainy, f.casey, accounts.RightsEdit)
+	panel := func(who money.PersonID) accounts.PanelDay {
+		t.Helper()
+		return f.panelDay(f.financeDay(who, ""), f.jordan, f.casey)
+	}
+
+	p := panel(f.jordan)
+	wantSteps(t, "nothing arrived", p.Deposits, f.step(20000, false, false))
+	for i, pt := range p.LookAhead.Points {
+		if moved := money.Cents(20000 * (i + 1)); pt.Balance != 150000 || pt.Cause != "" || pt.Expected ||
+			p.LookAhead.ByAccount[f.everyday][i].Balance != 100000-moved || p.LookAhead.ByAccount[f.rainy][i].Balance != 50000+moved {
+			t.Fatalf("point %d = %+v, Everyday %+v, Rainy Day %+v", i, pt, p.LookAhead.ByAccount[f.everyday][i], p.LookAhead.ByAccount[f.rainy][i])
+		}
+	}
+	if p.LookAhead.Lowest.Balance != 150000 {
+		t.Fatalf("lowest = %+v", p.LookAhead.Lowest)
+	}
+	out := depositMoves(p, f.everyday)
+	if len(out) != len(p.LookAhead.Points) || !out[0].On.Equal(day("2027-01-16")) || !out[1].On.Equal(day("2027-02-01")) ||
+		out[0].Expected || !out[1].Expected || out[0].Label != "Savings deposit to Rainy Day" || out[0].RefID != f.rainy {
+		t.Fatalf("moves = %+v", out)
+	}
+	if p.After != (accounts.AfterDay{Balance: 130000}) {
+		t.Fatalf("after = %+v, want 130000", p.After)
+	}
+
+	// Casey shares both accounts, and the deposit is Jordan's.
+	c := panel(f.casey)
+	wantSteps(t, "Casey", c.Deposits, []accounts.DepositStep{})
+	if c.After.Balance != 150000 || len(depositMoves(c, f.everyday))+len(depositMoves(c, f.rainy)) != 0 {
+		t.Fatalf("Casey: after = %+v, items %+v", c.After, c.LookAheadItems[0])
+	}
+
+	f.tx(f.rainy, "2027-01-16", 5000, "TRANSFER")
+	p = panel(f.jordan)
+	wantSteps(t, "a part arrived", p.Deposits, f.step(15000, false, false))
+	wantPoint(t, "Everyday", p.LookAhead.ByAccount[f.everyday], "2027-01-16", 85000)
+	wantPoint(t, "Everyday", p.LookAhead.ByAccount[f.everyday], "2027-02-01", 65000)
+	if p.After.Balance != 135000 {
+		t.Fatalf("a part arrived: after = %+v, want 135000", p.After)
+	}
+
+	f.check(f.svc.TickSavingsDeposit(f.ctx, f.jordan, f.rainy, true))
+	p = panel(f.jordan)
+	wantSteps(t, "ticked", p.Deposits, f.step(0, true, true))
+	wantPoint(t, "Everyday", p.LookAhead.ByAccount[f.everyday], "2027-01-16", 100000)
+	wantPoint(t, "Everyday", p.LookAhead.ByAccount[f.everyday], "2027-02-01", 80000)
+	if p.After.Balance != 150000 {
+		t.Fatalf("ticked: after = %+v, want 150000", p.After)
+	}
+
+	f.check(f.svc.TickSavingsDeposit(f.ctx, f.jordan, f.rainy, false))
+	f.tx(f.rainy, "2027-01-16", 15000, "TRANSFER")
+	wantSteps(t, "all arrived", panel(f.jordan).Deposits, f.step(0, true, false))
+}
+
+// TestFinanceDayDepositOrder: the steps are in the order of the account names.
+func TestFinanceDayDepositOrder(t *testing.T) {
+	t.Parallel()
+	f := newStepFixture(t)
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings(f.jordan, "vacation"), 3000, f.everyday))
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings(f.jordan, "Car"), 1000, f.everyday))
+	var names []string
+	p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	for _, d := range p.Deposits {
+		names = append(names, d.AccountName)
+	}
+	if !slices.Equal(names, []string{"Car", "Rainy Day", "vacation"}) || p.After.Balance != 100000+50000+2*100000-24000 {
+		t.Fatalf("steps = %v, after = %+v", names, p.After)
+	}
+}
+
+// TestDepositBetweenPanels: the step is in the panel of the From account, and the money
+// arrives in the panel of the savings account.
+func TestDepositBetweenPanels(t *testing.T) {
+	t.Parallel()
+	f := newStepFixture(t)
+	f.days(f.casey, 1, 15)
+	f.share(f.rainy, f.casey, accounts.RightsEdit)
+	want := func(when string, p accounts.PanelDay, steps []accounts.DepositStep, today, next, after money.Cents) {
+		t.Helper()
+		wantSteps(t, when, p.Deposits, steps)
+		wantPoint(t, when, p.LookAhead.Points, "2027-01-16", today)
+		wantPoint(t, when, p.LookAhead.Points, "2027-02-01", next)
+		if p.After.Balance != after {
+			t.Fatalf("%s: after = %+v, want %d", when, p.After, after)
+		}
+	}
+	none := []accounts.DepositStep{}
+	fd := f.financeDay(f.jordan, "")
+	want("From", f.panelDay(fd, f.jordan), f.step(20000, false, false), 80000, 60000, 80000)
+	want("savings", f.panelDay(fd, f.jordan, f.casey), none, 70000, 90000, 50000)
+	want("Casey", f.panelDay(f.financeDay(f.casey, ""), f.jordan, f.casey), none, 50000, 50000, 50000)
+
+	// Without the savings account in a panel, the money only leaves.
+	f.hide(f.jordan, f.rainy, true)
+	want("savings hidden", f.panelDay(f.financeDay(f.jordan, ""), f.jordan), f.step(20000, false, false), 80000, 60000, 80000)
+	f.hide(f.jordan, f.rainy, false)
+	f.hide(f.jordan, f.everyday, true)
+	want("From hidden", f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey), none, 70000, 90000, 50000)
+}
+
+// TestDepositOnItsWay: a typed transfer has left the From account, and reaches the savings
+// account once, as the other side the bank has yet to report.
+func TestDepositOnItsWay(t *testing.T) {
+	t.Parallel()
+	f := newDepositFixture(t)
+	f.share(f.savings, f.casey, "")
+	f.balance(f.savings, "2027-01-15", 50000)
+	f.typed("2027-01-16")
+	p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	if len(p.Deposits) != 1 || !p.Deposits[0].Done || p.Deposits[0].Left != 0 {
+		t.Fatalf("steps = %+v, want one that is done", p.Deposits)
+	}
+	wantPoint(t, "Wallet", p.LookAhead.ByAccount[f.wallet], "2027-01-16", 80000)
+	wantPoint(t, "Rainy day", p.LookAhead.ByAccount[f.savings], "2027-01-16", 70000)
+	wantPoint(t, "Wallet", p.LookAhead.ByAccount[f.wallet], "2027-02-01", 60000)
+	wantPoint(t, "Rainy day", p.LookAhead.ByAccount[f.savings], "2027-02-01", 90000)
+	if p.After.Balance != p.LookAhead.Points[0].Balance {
+		t.Fatalf("after = %+v, want all of %+v", p.After, p.LookAhead.Points[0])
+	}
+}
+
+func TestUpcomingFinanceDayDeposit(t *testing.T) {
+	t.Parallel()
+	f := newStepFixture(t)
+	f.tx(f.rainy, "2027-01-16", 5000, "TRANSFER")
+	f.check(f.svc.TickSavingsDeposit(f.ctx, f.jordan, f.rainy, true))
+	p := f.panelDay(f.financeDay(f.jordan, "2027-02-01"), f.jordan)
+	wantSteps(t, "upcoming", p.Deposits, f.step(20000, false, false))
+	if u := p.Upcoming; u.ToPay != 20000 || u.Expected || u.Balance.Balance != 150000 {
+		t.Fatalf("upcoming = %+v, want 20000 to pay", u)
+	}
+	wantSteps(t, "past", f.panelDay(f.financeDay(f.jordan, "2027-01-01"), f.jordan).Deposits, []accounts.DepositStep{})
+}
+
+func TestOverviewDeposit(t *testing.T) {
+	t.Parallel()
+	f := newStepFixture(t)
+	f.days(f.casey, 1, 15)
+	want := func(when string, who money.PersonID, v accounts.View, steps []accounts.DepositStep, cash, left money.Cents) {
+		t.Helper()
+		o := f.overview(who, v)
+		wantSteps(t, when, o.Deposits, steps)
+		if o.Cash != cash || o.LeftAfter != left || o.LeftAfterPredicted {
+			t.Fatalf("%s: cash %d, left after %d, want %d and %d", when, o.Cash, o.LeftAfter, cash, left)
+		}
+	}
+	none := []accounts.DepositStep{}
+	want("mine", f.jordan, accounts.ViewMine, f.step(20000, false, false), 150000, 130000)
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	want("Casey", f.casey, accounts.ViewOurs, none, 100000, 100000)
+	f.tx(f.rainy, "2027-01-16", 5000, "TRANSFER")
+	want("a part arrived", f.jordan, accounts.ViewOurs, f.step(15000, false, false), 150000, 135000)
+	f.check(f.svc.TickSavingsDeposit(f.ctx, f.jordan, f.rainy, true))
+	want("ticked", f.jordan, accounts.ViewOurs, f.step(0, true, true), 150000, 150000)
+
+	// A deposit from Casey's checking account, which is not among Jordan's own.
+	wallet := f.checking(f.casey, "Wallet")
+	f.share(wallet, f.jordan, accounts.RightsView)
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.rainy, 20000, wallet))
+	steps := []accounts.DepositStep{{AccountID: f.rainy, AccountName: "Rainy Day", FromAccountID: wallet, FromName: "Wallet", Amount: 20000, Left: 15000}}
+	want("another's account, mine", f.jordan, accounts.ViewMine, none, 150000, 150000)
+	want("another's account, ours", f.jordan, accounts.ViewOurs, steps, 250000, 235000)
+
+	f.exec(`delete from finance_days where person_id = $1`, int64(f.jordan))
+	want("no finance days", f.jordan, accounts.ViewOurs, none, 250000, 250000)
+}
+
+// placed is where a payment of an account shows on a finance day: the panel, and the
+// account it leaves.
+type placed struct {
+	members string
+	account int64
+}
+
+// placesOf returns where the look-ahead takes the items of an account or a bill on a day,
+// and the panels that list it in step 3.
+func placesOf(fd accounts.FinanceDay, match func(kind string, ref, bill int64) bool, on time.Time) (ahead []placed, listed []string) {
+	for _, p := range fd.Panels {
+		members := ""
+		for _, n := range p.MemberNames {
+			members += n[:1]
+		}
+		for _, group := range p.LookAheadItems {
+			for _, it := range group {
+				if it.On.Equal(on) && match(it.Kind, it.RefID, it.BillID) {
+					ahead = append(ahead, placed{members, it.AccountID})
+				}
+			}
+		}
+		for _, it := range p.ToPay {
+			var bill int64
+			if it.BillID != nil {
+				bill = *it.BillID
+			}
+			if it.On.Equal(on) && match(it.RefKind, it.RefID, bill) {
+				listed = append(listed, members)
+			}
+		}
+	}
+	return ahead, listed
+}
+
+func (f *linkFixture) wantPlaces(when string, who money.PersonID, match func(kind string, ref, bill int64) bool, on string, ahead []placed, listed ...string) {
+	f.t.Helper()
+	fd := f.financeDay(who, "")
+	agree(f.t, fd)
+	gotAhead, gotListed := placesOf(fd, match, day(on))
+	if !reflect.DeepEqual(gotAhead, ahead) || !slices.Equal(gotListed, listed) {
+		f.t.Fatalf("%s on %s: look-ahead %+v, step 3 %v; want %+v and %v", when, on, gotAhead, gotListed, ahead, listed)
+	}
+}
+
+// dueOf matches the amounts due of an account.
+func dueOf(acct int64) func(string, int64, int64) bool {
+	return func(kind string, ref, _ int64) bool { return kind == budget.ItemDue && ref == acct }
+}
+
+func TestPayoffLeavesItsPayoffAccount(t *testing.T) {
+	t.Parallel()
+	// The desk is paid $50.00 on the 20th from Everyday, and paid off on a day.
+	setup := func(t *testing.T, payoff string) (f *linkFixture, rainy, desk int64) {
+		f = newLinkFixture(t)
+		f.moveTo("2027-01-16")
+		f.days(f.jordan, 1, 15)
+		f.days(f.casey, 1, 15)
+		rainy = f.savings(f.jordan, "Rainy Day")
+		desk = f.manualOf(f.jordan, accounts.KindPromotion, "Desk", -60000, "2027-01-10")
+		f.enter(desk, detailsFrom(f.everyday, accounts.Details{DueDay: 20, PaymentCents: cents(5000), PromoEndOn: ptr(day(payoff).AddDate(0, 0, 5)),
+			PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(5)}))
+		return f, rainy, desk
+	}
+	t.Run("one panel", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, desk := setup(t, "2027-03-25")
+		f.wantPlaces("payment", f.jordan, dueOf(desk), "2027-01-20", []placed{{"J", f.everyday}}, "J")
+		f.wantPlaces("later payment", f.jordan, dueOf(desk), "2027-02-20", []placed{{"J", f.everyday}})
+		f.wantPlaces("payoff", f.jordan, dueOf(desk), "2027-03-25", []placed{{"J", rainy}})
+	})
+	t.Run("two panels", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, desk := setup(t, "2027-01-28")
+		f.share(rainy, f.casey, accounts.RightsEdit)
+		f.wantPlaces("payment", f.jordan, dueOf(desk), "2027-01-20", []placed{{"J", f.everyday}}, "J")
+		f.wantPlaces("payoff", f.jordan, dueOf(desk), "2027-01-28", []placed{{"JC", rainy}}, "JC")
+		// $50.00 from Everyday, which holds nothing, and $550.00 from Rainy Day's $1,000.00.
+		fd := f.financeDay(f.jordan, "")
+		if mine, both := f.panelDay(fd, f.jordan).After.Balance, f.panelDay(fd, f.jordan, f.casey).After.Balance; mine != -5000 || both != 45000 {
+			t.Fatalf("after = %d and %d, want -5000 and 45000", mine, both)
+		}
+		f.wantPlaces("Casey does not see the desk", f.casey, dueOf(desk), "2027-01-28", nil)
+
+		// Casey sees the desk and not the account that pays it off.
+		f.share(rainy, f.casey, "")
+		f.share(desk, f.casey, accounts.RightsView)
+		f.wantPlaces("shared desk, Jordan", f.jordan, dueOf(desk), "2027-01-28", []placed{{"J", rainy}}, "J")
+		f.wantPlaces("shared desk, Casey", f.casey, dueOf(desk), "2027-01-28", []placed{{"JC", 0}}, "JC")
+	})
+	t.Run("upcoming", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, _ := setup(t, "2027-02-10")
+		f.share(rainy, f.casey, accounts.RightsEdit)
+		fd := f.financeDay(f.jordan, "2027-02-01")
+		mine, both := f.panelDay(fd, f.jordan), f.panelDay(fd, f.jordan, f.casey)
+		if len(mine.ToPay) != 0 || len(both.ToPay) != 1 || !both.ToPay[0].Due.Payoff || both.Upcoming.ToPay != 55000 || mine.Upcoming.ToPay != 0 {
+			t.Fatalf("to pay = %+v and %+v", payRows(mine.ToPay), payRows(both.ToPay))
+		}
+	})
+	t.Run("inside a card", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, _ := setup(t, "2027-03-25")
+		f.share(rainy, f.casey, accounts.RightsEdit)
+		card := f.card(f.jordan, "Store card", 10)
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, card, detailsFrom(f.everyday, accounts.Details{DueDay: 10, RateBP: 2499, MinPaymentCents: cents(3500)})))
+		f.balance(card, "2027-01-15", -80000)
+		f.addPromotion(f.jordan, card, "Couch", "2027-02-06", 50000)
+		f.wantPlaces("payoff", f.jordan, dueOf(card), "2027-01-27", []placed{{"JC", rainy}}, "JC")
+		f.wantPlaces("card payment", f.jordan, dueOf(card), "2027-02-10", []placed{{"J", f.everyday}})
+	})
+}
+
+// TestSharedPayoffLeavesItsPayoffAccount: a payoff that a group splits leaves the payoff
+// account when its payer sees that account.
+func TestSharedPayoffLeavesItsPayoffAccount(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T, payer func(f *linkFixture) money.PersonID) (f *linkFixture, rainy int64, desk func(string, int64, int64) bool) {
+		f = newLinkFixture(t)
+		f.moveTo("2027-01-10")
+		f.days(f.jordan, 1, 15)
+		f.days(f.casey, 1, 15)
+		f.days(f.riley, 1, 15)
+		rainy = f.savings(f.jordan, "Rainy Day")
+		promo := f.manualOf(f.jordan, accounts.KindPromotion, "Desk", -60000, "2027-01-10")
+		f.enter(promo, detailsFrom(f.everyday, accounts.Details{DueDay: 20, PaymentCents: cents(5000), PromoEndOn: ptr(day("2027-01-31")),
+			PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}))
+		bill := f.billOf(promo)
+		f.split(f.jordan, bill, splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: payer(f), FromOn: day("2027-01-20"),
+			Portions: []money.Portion{{Person: f.jordan, BP: 5000}, {Person: f.casey, BP: 5000}}})
+		f.moveTo("2027-01-16")
+		return f, rainy, func(kind string, _, id int64) bool {
+			return (kind == budget.ItemBill || kind == budget.ItemShare) && id == bill
+		}
+	}
+	jordan := func(f *linkFixture) money.PersonID { return f.jordan }
+	t.Run("one panel", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, desk := setup(t, jordan)
+		f.exec(`update bill_splits set paid_from_account_id = $1`, f.everyday)
+		f.wantPlaces("payment", f.jordan, desk, "2027-01-20", []placed{{"J", f.everyday}}, "J")
+		f.wantPlaces("payoff", f.jordan, desk, "2027-01-28", []placed{{"J", rainy}}, "J")
+		// A part paid from Everyday leaves the rest to Rainy Day.
+		promo := f.scalar(`select account_id from bills where account_id is not null`)
+		f.pay(promo, "2027-01-16", 5000)
+		f.pay(promo, "2027-01-16", 10000)
+		f.wantPlaces("rest of the payoff", f.jordan, desk, "2027-01-28", []placed{{"J", rainy}}, "J")
+		wantPoint(t, "Rainy Day", f.panelDay(f.financeDay(f.jordan, ""), f.jordan).LookAhead.ByAccount[rainy], "2027-02-01", 55000)
+	})
+	t.Run("two panels", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, desk := setup(t, jordan)
+		f.exec(`update bill_splits set paid_from_account_id = $1`, f.everyday)
+		f.share(rainy, f.casey, accounts.RightsView)
+		f.wantPlaces("Jordan", f.jordan, desk, "2027-01-28", []placed{{"JC", rainy}}, "JC")
+		f.wantPlaces("Casey", f.casey, desk, "2027-01-28", []placed{{"JC", rainy}}, "JC")
+		f.wantPlaces("Casey's share of a payment", f.casey, desk, "2027-01-20", []placed{{"C", 0}}, "C")
+	})
+	t.Run("a viewer outside the group", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, _ := setup(t, jordan)
+		f.share(rainy, f.riley, accounts.RightsView)
+		p := f.panelDay(f.financeDay(f.riley, ""), f.jordan, f.riley)
+		if got := payRows(p.ToPay); !slices.Equal(got, []payRow{{Kind: accounts.PayBill, On: "2027-01-28", Name: accounts.LabelSplitBill, Amount: 55000, Expected: true}}) {
+			t.Fatalf("to pay = %+v, want the payoff without a name", got)
+		}
+		wantPoint(t, "Rainy Day", p.LookAhead.ByAccount[rainy], "2027-02-01", 45000)
+	})
+	t.Run("a viewer who does not see it", func(t *testing.T) {
+		t.Parallel()
+		f, _, desk := setup(t, jordan)
+		f.wantPlaces("Casey's share", f.casey, desk, "2027-01-28", []placed{{"C", 0}}, "C")
+	})
+	t.Run("a payer who does not see it", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, desk := setup(t, func(f *linkFixture) money.PersonID { return f.casey })
+		wallet := f.checking(f.casey, "Wallet")
+		f.exec(`update bill_splits set paid_from_account_id = $1`, wallet)
+		f.wantPlaces("Casey pays", f.casey, desk, "2027-01-28", []placed{{"C", wallet}}, "C")
+		f.wantPlaces("Jordan's share", f.jordan, desk, "2027-01-28", []placed{{"J", f.everyday}}, "J")
+		f.share(rainy, f.casey, accounts.RightsView)
+		f.wantPlaces("Casey sees it", f.casey, desk, "2027-01-28", []placed{{"JC", rainy}}, "JC")
+		f.wantPlaces("Casey sees it, Jordan", f.jordan, desk, "2027-01-28", []placed{{"JC", rainy}}, "JC")
+	})
+}

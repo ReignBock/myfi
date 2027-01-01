@@ -645,30 +645,42 @@ func TestShortfallOverTwoAccounts(t *testing.T) {
 // look-ahead holds on the day of each what the check says is left, so it is not below 0
 // then. Without a deposit it only falls, so it is not below 0 on any day before either.
 func TestCoverAgreesWithTheLookAhead(t *testing.T) {
-	t.Skip("the look-ahead does not move deposits yet, and takes each payoff from the Paid from account")
 	t.Parallel()
 	random := rand.New(rand.NewPCG(4, 2027)) //nolint:gosec // the same households on every run
 	f := newLinkFixture(t)
 	f.moveTo("2026-12-16")
-	checked := 0
-	for round := range 200 {
+	today := day("2026-12-16")
+	checked, withDeposit, apart := 0, 0, 0
+	for round := range 60 {
 		f.days(f.jordan, 1+random.IntN(14), 15+random.IntN(14))
-		savings := f.manualOf(f.jordan, accounts.KindSavings, "Savings", money.Cents(random.IntN(600000)), "2026-12-16")
-		checking := f.checking(f.jordan, "Checking")
-		made := []int64{savings, checking}
-		from := func() int64 { return made[random.IntN(2)] }
 		amount := func(most int) *money.Cents { return cents(money.Cents(1000 + random.IntN(most))) }
-		on := func(days int) time.Time { return day("2026-12-16").AddDate(0, 0, 1+random.IntN(days)) }
-		if deposit := random.IntN(2) == 0; deposit {
-			f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, savings, *amount(20000), checking))
+		on := func(days int) time.Time { return today.AddDate(0, 0, 1+random.IntN(days)) }
+		savings := []int64{
+			f.manualOf(f.jordan, accounts.KindSavings, "Savings", money.Cents(random.IntN(600000)), "2026-12-16"),
+			f.manualOf(f.jordan, accounts.KindSavings, "Vacation", money.Cents(random.IntN(600000)), "2026-12-16"),
 		}
-		last := time.Time{}
-		for range 1 + random.IntN(3) {
+		checking := f.checking(f.jordan, "Checking")
+		made := []int64{savings[0], savings[1], checking}
+		from := func() int64 { return made[random.IntN(3)] }
+		for _, acct := range savings {
+			if random.IntN(2) == 0 {
+				f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, acct, *amount(20000), checking))
+				if random.IntN(2) == 0 {
+					f.entry(acct, "2026-12-16", *amount(9000), "A part of the deposit")
+				}
+			}
+		}
+		// Each promotion has a payoff account and a Paid from account of its own.
+		paidFromOf := map[string]int64{}
+		for range 2 + random.IntN(3) {
+			paidFrom := from()
 			promo := f.manualOf(f.jordan, accounts.KindPromotion, "Promotion", -*amount(150000), "2026-12-16")
 			made = append(made, promo)
 			end := on(200).AddDate(0, 0, 5) // so that the payoff comes after today
-			f.enter(promo, detailsFrom(from(), accounts.Details{DueDay: 1 + random.IntN(28), PaymentCents: amount(8000), PromoEndOn: &end,
+			f.enter(promo, detailsFrom(paidFrom, accounts.Details{DueDay: 1 + random.IntN(28), PaymentCents: amount(8000), PromoEndOn: &end,
 				PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(1 + random.IntN(5))}))
+			f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, promo, nil, &savings[random.IntN(2)]))
+			paidFromOf[fmt.Sprintf("a%d", promo)] = paidFrom
 		}
 		loan := f.manualOf(f.jordan, accounts.KindLoan, "Loan", -*amount(900000), "2026-12-16")
 		f.enter(loan, detailsFrom(from(), accounts.Details{DueDay: 1 + random.IntN(28), RateBP: 600, PaymentCents: amount(15000), TermMonths: ptr(60)}))
@@ -685,25 +697,33 @@ func TestCoverAgreesWithTheLookAhead(t *testing.T) {
 			billIDs = append(billIDs, f.addBill(f.jordan, in).ID)
 		}
 
-		cover := f.cover(f.jordan, savings)
-		if cover.ShortCount == 0 && len(cover.Payoffs) > 0 {
-			checked++
-			moves := map[string]money.Cents{}
-			for _, group := range f.panelDay(f.financeDay(f.jordan, ""), f.jordan).LookAheadItems {
-				for _, item := range group {
-					if item.AccountID == savings {
-						moves[later(item.On, day("2026-12-16")).Format(time.DateOnly)] += item.Amount
-					}
+		moves := map[int64]map[string]money.Cents{savings[0]: {}, savings[1]: {}}
+		for _, group := range f.panelDay(f.financeDay(f.jordan, ""), f.jordan).LookAheadItems {
+			for _, item := range group {
+				if of := moves[item.AccountID]; of != nil {
+					of[later(item.On, today).Format(time.DateOnly)] += item.Amount
 				}
+			}
+		}
+		for _, cover := range f.coverage(f.jordan).Accounts {
+			if cover.ShortCount > 0 || len(cover.Payoffs) == 0 {
+				continue
+			}
+			checked++
+			if cover.Deposit != nil {
+				withDeposit++
 			}
 			left := map[string]money.Cents{} // after the last payoff of each day
 			for _, p := range cover.Payoffs {
-				left[p.On.Format(time.DateOnly)], last = p.Left, p.On
+				left[p.On.Format(time.DateOnly)] = p.Left
+				if paidFromOf[p.Key] != cover.ID {
+					apart++
+				}
 			}
 			balance := cover.Balance
-			for d := day("2026-12-16"); !d.After(last); d = d.AddDate(0, 0, 1) {
+			for d := today; !d.After(cover.Payoffs[len(cover.Payoffs)-1].On); d = d.AddDate(0, 0, 1) {
 				date := d.Format(time.DateOnly)
-				balance += moves[date]
+				balance += moves[cover.ID][date]
 				if want, ok := left[date]; ok && balance != want {
 					t.Fatalf("round %d: the look-ahead holds %d on %s, want %d: %+v", round, balance, date, want, cover)
 				}
@@ -720,8 +740,9 @@ func TestCoverAgreesWithTheLookAhead(t *testing.T) {
 			f.check(f.svc.RemoveAccount(f.ctx, f.jordan, id))
 		}
 	}
-	if checked < 50 {
-		t.Fatalf("only %d households had every payoff covered", checked)
+	t.Logf("%d accounts, %d with a deposit, %d payoffs not from the Paid from account", checked, withDeposit, apart)
+	if checked < 50 || withDeposit < 20 || apart < 50 {
+		t.Fatalf("only %d accounts had every payoff covered, %d with a deposit and %d payoffs not from the Paid from account", checked, withDeposit, apart)
 	}
 }
 

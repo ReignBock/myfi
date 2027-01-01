@@ -21,6 +21,8 @@ const usd = "USD"
 // to the current finance day plus everything overdue; without finance days
 // it lists each account's next amount due plus everything overdue. LeftAfter
 // is Cash minus what is still unpaid on items in Due that are not covered;
+// Deposits lists the actor's own savings deposits from an account in the view, by the name
+// of the savings account, and what is left of them comes off LeftAfter too.
 // LeftAfterPredicted is true when a predicted amount is part of that.
 // CriticalDebt and LongTermDebt list what the cards, loans and 0% promotions
 // owe, as debtGroups splits them.
@@ -30,6 +32,7 @@ const usd = "USD"
 type Overview struct {
 	Cash               money.Cents
 	Due                []Due
+	Deposits           []DepositStep
 	LeftAfter          money.Cents
 	LeftAfterPredicted bool
 	CriticalDebt       DebtGroup
@@ -48,7 +51,7 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return Overview{}, err
 	}
-	o := Overview{Due: []Due{}}
+	o := Overview{Due: []Due{}, Deposits: []DepositStep{}}
 	today := s.today()
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		accts, err := listAccounts(ctx, tx, actor, v, false, today)
@@ -64,6 +67,15 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 		current, _ := financeday.Current(today, days)
 		if o.CriticalDebt, o.LongTermDebt, err = s.debtGroups(ctx, tx, accts, days, today); err != nil {
 			return err
+		}
+		deposits, err := depositsOf(ctx, tx, actor, today)
+		if err != nil {
+			return err
+		}
+		for _, d := range deposits {
+			if slices.ContainsFunc(accts, func(a Account) bool { return a.ID == d.FromAccountID }) {
+				o.Deposits = append(o.Deposits, d.step())
+			}
 		}
 		for _, a := range accts {
 			if a.Currency != usd {
@@ -114,6 +126,9 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 		return cmp.Compare(a.AccountID, b.AccountID)
 	})
 	o.LeftAfter = o.Cash
+	for _, d := range o.Deposits {
+		o.LeftAfter -= d.Left
+	}
 	for _, d := range o.Due {
 		if !d.Covered {
 			o.LeftAfter -= d.Amount - d.Paid
