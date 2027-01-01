@@ -199,8 +199,8 @@ type autoConfirmRecord struct {
 // as a bill, not as spending. Its suggestions go, and the match is recorded.
 // When expID is the other side of a manually added transaction, txID is linked to that
 // one instead (arrived). For another amount that takes a person who can edit the account
-// of that one. Automatic allows only this link, of the exact amount: myFi matches
-// nothing else by itself, so it is errNotAutomatic.
+// of that one: from anyone else the match only names it. Automatic allows only this link,
+// of the exact amount: myFi matches nothing else by itself, so it is errNotAutomatic.
 func (s *Service) matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64, automatic bool) error {
 	// The match can become a payment into the account of the manually added side.
 	if half, err := halfOf(ctx, tx, expID); err != nil {
@@ -267,10 +267,14 @@ func (s *Service) matchExpected(ctx context.Context, tx pgx.Tx, actor money.Pers
 	if e.Repeat != RepeatNone {
 		expectedID = &e.ID
 	}
+	var otherSide *int64
+	if half != nil {
+		otherSide = &half.ID
+	}
 	if _, err := tx.Exec(ctx, `insert into expected_matches (transaction_id, account_id, expected_id, description, expected_on,
-			expected_cents, repeat, repeat_anchor, automatic, matched_by)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, false, $9)`, txID, acct, expectedID, e.Description, e.PostedOn,
-		int64(e.Amount), e.Repeat, e.RepeatAnchor, int64(actor)); err != nil {
+			expected_cents, repeat, repeat_anchor, automatic, matched_by, other_side_id)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, false, $9, $10)`, txID, acct, expectedID, e.Description, e.PostedOn,
+		int64(e.Amount), e.Repeat, e.RepeatAnchor, int64(actor), otherSide); err != nil {
 		return fmt.Errorf("store match: %w", err)
 	}
 	next, err := closeExpected(ctx, tx, e)

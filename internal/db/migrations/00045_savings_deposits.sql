@@ -26,6 +26,9 @@ create table savings_deposit_ticks (
 );
 create index savings_deposit_ticks_person_id_idx on savings_deposit_ticks (person_id);
 
+-- Once matched, the expected transaction is gone, and only the match can say what it was.
+alter table expected_matches add column other_side_id bigint;
+
 create table deposit_dismissals (
     person_id    bigint not null references people (id) on delete restrict,
     account_id   bigint not null references accounts (id) on delete restrict,
@@ -43,8 +46,9 @@ comment on column savings_deposits.from_account_id is 'The checking account that
 comment on column savings_deposits.person_id is 'The person who set the deposit last. It repeats on their finance days.';
 comment on column savings_deposits.set_on is 'The day the deposit was last set or changed.';
 comment on table savings_deposit_ticks is 'The deposits that a person ticked Done before the money arrived.';
-comment on column savings_deposit_ticks.on_day is 'The finance day that was ticked. The tick is for the period that holds this date, also after the finance days change.';
+comment on column savings_deposit_ticks.on_day is 'The day of the tick. The tick is for the finance-day period that holds this date, also after the finance days change.';
 comment on column savings_deposit_ticks.person_id is 'The person who ticked it.';
+comment on column expected_matches.other_side_id is 'transactions.other_side_id of the expected transaction: what a person typed in another account, which makes this money a transfer. It stays when that one is removed, so it is no foreign key.';
 comment on table deposit_dismissals is 'The suggestions to change a savings deposit that a person dismissed.';
 comment on column deposit_dismissals.kind is 'raise is a deposit that does not cover the promotions of the account. correct is one that differs from the deposits made.';
 comment on column deposit_dismissals.amount_cents is 'The deposit that the dismissed suggestion gave.';

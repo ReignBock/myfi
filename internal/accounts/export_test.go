@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
 )
 
@@ -87,4 +88,28 @@ func (s *Service) PayoffAccountOf(ctx context.Context, accountID int64, promotio
 // ReadDeposit is readDeposit, for tests.
 func (s *Service) ReadDeposit(ctx context.Context, accountID int64) (*SavingsDeposit, error) {
 	return readDeposit(ctx, s.db, accountID)
+}
+
+// DepositFigures are the figures of a depositState, for tests.
+type DepositFigures struct {
+	Arrived, OnWay, ToCome, Allocated money.Cents
+	Ticked                            bool
+}
+
+// DepositState is depositStateOf today, for tests. It is nil without a deposit.
+func (s *Service) DepositState(ctx context.Context, accountID int64) (*DepositFigures, error) {
+	d, err := depositStateOf(ctx, s.db, accountID, s.today())
+	if err != nil || d == nil {
+		return nil, err
+	}
+	return &DepositFigures{d.Arrived, d.OnWay, d.toCome(), d.allocated(), d.Ticked}, nil
+}
+
+// DepositTotals is depositTotals today on the finance days of a person, for tests.
+func (s *Service) DepositTotals(ctx context.Context, accountID int64, person money.PersonID, n int) ([]money.Cents, []budget.Period, error) {
+	days, err := financeDaysOf(ctx, s.db, person)
+	if err != nil {
+		return nil, nil, err
+	}
+	return depositTotals(ctx, s.db, accountID, days, s.today(), n)
 }

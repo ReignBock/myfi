@@ -57,7 +57,8 @@ func readDeposit(ctx context.Context, q querier, accountID int64) (*SavingsDepos
 // SetSavingsDeposit sets what goes into a savings account on every finance day of the
 // actor, and the account it comes from: a checking account in US dollars, not hidden,
 // that the actor sees. It needs edit rights on the savings account. The deposit becomes
-// the actor's, whoever set it before. The same deposit again writes nothing.
+// the actor's, whoever set it before. A changed deposit loses its ticks, which were for the
+// one before. The same deposit again writes nothing.
 func (s *Service) SetSavingsDeposit(ctx context.Context, actor money.PersonID, accountID int64, amount money.Cents, fromAccountID int64) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockAccounts(ctx, tx, accountID, fromAccountID); err != nil {
@@ -96,6 +97,9 @@ func (s *Service) SetSavingsDeposit(ctx context.Context, actor money.PersonID, a
 					person_id = excluded.person_id, set_on = excluded.set_on`,
 				accountID, fromAccountID, int64(amount), int64(actor), next.SetOn); err != nil {
 				return fmt.Errorf("store the savings deposit: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `delete from savings_deposit_ticks where account_id = $1`, accountID); err != nil {
+				return fmt.Errorf("remove the ticks of the savings deposit: %w", err)
 			}
 			return record(ctx, tx, accountID, &actor, ActionDepositSet, before, next.record())
 		})

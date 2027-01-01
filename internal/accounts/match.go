@@ -222,7 +222,8 @@ func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 }
 
 // undoMatch removes txID's match, if it has one, and brings its expected
-// transaction back: a one-off one is added again from the match; a repeating
+// transaction back: a one-off one is added again from the match, as the other side of the
+// manually added transaction it was of while that one is in no link; a repeating
 // one that still exists moves back to the matched date, keeping its current
 // amount. Only the newest match of a repeating expected transaction can be
 // undone. A repeating one deleted since is added again from the match, unless
@@ -231,16 +232,16 @@ func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 // holds the account's lock and has checked edit rights. It reports whether
 // there was a match.
 func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) (bool, error) {
-	var expectedID *int64
+	var expectedID, otherSide *int64
 	var desc, repeat string
 	var on time.Time
 	var anchor *time.Time
 	var cents int64
 	var automatic, pay, later bool
 	err := tx.QueryRow(ctx, `select m.expected_id, m.description, m.expected_on, m.expected_cents, m.repeat, m.repeat_anchor,
-			m.automatic, m.pay, `+laterMatchSQL+`
+			m.automatic, m.pay, m.other_side_id, `+laterMatchSQL+`
 		from expected_matches m where m.transaction_id = $1 for update`, txID).
-		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic, &pay, &later)
+		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic, &pay, &otherSide, &later)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -282,8 +283,9 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 		if repeat == RepeatNone {
 			anchor = nil
 		}
-		if _, err := tx.Exec(ctx, `insert into transactions (account_id, posted_on, amount_cents, description, source, created_by, repeat, repeat_anchor)
-			values ($1, $2, $3, $4, $5, $6, $7, $8)`, acct, on, cents, desc, SourceExpected, int64(actor), repeat, anchor); err != nil {
+		if _, err := tx.Exec(ctx, `insert into transactions (account_id, posted_on, amount_cents, description, source, created_by, repeat, repeat_anchor, other_side_id)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, (select t.id from transactions t where t.id = $9 and `+noLinks+`))`,
+			acct, on, cents, desc, SourceExpected, int64(actor), repeat, anchor, otherSide); err != nil {
 			return false, fmt.Errorf("add the expected transaction back: %w", err)
 		}
 	}
