@@ -176,6 +176,25 @@ func TestMoveBillToSplitLoan(t *testing.T) {
 	f.wantNet(2027, 1, 92500, -92500)
 }
 
+// TestMoveBillFreesPaymentForNextMonth: a payment that the first month of the bill frees can
+// pay the next one in full. That month is then paid on the loan, and the bill still moves.
+func TestMoveBillFreesPaymentForNextMonth(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	water, loan, loanBill := f.waterAndLoan()
+	f.exec(`update account_balances set balance_cents = -250000 where account_id = $1`, loan) // 185000 in November and the rest in December
+	f.split(f.jordan, loanBill, f.halves("2026-11-15"))
+	f.generate()
+	f.pay(loan, "2026-12-05", 95000)
+	f.exec(`update payment_dues set how = 'free'`) // as after an undo
+	for _, on := range []string{"2026-10-25", "2026-11-25", "2026-12-25"} {
+		_, err := f.svc.UpdateDue(f.ctx, f.jordan, water, day(on), accounts.DueInput{Actual: cents(13840)})
+		f.check(err)
+	}
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, water, loan))
+	f.wantDue(f.jordan, loan, "2026-11-15 0/185000 handled", "2026-12-15 95000/95000 covered")
+}
+
 // TestMoveBillDropsMonthPaidOnLoan: a month from before the bill's split that nobody paid
 // goes from the bill when the loan has it paid.
 func TestMoveBillDropsMonthPaidOnLoan(t *testing.T) {

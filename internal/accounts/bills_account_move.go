@@ -335,7 +335,8 @@ func (s *Service) dropPaidMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 // the group of its running split sp, nil for none, shares the marked due dates as paid.
 func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, items []Due, b bills.Bill, sp *splits.Split, old []months.Month) error {
 	last := s.today()
-	for _, d := range items {
+	for i := range items {
+		d := items[i]
 		if d.DueOn.After(last) {
 			last = d.DueOn
 		}
@@ -345,6 +346,16 @@ func (s *Service) closeOldMonths(ctx context.Context, tx pgx.Tx, actor money.Per
 		if d.shared && !d.Handled {
 			if err := s.markSplit(ctx, tx, actor, b, sp, d.DueOn, DueItem{}); err != nil {
 				return err
+			}
+			// The payments that it frees can pay another month in full.
+			now, err := s.itemsFor(ctx, tx, actor, a)
+			if err != nil {
+				return err
+			}
+			for k := range items {
+				if at := slices.IndexFunc(now, func(o Due) bool { return o.DueOn.Equal(items[k].DueOn) && o.Payoff == items[k].Payoff }); at >= 0 {
+					items[k] = now[at]
+				}
 			}
 		}
 		if err := closeMoved(ctx, tx, actor, a.id, d.DueOn); err != nil {
