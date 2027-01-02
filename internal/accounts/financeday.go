@@ -142,8 +142,8 @@ type AfterDay struct {
 // UpcomingDay is what a panel expects on the upcoming finance day. Balance is
 // the look-ahead's point that day, so it takes everything before it as paid,
 // overdue items included. ToPay is what is left to pay of the ToPay items
-// whose amounts are known and of the Deposits (toSetAside), and Unknown counts the others. Predicted and
-// Expected tell whether an amount in ToPay is.
+// whose amounts are known and of the Deposits (toSetAside), and Unknown counts the others.
+// Predicted and Expected tell whether an amount in ToPay is.
 //
 // Pay is the panel's pay still expected (expectedPayOf) that counts toward
 // this finance day, in date order, and PayTotal its sum. Pay counts toward
@@ -296,16 +296,16 @@ func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time
 	if err != nil {
 		return FinanceDay{}, err
 	}
-	picked, err := pickedBills(ctx, s.db, actor)
+	picked, payoffs, err := pickedBills(ctx, s.db, actor)
 	if err != nil {
 		return FinanceDay{}, err
 	}
-	others, err := s.splits.EntriesOfBills(ctx, picked, from, b.end)
+	others, err := s.splits.EntriesOfBills(ctx, slices.Concat(picked, payoffs), from, b.end)
 	if err != nil {
 		return FinanceDay{}, err
 	}
 	err = s.snapshot(ctx, func(tx pgx.Tx) error {
-		if err := b.load(ctx, tx, split, others); err != nil {
+		if err := b.load(ctx, tx, split, others, payoffs); err != nil {
 			return err
 		}
 		fd.Panels = make([]PanelDay, 0, len(b.panels))
@@ -339,6 +339,7 @@ type dayBuilder struct {
 	mine     int           // the index of the actor's Mine panel, or -1
 	txs      []dayTx
 	expected []Transaction
+	ahead    []aheadEntry
 	matched  []Transaction
 	paid     []paidBill
 	bills    []placedBill
@@ -369,6 +370,14 @@ type dayTx struct {
 	pairAccount int64
 	// payOn is the pay date a deposit is matched to.
 	payOn *time.Time
+}
+
+// aheadEntry is money out of an account that a person typed for a later day, or one side of a
+// transfer typed for one. No balance has it yet. other is the other side of a transfer, when
+// that is to come too.
+type aheadEntry struct {
+	Transaction
+	other transferHalf
 }
 
 // paidBill is a payment of a private bill's due date.
@@ -405,8 +414,8 @@ func (b *dayBuilder) inComing(d time.Time) bool {
 }
 
 // load reads the panels, their transactions, expected transactions, details
-// and amounts due, and places the bills.
-func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits.PersonBill) error {
+// and amounts due, and places the bills. payoffs are as in placeBills (payoffsOnly).
+func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits.PersonBill, payoffs []int64) error {
 	var err error
 	if b.panels, err = panelsOf(ctx, q, b.actor, b.today); err != nil {
 		return err
@@ -471,7 +480,7 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 		return err
 	}
 	// placeBills can add a panel, and pay is kept by panel index.
-	if err := b.placeBills(ctx, q, split, others, private); err != nil {
+	if err := b.placeBills(ctx, q, split, others, payoffs, private); err != nil {
 		return err
 	}
 	return b.loadPay(ctx, q)
@@ -556,6 +565,25 @@ func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int6
 	if b.expected, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) }); err != nil {
 		return fmt.Errorf("list expected transactions: %w", err)
 	}
+	rows, err = q.Query(ctx, `select t.id, t.account_id, t.posted_on, t.amount_cents, t.description,
+			coalesce(o.id, 0), coalesce(o.account_id, 0), coalesce(o.posted_on, t.posted_on), coalesce(o.amount_cents, 0)
+		from transactions t
+		left join transfer_pairs p on t.id in (p.out_transaction_id, p.in_transaction_id)
+		left join transactions o on o.other_side_id = t.id
+			or o.id in (p.out_transaction_id, p.in_transaction_id) and o.id <> t.id and o.source = 'manual' and o.posted_on > $2
+		where t.account_id = any($1) and t.source = 'manual' and t.posted_on > $2 and t.posted_on <= $3
+			and (t.amount_cents < 0 or p.out_transaction_id is not null or o.id is not null)
+		order by t.posted_on, t.id`, ids, b.today, b.end)
+	if err != nil {
+		return fmt.Errorf("list what is typed ahead: %w", err)
+	}
+	if b.ahead, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (aheadEntry, error) {
+		var e aheadEntry
+		err := r.Scan(&e.ID, &e.AccountID, &e.PostedOn, &e.Amount, &e.Description, &e.other.id, &e.other.account, &e.other.on, &e.other.amount)
+		return e, err
+	}); err != nil {
+		return fmt.Errorf("list what is typed ahead: %w", err)
+	}
 	// Matches dated before the next finance day; toPay picks those it lists.
 	rows, err = q.Query(ctx, `select `+transactionColumns+` from transactions where id in (select transaction_id from expected_matches
 		where account_id = any($1) and expected_cents < 0 and expected_on < $2
@@ -612,7 +640,7 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	if late := b.latePay[i]; b.fd.LookAheadShown && late != nil {
 		pd.LatePay = late
 	}
-	in := func(acct int64) bool { j, ok := b.panelOf[acct]; return ok && j == i }
+	in := func(acct int64) bool { return b.inPanel(acct, i) }
 
 	for _, a := range p.Accounts {
 		got, err := predictionsOf(ctx, q, a.ID, b.today)

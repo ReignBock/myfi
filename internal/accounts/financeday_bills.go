@@ -94,28 +94,32 @@ func (pl placedBill) paid() bool {
 // pickedBills returns the bills for which the payer of a split, running or
 // ended, picked an account the person owns or that is shared with them, hidden or
 // not. Their due dates may land in the person's panels though the person is not in
-// them. The payoff of a promotion account can leave a savings account that nobody picked
-// for its split, so the split payments of a promotion are among them when the person and
-// the promotion's owner both see a savings account.
-func pickedBills(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
-	var out []int64
-	err := collect(ctx, q, `select distinct sp.bill_id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
+// them: these are picked. The payoff of a promotion account can leave a savings account that
+// nobody picked for its split. So payoffs has the other bills of promotions when the person
+// and the promotion's owner both see a savings account, for the payoffs alone.
+func pickedBills(ctx context.Context, q querier, person money.PersonID) (picked, payoffs []int64, err error) {
+	err = collect(ctx, q, `select bill, bool_or(picked) from (select sp.bill_id as bill, true as picked from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
 		where a.removed_at is null
 		  and (a.owner_id = $1 or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $1))
 		union
-		select sp.bill_id from bill_splits sp join bills b on b.id = sp.bill_id join accounts p on p.id = b.account_id
+		select sp.bill_id, false from bill_splits sp join bills b on b.id = sp.bill_id join accounts p on p.id = b.account_id
 		where p.kind = 'promotion' and exists (select 1 from accounts a
-			where a.kind = 'savings' and `+seenAccount("$1")+` and `+seenAccount("p.owner_id")+`)
-		order by 1`, int64(person), func(r pgx.Rows) error {
+			where a.kind = 'savings' and `+seenAccount("$1")+` and `+seenAccount("p.owner_id")+`)) x
+		group by bill order by bill`, int64(person), func(r pgx.Rows) error {
 		var id int64
-		err := r.Scan(&id)
-		out = append(out, id)
+		var pick bool
+		err := r.Scan(&id, &pick)
+		if pick {
+			picked = append(picked, id)
+		} else {
+			payoffs = append(payoffs, id)
+		}
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read picked bills: %w", err)
+		return nil, nil, fmt.Errorf("read picked bills: %w", err)
 	}
-	return out, nil
+	return picked, payoffs, nil
 }
 
 // usablePaying returns the SQL test that account a can still pay for the person
@@ -189,13 +193,14 @@ func readPicks(ctx context.Context, q querier, sql string, ids []int64) (map[int
 //
 // others are split bills whose payer picked an account the viewer sees. Those the
 // viewer neither pays nor has a share in land in the panel of that account
-// without names; the rest are in bills.
+// without names; the rest are in bills. Of the bills payoffsOnly, others count only for a
+// payoff that leaves its payoff account (pickedBills).
 //
 // private are the open due dates of private bills. The payer is the owner, and
 // the pick is the bill's own Paid from, on any kind of account in the panels. While a
-// group splits the bill its amounts are US dollars, and a pick in another currency is read
-// as none.
-func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill, private []privateDue) error {
+// group splits the bill its amounts are US dollars, and a pick in another currency is read as
+// none.
+func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill, payoffsOnly []int64, private []privateDue) error {
 	type unmade struct {
 		bill int64
 		on   string
@@ -333,6 +338,8 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		switch {
 		case from != 0:
 			acct, ok = from, true
+		case pl.anon && slices.Contains(payoffsOnly, *pl.BillID):
+			continue
 		case !pl.private:
 			if acct, ok = linkAccount[targetOf(*pl)]; !ok && pl.BillID != nil {
 				if pl.ID != 0 {

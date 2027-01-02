@@ -5968,7 +5968,7 @@ export interface components {
             accountId?: number;
         };
         /**
-         * @description due: an amount due or loan payment. bill: a whole bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the Spending Budget. deposit: a Savings deposit of the caller, out of its From account or into the savings account.
+         * @description due: an amount due or loan payment. bill: a whole bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction, or one typed for a later day. pay: pay. spending: the Spending Budget. deposit: a Savings deposit of the caller, out of its From account or into the savings account.
          * @enum {string}
          */
         LookAheadItemKind: "due" | "bill" | "share" | "expected" | "pay" | "spending" | "deposit";
@@ -6036,7 +6036,7 @@ export interface components {
             kind: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
-             * @description The account of an amount due, the payment in a group's month, the expected transaction, the pay source, or the savings account of a Savings deposit. Left out for the Spending Budget, a bill not made yet, a bill that no group splits, and a Split bill.
+             * @description The account of an amount due, the payment in a group's month, the expected or typed transaction, the pay source, or the savings account of a Savings deposit. Left out for the Spending Budget, a bill not made yet, a bill that no group splits, and a Split bill.
              */
             refId?: number;
             /**

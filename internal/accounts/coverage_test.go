@@ -682,6 +682,13 @@ func TestCoverAgreesWithTheLookAhead(t *testing.T) {
 		}
 		// Each promotion has a payoff account and a Paid from account of its own.
 		paidFromOf := map[string]int64{}
+		payAhead := func(debt int64, on time.Time) { // typed on the debt or on the savings account
+			if random.IntN(2) == 0 {
+				return
+			}
+			f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, savings[random.IntN(2)], debt,
+				accounts.EntryInput{PostedOn: on, Amount: -*amount(30000), Description: "Typed ahead"}))
+		}
 		for range 2 + random.IntN(3) {
 			paidFrom := from()
 			promo := f.manualOf(f.jordan, accounts.KindPromotion, "Promotion", -*amount(150000), "2026-12-16")
@@ -691,6 +698,7 @@ func TestCoverAgreesWithTheLookAhead(t *testing.T) {
 				PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(1 + random.IntN(5))}))
 			f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, promo, nil, &savings[random.IntN(2)]))
 			paidFromOf[fmt.Sprintf("a%d", promo)] = paidFrom
+			payAhead(promo, *f.plans(f.jordan, promo)[0].PayoffOn)
 		}
 		loan := f.manualOf(f.jordan, accounts.KindLoan, "Loan", -*amount(900000), "2026-12-16")
 		f.enter(loan, detailsFrom(from(), accounts.Details{DueDay: 1 + random.IntN(28), RateBP: 600, PaymentCents: amount(15000), TermMonths: ptr(60)}))
@@ -698,6 +706,8 @@ func TestCoverAgreesWithTheLookAhead(t *testing.T) {
 		f.enter(card, detailsFrom(from(), accounts.Details{DueDay: 1 + random.IntN(28), RateBP: 2499, MinPaymentCents: cents(3500),
 			PaymentCents: amount(5000), CardPayment: accounts.CardPaymentAmount}))
 		made = append(made, loan, card)
+		payAhead(loan, on(90))
+		payAhead(card, on(90))
 		var billIDs []int64
 		for range random.IntN(3) {
 			in := f.paidFrom(accounts.BillInput{Name: "Bill", Expected: *amount(9000), FirstOn: on(60), Repeat: bills.Monthly}, from())

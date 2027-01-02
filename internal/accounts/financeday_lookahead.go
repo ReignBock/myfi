@@ -37,6 +37,10 @@ import (
 // deposit of its period (ownDeposit.move). Its expected side is among the expected
 // transactions too, and the side a person typed, which no balance has yet, moves on its day.
 //
+// So does any other money out that a person typed for a later day, and each side of a
+// transfer, whoever typed it and whether the bank has its other side already (ahead). Two
+// sides that move in one panel on one day leave its total as it is.
+//
 // A card paid in full every finance day pays its next amount due on that
 // amount's finance day. A card paid a set amount goes on at each later due
 // date, as a loan does, until today's balance outside promotions is paid.
@@ -81,12 +85,43 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 	}
 
 	items := payItems(b.pay[i], b.today.AddDate(0, 0, -payLateDays), b.end)
+	// inside has the expected sides of transfers whose typed side moves in the panel that day.
+	type side struct {
+		id int64
+		on time.Time
+	}
+	inside := map[side]bool{}
+	deposited := map[int64]bool{}
+	between := func(typed, other transferHalf) bool {
+		both := typed.on.After(b.today) && typed.on.Equal(other.on) && cash(&typed.account) && cash(&other.account)
+		if both {
+			inside[side{other.id, other.on}] = true
+		}
+		return both
+	}
+	var ahead []budget.Item
+	for _, d := range b.deposits {
+		for _, t := range d.typed {
+			if !t.typed.on.After(b.today) || !cash(&t.typed.account) {
+				continue
+			}
+			deposited[t.typed.id] = true
+			ahead = append(ahead, budget.Item{AccountID: t.typed.account, On: t.typed.on, Amount: t.typed.amount, Label: labelDeposit + d.name, Expected: true,
+				Inside: between(t.typed, t.expected), Kind: budget.ItemDeposit, RefID: d.AccountID})
+		}
+	}
+	for _, e := range b.ahead {
+		if !deposited[e.ID] && cash(&e.AccountID) {
+			ahead = append(ahead, budget.Item{AccountID: e.AccountID, On: e.PostedOn, Amount: e.Amount, Label: e.Description, Expected: true,
+				Inside: between(transferHalf{account: e.AccountID, on: e.PostedOn}, e.other), Kind: budget.ItemExpected, RefID: e.ID})
+		}
+	}
 	for _, e := range b.expected {
 		if b.panelOf[e.AccountID] != i {
 			continue
 		}
 		for _, d := range expectedDates(e, b.today, b.end) {
-			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true,
+			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true, Inside: inside[side{e.ID, d}],
 				Kind: budget.ItemExpected, RefID: e.ID})
 		}
 	}
@@ -154,14 +189,8 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 				items = append(items, move)
 			}
 		}
-		move.Inside, move.Expected = false, true
-		for _, t := range d.typed {
-			if t.typed.on.After(b.today) && cash(&t.typed.account) {
-				move.On, move.AccountID, move.Amount = t.typed.on, t.typed.account, t.typed.amount
-				items = append(items, move)
-			}
-		}
 	}
+	items = append(items, ahead...)
 
 	res := budget.LookAhead(start, items, b.today, lookAheadDays+1)
 	res.Points = atDays(res.Points, fdays)

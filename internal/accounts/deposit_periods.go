@@ -120,12 +120,15 @@ type ownDeposit struct {
 
 // typedTransfer is one date of a transfer that a person typed in one account, while the
 // bank has yet to report its other side in another. The other side is an expected
-// transaction. in is the half that reaches the savings account.
+// transaction. in is the half that reaches the savings account. A transfer of which that
+// half was typed for a later day, and that has its other side, has in alone.
 type typedTransfer struct {
 	typed, expected, in transferHalf
 }
 
+// transferHalf is one side of a transfer. id is its transaction.
 type transferHalf struct {
+	id      int64
 	account int64
 	on      time.Time
 	amount  money.Cents
@@ -160,11 +163,11 @@ func (d ownDeposit) move(on, today time.Time) money.Cents {
 }
 
 // typedTransfers lists the typed transfers into a savings account through end, whichever of
-// the two accounts they were typed in. The expected side can repeat: each later date is a
+// the two accounts they were typed in, and those typed for a later day in it. The expected side can repeat: each later date is a
 // transfer on that day. Once the bank reports a date, the next one is an expected transaction
 // of its own and no transfer (closeExpected).
 func typedTransfers(ctx context.Context, q querier, accountID int64, today, end time.Time) ([]typedTransfer, error) {
-	rows, err := q.Query(ctx, `select e.account_id, e.posted_on, e.amount_cents, e.repeat, e.repeat_anchor, h.account_id, h.posted_on, h.amount_cents
+	rows, err := q.Query(ctx, `select e.id, e.account_id, e.posted_on, e.amount_cents, e.repeat, e.repeat_anchor, h.id, h.account_id, h.posted_on, h.amount_cents
 		from transactions e join transactions h on h.id = e.other_side_id
 		where e.account_id = $1 and e.amount_cents > 0 or h.account_id = $1 and h.amount_cents > 0 order by e.posted_on, e.id`, accountID)
 	if err != nil {
@@ -173,10 +176,10 @@ func typedTransfers(ctx context.Context, q querier, accountID int64, today, end 
 	var out []typedTransfer
 	var side Transaction
 	var half transferHalf
-	if _, err := pgx.ForEachRow(rows, []any{&side.AccountID, &side.PostedOn, &side.Amount, &side.Repeat, &side.RepeatAnchor,
-		&half.account, &half.on, &half.amount}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&side.ID, &side.AccountID, &side.PostedOn, &side.Amount, &side.Repeat, &side.RepeatAnchor,
+		&half.id, &half.account, &half.on, &half.amount}, func() error {
 		for _, on := range expectedDates(side, today, end) {
-			t := typedTransfer{typed: half, expected: transferHalf{side.AccountID, on, side.Amount}}
+			t := typedTransfer{typed: half, expected: transferHalf{side.ID, side.AccountID, on, side.Amount}}
 			if !on.Equal(side.PostedOn) {
 				t.typed.on = on
 			}
@@ -189,6 +192,17 @@ func typedTransfers(ctx context.Context, q querier, accountID int64, today, end 
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("list the typed transfers into account %d: %w", accountID, err)
+	}
+	rows, err = q.Query(ctx, `select t.id, t.account_id, t.posted_on, t.amount_cents from transactions t join transfer_pairs p on p.in_transaction_id = t.id
+		where t.account_id = $1 and t.source = 'manual' and t.posted_on > $2 and t.posted_on <= $3 order by t.posted_on, t.id`, accountID, today, end)
+	if err != nil {
+		return nil, fmt.Errorf("list the transfers typed ahead into account %d: %w", accountID, err)
+	}
+	if _, err := pgx.ForEachRow(rows, []any{&half.id, &half.account, &half.on, &half.amount}, func() error {
+		out = append(out, typedTransfer{in: half})
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("list the transfers typed ahead into account %d: %w", accountID, err)
 	}
 	return out, nil
 }

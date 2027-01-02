@@ -415,6 +415,18 @@ func TestSharedPayoffLeavesItsPayoffAccount(t *testing.T) {
 		}
 		wantPoint(t, "Rainy Day", p.LookAhead.ByAccount[rainy], "2027-02-01", 45000)
 	})
+	t.Run("a payment for a viewer outside the group", func(t *testing.T) {
+		t.Parallel()
+		f, rainy, _ := setup(t, jordan)
+		f.share(rainy, f.riley, accounts.RightsView)
+		promo := f.scalar(`select account_id from bills where account_id is not null`)
+		// A part of the payment of January 20 leaves Rainy Day, which nobody picked for it.
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, rainy, promo, accounts.EntryInput{PostedOn: day("2027-01-16"), Amount: -2000, Description: "Desk"}))
+		p := f.panelDay(f.financeDay(f.riley, ""), f.jordan, f.riley)
+		if got := payRows(p.ToPay); len(got) != 1 || got[0].On != "2027-01-28" {
+			t.Fatalf("to pay = %+v, want the payoff alone", got)
+		}
+	})
 	t.Run("a viewer who does not see it", func(t *testing.T) {
 		t.Parallel()
 		f, _, desk := setup(t, jordan)
@@ -607,4 +619,91 @@ func TestTypedForToday(t *testing.T) {
 	p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	wantMoves(t, "Wallet", p, f.wallet, "2027-02-01", "2027-01-16 deposit -5000", "2027-02-01 deposit -20000")
 	wantMoves(t, "Rainy day", p, f.savings, "2027-02-01", "2027-01-16 expected 15000", "2027-01-16 deposit 5000", "2027-02-01 deposit 20000")
+}
+
+// TestTypedAheadWithoutADeposit: money out that a person typed for a later day leaves on that
+// day, once, for everyone who sees the account. So does a transfer, also when the bank's
+// record of its other side comes before that day.
+func TestTypedAheadWithoutADeposit(t *testing.T) {
+	t.Parallel()
+	f := typedAhead(t)
+	f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, f.savings))
+	f.days(f.casey, 1, 15)
+	for _, acct := range []int64{f.wallet, f.savings} {
+		f.share(acct, f.casey, accounts.RightsView)
+	}
+	want := func(when string, savings ...string) {
+		t.Helper()
+		for _, who := range []money.PersonID{f.jordan, f.casey} {
+			p := f.panelDay(f.financeDay(who, ""), f.jordan, f.casey)
+			wantMoves(t, when, p, f.wallet, "2027-02-01", "2027-01-20 expected -15000", "2027-01-25 expected -4000")
+			wantMoves(t, when, p, f.savings, "2027-02-01", savings...)
+			wantPoint(t, when, p.LookAhead.ByAccount[f.wallet], "2027-02-01", 81000)
+			wantPoint(t, when, p.LookAhead.ByAccount[f.savings], "2027-02-01", 65000)
+			wantPoint(t, when, p.LookAhead.Points, "2027-02-01", 146000)
+		}
+	}
+	f.typeAhead("2027-01-20", 15000)
+	f.entry(f.wallet, "2027-01-25", -4000, "Shoes")
+	want("typed", "2027-01-20 expected 15000")
+	f.arrives("2027-01-16", 15000)
+	f.balance(f.savings, "2027-01-16", 65000)
+	want("the bank's record comes early")
+}
+
+// TestTypedAheadInsideAPanel: a transfer between two accounts of a panel does not change its
+// total, so it is never the cause of its low point.
+func TestTypedAheadInsideAPanel(t *testing.T) {
+	t.Parallel()
+	for _, deposit := range []bool{true, false} {
+		f := typedAhead(t)
+		if !deposit {
+			f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, f.savings))
+		}
+		f.typeAhead("2027-01-20", 20000)
+		f.entry(f.wallet, "2027-01-20", -4000, "Shoes")
+		if low := f.panelDay(f.financeDay(f.jordan, ""), f.jordan).LookAhead.Lowest; !low.On.Equal(day("2027-01-20")) || low.Cause != "Shoes" || low.Balance != 146000 {
+			t.Fatalf("deposit %v: lowest = %+v, want 146000 on January 20 after the shoes", deposit, low)
+		}
+	}
+}
+
+// TestTypedBetweenManualAccounts: both sides of a transfer typed between two manual accounts
+// move on its day, and it stands for the deposit of that period.
+func TestTypedBetweenManualAccounts(t *testing.T) {
+	t.Parallel()
+	f := newDepositFixture(t)
+	f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, f.savings))
+	jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 50000, "2027-01-01")
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, jar, 20000, f.wallet))
+	f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, jar, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: -15000, Description: "To the jar"}))
+	p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	wantMoves(t, "Wallet", p, f.wallet, "2027-02-01", "2027-01-16 deposit -5000", "2027-01-20 expected -15000", "2027-02-01 deposit -20000")
+	wantMoves(t, "Jar", p, jar, "2027-02-01", "2027-01-16 deposit 5000", "2027-01-20 expected 15000", "2027-02-01 deposit 20000")
+	if want := p.LookAhead.Points[0].Balance - 20000; p.After.Balance != want {
+		t.Fatalf("after = %+v, want %d", p.After, want)
+	}
+}
+
+// TestTypedSideOfAnotherPanel: the side of a typed transfer that the bank has yet to report
+// leaves a third account, in the panel of that account.
+func TestTypedSideOfAnotherPanel(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.today("2027-01-16")
+	f.days(f.jordan, 1, 15)
+	wallet := f.checking(f.jordan, "Wallet")
+	jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 50000, "2027-01-01")
+	f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, jar, 20000, wallet))
+	f.balance(f.everyday, "2027-01-16", 100000)
+	f.share(f.everyday, f.casey, accounts.RightsView)
+	f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, jar, f.everyday, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: 20000, Description: "From everyday"}))
+	fd := f.financeDay(f.jordan, "")
+	mine, both := f.panelDay(fd, f.jordan), f.panelDay(fd, f.jordan, f.casey)
+	wantMoves(t, "Wallet", mine, wallet, "2027-02-01", "2027-02-01 deposit -20000")
+	wantMoves(t, "Jar", mine, jar, "2027-02-01", "2027-01-20 deposit 20000", "2027-02-01 deposit 20000")
+	wantMoves(t, "Everyday", both, f.everyday, "2027-02-01", "2027-01-20 expected -20000")
+	wantSteps(t, "Wallet", mine.Deposits, []accounts.DepositStep{{AccountID: jar, AccountName: "Jar", FromAccountID: wallet, FromName: "Wallet", Amount: 20000, Left: 20000}})
+	wantPoint(t, "mine", mine.LookAhead.Points, "2027-02-01", mine.LookAhead.Points[0].Balance+20000)
+	wantPoint(t, "both", both.LookAhead.Points, "2027-02-01", 80000)
 }
