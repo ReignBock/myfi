@@ -272,6 +272,7 @@ func TestMarkInterest(t *testing.T) {
 	path := at("/transactions/%d/interest", s.transfer)
 
 	wantProblem(t, e.As(s.casey).Do("PUT", path, map[string]any{"interest": true}), 403)
+	wantProblem(t, e.As(s.jordan).Do("PUT", path, map[string]any{}), 400)
 	wantStatus(t, e.As(s.jordan).Do("PUT", path, map[string]any{"interest": true}), 204)
 	if v := getSavings(t, e, s.jordan, s.acct, ""); v.YearTotal != 12310+50000 || v.Months[9].Amount != 6210+50000 {
 		t.Fatalf("marked: total %d, October %+v", v.YearTotal, v.Months[9])

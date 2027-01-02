@@ -143,6 +143,7 @@ type coverageAccountOut struct {
 	Predicted      bool                `json:"predicted" jsonschema:"true when balance is predicted"`
 	Deposit        string              `json:"deposit,omitempty" jsonschema:"the savings deposit: dollars that go into the account on each finance day of its person; missing when none counts"`
 	DepositStopped bool                `json:"deposit_stopped" jsonschema:"true when the account has a savings deposit that counts nothing for now; get_savings of the account shows it"`
+	DepositUnknown bool                `json:"deposit_unknown" jsonschema:"true when its savings deposit could not be read, so nobody knows if it has one"`
 	Payoffs        []coveragePayoffOut `json:"payoffs" jsonschema:"the promotions it pays off, in date order, each taking what the account still holds"`
 	Short          string              `json:"short" jsonschema:"dollars the account lacks across its short payoffs"`
 	ShortCount     int                 `json:"short_count" jsonschema:"how many of its payoffs are short"`
@@ -159,6 +160,7 @@ func toCoverageOut(c accounts.Coverage) *coverageOut {
 	out := &coverageOut{Accounts: make([]coverageAccountOut, 0, len(c.Accounts)), Pick: toCoveragePayoffsOut(c.Pick)}
 	for _, a := range c.Accounts {
 		account := coverageAccountOut{AccountID: a.ID, Name: a.Name, Balance: money.FormatDollars(a.Balance), Predicted: a.Predicted, DepositStopped: a.DepositStopped,
+			DepositUnknown: a.DepositUnknown,
 			Payoffs: toCoveragePayoffsOut(a.Payoffs), Short: money.FormatDollars(a.Short), ShortCount: a.ShortCount, ShortPredicted: a.ShortPredicted}
 		if a.Deposit != nil {
 			account.Deposit = money.FormatDollars(*a.Deposit)

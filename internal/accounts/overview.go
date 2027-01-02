@@ -20,10 +20,10 @@ const usd = "USD"
 // Cash is the total of checking and savings balances. Due lists what belongs
 // to the current finance day plus everything overdue; without finance days
 // it lists each account's next amount due plus everything overdue. LeftAfter
-// is Cash minus what is still unpaid on items in Due that are not covered;
-// Deposits lists the actor's own savings deposits from an account in the view, by the name
-// of the savings account, and what is left of them comes off LeftAfter too.
-// LeftAfterPredicted is true when a predicted amount is part of that.
+// is Cash minus what is still unpaid on items in Due that are not covered, and
+// minus what is left of Deposits. LeftAfterPredicted is true when a predicted
+// amount is part of that. Deposits lists the actor's own savings deposits from
+// an account in the view, by the name of the savings account.
 // CriticalDebt and LongTermDebt list what the cards, loans and 0% promotions
 // owe, as debtGroups splits them.
 // Handled items are not listed. Accounts lists every account in the view,

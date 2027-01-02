@@ -163,9 +163,9 @@ func (d ownDeposit) move(on, today time.Time) money.Cents {
 }
 
 // typedTransfers lists the typed transfers into a savings account through end, whichever of
-// the two accounts they were typed in, and those typed for a later day in it. The expected side can repeat: each later date is a
-// transfer on that day. Once the bank reports a date, the next one is an expected transaction
-// of its own and no transfer (closeExpected).
+// the two accounts they were typed in, and those typed for a later day in it. The expected
+// side can repeat: each later date is a transfer on that day. Once the bank reports a date,
+// the next one is an expected transaction of its own and no transfer (closeExpected).
 func typedTransfers(ctx context.Context, q querier, accountID int64, today, end time.Time) ([]typedTransfer, error) {
 	rows, err := q.Query(ctx, `select e.id, e.account_id, e.posted_on, e.amount_cents, e.repeat, e.repeat_anchor, h.id, h.account_id, h.posted_on, h.amount_cents
 		from transactions e join transactions h on h.id = e.other_side_id

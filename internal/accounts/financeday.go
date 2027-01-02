@@ -842,11 +842,12 @@ func (b *dayBuilder) owing() []Account {
 }
 
 // toPay lists panel i's step 3: amounts due that belong to the finance day and
-// older ones still overdue, a payoff in the panel of its payoff account (payingPanel); the bills that land in the panel from On to the day
-// before Next, and older ones not paid yet (placedBill.paid); and money-out
-// expected transactions in that time plus those overdue; and matches and paid
-// private bills whose expected date is in that time, plus older ones still
-// different or waiting on their offer. Handled amounts due are left out. Everything listed and not
+// older ones still overdue, a payoff in the panel of its payoff account
+// (payingPanel); the bills that land in the panel from On to the day before Next,
+// and older ones not paid yet (placedBill.paid); and money-out expected
+// transactions in that time plus those overdue; and matches and paid private
+// bills whose expected date is in that time, plus older ones still different or
+// waiting on their offer. Handled amounts due are left out. Everything listed and not
 // covered is also in the look-ahead. The upcoming finance day lists only what
 // falls in its own time: what is overdue or still open belongs to the current
 // one.

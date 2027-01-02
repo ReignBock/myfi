@@ -540,6 +540,71 @@ func TestFailedWalkKeepsTheDismissal(t *testing.T) {
 	}
 }
 
+// TestOverduePaymentCountsOnce: the payoff on Rainy day stands for the overdue $10.00 of the
+// Desk. When the check of Rainy day fails, Vacation pays it.
+func TestOverduePaymentCountsOnce(t *testing.T) {
+	t.Parallel()
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	rainy, vacation := f.savings(jordan, "Rainy day"), f.savings(jordan, "Vacation")
+	desk, bed := f.promotion(jordan, "Desk", "2027-02-10", 50000), f.promotion(jordan, "Bed", "2027-03-15", 50000)
+	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, desk, nil, &rainy))
+	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, bed, nil, &vacation))
+	f.exec(`update account_details set paid_from_account_id = $2 where account_id = $1`, desk, vacation)
+	f.today("2027-01-12") // $10.00 of the Desk was due on January 10
+	wantResults(t, f.cover(jordan, rainy), "Desk covered=true left=50000 short=0 predicted=true")
+	wantResults(t, f.cover(jordan, vacation), "Bed covered=true left=52000 short=0 predicted=true")
+	chair := f.promotion(jordan, "Chair", "2027-04-20", 10000)
+	f.exec(`update account_details set paid_from_account_id = $2 where account_id = $1`, chair, rainy)
+	f.breakPlan(chair)
+	wantUnknown(t, f.cover(jordan, rainy).Payoffs[0], "Desk", "2027-02-10")
+	wantResults(t, f.cover(jordan, vacation), "Bed covered=true left=51000 short=0 predicted=true")
+}
+
+// TestSharedDatesThatFail: when the due dates that a group shares cannot be read, the payoff
+// is unknown, and the rest of the check and of Needs attention answers.
+func TestSharedDatesThatFail(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.moveTo("2026-12-10")
+	rainy := f.savings(f.jordan, "Rainy day")
+	sofa := f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -50000, "2026-12-01")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, accounts.Details{DueDay: 25, PaymentCents: cents(10000), PromoEndOn: ptr(day("2026-12-23")),
+		PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}))
+	f.split(f.jordan, f.billOf(sofa), f.halves("2026-12-20"))
+	f.exec(`alter table bill_splits alter column payer_id drop not null`)
+	f.exec(`update bill_splits set payer_id = null`)
+	wantUnknown(t, f.cover(f.jordan, rainy).Payoffs[0], "Sofa", "2026-12-20")
+}
+
+// TestAttentionWithoutAFinanceDay: a plan that fails hides the questions of the finance day,
+// and nothing else of Needs attention.
+func TestAttentionWithoutAFinanceDay(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	f.today("2027-01-05")
+	f.days(f.jordan, 1, 15)
+	f.dueFixture.savings(f.jordan, "Rainy day")
+	f.promotion(f.jordan, "Desk", "2027-01-20", 150000)
+	f.breakPlan(f.promotion(f.jordan, "Lamp", "2027-03-01", 30000))
+	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Message != "Desk" {
+		t.Fatalf("warnings = %+v, want the desk", w)
+	}
+}
+
+// TestCoverWithoutItsDeposit: a deposit that cannot be read is not the same as none.
+func TestCoverWithoutItsDeposit(t *testing.T) {
+	t.Parallel()
+	f := newDepositFixture(t)
+	f.promotion(f.jordan, "Desk", "2027-02-20", 50000)
+	f.exec(`alter table savings_deposit_ticks rename to lost`)
+	c := f.cover(f.jordan, f.savings)
+	wantUnknown(t, c.Payoffs[0], "Desk", "2027-02-20")
+	if c.Deposit != nil || c.DepositStopped || !c.DepositUnknown {
+		t.Fatalf("cover = %+v, want a deposit not known", c)
+	}
+}
+
 // TestCoverOfASplitPromotion: the payer of the split pays the payoff, so it counts only on
 // an account that the payer sees. Else it leaves the payer's own Paid from account.
 func TestCoverOfASplitPromotion(t *testing.T) {

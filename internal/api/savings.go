@@ -139,13 +139,18 @@ func (s *Server) ClearInterestPick(ctx context.Context, req gen.ClearInterestPic
 	return gen.ClearInterestPick204Response{}, nil
 }
 
-// MarkInterest marks a transaction as interest or not.
+// MarkInterest marks a transaction as interest or not. interest is required: an omitted one
+// answers 400, so it never reads as false.
 func (s *Server) MarkInterest(ctx context.Context, req gen.MarkInterestRequestObject) (gen.MarkInterestResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Accounts.MarkInterest(ctx, me, req.TransactionId, req.Body.Interest); err != nil {
+	if req.Body.Interest == nil {
+		return gen.MarkInterest400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: badRequest("Send interest, true or false.")}, nil
+	}
+	if err := s.Accounts.MarkInterest(ctx, me, req.TransactionId, *req.Body.Interest); err != nil {
 		return nil, err
 	}
 	return gen.MarkInterest204Response{}, nil
@@ -179,7 +184,7 @@ func toSavingsCoverage(c accounts.Coverage) gen.SavingsCoverage {
 	out := gen.SavingsCoverage{Accounts: make([]gen.CoverageAccount, 0, len(c.Accounts)), Pick: toCoveragePayoffs(c.Pick)}
 	for _, a := range c.Accounts {
 		out.Accounts = append(out.Accounts, gen.CoverageAccount{AccountId: a.ID, Name: a.Name, BalanceCents: int64(a.Balance), Predicted: a.Predicted,
-			DepositCents: centsPtr(a.Deposit), DepositStopped: a.DepositStopped, Payoffs: toCoveragePayoffs(a.Payoffs), ShortCents: int64(a.Short), ShortCount: a.ShortCount,
+			DepositCents: centsPtr(a.Deposit), DepositStopped: a.DepositStopped, DepositUnknown: a.DepositUnknown, Payoffs: toCoveragePayoffs(a.Payoffs), ShortCents: int64(a.Short), ShortCount: a.ShortCount,
 			ShortPredicted: a.ShortPredicted})
 	}
 	return out

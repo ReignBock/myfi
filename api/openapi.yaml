@@ -7847,7 +7847,8 @@ components:
       properties:
         interest:
           type: boolean
-          description: True marks the transaction as interest; false keeps it out.
+          x-go-type: "*bool"
+          description: True marks the transaction as interest; false keeps it out. Leaving it out answers 400.
     RateWarningDismissal:
       type: object
       required:
@@ -8210,6 +8211,7 @@ components:
         - balanceCents
         - predicted
         - depositStopped
+        - depositUnknown
         - payoffs
         - shortCents
         - shortCount
@@ -8241,6 +8243,9 @@ components:
           description: >-
             True when the account has a Savings deposit that counts nothing for
             now. `getSavings` says more about it.
+        depositUnknown:
+          type: boolean
+          description: True when its Savings deposit could not be read. Then nobody knows if it has one.
         payoffs:
           type: array
           description: >-

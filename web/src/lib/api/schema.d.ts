@@ -4014,7 +4014,7 @@ export interface components {
             transactionId: number;
         };
         InterestMarkInput: {
-            /** @description True marks the transaction as interest; false keeps it out. */
+            /** @description True marks the transaction as interest; false keeps it out. Leaving it out answers 400. */
             interest: boolean;
         };
         RateWarningDismissal: {
@@ -4278,6 +4278,8 @@ export interface components {
             depositCents?: number;
             /** @description True when the account has a Savings deposit that counts nothing for now. `getSavings` says more about it. */
             depositStopped: boolean;
+            /** @description True when its Savings deposit could not be read. Then nobody knows if it has one. */
+            depositUnknown: boolean;
             /** @description The promotions it pays off, in date order, then account name, promotion name and promotion ID. */
             payoffs: components["schemas"]["CoveragePayoff"][];
             /**

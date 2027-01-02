@@ -3,6 +3,7 @@ package accounts
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -297,12 +298,18 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 
 // dayAnswers lists what the current finance day asks the actor and no other
 // list holds: pay that has not arrived, and the possible transfers and bill
-// payments without a suggestion. Without finance days there is none.
+// payments without a suggestion. Without finance days there is none. There is none either
+// when the finance day cannot be worked out: that is logged, so it never hides the rest.
 func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	if s.splits == nil {
 		return nil, nil
 	}
 	fd, err := s.FinanceDay(ctx, actor, nil)
+	if err != nil && ctx.Err() == nil {
+		s.log.LogAttrs(ctx, slog.LevelError, "the finance day of a person failed",
+			slog.Int64("person_id", int64(actor)), slog.Any("error", err))
+		return nil, nil
+	}
 	if err != nil || !fd.FinanceDaysSet {
 		return nil, err
 	}

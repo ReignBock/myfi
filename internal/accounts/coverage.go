@@ -85,8 +85,9 @@ type Coverage struct {
 
 // CoverageAccount is the cover check of one savings account. Deposit is its Savings
 // deposit, nil when none counts, and DepositStopped is true when it has one that counts
-// nothing for now. Payoffs are in date order. Short adds what the ShortCount short ones lack,
-// and ShortPredicted is true when any of those results is predicted.
+// nothing for now. DepositUnknown is true when the deposit could not be read. Payoffs are in
+// date order. Short adds what the ShortCount short ones lack, and ShortPredicted is true when
+// any of those results is predicted.
 type CoverageAccount struct {
 	ID             int64
 	Name           string
@@ -94,6 +95,7 @@ type CoverageAccount struct {
 	Predicted      bool
 	Deposit        *money.Cents
 	DepositStopped bool
+	DepositUnknown bool
 	Payoffs        []CoveragePayoff
 	Short          money.Cents
 	ShortCount     int
@@ -102,8 +104,8 @@ type CoverageAccount struct {
 	// canEdit says that the actor can edit the account. deposit is what is stored, also
 	// when it counts nothing. raise is the larger deposit to suggest to the actor, nil for none.
 	// tooSmall says that a larger deposit of the actor would help, also when it would be more
-	// than a deposit can be, so that there is no raise. failed is true when a plan of a promotion it pays off, or its money out, could not be
-	// worked out.
+	// than a deposit can be, so that there is no raise. failed is true when a plan of a
+	// promotion it pays off, its deposit, or its money out, could not be worked out.
 	canEdit  bool
 	deposit  *depositState
 	raise    *depositRaise
@@ -212,8 +214,8 @@ func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID, 
 // choices are the accounts that the owner can choose from, and payers and actors those that
 // the payer and the actor can. unsure are the payments that may have paid each payoff already
 // (PromoPlan), and ahead the parts of each that payments typed for a later day pay, both by
-// payoffKey. err is why the plans could not be worked out. Each payoff then
-// has an amount not known.
+// payoffKey. err is why these could not be worked out. Each payoff then has an amount not
+// known.
 type accountPayoffs struct {
 	dollarPromotions
 	shared                  sharedDues
@@ -230,11 +232,19 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 	if out.choices, err = reads.payoffAccountsOf(ctx, tx, p.owner); err != nil || len(out.choices) == 0 {
 		return out, err
 	}
+	// A savepoint each: a failure leaves the transaction usable for the next account.
+	fails := func(read func(sp pgx.Tx) error) {
+		if out.err = pgx.BeginFunc(ctx, tx, read); out.err != nil && ctx.Err() == nil {
+			reads.s.log.LogAttrs(ctx, slog.LevelError, "payoffs of an account failed",
+				slog.Int64("account_id", p.account), slog.Any("error", out.err))
+		}
+	}
 	payer := p.owner
 	if !p.inCard {
-		if out.shared, err = readShared(ctx, tx, p.account); err != nil {
-			return out, err
-		}
+		fails(func(sp pgx.Tx) (err error) {
+			out.shared, err = readShared(ctx, sp, p.account)
+			return err
+		})
 		if out.shared.from != nil {
 			payer = out.shared.payer
 		}
@@ -246,15 +256,18 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 		return out, err
 	}
 	days, err := reads.daysOf(ctx, tx, payer)
-	if err != nil {
+	if err != nil || out.err != nil {
 		return out, err
 	}
 	read := reads.of(ctx, tx, p.account, days)
-	if ctx.Err() != nil {
-		return out, ctx.Err()
+	if out.err = read.err; out.err == nil {
+		fails(func(sp pgx.Tx) (err error) {
+			out.ahead, err = readPaidAhead(ctx, sp, p, read, days, reads.today)
+			return err
+		})
 	}
-	if out.err = read.err; out.err != nil {
-		return out, nil
+	if out.err != nil {
+		return out, ctx.Err()
 	}
 	out.payoffs, out.unsure = nil, map[string][]paymentLink{}
 	for _, plan := range read.visible(usd) {
@@ -263,8 +276,7 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 			out.unsure[payoff.Key] = plan.plan.unsure
 		}
 	}
-	out.ahead, err = readPaidAhead(ctx, tx, p, read, days, reads.today)
-	return out, err
+	return out, nil
 }
 
 // readPaidAhead returns the parts of the payoffs of an account's promotions, with their overdue
@@ -360,8 +372,8 @@ type resolvedPayoffs struct {
 
 // resolvePayoffs works out every payoff with the account it leaves, for everyone alike.
 // Only pick depends on the actor. What another account pays of a payoff, as typed for a later
-// day, comes off it here: that account loses it (outflowsOf). A payoff that leaves the payer's own Paid from account is
-// in neither list.
+// day, comes off it here: that account loses it (outflowsOf). A payoff that leaves the payer's
+// own Paid from account is in neither list.
 func resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, reads *planReads) (resolvedPayoffs, error) {
 	out := resolvedPayoffs{inWalk: map[string]walkedPayoff{}, hidden: map[string]bool{}, failedOn: map[int64]bool{}}
 	promotions, err := readDollarPromotions(ctx, tx, actor, nil)
@@ -434,19 +446,12 @@ func (s *Service) coverageIn(ctx context.Context, tx pgx.Tx, actor money.PersonI
 				c.maybePaid = c.maybePaid || p.maybePaid
 			}
 		}
-		// A savepoint: a failure leaves the transaction usable for the next account.
-		if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return s.cover(ctx, tx, c, actor, resolved.inWalk, reads) }); err != nil {
-			if ctx.Err() != nil {
-				return Coverage{}, err
-			}
-			s.log.LogAttrs(ctx, slog.LevelError, "savings cover of an account failed",
-				slog.Int64("account_id", c.ID), slog.Any("error", err))
-			out.failed, c.failed = true, true
-			for k := range c.Payoffs {
-				p := &c.Payoffs[k]
-				p.Amount, p.AmountUnknown, p.Predicted = 0, true, false
-			}
-		}
+	}
+	if err := s.coverAll(ctx, tx, &out, actor, resolved.inWalk, reads); err != nil {
+		return Coverage{}, err
+	}
+	for i := range out.Accounts {
+		c := &out.Accounts[i]
 		for k, p := range c.Payoffs {
 			if resolved.hidden[p.Key] {
 				c.Payoffs[k] = p.anonymous()
@@ -459,6 +464,42 @@ func (s *Service) coverageIn(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		}
 	}
 	return out, nil
+}
+
+// coverAll runs cover for the accounts of out. The payoffs of one that fails have an amount
+// not known. What those amounts had, such as an overdue payment, then counts on the accounts
+// that pay it. So the other accounts are worked out again.
+func (s *Service) coverAll(ctx context.Context, tx pgx.Tx, out *Coverage, actor money.PersonID, inWalk map[string]walkedPayoff, reads *planReads) error {
+	before, failed := out.Accounts, make([]bool, len(out.Accounts))
+	out.Accounts = make([]CoverageAccount, len(before))
+	for again := true; again; {
+		again = false
+		for i := range before {
+			if failed[i] {
+				continue
+			}
+			c := before[i]
+			c.Payoffs = append([]CoveragePayoff{}, c.Payoffs...)
+			// A savepoint: a failure leaves the transaction usable for the next account.
+			if err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) error { return s.cover(ctx, tx, &c, actor, inWalk, reads) }); err != nil {
+				if ctx.Err() != nil {
+					return err
+				}
+				s.log.LogAttrs(ctx, slog.LevelError, "savings cover of an account failed",
+					slog.Int64("account_id", c.ID), slog.Any("error", err))
+				out.failed, c.failed, failed[i] = true, true, true
+				for k := range c.Payoffs {
+					p := &c.Payoffs[k]
+					p.Amount, p.AmountUnknown, p.Predicted = 0, true, false
+					payoff := inWalk[p.Key]
+					payoff.unknown, again = true, true
+					inWalk[p.Key] = payoff
+				}
+			}
+			out.Accounts[i] = c
+		}
+	}
+	return nil
 }
 
 // warnedOf reports whether the promotion of a payoff has a warning with a known amount for
@@ -490,6 +531,7 @@ func (s *Service) cover(ctx context.Context, tx pgx.Tx, c *CoverageAccount, acto
 	today := reads.today
 	state, err := depositStateOf(ctx, tx, c.ID, today)
 	if err != nil {
+		c.DepositUnknown = true
 		return err
 	}
 	c.deposit = state

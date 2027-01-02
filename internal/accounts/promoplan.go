@@ -490,8 +490,8 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 
 // maybePaidBy returns the recent payments of the card, and those typed for a later day, that
 // may be for the promotion and that its latest confirmed balance may not have: those dated
-// from that balance on that pay its payoff item, or more than every amount due. items are the card's amounts due, and links its
-// payments with what no amount due took (countedDues).
+// from that balance on that pay its payoff item, or more than every amount due. items are the
+// card's amounts due, and links its payments with what no amount due took (countedDues).
 func (p promoInfo) maybePaidBy(items []Due, links []paymentLink, today time.Time) []paymentLink {
 	from := today.AddDate(0, 0, -unsureDays)
 	if n := len(p.balances); n > 0 && p.balances[n-1].on.After(from) {
