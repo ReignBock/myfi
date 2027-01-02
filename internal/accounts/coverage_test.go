@@ -1116,8 +1116,8 @@ func TestShortfallLeavesOutWarnedPayoffs(t *testing.T) {
 	f.wantShortfall("the lamp grew", f.jordan, 31000)
 }
 
-// What a dismissed shortfall held of a payoff leaves it when the payoff's own warning starts, so
-// the rest cannot grow unseen. What it held of a covered payoff stays.
+// What a dismissed shortfall held of a payoff leaves it when the payoff's own warning starts,
+// and when it is covered or paid off. So the rest cannot grow unseen.
 func TestShortfallDismissLeavesOutNewWarnings(t *testing.T) {
 	t.Parallel()
 	setUp := func(t *testing.T) *shortPayoffs {
@@ -1147,10 +1147,18 @@ func TestShortfallDismissLeavesOutNewWarnings(t *testing.T) {
 		t.Parallel()
 		f := setUp(t)
 		f.owes(f.desk, 11000) // what savings hold, and $10.00 on January 15
-		f.owes(f.lamp, 72000)
-		f.wantShortfall("the lamp is as short as both were", f.jordan, 0)
-		f.owes(f.lamp, 72001)
-		f.wantShortfall("a cent more", f.jordan, 70001)
+		f.wantShortfall("the lamp is as short as it was", f.jordan, 0)
+		f.owes(f.lamp, 32001)
+		f.wantShortfall("a cent more", f.jordan, 30001)
+	})
+	t.Run("paid off", func(t *testing.T) {
+		t.Parallel()
+		f := setUp(t)
+		f.owes(f.desk, 0)
+		f.owes(f.lamp, 42000) // savings have $100.00 for it now
+		f.wantShortfall("the lamp is as short as it was", f.jordan, 0)
+		f.owes(f.lamp, 42001)
+		f.wantShortfall("a cent more", f.jordan, 30001)
 	})
 }
 

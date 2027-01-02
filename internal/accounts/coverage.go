@@ -573,13 +573,13 @@ func (c *CoverageAccount) walk(deposit money.CoverDeposit, outflows []outflow, t
 
 // shortfall is what the savings accounts of a check lack for the promotions that the actor
 // sees, without those that something else tells the actor: a raise, or the promotion's own
-// warning. Payoffs are the short ones of all accounts, in date order. told are the keys of
-// the short ones left out.
+// warning. Payoffs are the short ones of all accounts, in date order. told says that there
+// are short ones left out.
 type shortfall struct {
 	payoffs   []CoveragePayoff
 	total     money.Cents
 	predicted bool
-	told      []string
+	told      bool
 }
 
 func shortfallOf(c Coverage) shortfall {
@@ -590,7 +590,7 @@ func shortfallOf(c Coverage) shortfall {
 				continue
 			}
 			if p.raised || p.warned {
-				out.told = append(out.told, p.Key)
+				out.told = true
 				continue
 			}
 			out.payoffs = append(out.payoffs, p)
@@ -604,7 +604,7 @@ func shortfallOf(c Coverage) shortfall {
 
 // none reports that no promotion that the actor sees is short, those left out among them.
 func (s shortfall) none() bool {
-	return len(s.payoffs) == 0 && len(s.told) == 0
+	return len(s.payoffs) == 0 && !s.told
 }
 
 // shortfallDismissal is a shortfall that a person dismissed: what each payoff was short then,
@@ -615,19 +615,18 @@ type shortfallDismissal struct {
 }
 
 // hides reports whether the dismissal holds for the shortfall of today: every payoff was short
-// then, and the total is at most the one then. That one leaves out what today's leaves out, so
-// it hides no growth of the rest. It keeps what a payoff was short that is covered or gone.
+// then, and the total is at most what these same payoffs were short then. What the others were
+// short does not count, so it hides no growth of these.
 func (d shortfallDismissal) hides(today shortfall) bool {
-	var total money.Cents
-	for key, short := range d.short {
-		if !slices.Contains(today.told, key) {
-			total += short
+	var then money.Cents
+	for _, p := range today.payoffs {
+		short, was := d.short[p.Key]
+		if !was {
+			return false
 		}
+		then += short
 	}
-	return today.total <= total && !slices.ContainsFunc(today.payoffs, func(p CoveragePayoff) bool {
-		_, was := d.short[p.Key]
-		return !was
-	})
+	return today.total <= then
 }
 
 // SavingsCoverage checks, for each savings account the actor sees, whether it holds the 0%
@@ -821,9 +820,9 @@ func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Co
 }
 
 // DismissShortfallWarning hides the shortfall warning from the actor only, at
-// what each payoff is short today. It shows again when the total short grows or
-// another payoff falls short (shortfallDismissal.hides), and after the actor reads Needs
-// attention or the cover check while nothing is short (clearStale).
+// what each payoff is short today. It shows again when the payoffs that are still short lack
+// more in all, or another one falls short (shortfallDismissal.hides), and after the actor
+// reads Needs attention or the cover check while nothing is short (clearStale).
 // Without a shortfall warning it is a ConflictError.
 func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.PersonID) error {
 	if err := requirePerson(ctx, s.db, actor); err != nil {

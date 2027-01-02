@@ -925,7 +925,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss the shortfall warning
-         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows, when another payoff falls short, or after savings covered every payoff: reading `listAttention`, `getOverview` or `getSavingsCoverage` while nothing is short clears the dismissal. A short payoff whose own promotion warning says so is not in the shortfall warning, nor is one that a depositRaise covers. When no shortfall warning shows it answers 409.
+         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the payoffs that are still short lack more in all than they did then, when another payoff falls short, or after savings covered every payoff: reading `listAttention`, `getOverview` or `getSavingsCoverage` while nothing is short clears the dismissal. A short payoff whose own promotion warning says so is not in the shortfall warning, nor is one that a depositRaise covers. When no shortfall warning shows it answers 409.
          */
         post: operations["dismissShortfallWarning"];
         delete?: never;

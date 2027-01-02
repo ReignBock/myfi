@@ -281,7 +281,7 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			"only way. action clear_interest_mark removes the mark. action dismiss_rate_warning hides the rate " +
 			"warning of one interest payment (transaction_id) from overview's needs_attention, for you only. action " +
 			"dismiss_shortfall_warning hides the shortfall warning (a savings account does not hold every 0% promotion it pays off) for you only; " +
-			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it). A short payoff with its own promotion warning, or that a depositRaise covers, is not in it. It fails when no shortfall warning shows.",
+			"it shows again when the payoffs that are still short lack more in all than they did then, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it). A short payoff with its own promotion warning, or that a depositRaise covers, is not in it. It fails when no shortfall warning shows.",
 	}, saveSavingsActions, func(ctx context.Context, in saveSavingsIn) (saveSavingsOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		var err error
