@@ -247,23 +247,69 @@ func (b *dayBuilder) spentThisPeriod(p Panel, i int) periodSpending {
 	return out
 }
 
-// afterFinanceDay is the balance once everything step 3 lists is paid: first,
+// afterFinanceDay is the balance of panel i once everything step 3 lists is paid: first,
 // the look-ahead's first point, which has taken off what is overdue or due
 // today and the spending, less each later item to pay and the card charges a
-// later amount due holds, and less aside, what the savings deposits
-// set aside (setAside). Pay still to come is not in it.
-func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later, aside money.Cents) AfterDay {
-	out := AfterDay{Balance: first.Balance - later - aside, Expected: first.Expected || later > 0, Predicted: first.Predicted}
+// later amount due holds, less what the savings deposits set aside (setAside),
+// and less the money out that a person typed for a later day (typedOut). Pay
+// still to come is not in it.
+//
+// What a typed payment pays of an amount due is paid, so it comes off once. A payoff that one
+// pays too late is still to pay, as in the look-ahead (paysPayoff).
+func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later money.Cents, i int) AfterDay {
+	typed := b.typedOut(i)
+	out := AfterDay{Balance: first.Balance - later - b.setAside(i) - typed, Expected: first.Expected || later > 0 || typed > 0, Predicted: first.Predicted}
 	for _, it := range toPay {
-		if it.Covered || !it.On.After(b.today) {
+		left := it.Amount
+		if it.Covered {
+			left = 0
+		}
+		if d := it.Due; d != nil {
+			left = d.left()
+			for _, c := range d.paidAfter(b.today) {
+				if d.Payoff && !b.toCome[d.AccountID].paysPayoff(c.paymentLink, d.PromotionID, d.DueOn) {
+					left += c.amount
+				}
+			}
+		}
+		if left == 0 || !it.On.After(b.today) {
 			continue
 		}
-		out.Balance -= it.Amount
-		if it.Due != nil {
-			out.Balance += it.Due.Paid
-		}
+		out.Balance -= left
 		out.Expected = out.Expected || it.Expected
 		out.Predicted = out.Predicted || it.Predicted
+	}
+	return out
+}
+
+// typedOut is the money out of panel i that a person typed for a later day before the next
+// finance day. A transfer inside the panel is not in it, nor is what the savings deposits have
+// taken off already (stillToSetAside).
+func (b *dayBuilder) typedOut(i int) money.Cents {
+	cash := func(acct int64) bool {
+		return slices.ContainsFunc(b.panels[i].Accounts, func(a Account) bool { return a.ID == acct && (a.Kind == KindChecking || a.Kind == KindSavings) })
+	}
+	var out money.Cents
+	deposited := make([]money.Cents, len(b.deposits))
+	for _, e := range b.ahead {
+		if e.Amount >= 0 || !e.PostedOn.Before(b.fd.Next) || !cash(e.AccountID) || cash(e.other.account) {
+			continue
+		}
+		k := slices.IndexFunc(b.deposits, func(d ownDeposit) bool {
+			return b.inPanel(d.FromAccountID, i) && slices.ContainsFunc(d.typed, func(t typedTransfer) bool {
+				return (t.typed.id == e.ID || t.in.id == e.other.id) && d.arrivesIn(t, b.fd.On, b.today)
+			})
+		})
+		if k < 0 {
+			out -= e.Amount
+		} else {
+			deposited[k] -= e.Amount
+		}
+	}
+	for k, typed := range deposited {
+		if typed > 0 {
+			out += max(0, typed-b.stillToSetAside(b.deposits[k], i))
+		}
 	}
 	return out
 }
@@ -285,28 +331,32 @@ func (b *dayBuilder) setAside(i int) money.Cents {
 	return out
 }
 
-// toSetAside is what the savings deposits in the steps of panel i still take. A typed
-// transfer whose expected side is money out of the panel is in step 3 already, so it takes
-// off that much of its deposit.
+// toSetAside is what the savings deposits in the steps of panel i still take.
 func (b *dayBuilder) toSetAside(i int) money.Cents {
 	var out money.Cents
 	for _, d := range b.deposits {
-		if !b.inPanel(d.FromAccountID, i) {
-			continue
+		if b.inPanel(d.FromAccountID, i) {
+			out += b.stillToSetAside(d, i)
 		}
-		left := d.allocated()
-		if b.fd.Upcoming {
-			left = d.Amount
-		}
-		for _, t := range d.typed {
-			listed := t.expected.on.Before(b.fd.Next) && (!b.fd.Upcoming || !t.expected.on.Before(b.fd.On))
-			if t.expected.amount < 0 && listed && b.inPanel(t.expected.account, i) && d.arrivesIn(t, b.fd.On, b.today) {
-				left = max(0, left+t.expected.amount)
-			}
-		}
-		out += left
 	}
 	return out
+}
+
+// stillToSetAside is what a savings deposit in the steps of panel i still takes. A typed
+// transfer whose expected side is money out of the panel is in step 3 already, so it takes
+// off that much of its deposit.
+func (b *dayBuilder) stillToSetAside(d ownDeposit, i int) money.Cents {
+	left := d.allocated()
+	if b.fd.Upcoming {
+		left = d.Amount
+	}
+	for _, t := range d.typed {
+		listed := t.expected.on.Before(b.fd.Next) && (!b.fd.Upcoming || !t.expected.on.Before(b.fd.On))
+		if t.expected.amount < 0 && listed && b.inPanel(t.expected.account, i) && d.arrivesIn(t, b.fd.On, b.today) {
+			left = max(0, left+t.expected.amount)
+		}
+	}
+	return left
 }
 
 // itemsAtDays groups the look-ahead items by the finance-day point they lead

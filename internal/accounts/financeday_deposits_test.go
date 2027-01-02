@@ -707,3 +707,76 @@ func TestTypedSideOfAnotherPanel(t *testing.T) {
 	wantPoint(t, "mine", mine.LookAhead.Points, "2027-02-01", mine.LookAhead.Points[0].Balance+20000)
 	wantPoint(t, "both", both.LookAhead.Points, "2027-02-01", 80000)
 }
+
+// TestAfterTakesOffWhatIsTypedAhead: After this finance day and Balance after allocation take
+// off what a person typed for a later day, each dollar once.
+func TestAfterTakesOffWhatIsTypedAhead(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (*depositFixture, int64) {
+		f := typedAhead(t)
+		f.check(f.svc.Confirm(f.ctx, f.jordan, f.wallet, nil, day("2027-01-16"), 200000))
+		card := f.card(f.jordan, "Visa", 28)
+		f.balance(card, "2027-01-15", -30000)
+		return f, card
+	}
+	after := func(f *depositFixture, when string, want money.Cents, members ...money.PersonID) {
+		f.t.Helper()
+		if got := f.panelDay(f.financeDay(f.jordan, ""), append(members, f.jordan)...).After; got.Balance != want {
+			f.t.Fatalf("%s: after = %+v, want %d", when, got, want)
+		}
+	}
+	allocation := func(f *depositFixture, when string, want money.Cents) {
+		f.t.Helper()
+		if got := f.overview(f.jordan, accounts.ViewOurs).LeftAfter; got != want {
+			f.t.Fatalf("%s: balance after allocation = %d, want %d", when, got, want)
+		}
+	}
+	typed := func(f *depositFixture, to int64, on string, amount money.Cents) {
+		f.t.Helper()
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, to, accounts.EntryInput{PostedOn: day(on), Amount: -amount, Description: "Payment"}))
+	}
+	t.Run("a card payment", func(t *testing.T) {
+		t.Parallel()
+		f, card := setup(t)
+		f.tick(true)
+		after(f, "due", 220000)
+		allocation(f, "due", 220000)
+		typed(f, card, "2027-01-25", 10000)
+		after(f, "a part is typed", 220000)
+		allocation(f, "a part is typed", 220000)
+		typed(f, card, "2027-01-25", 20000)
+		after(f, "typed", 220000)
+		allocation(f, "typed", 220000)
+		f.entry(f.wallet, "2027-01-31", -4000, "Shoes")
+		f.entry(f.wallet, "2027-02-01", -5000, "The next finance day")
+		after(f, "more is typed", 216000)
+	})
+	t.Run("a card that is not due yet", func(t *testing.T) {
+		t.Parallel()
+		f := typedAhead(t)
+		f.tick(true)
+		f.check(f.svc.Confirm(f.ctx, f.jordan, f.wallet, nil, day("2027-01-16"), 200000))
+		typed(f, f.card(f.jordan, "Visa", 28), "2027-01-25", 30000)
+		after(f, "typed", 220000)
+	})
+	t.Run("the deposit", func(t *testing.T) {
+		t.Parallel()
+		f, _ := setup(t)
+		after(f, "to set aside", 200000)
+		f.typeAhead("2027-01-20", 25000)
+		after(f, "typed in the panel", 200000)
+		f.share(f.savings, f.casey, accounts.RightsEdit) // Rainy day leaves the panel, with its $500.00
+		after(f, "typed to another panel, with $50.00 more", 145000)
+		f.tick(true)
+		after(f, "ticked, and still to leave", 145000)
+	})
+	t.Run("a payoff that another account pays too late", func(t *testing.T) {
+		t.Parallel()
+		f, _ := setup(t)
+		f.tick(true)
+		desk := f.promotion(f.jordan, "Desk", "2027-01-20", 100000)
+		after(f, "due", 120000)
+		typed(f, desk, "2027-02-25", 100000)
+		after(f, "typed", 120000)
+	})
+}

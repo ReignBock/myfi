@@ -5451,7 +5451,7 @@ export interface components {
             deposits: components["schemas"]["DepositStep"][];
             /**
              * Format: int64
-             * @description Cash minus what is still unpaid on the items in `due` that are not covered, and what is left of the `deposits`.
+             * @description Cash minus what is still unpaid on the items in `due`, what a payment typed for a later day pays of them, and what is left of the `deposits`.
              * @example 473400
              */
             leftAfterCents: number;

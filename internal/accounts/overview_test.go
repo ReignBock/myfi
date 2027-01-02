@@ -478,3 +478,24 @@ func TestOverviewDebtPredicted(t *testing.T) {
 		t.Errorf("long term total = %d predicted %v", o.LongTermDebt.Total, o.LongTermDebt.Predicted)
 	}
 }
+
+// TestOverviewSharedPaymentTypedAhead: a payment of a shared due date that a person typed for
+// a later day still comes off the balance after allocation.
+func TestOverviewSharedPaymentTypedAhead(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan, _ := f.splitHomeLoan()
+	wallet := f.checking(f.jordan, "Wallet")
+	before := f.overview(f.jordan, accounts.ViewOurs)
+	if before.LeftAfter != before.Cash-mortgagePayment {
+		t.Fatalf("balance after allocation = %d, want %d less than %d", before.LeftAfter, mortgagePayment, before.Cash)
+	}
+	f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, wallet, loan, accounts.EntryInput{PostedOn: day("2026-12-14"), Amount: -92500, Description: "To the lender"}))
+	o := f.overview(f.jordan, accounts.ViewOurs)
+	if d := f.dueOn(o.Due, "2026-12-15"); d.Paid != 92500 {
+		t.Fatalf("due = %+v, want 92500 paid", d)
+	}
+	if o.LeftAfter != before.LeftAfter {
+		t.Fatalf("balance after allocation = %d, want %d as before", o.LeftAfter, before.LeftAfter)
+	}
+}

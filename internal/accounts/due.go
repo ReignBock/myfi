@@ -137,6 +137,18 @@ func (d Due) paidAfter(day time.Time) []countedPayment {
 	return out
 }
 
+// typedAhead returns what the payments links dated after today pay of d. Those of a shared
+// one name it.
+func (d Due) typedAhead(links []paymentLink, today time.Time) money.Cents {
+	n := total(d.paidAfter(today))
+	for _, l := range links {
+		if d.dueID != 0 && l.dueID == d.dueID && l.on.After(today) {
+			n += l.amount
+		}
+	}
+	return min(n, d.Paid)
+}
+
 // count counts amount of the payment l toward d.
 func (d *Due) count(l paymentLink, amount money.Cents) {
 	d.Paid += amount

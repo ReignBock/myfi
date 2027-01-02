@@ -132,8 +132,8 @@ type DepositStep struct {
 }
 
 // AfterDay is a panel's cash once everything step 3 lists is paid, with what
-// is left of the period's spending amount and of its savings deposits taken off
-// (afterFinanceDay).
+// is left of the period's spending amount and of its savings deposits, and the money out
+// typed for a day before the next finance day, taken off (afterFinanceDay).
 type AfterDay struct {
 	Balance             money.Cents
 	Expected, Predicted bool
@@ -688,7 +688,7 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	pd.ToPay = b.toPay(i)
 	if b.fd.LookAheadShown {
 		pd.LookAhead, pd.LookAheadItems = b.lookAhead(p, i, amounts)
-		pd.After = b.afterFinanceDay(pd.LookAhead.Points[0], pd.ToPay, b.spentThisPeriod(p, i).later, b.setAside(i))
+		pd.After = b.afterFinanceDay(pd.LookAhead.Points[0], pd.ToPay, b.spentThisPeriod(p, i).later, i)
 	} else {
 		pd.LookAhead = budget.Result{Points: []budget.Point{}, ByAccount: map[int64][]budget.Point{}, LowestByAccount: map[int64]budget.Point{}}
 		pd.LookAheadItems = [][]budget.Item{}
