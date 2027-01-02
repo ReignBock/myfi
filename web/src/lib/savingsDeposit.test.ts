@@ -53,6 +53,7 @@ const rainy: CoverageAccount = {
 	predicted: false,
 	depositCents: 20000,
 	depositStopped: false,
+	depositUnknown: false,
 	payoffs: [payoff],
 	shortCents: 7040,
 	shortCount: 1,
@@ -70,7 +71,7 @@ describe('coverFigure', () => {
 			note: 'from Rainy Day Savings'
 		});
 		expect(say(f?.help)).toBe(
-			'Rainy Day Savings has $1,200.00 now and gets $200.00 each finance day. By the Pay off by date it should hold enough to pay this off, after any promotions due before it.'
+			'Rainy Day Savings has $1,200.00 now and gets $200.00 each finance day. By the payoff date it should hold enough to pay this off, after any promotions due before it.'
 		);
 		expect(f?.help?.filter((p) => p.value).map((p) => p.text)).toEqual([
 			'Rainy Day Savings',
@@ -81,13 +82,26 @@ describe('coverFigure', () => {
 	it('says that the account has no deposit', () => {
 		const bare = { ...rainy, depositCents: undefined };
 		expect(say(coverFigure(plan, { accounts: [bare] })?.help)).toBe(
-			'Rainy Day Savings has $1,200.00 now and no Savings deposit. By the Pay off by date it should hold enough to pay this off, after any promotions due before it.'
+			'Rainy Day Savings has $1,200.00 now and no Savings deposit. By the payoff date it should hold enough to pay this off, after any promotions due before it.'
 		);
 	});
 	it('says that the deposit of the account does not count', () => {
 		const stopped = { ...rainy, depositCents: undefined, depositStopped: true };
 		expect(say(coverFigure(plan, { accounts: [stopped] })?.help)).toMatch(
 			/^Rainy Day Savings has \$1,200\.00 now, and its Savings deposit does not count\. By /
+		);
+	});
+	it('says nothing about a deposit that could not be read', () => {
+		const unknown = {
+			...rainy,
+			depositCents: undefined,
+			depositUnknown: true,
+			payoffs: [{ ...payoff, amountUnknown: true, shortCents: 0 }]
+		};
+		const f = coverFigure(plan, { accounts: [unknown] });
+		expect(f?.value).toBe('Unknown');
+		expect(say(f?.help)).toBe(
+			'Rainy Day Savings has $1,200.00 now. By the payoff date it should hold enough to pay this off, after any promotions due before it.'
 		);
 	});
 	it('tags a result that rests on an estimate, when it is Covered or Short', () => {
@@ -243,14 +257,19 @@ describe('depositStep', () => {
 		});
 	});
 	it('says what is left once a part arrived', () => {
-		expect(depositStep({ ...step, leftCents: 5000 })).toMatchObject({
+		expect(depositStep({ ...step, leftCents: 5000 })).toEqual({
+			lead: 'Move $50.00 to',
 			facts: ['from Everyday', '$50.00 of $200.00 left'],
 			status: '$50.00 of $200.00 left'
 		});
 	});
 	it('says when it is done', () => {
 		const done = { ...step, leftCents: 0, done: true };
-		expect(depositStep(done)).toMatchObject({ facts: ['from Everyday', 'Done'], status: 'Done' });
+		expect(depositStep(done)).toEqual({
+			lead: 'Move $200.00 to',
+			facts: ['from Everyday', 'Done'],
+			status: 'Done'
+		});
 	});
 	it('says when the money arrived, ticked or not', () => {
 		const arrived = { ...step, leftCents: 0, done: true, arrived: true };

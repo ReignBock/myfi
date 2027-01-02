@@ -297,6 +297,12 @@ test('a deposit is ticked on the finance day, and the tick is undone', async ({ 
 	await page.goto('/overview');
 	await expect(after).toHaveText('$2,900.00');
 
+	// Once a part arrived, the step says what is still to move.
+	await f.entry(savings, 5000, 'Transfer in');
+	await page.goto('/finance-day');
+	const rest = steps.getByRole('row').filter({ hasText: 'Move $150.00 to Rainy day' });
+	await expect(rest).toContainText('$150.00 of $200.00 left');
+
 	// Once the money arrived, the step says so and a tick changes nothing.
 	await f.put(`/accounts/${savings}/savings-deposit/done`, { done: true });
 	await f.entry(savings, 20000, 'Transfer in');

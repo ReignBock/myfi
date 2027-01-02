@@ -27,23 +27,23 @@ export function coverText(p: Pick<Payoff, 'amountUnknown' | 'covered' | 'shortCe
 }
 
 function coverHelp(a: CoverageAccount): HelpPart[] {
-	const deposit: HelpPart[] =
-		a.depositCents != null
-			? [
-					{ text: ' now and gets ' },
-					{ text: figureMoney(a.depositCents), value: true },
-					{ text: ' each finance day.' }
-				]
-			: a.depositStopped
-				? [{ text: ' now, and its Savings deposit does not count.' }]
-				: [{ text: ' now and no Savings deposit.' }];
+	let deposit: HelpPart[];
+	if (a.depositCents != null)
+		deposit = [
+			{ text: ' now and gets ' },
+			{ text: figureMoney(a.depositCents), value: true },
+			{ text: ' each finance day.' }
+		];
+	else if (a.depositUnknown) deposit = [{ text: ' now.' }];
+	else if (a.depositStopped) deposit = [{ text: ' now, and its Savings deposit does not count.' }];
+	else deposit = [{ text: ' now and no Savings deposit.' }];
 	return [
 		{ text: a.name, value: true },
 		{ text: ' has ' },
 		{ text: figureMoney(a.balanceCents), value: true },
 		...deposit,
 		{
-			text: ' By the Pay off by date it should hold enough to pay this off, after any promotions due before it.'
+			text: ' By the payoff date it should hold enough to pay this off, after any promotions due before it.'
 		}
 	];
 }
@@ -155,7 +155,8 @@ export function depositStopped(
 
 /**
  * A Savings deposit of a finance day: the words before the savings account's name,
- * the facts under them, and its status, null while nothing of it is moved.
+ * the facts under them, and its status, null while nothing of it is moved. The words
+ * say what is still to move, and all of it once it is done.
  */
 export function depositStep(d: DepositStep): {
 	lead: string;
@@ -168,7 +169,7 @@ export function depositStep(d: DepositStep): {
 	else if (d.leftCents < d.amountCents)
 		status = `${figureMoney(d.leftCents)} of ${figureMoney(d.amountCents)} left`;
 	return {
-		lead: `Move ${figureMoney(d.amountCents)} to`,
+		lead: `Move ${figureMoney(d.done ? d.amountCents : d.leftCents)} to`,
 		facts: [`from ${d.fromAccountName}`, ...(status ? [status] : [])],
 		status
 	};
