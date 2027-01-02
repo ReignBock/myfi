@@ -67,13 +67,18 @@ All in `web/src/lib/components/` unless a path is given.
 - On an account that owes, the form offers "Fill in the $1,284.10 owed" (`payoffEntry`).
 - On a manual account the form can name the other side, To account or From account (`otherSideChoices`). Manual and synced accounts are both listed. An expected or repeating transaction cannot name one.
 - The menu: Account Settings (needs edit rights), Account History, Rate History on savings, Details on a debt, Escrow on a mortgage.
-- **`DetailsForm`** holds a debt's details. **`DueTable`** is the Amounts due tab of a debt. **`PromoPlanCard`** is the Payoff plan tab of a 0% promotion and each promotion on a card's Promotions tab: a change shows in both. **`PaymentSplitBar`** splits a loan payment. **`AttentionItem`** is one alert or warning.
+- **`DetailsForm`** holds a debt's details. **`DueTable`** is the Amounts due tab of a debt. **`PromoPlanCard`** is the Payoff plan tab of a 0% promotion and each promotion on a card's Promotions tab: a change shows in both. **`PaymentSplitBar`** splits a loan payment. **`AttentionItem`** is one alert or warning. A suggested Savings deposit has Accept, which saves it at once, or opens its form filled in when it has no From account. An answered item leaves at once.
+- A savings account's figures are Balance, Rate, the year's interest and Savings deposit. Each Change opens its form in a popup. The deposit's is `SavingsDepositForm`: clearing the amount removes the deposit. A prompt says why a deposit does not count, with the button that fixes it.
+- **`PaysOffTable`** is the Pays off list of a savings account, between the prompts and the transactions. It shows only with a promotion in it.
+- **`PayoffAccountField`** is the choice of payoff account in a form. **`PayoffAccountPrompt`** asks for it where nobody has chosen, and opens a popup with that field alone.
+- Savings cover is a figure on a 0% promotion account, and the last row of `PromoPlanCard` for a promotion on a card. Its note names the payoff account. It holds its place while it loads.
 - A card's Next due leaves out 0% promotion payoffs. Amounts due lists them.
 
 ## Finance day
 
 - `FinanceDayNav`: two `StepArrow`s left of the menu button. Back to current shows left of them, so the arrows keep their place. A Past, Current or Upcoming tag sits under the title.
 - One tab per panel, with its accounts under the tabs.
+- **`DepositSteps`** lists the viewer's own Savings deposits after Pay before the next finance day: "Move $200.00 to Rainy Day Savings", with Done, then Undo. After a part arrives it says what is still to move, with "$50.00 of $200.00 left". Once the money arrives it says Arrived and has no button. Only the current finance day has the buttons.
 - The menu button opens Panel settings and History for the open panel.
 - Balance at each finance day is a button at the right of the Look-ahead heading. It opens a table.
 

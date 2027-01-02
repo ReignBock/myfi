@@ -111,8 +111,10 @@ type Due struct {
 	order time.Time
 	// owedOn is the day of the balance that is the Amount of a promotion account's payoff,
 	// until leavePayoffs takes the payments before it off. paidBy is the last day whose
-	// payments that balance has.
+	// payments that balance has. late are those from before the days of its window that the
+	// balance does not have for certain: they pay the payoff too.
 	owedOn, paidBy time.Time
+	late           []paymentLink
 }
 
 // countedPayment is the part of a payment that counts toward one amount due.
@@ -121,10 +123,36 @@ type countedPayment struct {
 	amount money.Cents
 }
 
+// same reports whether the two are one payment.
+func (l paymentLink) same(other paymentLink) bool { return l.id == other.id && l.onWay == other.onWay }
+
+// paidAfter lists the parts of d that payments dated after a day pay.
+func (d Due) paidAfter(day time.Time) []countedPayment {
+	var out []countedPayment
+	for _, c := range d.counted {
+		if c.on.After(day) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// typedAhead returns what the payments links dated after today pay of d. Those of a shared
+// one name it.
+func (d Due) typedAhead(links []paymentLink, today time.Time) money.Cents {
+	n := total(d.paidAfter(today))
+	for _, l := range links {
+		if d.dueID != 0 && l.dueID == d.dueID && l.on.After(today) {
+			n += l.amount
+		}
+	}
+	return min(n, d.Paid)
+}
+
 // count counts amount of the payment l toward d.
 func (d *Due) count(l paymentLink, amount money.Cents) {
 	d.Paid += amount
-	if i := slices.IndexFunc(d.counted, func(c countedPayment) bool { return c.id == l.id && c.onWay == l.onWay }); i >= 0 {
+	if i := slices.IndexFunc(d.counted, func(c countedPayment) bool { return c.same(l) }); i >= 0 {
 		d.counted[i].amount += amount
 		return
 	}
@@ -233,14 +261,18 @@ func dueDates(dates schedule, created, today, through time.Time, days financeday
 // paymentLink is a payment linked to an account: its date and its amount,
 // positive. dueID is the due date a group shares that it pays, 0 for none. onWay
 // says that the bank has yet to report its other side: id is then that of the
-// transaction on the account, else that of the link.
+// transaction on the account, else that of the link. typed is the transaction that a
+// person or a bank added for it, 0 when its account was removed, and from the account
+// that the money leaves, 0 when nobody knows.
 type paymentLink struct {
-	id       int64
-	credited time.Time // the day a card's balance has it from: see creditPayments
-	on       time.Time
-	amount   money.Cents
-	dueID    int64
-	onWay    bool
+	id          int64
+	credited    time.Time // the day a balance has it from, and whether that is unsure: see creditLinks, creditPromotion
+	unsure      bool
+	on          time.Time
+	amount      money.Cents
+	dueID       int64
+	onWay       bool
+	typed, from int64
 }
 
 // promotionBalance is one confirmed balance of a promotion inside a card.
@@ -316,31 +348,29 @@ func allDueItemsThrough(ctx context.Context, q querier, a dueAccount, days finan
 	if err != nil {
 		return nil, err
 	}
-	items, _, err := countedDues(ctx, q, a, det, days, today, through)
+	items, _, _, err := countedDues(ctx, q, a, det, days, today, through)
 	return items, err
 }
 
-// countedDues returns what allDueItemsThrough does for an account with the details det, and
-// the account's payments.
-func countedDues(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time) ([]Due, []paymentLink, error) {
-	var shared sharedDues
-	var err error
+// countedDues returns what allDueItemsThrough does for an account with the details det,
+// the account's payments, and the due dates of a loan or promotion that a group shares.
+func countedDues(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time) (items []Due, links []paymentLink, shared sharedDues, err error) {
 	if a.kind == KindLoan || a.kind == KindPromotion {
 		if shared, err = readShared(ctx, q, a.id); err != nil {
-			return nil, nil, err
+			return nil, nil, shared, err
 		}
 	}
-	items, links, err := amountsDue(ctx, q, a, det, days, today, through, shared)
+	items, links, err = amountsDue(ctx, q, a, det, days, today, through, shared)
 	if err != nil || len(items) == 0 || a.kind == KindCard {
-		return items, links, err
+		return items, links, shared, err
 	}
 	if err := countShared(ctx, q, a, det, items, links, shared, days, today); err != nil {
-		return nil, nil, err
+		return nil, nil, shared, err
 	}
 	return slices.DeleteFunc(items, func(d Due) bool {
 		// A past one that a split covers is stored, unless its payer's finance days leave it at 0.
 		return d.Amount == 0 || d.shared && d.dueID == 0 && d.DueOn.Before(today)
-	}), links, nil
+	}), links, shared, nil
 }
 
 // amountsDue is dueItemsThrough before the payments of a loan or promotion
@@ -371,6 +401,11 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		return nil, nil, err
 	}
 	var promos []promoInfo
+	if a.kind == KindPromotion {
+		if err := creditPromotion(ctx, q, a, links, today); err != nil {
+			return nil, nil, err
+		}
+	}
 	if a.kind == KindCard {
 		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
 			return nil, nil, err
@@ -416,7 +451,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 			if a.kind != KindCard || d.Handled || d.Paid >= d.Amount { // others: countPayments
 				return
 			}
-			if links[i].amount > 0 && window.has(links[i].on) {
+			if links[i].amount > 0 && window.has(links[i]) {
 				amount := min(links[i].amount, d.Amount-d.Paid)
 				d.count(links[i], amount)
 				links[i].amount -= amount
@@ -575,10 +610,17 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		case p.promo != nil:
 			d.Amount, d.Predicted = p.amount(det.dates(), start, today)
 		default:
-			if d.Amount, d.Predicted, _, d.paidBy, err = promoAccountOwed(ctx, q, a, det, start, today); err != nil {
+			owed, err := promoAccountOwed(ctx, q, a, det, start, today)
+			if err != nil {
 				return err
 			}
-			d.owedOn = earlier(start, today)
+			d.Amount, d.Predicted, d.paidBy, d.owedOn = owed.amount, owed.predicted, owed.asOf, earlier(start, today)
+			for _, l := range links {
+				if !owed.fromPayments && l.on.Before(start) && !l.unsure && l.credited.After(start) {
+					d.late = append(d.late, l)
+				}
+			}
+			window = d.window(days, det)
 		}
 		add(d, window)
 		return nil
@@ -658,7 +700,7 @@ func payOldest(items []Due, windows []payWindow, room []money.Cents, pays []paym
 			if need <= 0 {
 				break
 			}
-			if left[k] > 0 && windows[i].has(pays[k].on) {
+			if left[k] > 0 && windows[i].has(pays[k]) {
 				part := min(left[k], need)
 				left[k] -= part
 				need -= part
@@ -669,11 +711,14 @@ func payOldest(items []Due, windows []payWindow, room []money.Cents, pays []paym
 }
 
 // payWindow are the days whose payments count toward an amount due: from from on, and
-// through until when that is set.
-type payWindow struct{ from, until time.Time }
+// through until when that is set. also are payments of other days that count too.
+type payWindow struct {
+	from, until time.Time
+	also        []paymentLink
+}
 
-func (w payWindow) has(day time.Time) bool {
-	return !day.Before(w.from) && (w.until.IsZero() || !day.After(w.until))
+func (w payWindow) has(l paymentLink) bool {
+	return !l.on.Before(w.from) && (w.until.IsZero() || !l.on.After(w.until)) || slices.ContainsFunc(w.also, l.same)
 }
 
 // window returns the days whose payments count toward d, for a viewer with the finance days
@@ -685,7 +730,7 @@ func (d Due) window(days financeday.Days, det *Details) payWindow {
 	if d.OnFinanceDay {
 		return payWindow{from: d.DueOn}
 	}
-	w := payWindow{from: startOf(d.DueOn, days, det)}
+	w := payWindow{from: startOf(d.DueOn, days, det), also: d.late}
 	if d.OverdueSince != nil {
 		w.from = startOf(*d.OverdueSince, days, det)
 	}
@@ -723,18 +768,19 @@ const paymentCounts = `(t.id is null or t.source <> 'expected')`
 // already among the expected transactions.
 func countingPayments(ctx context.Context, q querier, accountID int64) ([]paymentLink, error) {
 	var out []paymentLink
-	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false, l.transaction_id
+	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false, l.transaction_id, t.account_id
 		from payment_links l
 		left join transactions t on t.id = l.transaction_id
 		where l.target_account_id = $1 and `+paymentCounts+`
 		union all
-		select h.posted_on, h.amount_cents, h.id, 0, true, h.id from transactions h join transactions e on e.other_side_id = h.id
+		select h.posted_on, h.amount_cents, h.id, 0, true, h.id, e.account_id from transactions h join transactions e on e.other_side_id = h.id
 		where h.account_id = $1 and h.amount_cents > 0 and not exists (select 1 from transfer_pairs p where p.in_transaction_id = h.id)
 		order by 1, 6, 3`, accountID, func(r pgx.Rows) error {
 		var l paymentLink
 		var amount int64
-		var transaction *int64
-		err := r.Scan(&l.on, &amount, &l.id, &l.dueID, &l.onWay, &transaction)
+		var typed, from *int64
+		err := r.Scan(&l.on, &amount, &l.id, &l.dueID, &l.onWay, &typed, &from)
+		l.typed, l.from = idOf(typed), idOf(from)
 		l.amount = money.Cents(amount)
 		out = append(out, l)
 		return err

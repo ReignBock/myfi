@@ -1,7 +1,11 @@
 <script lang="ts">
+	import HelpTip from './HelpTip.svelte';
+	import PayoffAccountPrompt from './PayoffAccountPrompt.svelte';
 	import WordTag from './WordTag.svelte';
 	import Button from './Button.svelte';
+	import Skeleton from './Skeleton.svelte';
 	import PromotionEditForm from './PromotionEditForm.svelte';
+	import type { FigureData } from '#lib/accountFigures.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { planRows, promotionRows } from '#lib/promoPlan.ts';
 
@@ -13,14 +17,16 @@
 	// back-interest if a balance is left at the end. Every estimate carries
 	// its tag. named shows the promotion's name as a section heading, for a
 	// card's Promotions tab. A promotion inside a card also shows its
-	// purchase, payment and later rate first, and offers Edit promotion
-	// (its name and payoff) with edit rights.
+	// purchase, payment and later rate first, its Savings cover last, and with
+	// edit rights offers Edit promotion (its name and payoff) and asks for the
+	// payoff account it waits for.
 	let {
 		plan,
 		today,
 		currency,
 		named = false,
 		promotion,
+		cover,
 		accountId = 0,
 		editable = false,
 		onsaved = async () => {}
@@ -31,6 +37,8 @@
 		currency: string;
 		named?: boolean;
 		promotion?: Promotion;
+		/** Savings cover of a promotion inside a card, when it has one. */
+		cover?: FigureData;
 		accountId?: number;
 		editable?: boolean;
 		onsaved?: () => Promise<void>;
@@ -41,11 +49,6 @@
 		...planRows(plan, today, currency)
 	]);
 	let editing = $state(false);
-
-	async function saved() {
-		editing = false;
-		await onsaved();
-	}
 </script>
 
 <section aria-label="Payoff plan: {plan.name}" class={{ named }}>
@@ -59,6 +62,16 @@
 			{/if}
 		</div>
 	{/if}
+	{#if promotion && editable && plan.pickPayoffAccount}
+		<div class="ask">
+			<PayoffAccountPrompt
+				{accountId}
+				promotionId={promotion.id}
+				about={promotion.name}
+				{onsaved}
+			/>
+		</div>
+	{/if}
 	<dl>
 		{#each rows as r (r.label)}
 			<div class="row">
@@ -69,14 +82,37 @@
 				</dd>
 			</div>
 		{/each}
+		{#if cover}
+			<div class="row">
+				<dt>
+					{cover.label}{#if cover.help}<HelpTip
+							label={cover.label}
+							parts={cover.help}
+							inline
+						/>{/if}
+				</dt>
+				{#if cover.loading}
+					<dd role="status" aria-label="Loading"><Skeleton class="cover-loading" /></dd>
+				{:else}
+					<dd>
+						{#if cover.tag}<WordTag tag={cover.tag} before />{/if}{cover.value}{#if cover.note}<span
+								class="note"
+							>
+								{cover.note}
+							</span>{/if}
+					</dd>
+				{/if}
+			</div>
+		{/if}
 	</dl>
 	{#if promotion && editing}
 		<PromotionEditForm
 			{accountId}
 			{currency}
 			{promotion}
-			onsaved={saved}
-			oncancel={() => (editing = false)}
+			payoffAccount={plan.payoffAccount}
+			{onsaved}
+			ondone={() => (editing = false)}
 		/>
 	{/if}
 </section>
@@ -106,6 +142,15 @@
 		min-height: 44px;
 		margin-bottom: var(--space-3);
 	}
+	.ask {
+		margin-bottom: var(--space-2);
+	}
+	.note {
+		display: block;
+		color: var(--muted);
+		font-size: var(--text-xs);
+		font-weight: 400;
+	}
 	dl {
 		margin: 0;
 	}
@@ -126,5 +171,10 @@
 		margin: 0;
 		font-weight: 600;
 		text-align: right;
+	}
+	/* As tall as a value and its note. */
+	dd :global(.cover-loading) {
+		width: 120px;
+		height: 40px;
 	}
 </style>

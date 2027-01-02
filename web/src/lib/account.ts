@@ -765,13 +765,15 @@ function row(label: string, value: string | null | undefined): DetailRow {
  * labels and values: Payment first, then Interest, Loan, or Promotion and
  * Payoff. A value that is not set reads "Not set". nameOf names the paying
  * account; when it cannot, the account is not shared with the reader. The
- * amounts are in currency, the account's.
+ * amounts are in currency, the account's. payoffAccount is the name of a promotion's
+ * payoff account, when the reader sees one.
  */
 export function detailGroups(
 	kind: Kind,
 	d: Details,
 	currency: string,
-	nameOf: (id: number) => string | undefined = () => undefined
+	nameOf: (id: number) => string | undefined = () => undefined,
+	payoffAccount?: string
 ): DetailGroup[] {
 	const payment: DetailRow[] = [{ label: 'Due', value: `${ordinal(d.dueDay)} of each month` }];
 	if (d.minPaymentCents != null)
@@ -833,7 +835,8 @@ export function detailGroups(
 					row(
 						'Pay off',
 						d.payoffDays != null ? `${d.payoffDays} days before the end` : 'By the end date'
-					)
+					),
+					...(payoffAccount ? [{ label: 'Payoff account', value: payoffAccount }] : [])
 				]
 			}
 		);

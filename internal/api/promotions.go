@@ -27,7 +27,10 @@ func toPromoPlan(p accounts.PromoPlan) gen.PromoPlan {
 		PayoffOn: datePtr(p.PayoffOn), PayoffDays: p.PayoffDays, RemainingCents: int64(p.Remaining),
 		PayoffCents: int64(p.PayoffAmount), OverdueCents: int64(p.Overdue), AmountUnknown: p.AmountUnknown, RemainingPredicted: p.RemainingPredicted, PayoffPredicted: p.PayoffPredicted,
 		NeedsPayoff: p.NeedsPayoff, PayoffPaid: p.PayoffPaid, Ended: p.Ended, BackInterestCents: centsPtr(p.BackInterest),
-		WarnFrom: date(p.WarnFrom)}
+		WarnFrom: date(p.WarnFrom), PickPayoffAccount: trueOrNil(p.PickPayoffAccount)}
+	if a := p.PayoffAccount; a != nil {
+		out.PayoffAccount = &gen.PayoffAccount{AccountId: a.ID, Name: a.Name, Chosen: a.Chosen}
+	}
 	// A promotion account may have no purchase date.
 	if !p.PurchaseOn.IsZero() {
 		d := date(p.PurchaseOn)
@@ -67,4 +70,21 @@ func (s *Server) DismissPromotionWarning(ctx context.Context, req gen.DismissPro
 		return nil, err
 	}
 	return gen.DismissPromotionWarning204Response{}, nil
+}
+
+// SetPayoffAccount chooses the savings account that pays off a promotion. The account is
+// required: an omitted one answers 400, so it never clears. Null clears it.
+func (s *Server) SetPayoffAccount(ctx context.Context, req gen.SetPayoffAccountRequestObject) (gen.SetPayoffAccountResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !req.Body.PayoffAccountId.Present {
+		return gen.SetPayoffAccount400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: badRequest("Send payoffAccountId, or null for none.")}, nil
+	}
+	if err := s.Accounts.SetPayoffAccount(ctx, me, req.AccountId, req.Body.PromotionId, req.Body.PayoffAccountId.Value); err != nil {
+		return nil, err
+	}
+	return gen.SetPayoffAccount204Response{}, nil
 }

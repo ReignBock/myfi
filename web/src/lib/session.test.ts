@@ -9,9 +9,11 @@ const me = {
 
 // The client is replaced: openapi-fetch cannot build a relative URL in Node.
 const get = vi.fn();
+const called = vi.fn();
 vi.mock('./api/client.ts', () => ({
 	api: { GET: (...args: unknown[]) => get(...args) },
 	call: async (p: Promise<{ data?: unknown; response: { ok: boolean } }>) => {
+		called();
 		const { data, response } = await p;
 		if (!response.ok) throw new Error('Unavailable');
 		return data;
@@ -25,6 +27,7 @@ beforeEach(() => {
 	vi.resetModules();
 	vi.unstubAllGlobals();
 	get.mockReset();
+	called.mockReset();
 });
 
 describe('loadMe', () => {
@@ -43,6 +46,75 @@ describe('loadMe', () => {
 		await expect(loadMe()).rejects.toThrow('Unavailable');
 		await expect(loadMe()).resolves.toEqual(me);
 		expect(get).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('a new service worker takes over', () => {
+	/** Gives the page a service worker container, and returns it. */
+	function serviceWorker(): EventTarget {
+		const container = new EventTarget();
+		vi.stubGlobal('navigator', { serviceWorker: container });
+		return container;
+	}
+
+	it('reads /me again, so the worker knows whose answers it saves', async () => {
+		const container = serviceWorker();
+		const renamed = { ...me, person: { id: 1, name: 'Jordan Reed' } };
+		get.mockImplementationOnce(ok).mockResolvedValueOnce({ data: renamed, response: { ok: true } });
+		const { loadMe } = await import('./session.ts');
+		await loadMe();
+		container.dispatchEvent(new Event('controllerchange'));
+		expect(get).toHaveBeenCalledTimes(2);
+		await vi.waitFor(async () => expect(await loadMe()).toEqual(renamed));
+		expect(get).toHaveBeenCalledTimes(2);
+	});
+
+	// A 401 in call() opens the sign-in page, and the person may be typing.
+	it.each([
+		['the session ended', () => Promise.resolve({ response: { ok: false, status: 401 } })],
+		['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch'))]
+	])('keeps the answer it has when %s, and does not open sign-in', async (_, answer) => {
+		const container = serviceWorker();
+		get.mockImplementationOnce(ok).mockImplementationOnce(answer);
+		const { loadMe } = await import('./session.ts');
+		await loadMe();
+		container.dispatchEvent(new Event('controllerchange'));
+		await new Promise((done) => setTimeout(done));
+		await expect(loadMe()).resolves.toEqual(me);
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(called).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps nothing once the person signed out', async () => {
+		const container = serviceWorker();
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status: 204 }))
+		);
+		vi.stubGlobal('location', { assign: () => {} });
+		let arrive: (answer: unknown) => void = () => {};
+		get
+			.mockImplementationOnce(ok)
+			.mockImplementationOnce(() => new Promise((done) => (arrive = done)))
+			.mockImplementationOnce(unavailable);
+		const { loadMe, signOut } = await import('./session.ts');
+		await loadMe();
+		container.dispatchEvent(new Event('controllerchange'));
+		await signOut();
+		arrive(await ok());
+		await new Promise((done) => setTimeout(done));
+		await expect(loadMe()).rejects.toThrow('Unavailable');
+	});
+
+	it('reads nothing on a page that never read /me', async () => {
+		const container = serviceWorker();
+		get.mockImplementation(unavailable);
+		const { loadMe } = await import('./session.ts');
+		container.dispatchEvent(new Event('controllerchange'));
+		expect(get).not.toHaveBeenCalled();
+		await expect(loadMe()).rejects.toThrow('Unavailable');
+		container.dispatchEvent(new Event('controllerchange'));
+		expect(get).toHaveBeenCalledTimes(1);
 	});
 });
 

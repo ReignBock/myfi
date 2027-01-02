@@ -38,7 +38,7 @@ A plain line of text is not a form. This was rejected in review, and so was ever
 
 ```
 Due Dec 20, 2026 -- $150.00 -- from Bills Checking
-Your savings accounts added together are set against each 0% payoff in date order.
+Rainy Day Savings has $1,200.00 and needs $1,270.40 by Jan 20, 2028 to pay off the Sofa.
 ```
 
 This replaced it: a table row with a date, a name and an amount, and a figure "Savings cover: Short $70.40" with the account's name under it.

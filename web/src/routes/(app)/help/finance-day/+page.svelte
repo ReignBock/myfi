@@ -70,9 +70,11 @@
 	<ol>
 		<li>
 			After this finance day: what stays in checking and savings once everything in Pay before the
-			next finance day is paid, with what is left of your Spending Budget and this period's card
-			charges taken off. Pay due by today counts. Later pay does not. Lowest point: the look-ahead's
-			lowest balance, its date, and the largest item that day.
+			next finance day is paid, with your Savings deposits, what is left of your Spending Budget,
+			this period's card charges, and money out you added for a day before the next finance day
+			taken off. Pay due by today counts. Later pay does not. A Savings deposit comes off until it
+			arrives in savings, so the figure rises again then. Lowest point: the look-ahead's lowest
+			balance, its date, and the largest item that day.
 		</li>
 		<li>
 			Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a
@@ -86,6 +88,7 @@
 			Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A
 			split bill also shows your share. Covered means that it is paid.
 		</li>
+		<li>Savings deposits: what to move into savings. See below.</li>
 		<li>Look-ahead: below.</li>
 	</ol>
 	<p>
@@ -103,6 +106,30 @@
 	<p>
 		Possible transfers and possible bill payments show above Since the last finance day. They count
 		as spending until you link them. Tap Link as a transfer or Link to the bill.
+	</p>
+
+	<h2>Move your Savings deposits</h2>
+	<p>
+		Savings deposits lists each <a href={resolve('/(app)/help/savings')}>Savings deposit</a> you make
+		from the panel's accounts, such as Move $200.00 to Rainy Day Savings.
+	</p>
+	<ol>
+		<li>Move the money at your bank.</li>
+		<li>Tap Done. The money is then not set aside any more.</li>
+		<li>If you tapped it by mistake, tap Undo.</li>
+	</ol>
+	<p>
+		When the bank shows the money in savings, the line says Arrived, also without Done. When a part
+		arrives, it says what is still to move, such as Move $50.00 to Rainy Day Savings, with $50.00 of
+		$200.00 left. Interest and pay do not count.
+	</p>
+	<p>
+		Only you see your Savings deposits here. The next finance day lists each whole deposit, without
+		Done. A past finance day does not list them.
+	</p>
+	<p>
+		If your bank takes the money out days before it arrives in savings, the deposit stays set aside
+		until then. Tap Done to stop that.
 	</p>
 
 	<h2>When pay arrives</h2>
@@ -204,7 +231,12 @@
 	</p>
 	<ul>
 		<li>Adds pay.</li>
-		<li>Takes away amounts due, bills, and expected transactions.</li>
+		<li>
+			Takes away amounts due, bills, and expected transactions. A 0% promotion's payoff comes out of
+			its Payoff account.
+		</li>
+		<li>Moves your Savings deposits into savings on each finance day.</li>
+		<li>Moves the withdrawals and transfers you typed for a later day.</li>
 		<li>
 			Takes away the Spending Budget on the first day of each period. For the current period it
 			takes away what is left of it, and card charges you have made but not paid yet.

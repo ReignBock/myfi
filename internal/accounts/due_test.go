@@ -74,9 +74,18 @@ func (f *dueFixture) payment(target int64, by money.PersonID, on string, amount 
 		values ($1, $2, $3, $4, 'Payment', 'Checking', abs($4::bigint), 'USD')`, target, int64(by), day(on), int64(amount))
 }
 
+// days sets the finance days of a person, today by the clock of the fixture.
 func (f *dueFixture) days(who money.PersonID, d ...int) {
 	f.t.Helper()
+	f.daysSince(who, f.clk.now().Format(time.DateOnly), d...)
+}
+
+// daysSince sets the finance days of a person as if on a day.
+func (f *dueFixture) daysSince(who money.PersonID, on string, d ...int) {
+	f.t.Helper()
 	f.check(f.svc.SetFinanceDays(f.ctx, who, d))
+	f.exec(`update person_history set at = $2 where id = (select max(id) from person_history where person_id = $1 and action = $3)`,
+		int64(who), day(on).Add(12*time.Hour), accounts.ActionFinanceDaysSet)
 }
 
 // card makes a synced card due on dueDay with a fixed minimum payment.

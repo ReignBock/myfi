@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { checkingFigures, savingsFigures, type FigureData } from '#lib/accountFigures.ts';
 	import Field from '#lib/components/Field.svelte';
@@ -7,54 +9,77 @@
 	import Figures from '#lib/components/Figures.svelte';
 	import InterestChart from '#lib/components/InterestChart.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import PaysOffTable from '#lib/components/PaysOffTable.svelte';
 	import Popup from '#lib/components/Popup.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
+	import SavingsDepositForm from '#lib/components/SavingsDepositForm.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
+	import Skeleton from '#lib/components/Skeleton.svelte';
+	import { accountHref } from '#lib/hrefs.ts';
 	import { exactMoney } from '#lib/money.ts';
 	import { monthName } from '#lib/months.ts';
 	import { checkReasonText } from '#lib/savings.ts';
+	import { depositStopped } from '#lib/savingsDeposit.ts';
 
 	type Account = components['schemas']['Account'];
 	type Savings = components['schemas']['Savings'];
+	type Coverage = components['schemas']['SavingsCoverage'];
 	type FigureAction = { label: string; onclick: (e: MouseEvent) => void };
 
 	// A savings account: Balance, Rate with
-	// Change, and the year's interest with By month, then the prompts and the
-	// transactions. No tabs. Change opens the rate form in a popup; By month
+	// Change, the year's interest with By month, and the Savings deposit with
+	// Change, then the prompts, the promotions it pays off and the
+	// transactions. No tabs. Each Change opens its form in a popup; By month
 	// opens the chart with its year picker and table. A rate check that
-	// disagrees with the rate is a prompt. rateForm, from Overview's Update
+	// disagrees with the rate is a prompt, and so is a deposit that does not
+	// count, with what makes it count. rateForm, from Overview's Update
 	// the rate, opens the form when the page loads.
 	let {
 		account,
 		savings,
 		failure,
+		coverage,
+		coverageFailure,
+		oncoverage,
 		editable,
 		today,
 		rateForm,
 		onsaved,
 		onretry,
 		onyear,
+		onchanged,
+		onsettings,
 		prompts,
 		transactions
 	}: {
 		account: Account;
 		savings: Savings | null;
 		failure: unknown;
+		coverage: Coverage | 'loading' | undefined;
+		coverageFailure: unknown;
+		/** Loads the coverage again. */
+		oncoverage: () => void;
 		editable: boolean;
 		today: string;
 		rateForm: { rate: string; from: string; hint: string } | null;
 		onsaved: () => Promise<void>;
 		onretry: () => void;
 		onyear: (year: number) => void;
+		/** Reloads the page after the deposit changed. */
+		onchanged: () => Promise<void>;
+		/** Opens Account Settings. */
+		onsettings: (e: MouseEvent) => void;
 		prompts: Snippet;
 		transactions: Snippet;
 	} = $props();
 
 	let ratePopup = $state<Popup>();
 	let chartPopup = $state<Popup>();
+	let depositPopup = $state<Popup>();
 	let figures = $state<HTMLElement>();
-	// The popup's form mounts again on each open, so it starts fresh.
+	// Each popup's form mounts again on each open, so it starts fresh.
 	let rateOpen = $state(false);
+	let depositOpen = $state(false);
 	let initial = $state<typeof rateForm>(null);
 
 	function changeRate(from: HTMLElement, fill: typeof rateForm = null) {
@@ -62,6 +87,38 @@
 		rateOpen = true;
 		ratePopup?.open(from);
 	}
+
+	function changeDeposit(e: MouseEvent) {
+		depositOpen = true;
+		depositPopup?.open(e.currentTarget as HTMLElement);
+	}
+
+	const stopped = $derived(
+		depositStopped(savings?.deposit, {
+			currency: account.currency,
+			hidden: account.hidden,
+			editable
+		})
+	);
+	const fixLabels = {
+		'finance-days': 'Set finance days',
+		deposit: 'Change',
+		from: 'Open account',
+		account: 'Open settings'
+	};
+	function fix(e: MouseEvent) {
+		if (stopped?.fix === 'deposit') changeDeposit(e);
+		else if (stopped?.fix === 'account') onsettings(e);
+		else if (stopped?.fix === 'finance-days') void goto(resolve('/(app)/profile'));
+		else if (savings?.deposit?.fromAccountId != null)
+			void goto(accountHref(savings.deposit.fromAccountId));
+	}
+
+	const paysOff = $derived(
+		coverage === 'loading'
+			? []
+			: (coverage?.accounts.find((a) => a.accountId === account.id)?.payoffs ?? [])
+	);
 
 	onMount(() => {
 		if (!rateForm || !editable) return;
@@ -88,6 +145,8 @@
 						onclick: (e: MouseEvent) => changeRate(e.currentTarget as HTMLElement)
 					}
 				};
+			if (f.label === 'Savings deposit' && editable)
+				return { ...f, action: { label: 'Change', onclick: changeDeposit } };
 			if (f.label.startsWith('Interest in'))
 				return {
 					...f,
@@ -122,7 +181,26 @@
 		onclick={(e) => changeRate(e.currentTarget as HTMLElement)}
 	/>
 {/if}
+{#if stopped}
+	<Prompt
+		text={stopped.text}
+		action={stopped.fix && fixLabels[stopped.fix]}
+		popup={stopped.fix === 'deposit' || stopped.fix === 'account'}
+		onclick={fix}
+	/>
+{/if}
 {@render prompts()}
+{#if coverageFailure}
+	<LoadFailed
+		text="The promotions it pays off could not be loaded."
+		error={coverageFailure}
+		onretry={oncoverage}
+	/>
+{:else if coverage === 'loading'}
+	<div class="list" role="status" aria-label="Loading"><Skeleton class="pays-off" /></div>
+{:else if paysOff.length > 0}
+	<div class="list"><PaysOffTable payoffs={paysOff} /></div>
+{/if}
 <section class="list" aria-labelledby="transactions-title">
 	{@render transactions()}
 </section>
@@ -141,6 +219,25 @@
 				{initial}
 				{onsaved}
 				ondone={() => ratePopup?.close()}
+			/>
+		{/if}
+	</div>
+</Popup>
+
+<Popup bind:this={depositPopup} label="Savings deposit" onclose={() => (depositOpen = false)}>
+	<div class="menu-body">
+		<h2 class="popup-title">Savings deposit</h2>
+		{#if depositOpen && savings}
+			{const d = $derived(savings.deposit)}
+			<SavingsDepositForm
+				accountId={account.id}
+				about={account.shownName}
+				exists={!!d}
+				amountCents={d?.amountCents}
+				fromAccountId={d?.fromAccountId}
+				personName={d && !d.mine ? d.person.name : undefined}
+				onsaved={onchanged}
+				ondone={() => depositPopup?.close()}
 			/>
 		{/if}
 	</div>
@@ -196,6 +293,14 @@
 	h2 {
 		margin: 0;
 		font-size: var(--text-lg);
+	}
+	/* As large as the heading of the transactions. */
+	.list :global(h2) {
+		font-size: var(--text-lg);
+	}
+	/* As tall as the heading and a table of one promotion. */
+	.list :global(.pays-off) {
+		height: 192px;
 	}
 	.chart {
 		display: grid;

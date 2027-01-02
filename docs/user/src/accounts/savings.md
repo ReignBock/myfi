@@ -1,6 +1,6 @@
 # Savings
 
-A savings account shows its balance, the rate it earns, the interest it earned, and whether it covers your 0% payoffs. Estimates, and amounts that rest on a prediction, are marked Estimate.
+A savings account shows its balance, its rate, the interest it earned, and its Savings deposit. Pays off lists the 0% promotions it pays off. Estimates, and amounts that rest on a prediction, are marked Estimate.
 
 ## Set the rate
 
@@ -64,28 +64,70 @@ If the rate has not changed, tap Dismiss. It hides the warning for that interest
 
 Under the rate on the account, a line says whether the newest interest payment was checked, and why not when it was not.
 
+## Plan a Savings deposit
+
+A Savings deposit is what you move into a savings account on every finance day. myFi plans it and reminds you. You move the money at your bank.
+
+1. Set your finance days first. See [Finance days](finance-days.md).
+2. Open the savings account. Under Savings deposit, tap Change.
+3. Enter the Amount each finance day, and choose the From account, a checking account.
+4. Tap Save deposit.
+5. If you added the same money before, as a transfer, an expected deposit or a bill that repeats, delete it. Else the look-ahead counts the money twice.
+
+To stop, tap Change, clear the amount, and tap Remove deposit.
+
+A savings account has one Savings deposit, on the finance days of the person who saved it last. If you save a change to someone else's, it becomes yours.
+
+A line says so when the deposit does not count, for example because one of its accounts is hidden. If you can fix it, the line has a button.
+
+On each finance day, move the money and tap Done. See [The finance day](../budget/finance-day.md).
+
+## See what the account pays off
+
+Each 0% promotion has a Payoff account: the savings account that pays it off. See [0% promotions](promotions.md) to choose it.
+
+Pays off lists the account's promotions, earliest first:
+
+- Pay off by: the day to have the promotion paid off.
+- Covered: the account should hold enough on that day.
+- Short, with an amount: the account should be that much short on that day.
+- Unknown: myFi cannot work out the amount to pay off.
+- Another promotion: one that you cannot see. Its money is taken too.
+
+myFi starts from the balance now and adds each Savings deposit through that day. It takes out the bills and payments that leave the account, then each promotion in turn. Future interest is not counted.
+
+The whole balance counts. Keep an emergency fund in another account.
+
+Covered is about the payoff date only. The account may still run low for some days before a deposit arrives. To see that, open the finance day and choose the account in the look-ahead's Line.
+
+## When myFi suggests another deposit
+
+Suggestions can show one of these for a savings account:
+
+- "Raise the Rainy Day Savings deposit to $235.00 to cover 2 promotions." It is the smallest deposit that is enough, in steps of $5.
+- "Your deposits to Rainy Day Savings look like $150.00 each finance day, not $200.00." The same amount went in during each of your last 3 finance day periods.
+
+Tap Accept to change the Savings deposit, then change the transfer at your bank. When myFi does not know the From account, Accept opens the form: choose one and tap Save deposit.
+
+Tap Dismiss to hide the suggestion for you. The first comes back when the promotions are more short or another one becomes short. The second comes back when the amount you move changes.
+
+You can get these without a Savings deposit too. Accept then sets your first one. Once there is a deposit, only the person who makes it gets them.
+
+A promotion that has to be paid off before your next finance day cannot be helped by a larger deposit. Move extra money yourself.
+
 ## The shortfall warning
 
-When savings fall short of a payoff, a warning in Suggestions says, for example, "Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is marked Estimate when it rests on a predicted figure. Tap the warning to open a savings account.
+When a larger deposit is not suggested, a warning says, for example, "Rainy Day Savings is $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." With more than one, it adds the total, for example "In all, 2 promotions are $1,699.88 short." Tap the warning to open the savings account.
 
-The check counts:
+A promotion with a warning of its own is not in it. See [0% promotions](promotions.md).
 
-- The whole balance of the savings accounts in US dollars you can see, except hidden ones.
-- Payoffs in US dollars, with their overdue payments. A promotion in another currency is left out.
-- No future interest and no future deposits.
-
-Tap Dismiss to hide it for you. It comes back when the total short grows, when another payoff becomes short, or after savings covered every payoff.
-
-The 30-day warning for a payoff says "Savings cover it." or, for example, "Savings are $1,199.88 short of it." Without payoff days it says "Savings cover the balance predicted for" the end date, or that savings are an amount short of that balance.
-
-A 0% promotion account's Savings cover figure says Covered or Short and the amount. Under it are the payoff date and the savings accounts the check counts.
+Tap Dismiss to hide it for you. It comes back when the promotions that are still short lack more, or another one becomes short.
 
 ## After you move money for a payoff
 
-The shortfall can show until the payment posts. When you have moved the money out of savings for a payoff, do one of these:
+Savings cover can read Short until the lender's balance shows the payment. myFi then suggests no larger deposit for up to 30 days. If it still reads Short after the payoff date, mark the payoff paid another way. See [0% promotions](promotions.md).
 
-1. Mark the payoff item paid another way. See [0% promotions](promotions.md).
-2. Or tap Dismiss on the shortfall warning.
+You can also add the payment before you make it. From another account than the Payoff account, it counts only when its date is on or before the payoff date, and not for a promotion inside a card.
 
 ## Compare with the loan page
 

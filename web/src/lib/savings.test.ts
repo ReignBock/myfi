@@ -229,20 +229,21 @@ describe('pickText', () => {
 describe('shortfallText', () => {
 	const one = {
 		message: 'Furnace promo',
-		amountCents: 119988,
+		savingsAccountName: 'Rainy Day Savings',
+		amountCents: 7040,
 		payoffOn: '2028-01-20',
-		totalShortCents: 119988,
+		totalShortCents: 7040,
 		shortCount: 1
 	};
 	it('names the first short payoff', () => {
 		expect(shortfallText(one)).toEqual({
-			first: 'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028.'
+			first: 'Rainy Day Savings is $70.40 short of the Furnace promo payoff on Jan 20, 2028.'
 		});
 	});
 	it('adds the total short when more than one is short', () => {
 		expect(shortfallText({ ...one, totalShortCents: 169988, shortCount: 2 })).toEqual({
-			first: 'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028.',
-			all: 'In all, savings are $1,699.88 short.'
+			first: 'Rainy Day Savings is $70.40 short of the Furnace promo payoff on Jan 20, 2028.',
+			all: 'In all, 2 promotions are $1,699.88 short.'
 		});
 	});
 });

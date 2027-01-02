@@ -169,7 +169,10 @@ const hasDataSQL = `
 	    or exists (select 1 from savings_interest where picked_by = $1)
 	    or exists (select 1 from interest_marks where marked_by = $1)
 	    or exists (select 1 from rate_warning_dismissals where person_id = $1)
-	    or exists (select 1 from shortfall_dismissals where person_id = $1)`
+	    or exists (select 1 from shortfall_dismissals where person_id = $1)
+	    or exists (select 1 from savings_deposits where person_id = $1)
+	    or exists (select 1 from savings_deposit_ticks where person_id = $1)
+	    or exists (select 1 from deposit_dismissals where person_id = $1)`
 
 // Relink gives the person a new sign-in ID, for a provider switch. The
 // person keeps their data. Another person who already has newSub is deleted

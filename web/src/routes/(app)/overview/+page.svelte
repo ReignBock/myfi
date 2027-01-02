@@ -35,6 +35,7 @@
 	} from '#lib/overview.ts';
 	import { byLevel, warningsText } from '#lib/attention.ts';
 	import { dueWhen } from '#lib/promoPlan.ts';
+	import { depositStep } from '#lib/savingsDeposit.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { transactionCount } from '#lib/suggestions.ts';
 	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
@@ -127,6 +128,8 @@
 	let suggestions = $state(0);
 	let suggestionsLoaded = $state(false);
 	const warnings = $derived(attn.warnings.length + suggestions);
+	// The line says that this is not all that waits.
+	const missing = $derived(overview?.attentionIncomplete === true);
 
 	async function loadSuggestions() {
 		try {
@@ -176,14 +179,20 @@
 			{/if}
 			{#if suggestionsLoaded}
 				<section aria-label="Suggestions">
-					<Prompt quiet={warnings === 0}>
-						{#snippet body()}<p>{warningsText(warnings)}</p>{/snippet}
+					<Prompt quiet={warnings === 0 && !missing}>
+						{#snippet body()}
+							{#if warnings > 0 || !missing}<p>{warningsText(warnings)}</p>{/if}
+							{#if missing}<p>Some suggestions could not be loaded.</p>{/if}
+						{/snippet}
 						{#snippet actions()}
+							{#if missing}
+								<Button variant="secondary" onclick={() => load(data.view)}>Try again</Button>
+							{/if}
 							{#if warnings > 0}
 								<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
 									Review
 								</ButtonLink>
-							{:else}
+							{:else if !missing}
 								<Button variant="secondary" disabled>Review</Button>
 							{/if}
 						{/snippet}
@@ -269,7 +278,7 @@
 								</th>
 							</tr>
 						</thead>
-						{#if groups.length === 0}
+						{#if groups.length === 0 && overview.deposits.length === 0}
 							<tbody><tr><td colspan="3" class="muted">Nothing is due.</td></tr></tbody>
 						{/if}
 						{#each groups as g, i (g.title)}
@@ -303,6 +312,24 @@
 								{/each}
 							</tbody>
 						{/each}
+						{#if overview.deposits.length > 0}
+							<tbody aria-labelledby="deposits-group">
+								<tr class="group">
+									<th scope="colgroup" colspan="3" id="deposits-group">Savings deposits</th>
+								</tr>
+								{#each overview.deposits as d (d.accountId)}
+									<tr>
+										<td class="desc">
+											<a href={accountHref(d.accountId)}>{d.accountName}</a><span class="note">
+												from {d.fromAccountName}
+											</span>
+										</td>
+										<td><span class="status">{depositStep(d).status ?? ''}</span></td>
+										<td class="amt">{formatCents(d.leftCents)}</td>
+									</tr>
+								{/each}
+							</tbody>
+						{/if}
 						<tfoot>
 							<tr>
 								<th scope="row" colspan="2" id="left-title">Balance after allocation</th>

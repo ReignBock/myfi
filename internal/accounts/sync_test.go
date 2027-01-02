@@ -177,7 +177,7 @@ func (f *syncFixture) attention(who money.PersonID, kind string) []accounts.Atte
 		f.t.Fatal(err)
 	}
 	var out []accounts.Attention
-	for _, a := range all {
+	for _, a := range all.Items {
 		if a.Kind == kind {
 			out = append(out, a)
 		}
@@ -822,7 +822,7 @@ func TestRemovedAccountNotRecreated(t *testing.T) {
 			t.Fatalf("%s = %d after the account was removed", q, n)
 		}
 	}
-	if got, _ := f.svc.NeedsAttention(f.ctx, jordan); len(got) != 0 {
+	if got, _ := f.svc.NeedsAttention(f.ctx, jordan); len(got.Items) != 0 {
 		t.Fatalf("attention = %+v", got)
 	}
 	// The removed account's error does not hold the window or backfill.

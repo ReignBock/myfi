@@ -163,3 +163,21 @@ func TestLookAheadLabelsExpectedAndPredicted(t *testing.T) {
 		t.Fatalf("lowest = %+v, savings lowest = %+v", got.Lowest, got.LowestByAccount[savings])
 	}
 }
+
+// TestLookAheadMoveInside: a move between two accounts of the look-ahead changes their
+// lines, and neither the combined line nor its cause and labels.
+func TestLookAheadMoveInside(t *testing.T) {
+	from := date(2027, time.March, 1)
+	items := []Item{
+		{AccountID: checking, On: from, Amount: -3000, Label: "deposit", Expected: true, Inside: true},
+		{AccountID: savings, On: from, Amount: 3000, Label: "deposit", Expected: true, Inside: true},
+		{AccountID: checking, On: from, Amount: -1000, Label: "phone"},
+	}
+	got := LookAhead(map[int64]money.Cents{checking: 10000, savings: 500}, items, from, 2)
+	checkPoint(t, "combined", got.Lowest, from, 9500, "phone")
+	checkPoint(t, "checking", got.LowestByAccount[checking], from, 6000, "deposit")
+	checkPoint(t, "savings", got.LowestByAccount[savings], from, 3500, "")
+	if got.Points[0].Expected || !got.ByAccount[checking][0].Expected {
+		t.Fatalf("expected: combined %+v, checking %+v", got.Points[0], got.ByAccount[checking][0])
+	}
+}

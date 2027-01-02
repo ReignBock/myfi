@@ -46,14 +46,16 @@ func (d Due) leftOn(day time.Time) money.Cents {
 // payment.
 const creditedDays = 5
 
-// cardDay is a day a synced card has a balance: what it owed less than on the one before it.
+// cardDay is a day a synced card or promotion account has a balance: what it owed less than on
+// the one before it.
 type cardDay struct {
 	on   time.Time
 	drop money.Cents
 }
 
-// cardCredit is money into a card: the day its balance can have it from, and the link of the
-// payment it is paired with, 0 for none. other says that it is paired with something else.
+// cardCredit is money into such an account: the day its balance can have it from, and the
+// link of the payment it is paired with, 0 for none. other says that it is paired with
+// something else.
 type cardCredit struct {
 	on     time.Time
 	amount money.Cents
@@ -65,6 +67,28 @@ type cardCredit struct {
 var notYet = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func daysApart(a, b time.Time) int { return int(a.Sub(b).Abs().Hours() / 24) }
+
+// bestFits gives each of the open payments the one of n candidates that fits it best: by how
+// far off its amount is, then by how many days apart the two are, which is at most
+// creditedDays. use takes what fits, and can change what fits after it.
+func bestFits(open []int, n int, fit func(link, j int) (off money.Cents, apart int, ok bool), use func(link, j int)) {
+	for len(open) > 0 {
+		at, to, off, apart := -1, 0, money.Cents(0), 0
+		for k, link := range open {
+			for j := range n {
+				o, a, ok := fit(link, j)
+				if ok && a <= creditedDays && (at < 0 || cmp.Or(cmp.Compare(o, off), cmp.Compare(a, apart)) < 0) {
+					at, to, off, apart = k, j, o, a
+				}
+			}
+		}
+		if at < 0 {
+			return
+		}
+		use(open[at], to)
+		open = slices.Delete(open, at, at+1)
+	}
+}
 
 // creditLinks sets the first balance day of a synced card that has each payment:
 //
@@ -92,26 +116,6 @@ func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit, 
 			credits[j].amount = 0
 		}
 	}
-	// match gives each of the open links the candidate that fits it best.
-	match := func(open []int, n int, fit func(link, j int) (off money.Cents, apart int, ok bool), use func(link, j int)) {
-		for len(open) > 0 {
-			at, to, off, apart := -1, 0, money.Cents(0), 0
-			for k, link := range open {
-				for j := range n {
-					o, a, ok := fit(link, j)
-					if ok && a <= creditedDays && (at < 0 || cmp.Or(cmp.Compare(o, off), cmp.Compare(a, apart)) < 0) {
-						at, to, off, apart = k, j, o, a
-					}
-				}
-			}
-			if at < 0 {
-				return
-			}
-			use(open[at], to)
-			open = slices.Delete(open, at, at+1)
-		}
-	}
-
 	credited := map[int]time.Time{} // by link: the day its transaction of the card counts from
 	for i, l := range links {
 		for j, c := range credits {
@@ -126,7 +130,7 @@ func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit, 
 			open = append(open, i)
 		}
 	}
-	match(open, len(credits), func(i, j int) (money.Cents, int, bool) {
+	bestFits(open, len(credits), func(i, j int) (money.Cents, int, bool) {
 		return 0, daysApart(credits[j].on, links[i].on), credits[j].pairOf == 0 && credits[j].amount == links[i].amount
 	}, func(i, j int) { credited[i], credits[j].amount = credits[j].on, 0 })
 
@@ -134,7 +138,7 @@ func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit, 
 	for i := range links {
 		open = append(open, i)
 	}
-	match(open, len(balances), func(i, j int) (money.Cents, int, bool) {
+	bestFits(open, len(balances), func(i, j int) (money.Cents, int, bool) {
 		b, amount := balances[j], links[i].amount
 		off, enough := abs(b.drop-amount), b.drop > 0 && b.drop >= amount/2
 		day, ok := credited[i]
@@ -181,6 +185,17 @@ func creditPayments(ctx context.Context, q querier, a dueAccount, links []paymen
 	if recent == len(links) {
 		return nil
 	}
+	balances, credits, err := readCredits(ctx, q, a, from)
+	if err != nil {
+		return err
+	}
+	creditLinks(links[recent:], balances, credits, today)
+	return nil
+}
+
+// readCredits reads the balances of a synced account and the money into it, both from a day
+// on and oldest first.
+func readCredits(ctx context.Context, q querier, a dueAccount, from time.Time) ([]cardDay, []cardCredit, error) {
 	var balances []cardDay
 	if err := collect(ctx, q, `select day, coalesce(balance_cents - lag(balance_cents) over (order by day), 0)
 		from account_balances where account_id = $1 order by day`, a.id, func(r pgx.Rows) error {
@@ -191,7 +206,7 @@ func creditPayments(ctx context.Context, q querier, a dueAccount, links []paymen
 		}
 		return err
 	}); err != nil {
-		return fmt.Errorf("read the balances of account %d: %w", a.id, err)
+		return nil, nil, fmt.Errorf("read the balances of account %d: %w", a.id, err)
 	}
 	var credits []cardCredit
 	if err := collect(ctx, q, `select t.posted_on, t.created_at, t.amount_cents, coalesce(l.id, 0), p.in_transaction_id is not null and l.id is null
@@ -214,10 +229,9 @@ func creditPayments(ctx context.Context, q querier, a dueAccount, links []paymen
 		credits = append(credits, c)
 		return err
 	}); err != nil {
-		return fmt.Errorf("read the credits of account %d: %w", a.id, err)
+		return nil, nil, fmt.Errorf("read the credits of account %d: %w", a.id, err)
 	}
-	creditLinks(links[recent:], balances, credits, today)
-	return nil
+	return balances, credits, nil
 }
 
 // setAmount sets the amount of d, and what follows from it.

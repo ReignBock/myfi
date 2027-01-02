@@ -784,7 +784,7 @@ func TestOverdueBillAttention(t *testing.T) {
 	bills := func(who money.PersonID) []item {
 		t.Helper()
 		var all []item
-		e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
+		decodeAttention(e, who, &all)
 		return slices.DeleteFunc(all, func(a item) bool { return a.Kind != "bill" })
 	}
 	if got := bills(jordan); len(got) != 1 || got[0].Level != "alert" || got[0].Name != "Phone" || got[0].On != "2026-11-10" || got[0].Scheduled != "2026-11-10" ||
@@ -821,7 +821,7 @@ func TestBillAmountsNameTheirCurrency(t *testing.T) {
 		Name     string `json:"name"`
 		Currency string `json:"currency"`
 	}
-	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&waiting)
+	decodeAttention(e, jordan, &waiting)
 	got := map[string]string{}
 	for _, a := range waiting {
 		got[a.Kind+" "+a.Name] = a.Currency

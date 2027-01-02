@@ -158,6 +158,33 @@ func promotionsOnly(items []attentionOut) []attentionOut {
 	return slices.DeleteFunc(slices.Clone(items), func(a attentionOut) bool { return a.Kind != accounts.KindAttentionPromotion })
 }
 
+// TestOverviewSaysWhenSomethingIsMissing: an empty needs_attention is no all-clear when the
+// finance day cannot be worked out.
+func TestOverviewSaysWhenSomethingIsMissing(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, false)
+	if err := h.Accounts.SetFinanceDays(context.Background(), jordan, []int{1, 15}); err != nil {
+		t.Fatal(err)
+	}
+	sofa := h.sofa(jordan)
+	h.exec(`update account_details set purchase_cents = 60000, purchase_on = '2025-11-01' where account_id = $1`, sofa)
+	cs := h.connect(h.token(oidctest.Jordan, "read:splits", "read:accounts"))
+	for _, broken := range []bool{false, true} {
+		if broken { // back-interest refuses a purchase after the end date
+			h.exec(`update account_details set purchase_on = '2035-01-01' where account_id = $1`, sofa)
+		}
+		var o struct {
+			Items      []attentionOut `json:"needs_attention"`
+			Incomplete *bool          `json:"needs_attention_incomplete"`
+		}
+		decode(t, callTool(t, cs, "overview", nil), &o)
+		if o.Incomplete == nil || *o.Incomplete != broken {
+			t.Fatalf("broken %v: overview = %+v", broken, o)
+		}
+	}
+}
+
 func TestPlanPaymentDismissesPromotionWarning(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

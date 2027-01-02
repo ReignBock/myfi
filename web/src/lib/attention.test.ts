@@ -101,6 +101,17 @@ describe('attentionWords', () => {
 			facts: ['Due Dec 20, 2026', '$138.40 left to pay']
 		});
 	});
+	it('names the deposit to set for a savings account', () => {
+		const about = { ...warning, accountName: 'Rainy Day Savings', expectedCents: 20000 };
+		expect(
+			attentionWords({ ...about, kind: 'depositRaise', amountCents: 23500, count: 2 })
+		).toEqual({ text: 'Raise the Rainy Day Savings deposit to $235.00 to cover 2 promotions.' });
+		expect(
+			attentionWords({ ...about, kind: 'depositCorrect', amountCents: 15000, count: 0 })
+		).toEqual({
+			text: 'Your deposits to Rainy Day Savings look like $150.00 each finance day, not $200.00.'
+		});
+	});
 	it('keeps the message of a bank error', () => {
 		expect(attentionWords({ ...alert, kind: 'error', message: 'Sign in again.' })).toEqual({
 			text: 'Sign in again.'
@@ -114,6 +125,8 @@ describe('the button and the counts', () => {
 		expect(attentionAction({ kind: 'details' })).toBe('Add details');
 		expect(attentionAction({ kind: 'due' })).toBe('Review');
 		expect(attentionAction({ kind: 'bill' })).toBe('Review');
+		expect(attentionAction({ kind: 'depositRaise' })).toBe('Accept');
+		expect(attentionAction({ kind: 'depositCorrect' })).toBe('Accept');
 		expect(attentionAction({ kind: 'error' })).toBe('Open');
 	});
 	it('counts in words', () => {

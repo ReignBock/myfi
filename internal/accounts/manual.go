@@ -418,9 +418,10 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 			return err
 		}
 		before := other.record()
+		other.RepeatAnchor = anchorFor(other.Repeat, v.PostedOn, other)
 		other.PostedOn, other.Amount, other.Description = v.PostedOn, -v.Amount, v.Description
-		if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, amount_cents = $3, description = $4 where id = $1`,
-			other.ID, other.PostedOn, int64(other.Amount), other.Description); err != nil {
+		if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, amount_cents = $3, description = $4, repeat_anchor = $5 where id = $1`,
+			other.ID, other.PostedOn, int64(other.Amount), other.Description, other.RepeatAnchor); err != nil {
 			return fmt.Errorf("change the other side: %w", err)
 		}
 		return record(ctx, tx, other.AccountID, &actor, ActionEntryChanged, before, other.record())

@@ -316,7 +316,8 @@ type createdRecord struct {
 // hidden flag (owner). Each change writes a history row. A value that does not
 // change writes nothing. A new kind removes the details it would refuse, and
 // a card's promotions and planned payments when it stops being a card; the
-// kind's history row names what went.
+// kind's history row names what went. Savings deposits into or from the account
+// end with a new kind, and those of a person who no longer sees a hidden one.
 func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id int64, in AccountUpdate) (Account, error) {
 	var out Account
 	err := s.writePaying(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
@@ -383,6 +384,9 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			}
 			before := kindRecord{Kind: cur.kind, Confirmed: cur.confirmed}
 			if *in.Kind != cur.kind {
+				if err := endDeposits(ctx, tx, &actor, id, nil); err != nil {
+					return err
+				}
 				if err := dropForKind(ctx, tx, id, cur.kind, *in.Kind, &before); err != nil {
 					return err
 				}
@@ -408,6 +412,9 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 					return err
 				}
 				if err := clearBillAccounts(ctx, tx, id); err != nil {
+					return err
+				}
+				if err := endLostDeposits(ctx, tx, actor, id); err != nil {
 					return err
 				}
 			}
@@ -443,8 +450,9 @@ type kindRecord struct {
 // kind changes from from: its due dates so far with their marks, details the new
 // kind refuses, a card's promotions, their balances and its planned payments
 // when it stops being a card, a loan's escrow when it stops being a loan, and a
-// savings account's rates, interest pick and interest marks when it stops being
-// savings. It adds what it removed to rec.
+// savings account's rates, interest pick, interest marks, dismissed deposit
+// suggestions and promotions to pay off when it stops being savings. It adds the
+// data it removed to rec.
 func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec *kindRecord) error {
 	det, err := readDetails(ctx, tx, id)
 	if err != nil {
@@ -575,6 +583,9 @@ var removeSteps = []struct{ what, sql string }{
 	{"clear split paying accounts", `update bill_splits set paid_from_account_id = null where paid_from_account_id = $1`},
 	{"clear default paying accounts", `update budgets set default_account_id = null where default_account_id = $1`},
 	{"clear paid-from accounts", `update account_details set paid_from_account_id = null where paid_from_account_id = $1`},
+	{"clear payoff accounts", `update account_details set payoff_account_id = null where payoff_account_id = $1`},
+	{"clear payoff accounts of promotions", `update promotions set payoff_account_id = null where payoff_account_id = $1`},
+	{"delete deposit dismissals", `delete from deposit_dismissals where account_id = $1`},
 	{"delete history", `delete from account_history where account_id = $1`},
 }
 
@@ -583,13 +594,17 @@ var removeSteps = []struct{ what, sql string }{
 // transactions, balances, shares, details, and the rest of its data go. A bill
 // or payment link keeps the record of its transaction: date, amount,
 // description, and the account's shown name at this moment. The split of a loan's
-// or promotion's payment ends: its paid entries stay, with their payments.
+// or promotion's payment ends: its paid entries stay, with their payments. Savings
+// deposits into or from the account end.
 func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id int64) error {
 	remove := func(tx pgx.Tx, _ Rights) error {
 		if err := s.endAccountBill(ctx, tx, actor, id); err != nil {
 			return err
 		}
 		if err := clearPaying(ctx, tx, `select id from bills where paid_from_account_id = $1`, id); err != nil {
+			return err
+		}
+		if err := endDeposits(ctx, tx, &actor, id, nil); err != nil {
 			return err
 		}
 		for _, st := range removeSteps {

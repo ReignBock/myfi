@@ -266,6 +266,49 @@ async function cardWithDue(
 	return { checking, card };
 }
 
+test('a list with a part missing is no all-clear', async ({ page }, info) => {
+	await signInNew(page, info, 'Incomplete');
+	let incomplete = true;
+	await page.context().route('**/api/v1/attention', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...(await response.json()), incomplete } });
+	});
+	await page.context().route(/\/api\/v1\/overview\b/, async (route) => {
+		const response = await route.fetch();
+		const json = { ...(await response.json()), attentionIncomplete: incomplete };
+		await route.fulfill({ response, json });
+	});
+	const missing = page.getByText('Some suggestions could not be loaded.');
+	for (const [path, clear] of [
+		['/suggestions', 'No suggestions waiting.'],
+		['/overview', 'No warnings']
+	] as const) {
+		incomplete = true;
+		await page.goto(path);
+		await expect(missing).toBeVisible();
+		await expect(page.getByText(clear, { exact: true })).toHaveCount(0);
+		incomplete = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await expect(page.getByText(clear, { exact: true })).toBeVisible();
+		await expect(missing).toHaveCount(0);
+	}
+
+	// With something to review, Overview says both.
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const { checking } = await cardWithDue(page, today, 'Incomplete');
+	await entry(page.request, checking.id, today, -1000, 'REWARDS CARD PAYMENT');
+	incomplete = true;
+	await page.goto('/overview');
+	const line = page.getByRole('region', { name: 'Suggestions' });
+	await expect(line.getByText(/^\d+ warnings?$/)).toBeVisible();
+	await expect(line.getByRole('link', { name: 'Review' })).toBeVisible();
+	await expect(missing).toBeVisible();
+	incomplete = false;
+	await line.getByRole('button', { name: 'Try again' }).click();
+	await expect(line.getByText(/^\d+ warnings?$/)).toBeVisible();
+	await expect(missing).toHaveCount(0);
+});
+
 test('auto-confirm offered after three', async ({ page }, info) => {
 	await signInNew(page, info, 'Auto offer');
 	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
@@ -284,6 +327,8 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 		if (i < 2) {
 			await expect(item).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
+			// The last row took the focused button with it, so the heading gets the focus.
+			await expect(page.getByRole('heading', { name: 'Warnings' })).toBeFocused();
 		}
 	}
 
@@ -297,6 +342,7 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 	).toBeVisible();
 	await offer.getByRole('button', { name: 'Not now' }).click();
 	await expect(offer).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Suggestions' })).toBeFocused();
 
 	// After Not now, the card's screen still offers the switch.
 	await page.goto(`/accounts/${card.id}`);

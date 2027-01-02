@@ -58,6 +58,8 @@ A card paid in full has one overdue item, however many months you missed. Its am
 
 Until you set finance days, Overview lists amounts due by due date, under Due by date.
 
+Your [Savings deposits](savings.md) come after them. Each shows what is still to move. A deposit that arrived, or that you marked Done, takes nothing more.
+
 ## The amount due
 
 - A card: its balance on the finance day. Charges after that day belong to the next one, and so does what an earlier amount due still has to pay.
@@ -80,6 +82,6 @@ If you paid an overdue amount without a payment myFi can link, open the account 
 
 ## Balance after allocation
 
-Balance after allocation is Current balance minus what is due and not yet paid.
+Balance after allocation is Current balance minus what is due and not yet paid, and minus your Savings deposits still to make. A payment you added for a later day still comes off. A Savings deposit comes off until it arrives in savings, so the figure rises again then.
 
 Current balance is the total of your checking and savings balances.

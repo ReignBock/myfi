@@ -1,5 +1,6 @@
 <!-- Written by web/help.mjs from docs/user/src/accounts/finance-days.md. Edit that file, then run just gen. -->
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>
 
@@ -71,6 +72,10 @@
 		for each due date.
 	</p>
 	<p>Until you set finance days, Overview lists amounts due by due date, under Due by date.</p>
+	<p>
+		Your <a href={resolve('/(app)/help/savings')}>Savings deposits</a> come after them. Each shows what
+		is still to move. A deposit that arrived, or that you marked Done, takes nothing more.
+	</p>
 
 	<h2>The amount due</h2>
 	<ul>
@@ -106,6 +111,10 @@
 	</p>
 
 	<h2>Balance after allocation</h2>
-	<p>Balance after allocation is Current balance minus what is due and not yet paid.</p>
+	<p>
+		Balance after allocation is Current balance minus what is due and not yet paid, and minus your
+		Savings deposits still to make. A payment you added for a later day still comes off. A Savings
+		deposit comes off until it arrives in savings, so the figure rises again then.
+	</p>
 	<p>Current balance is the total of your checking and savings balances.</p>
 </HelpTopic>

@@ -42,6 +42,12 @@
 					"description": "TRANSFER TO HOLIDAY FUND"
 				},
 				{
+					"id": "rainy-out",
+					"days_of_month": [1, 15],
+					"amount": "-25.00",
+					"description": "TRANSFER TO RAINY DAY SAVINGS"
+				},
+				{
 					"id": "car",
 					"days_of_month": [4],
 					"amount": "-430.33",
@@ -120,6 +126,12 @@
 					"days_of_month": [1],
 					"amount": "3.25",
 					"description": "INTEREST PAID"
+				},
+				{
+					"id": "rainy-in",
+					"days_of_month": [1, 15],
+					"amount": "25.00",
+					"description": "TRANSFER FROM EVERYDAY CHECKING"
 				}
 			]
 		},

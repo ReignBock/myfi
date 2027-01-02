@@ -96,21 +96,40 @@ describe('warningText with overdue payments', () => {
 });
 
 describe('warningText with the savings check', () => {
-	it('says whether savings cover the payoff, right after it', () => {
-		expect(warningText({ ...warning, savingsChecked: true, savingsShortCents: 0 })).toBe(
-			'$1,300.00 is left to pay by Nov 1, 2027. Savings cover it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+	it('says whether the payoff account covers it, right after it', () => {
+		expect(
+			warningText({
+				...warning,
+				savingsChecked: true,
+				savingsAccountName: 'Rainy Day Savings',
+				savingsShortCents: 0
+			})
+		).toBe(
+			'$1,300.00 is left to pay by Nov 1, 2027. Rainy Day Savings covers it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
-		expect(warningText({ ...warning, savingsChecked: true, savingsShortCents: 119988 })).toBe(
-			'$1,300.00 is left to pay by Nov 1, 2027. Savings are $1,199.88 short of it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		expect(
+			warningText({
+				...warning,
+				savingsChecked: true,
+				savingsAccountName: 'Rainy Day Savings',
+				savingsShortCents: 119988
+			})
+		).toBe(
+			'$1,300.00 is left to pay by Nov 1, 2027. Rainy Day Savings is $1,199.88 short of it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
 		);
 	});
 	it('appends the note when there is no back-interest', () => {
-		const bare = { ...warning, backInterestCents: undefined, savingsChecked: true };
+		const bare = {
+			...warning,
+			backInterestCents: undefined,
+			savingsChecked: true,
+			savingsAccountName: 'Rainy Day Savings'
+		};
 		expect(warningText({ ...bare, savingsShortCents: 0 })).toBe(
-			'$1,300.00 is left to pay by Nov 1, 2027. Savings cover it.'
+			'$1,300.00 is left to pay by Nov 1, 2027. Rainy Day Savings covers it.'
 		);
 		expect(warningText({ ...bare, savingsShortCents: 119988 })).toBe(
-			'$1,300.00 is left to pay by Nov 1, 2027. Savings are $1,199.88 short of it.'
+			'$1,300.00 is left to pay by Nov 1, 2027. Rainy Day Savings is $1,199.88 short of it.'
 		);
 	});
 	it('adds nothing when the savings were not checked', () => {
@@ -123,9 +142,15 @@ describe('warningText with the savings check', () => {
 	});
 	it('ties the note to the amount left once the promotion ended', () => {
 		expect(
-			warningText({ ...warning, ended: true, savingsChecked: true, savingsShortCents: 20000 })
+			warningText({
+				...warning,
+				ended: true,
+				savingsChecked: true,
+				savingsAccountName: 'Rainy Day Savings',
+				savingsShortCents: 20000
+			})
 		).toBe(
-			'Ended Jan 15, 2028 with $1,300.00 left to pay. Savings are $200.00 short of it. Back-interest is about $2,429.10.'
+			'Ended Jan 15, 2028 with $1,300.00 left to pay. Rainy Day Savings is $200.00 short of it. Back-interest is about $2,429.10.'
 		);
 	});
 	it('names the predicted balance without payoff days, since the check measures that', () => {
@@ -133,13 +158,14 @@ describe('warningText with the savings check', () => {
 			...warning,
 			payoffOn: undefined,
 			backInterestCents: undefined,
-			savingsChecked: true
+			savingsChecked: true,
+			savingsAccountName: 'Rainy Day Savings'
 		};
 		expect(warningText({ ...noDays, savingsShortCents: 20000 })).toBe(
-			'$1,300.00 is left to pay by Jan 15, 2028. Savings are $200.00 short of the balance predicted for Jan 15, 2028.'
+			'$1,300.00 is left to pay by Jan 15, 2028. Rainy Day Savings is $200.00 short of the balance predicted for Jan 15, 2028.'
 		);
 		expect(warningText({ ...noDays, savingsShortCents: 0 })).toBe(
-			'$1,300.00 is left to pay by Jan 15, 2028. Savings cover the balance predicted for Jan 15, 2028.'
+			'$1,300.00 is left to pay by Jan 15, 2028. Rainy Day Savings covers the balance predicted for Jan 15, 2028.'
 		);
 	});
 });

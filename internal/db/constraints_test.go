@@ -609,3 +609,123 @@ func TestPayMatchChecks(t *testing.T) {
 	_, err = pool.Exec(ctx, ins, 902, 100, "none", true)
 	wantCode(t, "a second deposit for one date", err, "23505")
 }
+
+// depositAccounts returns a database with Jordan's savings account 1, checking account 2
+// and promotion account 3, which has details and the promotion 1.
+func depositAccounts(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := savingsAccount(t)
+	for _, sql := range []string{
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values
+			(2, 1, 'Bank', 'Everyday', 'checking', true), (3, 1, 'Bank', 'Sofa', 'promotion', true)`,
+		`insert into account_details (account_id, due_day, rate_bp) values (3, 15, 0)`,
+		`insert into promotions (id, account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp)
+			values (1, 3, 'Laptop', '2026-01-01', '2027-01-01', 0, 2699)`,
+	} {
+		if _, err := pool.Exec(context.Background(), sql); err != nil {
+			t.Fatalf("setup %q: %v", sql, err)
+		}
+	}
+	return pool
+}
+
+func TestSavingsDepositConstraints(t *testing.T) {
+	ctx := context.Background()
+	pool := depositAccounts(t)
+	ins := `insert into savings_deposits (account_id, amount_cents, from_account_id, person_id, set_on) values (1, $1, $2, 1, '2026-12-16')`
+	for _, amount := range []int64{-1, 0, 100_000_000_000} {
+		_, err := pool.Exec(ctx, ins, amount, 2)
+		wantCode(t, fmt.Sprintf("amount %d", amount), err, "23514")
+	}
+	_, err := pool.Exec(ctx, ins, 20000, 1)
+	wantCode(t, "a deposit from the account itself", err, "23514")
+	_, err = pool.Exec(ctx, ins, 20000, nil)
+	wantCode(t, "a deposit from no account", err, "23502")
+	if _, err := pool.Exec(ctx, ins, 99_999_999_999, 2); err != nil {
+		t.Fatalf("valid deposit rejected: %v", err)
+	}
+	_, err = pool.Exec(ctx, ins, 20000, 2)
+	wantCode(t, "a second deposit into the account", err, "23505")
+
+	tick := `insert into savings_deposit_ticks (account_id, on_day, person_id) values ($1, '2026-12-15', 1)`
+	_, err = pool.Exec(ctx, tick, 2)
+	wantCode(t, "a tick without a deposit", err, "23503")
+	if _, err := pool.Exec(ctx, tick, 1); err != nil {
+		t.Fatalf("valid tick rejected: %v", err)
+	}
+	_, err = pool.Exec(ctx, tick, 1)
+	wantCode(t, "a second tick on a day", err, "23505")
+	if _, err := pool.Exec(ctx, `delete from savings_deposits where account_id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	var ticks int
+	if err := pool.QueryRow(ctx, `select count(*) from savings_deposit_ticks`).Scan(&ticks); err != nil || ticks != 0 {
+		t.Fatalf("ticks left without their deposit = %d, %v", ticks, err)
+	}
+}
+
+func TestDepositDismissalConstraints(t *testing.T) {
+	ctx := context.Background()
+	pool := depositAccounts(t)
+	ins := `insert into deposit_dismissals (person_id, account_id, kind, amount_cents, payoff_keys) values (1, 1, $1, $2, $3)`
+	keys := map[string][]string{"raise": {"a3"}, "correct": {}}
+	_, err := pool.Exec(ctx, ins, "lower", 100, keys["raise"])
+	wantCode(t, "kind lower", err, "23514")
+	_, err = pool.Exec(ctx, ins, "raise", 0, keys["raise"])
+	wantCode(t, "amount 0", err, "23514")
+	_, err = pool.Exec(ctx, ins, "raise", 100, keys["correct"])
+	wantCode(t, "a raise for no payoff", err, "23514")
+	_, err = pool.Exec(ctx, ins, "correct", 100, keys["raise"])
+	wantCode(t, "a correction for a payoff", err, "23514")
+	for _, kind := range []string{"raise", "correct"} {
+		if _, err := pool.Exec(ctx, ins, kind, 100, keys[kind]); err != nil {
+			t.Errorf("kind %s rejected: %v", kind, err)
+		}
+	}
+	_, err = pool.Exec(ctx, ins, "raise", 200, keys["raise"])
+	wantCode(t, "a second dismissal of one kind", err, "23505")
+}
+
+func TestShortfallDismissalConstraints(t *testing.T) {
+	ctx := context.Background()
+	pool := depositAccounts(t)
+	ins := `insert into shortfall_dismissals (person_id, payoff_keys, payoff_short_cents) values (1, $1, $2)`
+	for _, c := range []struct {
+		name  string
+		keys  []*string
+		short []*int64
+	}{
+		{"no payoff", []*string{}, []*int64{}},
+		{"a payoff without an amount", []*string{ptr("a3"), ptr("p1")}, []*int64{ptr[int64](100)}},
+		{"an amount without a payoff", []*string{ptr("a3")}, []*int64{ptr[int64](100), ptr[int64](200)}},
+		{"an amount of 0", []*string{ptr("a3"), ptr("p1")}, []*int64{ptr[int64](100), ptr[int64](0)}},
+		{"a null amount", []*string{ptr("a3")}, []*int64{nil}},
+		{"a null payoff", []*string{nil}, []*int64{ptr[int64](100)}},
+	} {
+		_, err := pool.Exec(ctx, ins, c.keys, c.short)
+		wantCode(t, c.name, err, "23514")
+	}
+	if _, err := pool.Exec(ctx, ins, []string{"a3", "p1"}, []int64{100, 200}); err != nil {
+		t.Fatalf("valid dismissal rejected: %v", err)
+	}
+}
+
+func TestPayoffAccountConstraints(t *testing.T) {
+	ctx := context.Background()
+	pool := depositAccounts(t)
+	for _, table := range []string{"account_details", "promotions"} {
+		set := `update ` + table + ` set payoff_account_id = $1 where account_id = 3`
+		_, err := pool.Exec(ctx, set, 99)
+		wantCode(t, table+": an account that does not exist", err, "23503")
+		if _, err := pool.Exec(ctx, set, 1); err != nil {
+			t.Fatalf("%s: valid payoff account rejected: %v", table, err)
+		}
+		_, err = pool.Exec(ctx, `delete from accounts where id = 1`)
+		if err == nil {
+			t.Fatalf("%s: a payoff account was deleted", table)
+		}
+		if _, err := pool.Exec(ctx, set, nil); err != nil {
+			t.Fatalf("%s: no payoff account rejected: %v", table, err)
+		}
+	}
+}

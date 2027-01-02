@@ -180,7 +180,7 @@ func desk(t *testing.T, e *apitest.Env, jordan money.PersonID) int64 {
 func promotionWarnings(t *testing.T, e *apitest.Env, who money.PersonID) []promoAttentionBody {
 	t.Helper()
 	var all, out []promoAttentionBody
-	e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
+	decodeAttention(e, who, &all)
 	for _, a := range all {
 		if a.Kind == "promotion" {
 			out = append(out, a)

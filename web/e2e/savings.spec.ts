@@ -231,6 +231,9 @@ test('the first deposit marked as interest offers to track ones like it', async 
 	await expect(
 		settings.getByText(/^myFi counts transactions like this one as interest: "INTEREST PAID"/)
 	).toBeVisible();
+	// What counts as interest decides what counts for the deposit, so Savings cover loads again.
+	const coverage = page.waitForResponse('**/api/v1/savings-coverage');
 	await settings.getByRole('button', { name: 'Stop tracking interest' }).click();
+	await coverage;
 	await expect(settings.getByRole('button', { name: 'Stop tracking interest' })).toHaveCount(0);
 });

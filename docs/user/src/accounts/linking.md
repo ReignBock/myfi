@@ -54,7 +54,7 @@ Unlinking a transaction that was split on its own deletes that split. myFi asks 
 
 ## Alerts and warnings
 
-Suggestions lists everything that waits for you, alerts first.
+Suggestions lists everything that waits for you, alerts first. If it says Some suggestions could not be loaded, tap Try again.
 
 Alert, a red circle:
 
@@ -68,7 +68,8 @@ Warning, a yellow triangle:
 - A charge differs from its expected amount.
 - Predicted balances wait for you to confirm them.
 - Pay has not arrived.
-- A 0% payoff date is coming up, or savings do not cover it.
+- A 0% payoff date is coming up, or its payoff account does not cover it.
+- A Savings deposit should be larger, or is not what you move. See [Savings](savings.md).
 - A savings rate may have changed.
 - A new account's kind needs checking.
 - A card, loan, or promotion has no details.

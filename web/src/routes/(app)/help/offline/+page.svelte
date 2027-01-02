@@ -6,6 +6,7 @@
 <HelpTopic title="Using myFi without a connection">
 	<h2>What works</h2>
 	<p>The installed app shows the last data it loaded when you have no connection.</p>
+	<p>An update clears that data. Open myFi again with a connection to load it.</p>
 	<p>
 		myFi marks that data as possibly out of date. Someone else may have changed it since you last
 		had a connection.

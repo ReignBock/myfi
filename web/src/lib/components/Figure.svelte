@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Skeleton from './Skeleton.svelte';
 	import WordTag from './WordTag.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import type { HelpPart } from '#lib/account.ts';
@@ -15,6 +16,7 @@
 		action,
 		href,
 		overdue = false,
+		loading = false,
 		help
 	}: {
 		label: string;
@@ -26,6 +28,8 @@
 		href?: string;
 		/** The value is overdue: a red "!" goes before it. */
 		overdue?: boolean;
+		/** The value is still to come: a skeleton holds its place. */
+		loading?: boolean;
 		help?: HelpPart[];
 	} = $props();
 </script>
@@ -42,11 +46,15 @@
 				inline
 			/>{/if}
 	</dfn>
-	<p class="value">
-		{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
-			{value}
-		</span>{#if tag}<WordTag {tag} />{/if}
-	</p>
+	{#if loading}
+		<div class="value" role="status" aria-label="Loading"><Skeleton class="figure-value" /></div>
+	{:else}
+		<p class="value">
+			{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
+				{value}
+			</span>{#if tag}<WordTag {tag} />{/if}
+		</p>
+	{/if}
 	{#if note || action}
 		<p class="note">
 			{note ?? ''}{#if action}<button
@@ -114,6 +122,11 @@
 		font-variant-numeric: tabular-nums;
 		overflow-wrap: anywhere;
 	}
+	/* As tall as a value and its note, so nothing moves when they come. */
+	.value :global(.figure-value) {
+		height: 58px;
+		max-width: 120px;
+	}
 	.note {
 		overflow-wrap: anywhere;
 		margin-top: var(--space-1);
@@ -146,6 +159,10 @@
 		}
 		.value {
 			font-size: var(--text-lg);
+		}
+		/* A tag goes on a line of its own. */
+		.value :global(.figure-value) {
+			height: 80px;
 		}
 	}
 </style>

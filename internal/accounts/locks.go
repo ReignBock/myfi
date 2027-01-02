@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -28,6 +30,42 @@ func lockAccounts(ctx context.Context, tx pgx.Tx, ids ...int64) error {
 		return fmt.Errorf("lock accounts %v: %w", ids, err)
 	}
 	return nil
+}
+
+// accountUsersSQL reads the accounts that name account $1: the savings accounts whose
+// deposit comes from it, and the accounts with a promotion it pays off.
+const accountUsersSQL = `select account_id from savings_deposits where from_account_id = $1
+	union select account_id from account_details where payoff_account_id = $1
+	union select account_id from promotions where payoff_account_id = $1`
+
+// lockWithUsers locks an account with the accounts that name it, in ID order. Naming an
+// account takes its lock. So when another one names it while this waits, this lets go of its
+// locks and takes them again with that one.
+func lockWithUsers(ctx context.Context, tx pgx.Tx, acct int64) error {
+	for {
+		users, err := collectIDs(ctx, tx, accountUsersSQL, acct)
+		if err != nil {
+			return err
+		}
+		attempt, err := tx.Begin(ctx) // a savepoint, which holds the locks
+		if err != nil {
+			return fmt.Errorf("lock account %d: %w", acct, err)
+		}
+		if err := lockAccounts(ctx, attempt, append(slices.Collect(maps.Keys(users)), acct)...); err != nil {
+			return err
+		}
+		now, err := collectIDs(ctx, attempt, accountUsersSQL, acct)
+		if err != nil {
+			return err
+		}
+		maps.DeleteFunc(now, func(id int64, _ bool) bool { return users[id] })
+		if len(now) == 0 {
+			return attempt.Commit(ctx)
+		}
+		if err := attempt.Rollback(ctx); err != nil {
+			return fmt.Errorf("let go of account %d: %w", acct, err)
+		}
+	}
 }
 
 // sameCurrency reports whether two accounts are in one currency.

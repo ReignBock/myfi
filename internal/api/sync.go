@@ -112,17 +112,18 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			if a.SavingsChecked {
 				checked, short := true, int64(a.SavingsShort)
 				g.SavingsChecked, g.SavingsShortCents = &checked, &short
+				g.SavingsAccountId, g.SavingsAccountName = a.SavingsAccountID, &a.SavingsAccountName
 			}
 		}
 		if a.Kind == accounts.KindAttentionShortfall {
 			// The service carries the first short payoff's promotion name in Message
-			// and what the savings lack for it in Amount.
+			// and what its payoff account lacks for it in Amount.
 			name, short, predicted := a.Message, int64(a.Amount), a.Predicted
 			total, count := int64(a.TotalShort), a.ShortCount
 			g.PromotionName, g.PromotionId, g.AmountCents, g.Predicted = &name, a.PromotionID, &short, &predicted
 			g.PayoffOn, g.TotalShortCents, g.ShortCount = datePtr(a.PayoffOn), &total, &count
 			totalPredicted := a.TotalShortPredicted
-			g.TotalShortPredicted, g.SavingsAccountId = &totalPredicted, a.SavingsAccountID
+			g.TotalShortPredicted, g.SavingsAccountId, g.SavingsAccountName = &totalPredicted, a.SavingsAccountID, &a.SavingsAccountName
 		}
 		if a.Kind == accounts.KindAttentionRate {
 			implied, typed := int(a.ImpliedBP), int(a.TypedBP)
@@ -157,6 +158,13 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 		case accounts.KindAttentionPredictions:
 			count := a.Count
 			g.Count = &count
+		case accounts.KindAttentionDepositRaise, accounts.KindAttentionDepositCorrect:
+			amount, count, predicted := int64(a.Amount), a.Count, a.Predicted
+			g.AmountCents, g.Count, g.Predicted, g.FromAccountId = &amount, &count, &predicted, a.FromAccountID
+			if a.Expected > 0 { // 0 without a deposit
+				expected := int64(a.Expected)
+				g.ExpectedCents = &expected
+			}
 		}
 		out = append(out, g)
 	}
@@ -173,7 +181,7 @@ func (s *Server) ListAttention(ctx context.Context, _ gen.ListAttentionRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return gen.ListAttention200JSONResponse(toAttention(as)), nil
+	return gen.ListAttention200JSONResponse{Items: toAttention(as.Items), Incomplete: as.Incomplete}, nil
 }
 
 // GetFinanceDays shows the caller's finance days.

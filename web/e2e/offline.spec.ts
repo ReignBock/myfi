@@ -109,6 +109,36 @@ test('sign out clears offline data', async ({ page, context }) => {
 	await context.setOffline(false);
 });
 
+test('a worker that takes over an open page keeps what the page loads next', async ({
+	page
+}, info) => {
+	// The page registers the worker when the test says so, after it read /me.
+	await page.addInitScript(() => {
+		const workers = navigator.serviceWorker;
+		const register = workers.register.bind(workers);
+		workers.register = (...args) =>
+			new Promise((resolve) =>
+				addEventListener('test:register', () => resolve(register(...args)), { once: true })
+			);
+	});
+	const name = await signInNew(page, info, 'Takeover');
+	const profile = page.getByRole('heading', { name, level: 1 });
+	await expect(profile).toBeVisible();
+	expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+	await page.evaluate(() => dispatchEvent(new Event('test:register')));
+	const saved = async () =>
+		Object.keys(await savedAnswers(page)).map((url) => new URL(url).pathname);
+	await expect.poll(saved).toContain('/api/v1/me');
+
+	// The next page load reads /me first, and what was saved stays.
+	const other = '/api/v1/savings-coverage'; // Profile does not load it
+	await page.evaluate((path) => fetch(path), other);
+	await expect.poll(saved).toContain(other);
+	await page.goto('/profile');
+	await expect(profile).toBeVisible();
+	expect(await saved()).toContain(other);
+});
+
 test('another person signing in clears offline data', async ({ page, context }) => {
 	const group = await jordanOnlyGroup(page, 'Private switch');
 	const url = `/splits?group=${group.id}`;

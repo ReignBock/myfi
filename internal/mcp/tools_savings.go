@@ -14,7 +14,7 @@ import (
 type getSavingsIn struct {
 	AccountID int64 `json:"account_id,omitempty" jsonschema:"the savings account; leave out with coverage"`
 	Year      int   `json:"year,omitempty" jsonschema:"the calendar year of the interest earned, from 2000 to this year; leave out for this year"`
-	Coverage  bool  `json:"coverage,omitempty" jsonschema:"true to check that savings cover the 0% payoffs; account_id may then be left out"`
+	Coverage  bool  `json:"coverage,omitempty" jsonschema:"true to check that each savings account covers the 0% promotions it pays off; account_id may then be left out"`
 }
 
 // savingsRateOut is one rate row of a savings account.
@@ -81,13 +81,15 @@ type getSavingsOut struct {
 	YearTotal *string             `json:"year_total,omitempty" jsonschema:"dollars of interest earned in year"`
 	Years     *[]int              `json:"years,omitempty" jsonschema:"every year with interest, newest first, always with this year"`
 	Check     *rateCheckOut       `json:"check,omitempty" jsonschema:"the check of the newest interest payment against the typed rate"`
-	Coverage  *coverageOut        `json:"coverage,omitempty" jsonschema:"with coverage true: whether savings cover the 0% payoffs"`
+	Deposit   *savingsDepositOut  `json:"deposit,omitempty" jsonschema:"the savings deposit; missing without one"`
+	Coverage  *coverageOut        `json:"coverage,omitempty" jsonschema:"with coverage true: whether each savings account covers the 0% promotions it pays off"`
 }
 
-func toGetSavingsOut(s accounts.Savings) getSavingsOut {
+func toGetSavingsOut(me money.PersonID, s accounts.Savings) getSavingsOut {
 	id, manual, year, yearTotal := s.AccountID, s.Manual, s.Year, money.FormatDollars(s.YearTotal)
 	rates, months, years := make([]savingsRateOut, 0, len(s.Rates)), make([]interestMonthOut, 0, len(s.Months)), append([]int{}, s.Years...)
-	out := getSavingsOut{AccountID: &id, Manual: &manual, Year: &year, YearTotal: &yearTotal, Rates: &rates, Months: &months, Years: &years}
+	out := getSavingsOut{AccountID: &id, Manual: &manual, Year: &year, YearTotal: &yearTotal, Rates: &rates, Months: &months, Years: &years,
+		Deposit: toSavingsDepositOut(me, s.Deposit)}
 	for _, r := range s.Rates {
 		rates = append(rates, savingsRateOut{FromOn: r.FromOn.Format(dateOnly), Rate: money.FormatPercent(r.RateBP)})
 	}
@@ -114,55 +116,67 @@ func toGetSavingsOut(s accounts.Savings) getSavingsOut {
 	return out
 }
 
-// coveragePayoffOut is one 0% payoff in the coverage check.
+// coveragePayoffOut is one 0% payoff in the cover check.
 type coveragePayoffOut struct {
-	Key             string `json:"key" jsonschema:"a<account ID> for a promotion account, p<promotion ID> for a promotion inside a card"`
-	AccountID       int64  `json:"account_id"`
-	AccountName     string `json:"account_name"`
+	Anonymous       bool   `json:"anonymous,omitempty" jsonschema:"true for a promotion you cannot see: it has no key, account or name"`
+	Key             string `json:"key,omitempty" jsonschema:"a<account ID> for a promotion account, p<promotion ID> for a promotion inside a card"`
+	AccountID       int64  `json:"account_id,omitempty"`
+	AccountName     string `json:"account_name,omitempty"`
 	PromotionID     *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
-	Name            string `json:"name" jsonschema:"the promotion's name"`
+	Name            string `json:"name,omitempty" jsonschema:"the promotion's name"`
 	On              string `json:"on" jsonschema:"the payoff date, else the end date, YYYY-MM-DD"`
 	Amount          string `json:"amount" jsonschema:"dollars left to pay, the payoff and the overdue payments, positive; 0.00 when amount_unknown"`
-	AmountUnknown   bool   `json:"amount_unknown" jsonschema:"true when the amount is not known: the payoff takes nothing and is neither covered nor short"`
+	AmountUnknown   bool   `json:"amount_unknown" jsonschema:"true when the amount is not known, or myFi could not work out the payoff or the account: the payoff takes nothing and is neither covered nor short"`
 	Predicted       bool   `json:"predicted" jsonschema:"true when amount is an estimate"`
-	ResultPredicted bool   `json:"result_predicted" jsonschema:"true when covered, left and short depend on a predicted amount, on predicted savings, or on an earlier amount not known"`
-	Covered         bool   `json:"covered" jsonschema:"true when the savings left held the amount"`
-	Left            string `json:"left" jsonschema:"dollars the savings hold after this payoff; 0.00 unless covered"`
-	Short           string `json:"short" jsonschema:"dollars the savings lack for this payoff; 0.00 unless short"`
+	ResultPredicted bool   `json:"result_predicted" jsonschema:"true when covered, left and short depend on a predicted balance or amount, or on an earlier amount not known"`
+	Covered         bool   `json:"covered" jsonschema:"true when the account holds the amount on that date"`
+	Left            string `json:"left" jsonschema:"dollars the account holds after this payoff; 0.00 unless covered"`
+	Short           string `json:"short" jsonschema:"dollars the account lacks for this payoff; 0.00 unless short"`
+	PayoffAccountID *int64 `json:"payoff_account_id,omitempty" jsonschema:"the savings account that pays it off; missing in pick"`
 }
 
-// coverageSavingOut is one savings account the check counts.
-type coverageSavingOut struct {
-	AccountID int64  `json:"account_id"`
-	Name      string `json:"name"`
+// coverageAccountOut is the cover check of one savings account.
+type coverageAccountOut struct {
+	AccountID      int64               `json:"account_id"`
+	Name           string              `json:"name"`
+	Balance        string              `json:"balance" jsonschema:"dollars in the account today"`
+	Predicted      bool                `json:"predicted" jsonschema:"true when balance is predicted"`
+	Deposit        string              `json:"deposit,omitempty" jsonschema:"the savings deposit: dollars that go into the account on each finance day of its person; missing when none counts"`
+	DepositStopped bool                `json:"deposit_stopped" jsonschema:"true when the account has a savings deposit that counts nothing for now; get_savings of the account shows it"`
+	DepositUnknown bool                `json:"deposit_unknown" jsonschema:"true when its savings deposit could not be read, so nobody knows if it has one"`
+	Payoffs        []coveragePayoffOut `json:"payoffs" jsonschema:"the promotions it pays off, in date order, each taking what the account still holds"`
+	Short          string              `json:"short" jsonschema:"dollars the account lacks across its short payoffs"`
+	ShortCount     int                 `json:"short_count" jsonschema:"how many of its payoffs are short"`
+	ShortPredicted bool                `json:"short_predicted" jsonschema:"true when the result of a short payoff is predicted; false when nothing is short"`
 }
 
-// coverageOut is the check that savings cover the 0% payoffs.
+// coverageOut is the check that each savings account covers the 0% promotions it pays off.
 type coverageOut struct {
-	Ran                 bool                `json:"ran" jsonschema:"false when you see no US dollar savings account that is not hidden; nothing else is set then"`
-	Savings             string              `json:"savings" jsonschema:"dollars in those savings accounts now"`
-	SavingsPredicted    bool                `json:"savings_predicted" jsonschema:"true when any of those balances is predicted"`
-	Payoffs             []coveragePayoffOut `json:"payoffs" jsonschema:"in date order, each taking what the savings still hold"`
-	Total               string              `json:"total" jsonschema:"dollars of every known amount added"`
-	TotalShort          string              `json:"total_short" jsonschema:"dollars the savings lack across the short payoffs"`
-	ShortCount          int                 `json:"short_count" jsonschema:"how many payoffs are short"`
-	SavingsAccounts     []coverageSavingOut `json:"savings_accounts" jsonschema:"the savings accounts in savings, in Accounts order"`
-	TotalShortPredicted bool                `json:"total_short_predicted" jsonschema:"true when total_short rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings; false when nothing is short"`
+	Accounts []coverageAccountOut `json:"accounts" jsonschema:"your US dollar savings accounts that are not hidden, in Accounts order, also those that pay off nothing"`
+	Pick     []coveragePayoffOut  `json:"pick" jsonschema:"the promotions that wait for you to choose a payoff account: you can edit the promotion and see two or more savings accounts to choose from; they have no result"`
 }
 
 func toCoverageOut(c accounts.Coverage) *coverageOut {
-	out := &coverageOut{Ran: c.Ran, Savings: money.FormatDollars(c.Savings), SavingsPredicted: c.SavingsPredicted,
-		Payoffs: make([]coveragePayoffOut, 0, len(c.Payoffs)), Total: money.FormatDollars(c.Total),
-		TotalShort: money.FormatDollars(c.TotalShort), ShortCount: c.ShortCount, TotalShortPredicted: c.TotalShortPredicted,
-		SavingsAccounts: make([]coverageSavingOut, 0, len(c.SavingsAccounts))}
-	for _, a := range c.SavingsAccounts {
-		out.SavingsAccounts = append(out.SavingsAccounts, coverageSavingOut{AccountID: a.ID, Name: a.Name})
+	out := &coverageOut{Accounts: make([]coverageAccountOut, 0, len(c.Accounts)), Pick: toCoveragePayoffsOut(c.Pick)}
+	for _, a := range c.Accounts {
+		account := coverageAccountOut{AccountID: a.ID, Name: a.Name, Balance: money.FormatDollars(a.Balance), Predicted: a.Predicted, DepositStopped: a.DepositStopped,
+			DepositUnknown: a.DepositUnknown,
+			Payoffs:        toCoveragePayoffsOut(a.Payoffs), Short: money.FormatDollars(a.Short), ShortCount: a.ShortCount, ShortPredicted: a.ShortPredicted}
+		if a.Deposit != nil {
+			account.Deposit = money.FormatDollars(*a.Deposit)
+		}
+		out.Accounts = append(out.Accounts, account)
 	}
-	for _, p := range c.Payoffs {
-		out.Payoffs = append(out.Payoffs, coveragePayoffOut{Key: p.Key, AccountID: p.AccountID, AccountName: p.AccountName,
+	return out
+}
+
+func toCoveragePayoffsOut(payoffs []accounts.CoveragePayoff) []coveragePayoffOut {
+	out := make([]coveragePayoffOut, 0, len(payoffs))
+	for _, p := range payoffs {
+		out = append(out, coveragePayoffOut{Anonymous: p.Anonymous, Key: p.Key, AccountID: p.AccountID, AccountName: p.AccountName,
 			PromotionID: p.PromotionID, Name: p.Name, On: p.On.Format(dateOnly), Amount: money.FormatDollars(p.Amount),
 			AmountUnknown: p.AmountUnknown, Predicted: p.Predicted, ResultPredicted: p.ResultPredicted, Covered: p.Covered,
-			Left: money.FormatDollars(p.Left), Short: money.FormatDollars(p.Short)})
+			Left: money.FormatDollars(p.Left), Short: money.FormatDollars(p.Short), PayoffAccountID: p.PayoffAccountID})
 	}
 	return out
 }
@@ -183,17 +197,22 @@ var getSavingsTool = Tool{
 
 func registerGetSavings(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
-		Title: "Savings rate and interest",
-		Description: "Shows a savings account's rate and interest (account_id from overview). rate is the current " +
+		Title: "Savings rate, deposit and interest",
+		Description: "Shows a savings account's rate, savings deposit and interest (account_id from overview). rate is the current " +
 			"rate, an APY in percent such as \"4.10\", and rates lists every rate row, newest first. pick is the " +
 			"interest payment the person picked on a synced account: transactions with the same words in the same " +
 			"order count as interest. months gives the interest earned each month of year (this year when left " +
 			"out), with year_total and the years that have interest. check compares the newest interest payment " +
 			"with the typed rate: implied_rate is myFi's estimate, and reason says why the check did not run. " +
-			"coverage true adds coverage, whether the savings you see cover the 0% payoffs: each payoff, in " +
-			"date order, takes what is left; covered says it fits and short what it lacks. A payoff with an " +
-			"unknown amount takes nothing, and result_predicted flags a result that rests on a predicted " +
-			"figure. With coverage true, account_id may be left out: only coverage comes back then, and the account fields are missing. total_short_predicted flags a total_short that rests on a predicted figure. " +
+			"deposit is the account's savings deposit: whose it is, how much, and what is left of it for now. " +
+			"set_savings_deposit changes it. myFi never moves money. " +
+			"coverage true adds coverage, whether each savings account you see covers the 0% promotions it pays off. " +
+			"The check starts from the balance and adds the savings deposits still to come. It takes out the amounts due, bills " +
+			"and expected money out paid from the account, then each payoff in date order. covered says the account " +
+			"holds it and short what it lacks. A payoff with an unknown amount takes nothing, and result_predicted " +
+			"flags a result that rests on a predicted figure. Promotions and bills you cannot see count too: such a " +
+			"promotion is anonymous. pick lists the promotions that wait for you to choose a payoff account with set_payoff_account. With coverage true, " +
+			"account_id may be left out: only coverage comes back then, and the account fields are missing. " +
 			"Amounts are dollar strings such as \"62.10\".",
 	}, func(ctx context.Context, in getSavingsIn) (getSavingsOut, error) {
 		var cov *coverageOut
@@ -211,7 +230,7 @@ func registerGetSavings(s *sdk.Server, e env, t Tool) {
 		if err != nil {
 			return getSavingsOut{}, err
 		}
-		out := toGetSavingsOut(v)
+		out := toGetSavingsOut(e.p.PersonID, v)
 		out.Coverage = cov
 		return out, nil
 	})
@@ -263,8 +282,8 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			"(interest true) or not interest (false), whatever the pick matches; on a manual account it is the " +
 			"only way. action clear_interest_mark removes the mark. action dismiss_rate_warning hides the rate " +
 			"warning of one interest payment (transaction_id) from overview's needs_attention, for you only. action " +
-			"dismiss_shortfall_warning hides the shortfall warning (savings do not cover every 0% payoff) for you only; " +
-			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it), and it fails when savings cover every payoff.",
+			"dismiss_shortfall_warning hides the shortfall warning (a savings account does not hold every 0% promotion it pays off) for you only; " +
+			"it shows again when the payoffs that are still short lack more in all than they did then, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it). A short payoff with its own promotion warning, or that a depositRaise covers, is not in it. It fails when no shortfall warning shows.",
 	}, saveSavingsActions, func(ctx context.Context, in saveSavingsIn) (saveSavingsOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		var err error

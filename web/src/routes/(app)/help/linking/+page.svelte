@@ -97,7 +97,10 @@
 	</p>
 
 	<h2>Alerts and warnings</h2>
-	<p>Suggestions lists everything that waits for you, alerts first.</p>
+	<p>
+		Suggestions lists everything that waits for you, alerts first. If it says Some suggestions could
+		not be loaded, tap Try again.
+	</p>
 	<p>Alert, a red circle:</p>
 	<ul>
 		<li>A payment or a bill is overdue. For a split bill, only its payer gets the alert.</li>
@@ -112,7 +115,14 @@
 		<li>A charge differs from its expected amount.</li>
 		<li>Predicted balances wait for you to confirm them.</li>
 		<li>Pay has not arrived.</li>
-		<li>A 0% payoff date is coming up, or savings do not cover it.</li>
+		<li>A 0% payoff date is coming up, or its payoff account does not cover it.</li>
+		<li>
+			A Savings deposit should be larger, or is not what you move. See <a
+				href={resolve('/(app)/help/savings')}
+			>
+				Savings
+			</a>.
+		</li>
 		<li>A savings rate may have changed.</li>
 		<li>A new account's kind needs checking.</li>
 		<li>A card, loan, or promotion has no details.</li>

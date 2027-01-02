@@ -3,6 +3,7 @@ package accounts
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -297,19 +298,25 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 
 // dayAnswers lists what the current finance day asks the actor and no other
 // list holds: pay that has not arrived, and the possible transfers and bill
-// payments without a suggestion. Without finance days there is none.
-func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) ([]Attention, error) {
+// payments without a suggestion. Without finance days there is none. complete is false
+// when the finance day cannot be worked out: that is logged, and never hides the rest.
+func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) (waiting []Attention, complete bool, err error) {
 	if s.splits == nil {
-		return nil, nil
+		return nil, true, nil
 	}
 	fd, err := s.FinanceDay(ctx, actor, nil)
+	if err != nil && ctx.Err() == nil {
+		s.log.LogAttrs(ctx, slog.LevelError, "the finance day of a person failed",
+			slog.Int64("person_id", int64(actor)), slog.Any("error", err))
+		return nil, false, nil
+	}
 	if err != nil || !fd.FinanceDaysSet {
-		return nil, err
+		return nil, true, err
 	}
 	// A transaction with a suggestion waits there, or was turned down there.
 	suggested, err := collectIDs(ctx, s.db, `select distinct transaction_id from suggestions where person_id = $1`, int64(actor))
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	out := []Attention{}
 	for _, p := range fd.Panels {
@@ -348,7 +355,7 @@ func (s *Service) dayAnswers(ctx context.Context, actor money.PersonID) ([]Atten
 			link(b.Transaction, "This may pay a split bill.")
 		}
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // collectIDs reads a column of IDs as a set.

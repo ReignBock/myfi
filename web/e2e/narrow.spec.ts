@@ -326,6 +326,13 @@ test("the administrator's list and menus hold long names", async ({ page, browse
 	const name = await signInNew(await other.newPage(), info, 'EXAMPLELONGNAMEWITHOUTSPACESANYWHERE');
 	await other.close();
 	await signIn(page, 'Admin Avery', '/admin');
+	// A time of the longest kind, whatever the time is now.
+	await page.route(/\/api\/v1\/admin\/people\b/, async (route) => {
+		const response = await route.fetch();
+		const json = await response.json();
+		for (const p of json) if (p.lastSignInAt) p.lastSignInAt = '2026-12-28T10:48:00Z';
+		await route.fulfill({ response, json });
+	});
 	for (const width of [320, 390, 768]) {
 		await page.setViewportSize({ width, height: 800 });
 		await page.goto('/admin');

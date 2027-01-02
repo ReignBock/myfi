@@ -27,6 +27,7 @@
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { focusAfter } from '#lib/focusAfter.ts';
 	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
 	import { accountHref } from '#lib/hrefs.ts';
 
@@ -55,6 +56,8 @@
 
 	let list = $state<Suggestion[] | null>(null);
 	let attention = $state.raw<Attention[]>([]);
+	// What the finance day asks could not be worked out, so this is not all that waits.
+	let incomplete = $state(false);
 	const levels = $derived(byLevel(attention));
 	let today = $state<string | undefined>(undefined);
 	let items = $state<Item[]>([]);
@@ -66,6 +69,8 @@
 
 	const late = lateAnswers();
 	let seq = 0;
+	// Each read of the alerts and warnings takes a number; an older answer is dropped.
+	let attentionSeq = 0;
 
 	$effect(() => {
 		void load();
@@ -73,6 +78,7 @@
 
 	async function load() {
 		const s = ++seq;
+		const a = ++attentionSeq;
 		list = null;
 		failure = null;
 		try {
@@ -85,8 +91,9 @@
 			]);
 			if (s !== seq) return;
 			list = got;
-			attention = waiting;
-			setAttention(waiting);
+			if (a === attentionSeq) {
+				keepAttention(waiting);
+			}
 			setWaiting(got);
 			items = groupSuggestions(got).map((g) => ({
 				kind: 'transaction',
@@ -98,16 +105,21 @@
 		}
 	}
 
+	function keepAttention(got: components['schemas']['AttentionList']) {
+		attention = got.items;
+		incomplete = got.incomplete;
+		setAttention(got.items);
+	}
+
 	// An answer here can settle an alert or a warning, or bring one: a payment
 	// linked covers an amount due, a charge linked can differ from what was
 	// expected. A failure keeps the list.
 	async function reloadAttention() {
-		const s = seq;
+		const a = ++attentionSeq;
 		try {
 			const got = await call(api.GET('/attention'));
-			if (s !== seq) return;
-			attention = got;
-			setAttention(got);
+			if (a !== attentionSeq) return;
+			keepAttention(got);
 		} catch {
 			// The list stays as it was.
 		}
@@ -164,6 +176,10 @@
 		error = { transactionId: s.transactionId, text: problemText(e, fallback) };
 	}
 
+	/** What moves the focus on once the row of a suggestion, or an offer, is gone. */
+	const leaving = (titleId: string) =>
+		focusAfter(document.getElementById(titleId)?.closest('[data-item]') ?? undefined);
+
 	async function accept(s: Suggestion) {
 		if (busy !== null || !list) return;
 		busy = s.id;
@@ -182,6 +198,7 @@
 		}
 		const offer = await offerFor(s);
 		const next = afterAccept(list, s);
+		const moveFocus = leaving(`s${s.id}-title`);
 		items = rebuild(next, s.transactionId, offer);
 		list = next;
 		setWaiting(next);
@@ -190,7 +207,7 @@
 		if (offer) {
 			await tick();
 			document.getElementById(`${offer.key}-title`)?.focus();
-		}
+		} else await moveFocus();
 	}
 
 	async function reject(s: Suggestion) {
@@ -205,10 +222,12 @@
 				})
 			);
 			const next = afterReject(list, s);
+			const moveFocus = leaving(`s${s.id}-title`);
 			items = rebuild(next, -1, null);
 			list = next;
 			setWaiting(next);
 			void reloadAttention();
+			void moveFocus();
 		} catch (e) {
 			failed(s, e, 'The suggestion could not be rejected. Try again.');
 		} finally {
@@ -237,7 +256,9 @@
 	}
 
 	function dismiss(o: Offer) {
+		const moveFocus = leaving(`${o.key}-title`);
 		items = items.filter((i) => i.key !== o.key);
+		void moveFocus();
 	}
 
 	// What a target's amount is, in the line under its question.
@@ -331,7 +352,9 @@
 				{/each}
 			</div>
 		{/if}
-		{#if groups.length === 0 && attention.length === 0}
+		{#if incomplete}
+			<LoadFailed text="Some suggestions could not be loaded." error={null} onretry={load} />
+		{:else if groups.length === 0 && attention.length === 0}
 			<p class="muted">No suggestions waiting.</p>
 		{/if}
 		{#if levels.alerts.length > 0}
@@ -366,7 +389,7 @@
 		<tbody>
 			{#each groups as g (g.transactionId)}
 				{#each g.targets as s (s.id)}
-					<tr aria-labelledby="s{s.id}-title">
+					<tr aria-labelledby="s{s.id}-title" data-item>
 						<td class="desc tx">
 							<LevelIcon level="warning" />
 							<span class="name">{g.description}</span><Facts

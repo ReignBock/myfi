@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { focusAfter } from '#lib/focusAfter.ts';
 	import LevelIcon from './LevelIcon.svelte';
 
 	// One line for something waiting on the person: its icon, a short
@@ -34,9 +35,16 @@
 		body?: Snippet;
 		actions?: Snippet;
 	} = $props();
+
+	let element = $state<HTMLElement>();
+
+	/** Call before the prompt goes: gives what moves the focus on once it is gone. */
+	export function leaving(): () => Promise<void> {
+		return focusAfter(element);
+	}
 </script>
 
-<div class={['prompt', tone, { quiet, row }]}>
+<div class={['prompt', tone, { quiet, row }]} data-item bind:this={element}>
 	<div class="text">
 		{#if !quiet && tone !== 'offer'}<LevelIcon level={tone} />{/if}
 		<div>

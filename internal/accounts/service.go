@@ -210,8 +210,9 @@ func (s *Service) writeOwed(ctx context.Context, actor money.PersonID, id int64,
 }
 
 // writePaying is writeAccount for a change that can reach the bill of the
-// account's own payment, or take the account from the bills paid from it. It
-// locks their groups and the bills before the account.
+// account's own payment, take the account from the bills paid from it, end the savings
+// deposits from it, or take it from the promotions it pays off. It locks their groups and
+// the bills before the accounts (lockWithUsers).
 func (s *Service) writePaying(ctx context.Context, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
 	if actor <= 0 {
 		return ErrNotFound
@@ -228,6 +229,9 @@ func (s *Service) writePaying(ctx context.Context, actor money.PersonID, id int6
 			}
 		}
 		if err := lockAccountBills(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := lockWithUsers(ctx, tx, id); err != nil {
 			return err
 		}
 		return inAccount(ctx, tx, actor, id, want, fn)

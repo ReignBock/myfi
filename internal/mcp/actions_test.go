@@ -42,6 +42,8 @@ func TestActionsRefuseArgumentsOfOthers(t *testing.T) {
 			"amount: Action set does not take this argument. It is for add_pay and update_pay."}},
 		"save_savings": {{map[string]any{"action": "dismiss_shortfall_warning", "account_id": 1},
 			"account_id: Action dismiss_shortfall_warning does not take this argument. It is for set_rate, remove_rate, set_interest_pick, clear_interest_pick, and dismiss_rate_warning."}},
+		"set_savings_deposit": {{map[string]any{"account_id": 1, "action": "remove", "amount": "5"},
+			"amount: Action remove does not take this argument. It is for set."}},
 		"save_bill": {
 			{map[string]any{"action": "change", "bill_id": 1, "revision": 0, "due_on": "2026-11-20"},
 				"due_on: Action change does not take this argument. It is for change_due."},
@@ -112,6 +114,7 @@ func TestArgumentsNameTheirActions(t *testing.T) {
 	saysItsActions(t, linkTransactionActions, linkTransactionSchema)
 	saysItsActions(t, saveBudgetActions, saveBudgetSchema)
 	saysItsActions(t, saveSavingsActions, saveSavingsSchema)
+	saysItsActions(t, setSavingsDepositActions, setSavingsDepositSchema)
 	saysItsActions(t, saveBillActions, saveBillSchema)
 	saysItsActions(t, saveSplitActions, saveSplitSchema)
 	saysItsActions(t, saveSplitEntryActions, saveSplitEntrySchema)

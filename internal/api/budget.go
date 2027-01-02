@@ -182,7 +182,7 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 		DefaultAccountId:  p.DefaultAccountID,
 		Confirm:           make([]gen.Prediction, 0, len(p.Confirm)),
 		PossibleTransfers: make([]gen.PossibleTransfer, 0, len(p.PossibleTransfers)), PossibleBillPayments: make([]gen.PossibleBillPayment, 0, len(p.PossibleBillPayments)),
-		ToPay: make([]gen.PayItem, 0, len(p.ToPay))}
+		ToPay: make([]gen.PayItem, 0, len(p.ToPay)), Deposits: toDepositSteps(p.Deposits)}
 	for i, m := range p.Members {
 		out.Members = append(out.Members, gen.Person{Id: int64(m), Name: p.MemberNames[i]})
 	}

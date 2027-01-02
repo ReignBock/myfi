@@ -20,8 +20,10 @@ const usd = "USD"
 // Cash is the total of checking and savings balances. Due lists what belongs
 // to the current finance day plus everything overdue; without finance days
 // it lists each account's next amount due plus everything overdue. LeftAfter
-// is Cash minus what is still unpaid on items in Due that are not covered;
-// LeftAfterPredicted is true when a predicted amount is part of that.
+// is Cash minus what is still unpaid on items in Due, minus what a payment typed for a later
+// day pays of them, and minus what is left of Deposits. LeftAfterPredicted is true when a predicted
+// amount is part of that. Deposits lists the actor's own savings deposits from
+// an account in the view, by the name of the savings account.
 // CriticalDebt and LongTermDebt list what the cards, loans and 0% promotions
 // owe, as debtGroups splits them.
 // Handled items are not listed. Accounts lists every account in the view,
@@ -30,12 +32,13 @@ const usd = "USD"
 type Overview struct {
 	Cash               money.Cents
 	Due                []Due
+	Deposits           []DepositStep
 	LeftAfter          money.Cents
 	LeftAfterPredicted bool
 	CriticalDebt       DebtGroup
 	LongTermDebt       DebtGroup
 	Accounts           []Account
-	Attention          []Attention
+	Attention          AttentionList
 	FinanceDaysSet     bool
 }
 
@@ -48,7 +51,7 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return Overview{}, err
 	}
-	o := Overview{Due: []Due{}}
+	o := Overview{Due: []Due{}, Deposits: []DepositStep{}}
 	today := s.today()
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		accts, err := listAccounts(ctx, tx, actor, v, false, today)
@@ -65,6 +68,15 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 		if o.CriticalDebt, o.LongTermDebt, err = s.debtGroups(ctx, tx, accts, days, today); err != nil {
 			return err
 		}
+		deposits, err := depositsOf(ctx, tx, actor, today)
+		if err != nil {
+			return err
+		}
+		for _, d := range deposits {
+			if slices.ContainsFunc(accts, func(a Account) bool { return a.ID == d.FromAccountID }) {
+				o.Deposits = append(o.Deposits, d.step())
+			}
+		}
 		for _, a := range accts {
 			if a.Currency != usd {
 				continue
@@ -73,11 +85,15 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 				o.Cash += a.Balance
 				continue
 			}
-			items, err := dueItems(ctx, tx, dueAccountOf(a, s.loc), days, today)
+			det, err := readDetails(ctx, tx, a.ID)
 			if err != nil {
 				return err
 			}
-			for _, d := range items {
+			items, links, _, err := countedDues(ctx, tx, dueAccountOf(a, s.loc), det, days, today, current)
+			if err != nil {
+				return err
+			}
+			for _, d := range listedDues(items) {
 				if d.Handled {
 					continue
 				}
@@ -90,6 +106,10 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 				}
 				if listed {
 					o.Due = append(o.Due, d)
+					if left := d.left() + d.typedAhead(links, today); left > 0 {
+						o.LeftAfter -= left
+						o.LeftAfterPredicted = o.LeftAfterPredicted || d.Predicted
+					}
 				}
 			}
 		}
@@ -113,12 +133,9 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 		}
 		return cmp.Compare(a.AccountID, b.AccountID)
 	})
-	o.LeftAfter = o.Cash
-	for _, d := range o.Due {
-		if !d.Covered {
-			o.LeftAfter -= d.Amount - d.Paid
-			o.LeftAfterPredicted = o.LeftAfterPredicted || d.Predicted
-		}
+	o.LeftAfter += o.Cash
+	for _, d := range o.Deposits {
+		o.LeftAfter -= d.Left
 	}
 	if o.Attention, err = s.NeedsAttention(ctx, actor); err != nil {
 		return Overview{}, err

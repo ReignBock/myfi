@@ -33,6 +33,7 @@ type Warning = Pick<
 	| 'ended'
 	| 'savingsChecked'
 	| 'savingsShortCents'
+	| 'savingsAccountName'
 	| 'currency'
 >;
 
@@ -41,7 +42,7 @@ function backInterestWords(cents: number, currency?: string): string {
 }
 
 /**
- * Whether savings cover the payoff, from the coverage check, or nothing when it
+ * Whether the payoff account covers the payoff, from the cover check, or nothing when it
  * did not check this payoff. The check measures what is left to pay. That is the
  * amount the warning shows with payoff days, and once the promotion has ended;
  * then "it" names it. Without payoff days the warning shows today's balance,
@@ -53,8 +54,8 @@ function savingsNote(w: Warning, end: string): string {
 	const what = w.payoffOn != null || w.ended ? 'it' : `the balance predicted for ${end}`;
 	const short = w.savingsShortCents ?? 0;
 	return short > 0
-		? ` Savings are ${exactMoney(short, w.currency ?? 'USD')} short of ${what}.`
-		: ` Savings cover ${what}.`;
+		? ` ${w.savingsAccountName} is ${exactMoney(short, w.currency ?? 'USD')} short of ${what}.`
+		: ` ${w.savingsAccountName} covers ${what}.`;
 }
 
 /** ", $250.00 of it in overdue payments", or nothing when none are overdue. */
@@ -67,7 +68,7 @@ function overdueWords(w: Warning): string {
 
 /**
  * A promotion warning in words: what is left to pay and by when, how much of it
- * is overdue, whether savings cover it, and the back-interest if a balance is
+ * is overdue, whether the payoff account covers it, and the back-interest if a balance is
  * left at the end. Once the payoff date has passed (today is after it), the end
  * date is the cutoff. Once the promotion has ended, that it ended with a balance
  * left.

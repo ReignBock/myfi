@@ -97,7 +97,8 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // SimpleFIN or myFi error, with Code and Message), "kind" (a synced account
 // whose kind is not confirmed), "disconnected" (a disconnected connection
 // that still has accounts), "promotion" (a 0% promotion's warning),
-// "shortfall" (savings short of the 0% payoffs), or "rate" (a savings
+// "shortfall" (a payoff account short of its 0% payoffs), "depositRaise" or
+// "depositCorrect" (a suggestion to change a savings deposit), or "rate" (a savings
 // account's rate warning).
 //
 // A promotion warning has AccountID and AccountName of the account, PromotionID
@@ -107,17 +108,26 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // means the promotion has neither a balance nor a purchase amount, so Amount is
 // 0 and not known. Predicted means Amount is an estimate. BackInterest is the
 // estimate, nil without a purchase amount. Ended means EndOn has passed. At is
-// the day the warning started. SavingsChecked is true when the coverage check
-// ran and knows the payoff's amount; SavingsShort is then what the savings lack
-// for it, 0 when they cover it.
+// the day the warning started. SavingsChecked is true when the Savings cover check
+// knows the payoff's amount and its payoff account, which SavingsAccountID and
+// SavingsAccountName name. SavingsShort is then what that account lacks for it, 0
+// when it covers it.
 //
 // The shortfall warning names the first short payoff: AccountID, AccountName,
 // PromotionID and Message (the promotion's name) as in a promotion warning,
 // Amount its short, PayoffOn and At its date, and Predicted when its result is
 // predicted. TotalShort adds the shorts of all ShortCount short payoffs;
-// TotalShortPredicted is true when it rests on a predicted figure
-// (Coverage.TotalShortPredicted). SavingsAccountID is the first savings account
-// counted, which shows the coverage list.
+// TotalShortPredicted is true when any of those results is predicted.
+// SavingsAccountID and SavingsAccountName are the payoff account of the one it names.
+// Promotions that the actor cannot see are not counted, nor those that a raise for the
+// actor or their own promotion warning stands for, shown or dismissed.
+//
+// A deposit suggestion has AccountID and AccountName of the savings account, Amount the
+// deposit it suggests, and Expected the deposit now, 0 for none. FromAccountID is the account
+// the deposit comes from, nil when it is not known. Only the person whose deposit it is gets
+// one, and without a deposit each person who can edit the account and has finance days. A
+// raise covers Count promotions, those the actor cannot see among them, and is Predicted
+// when it rests on a predicted balance or amount. At is today.
 //
 // A rate warning has AccountID and AccountName of the savings account,
 // TransactionID and InterestOn of the newest interest payment, the implied and
@@ -163,8 +173,10 @@ type Attention struct {
 	ShortCount          int
 	TotalShortPredicted bool
 	SavingsAccountID    *int64
+	SavingsAccountName  string
 	SavingsChecked      bool
 	SavingsShort        money.Cents
+	FromAccountID       *int64
 
 	Name string
 	On   *time.Time
@@ -761,23 +773,31 @@ func upsertError(ctx context.Context, tx pgx.Tx, connID int64, accountID *int64,
 	return id, true, nil
 }
 
+// AttentionList is what a person should look at. Incomplete says that what the finance day
+// asks could not be worked out, so an empty list does not mean that nothing waits.
+type AttentionList struct {
+	Items      []Attention
+	Incomplete bool
+}
+
 // NeedsAttention lists what the actor should look at. First come the
 // warnings (topWarnings): those of the 0% promotions on every account the
 // actor can see, soonest payoff date (else end date) first, then the
-// shortfall warning, then the rate warnings of the savings accounts they
-// can see, newest interest payment first. Then, newest first: open errors
-// of their open connections, their synced accounts whose kind is not
-// confirmed, and their disconnected connections that still have accounts.
-// Only the actor's own connections and accounts appear there. Removed
-// accounts never do. With nothing short it clears the actor's shortfall
-// dismissal (clearStaleDismissal). Last comes what waits for an answer on
-// an account or the finance day (answers, dayAnswers).
-func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
+// shortfall warning, then the suggestions to change a savings deposit, then the
+// rate warnings of the savings accounts they can see, newest interest payment
+// first. Then, newest first: open errors of their open connections, their
+// synced accounts whose kind is not confirmed, and their disconnected
+// connections that still have accounts. Only the actor's own connections and
+// accounts appear there. Removed accounts never do. It clears the actor's
+// dismissals of a shortfall and of deposit suggestions that are no longer there
+// (clearStale). Last comes what waits for an answer on an account or the
+// finance day (answers, dayAnswers).
+func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) (AttentionList, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
-		return nil, err
+		return AttentionList{}, err
 	}
 	var warnings, waiting []Attention
-	var stale *time.Time
+	var stale staleDismissals
 	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
 		if warnings, stale, err = s.topWarnings(ctx, tx, actor); err != nil {
 			return err
@@ -785,10 +805,10 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 		waiting, err = s.answers(ctx, tx, actor, warnings)
 		return err
 	}); err != nil {
-		return nil, err
+		return AttentionList{}, err
 	}
-	if err := s.clearStaleDismissal(ctx, actor, stale); err != nil {
-		return nil, err
+	if err := s.clearStale(ctx, actor, stale); err != nil {
+		return AttentionList{}, err
 	}
 	rows, err := s.db.Query(ctx, `select kind, connection_id, account_id, account_name, code, message, at from (
 			select 'error' kind, e.connection_id, e.account_id, coalesce(a.display_name, a.name, '') account_name,
@@ -809,7 +829,7 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 			  and exists (select 1 from accounts a where a.connection_id = c.id and a.removed_at is null)
 		) x order by at desc, kind, id desc`, int64(actor), kindMessage, disconnectedMessage)
 	if err != nil {
-		return nil, fmt.Errorf("list needs attention: %w", err)
+		return AttentionList{}, fmt.Errorf("list needs attention: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Attention, error) {
 		var a Attention
@@ -817,13 +837,13 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 		return a, err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list needs attention: %w", err)
+		return AttentionList{}, fmt.Errorf("list needs attention: %w", err)
 	}
-	day, err := s.dayAnswers(ctx, actor)
+	day, complete, err := s.dayAnswers(ctx, actor)
 	if err != nil {
-		return nil, err
+		return AttentionList{}, err
 	}
 	all := append([]Attention{}, slices.Concat(warnings, out, waiting, day)...)
 	setLevels(all, s.today())
-	return all, nil
+	return AttentionList{Items: all, Incomplete: !complete}, nil
 }

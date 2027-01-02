@@ -209,7 +209,7 @@ func TestLateCardIsOneBillDueDateAndOneAlert(t *testing.T) {
 	f, visa := lateCard(t, accounts.CardPaymentDueDate, 100000, 200000, 250000, 300000)
 	items, err := f.svc.NeedsAttention(f.ctx, f.jordan)
 	f.check(err)
-	late := slices.DeleteFunc(items, func(a accounts.Attention) bool { return a.Kind != accounts.KindAttentionDue })
+	late := slices.DeleteFunc(items.Items, func(a accounts.Attention) bool { return a.Kind != accounts.KindAttentionDue })
 	if len(late) != 1 || *late[0].AccountID != visa || late[0].Amount != 300000 || late[0].OverdueSince == nil || !late[0].OverdueSince.Equal(day("2026-09-10")) {
 		t.Fatalf("alerts = %+v", late)
 	}

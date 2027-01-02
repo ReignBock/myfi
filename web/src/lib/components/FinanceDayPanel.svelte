@@ -24,6 +24,7 @@
 	import BudgetForm from './BudgetForm.svelte';
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import DepositSteps from './DepositSteps.svelte';
 	import Facts from './Facts.svelte';
 	import Figure from './Figure.svelte';
 	import Figures from './Figures.svelte';
@@ -46,7 +47,7 @@
 
 	// One budget panel on a finance day: its figures, prompts for balances to confirm and pay
 	// that has not arrived, the review since the last finance day, what to pay before the next
-	// one, and the look-ahead. Panel settings and History open from the panel's menu
+	// one, the Savings deposits to make, and the look-ahead. Panel settings and History open from the panel's menu
 	// (openMenu). On any other finance day than the current one (current false) everything is
 	// read-only and there is no look-ahead. The upcoming one (panel.upcoming) has figures of
 	// its own and no prompts: they wait on the current one. Changing anything needs edit
@@ -420,6 +421,10 @@
 	<Section title="Pay before the next finance day" id="{uid}-pay">
 		{@render toPay()}
 	</Section>
+
+	{#if panel.deposits.length > 0}
+		<DepositSteps id="{uid}-deposits" steps={panel.deposits} {current} {onchanged} />
+	{/if}
 
 	{#if current && panel.lookAhead}
 		<Section title="Look-ahead" id="{uid}-look" help={lookAheadHelp}>

@@ -26,10 +26,10 @@ Success means the family uses it. When a family member wants a change, the owner
 
 **Non-goals**
 
-- Financial advice. myFi shows numbers and warns about dates and shortfalls. It does not say what to do with money.
-- Moving money.
+- Financial advice. myFi shows numbers and warns about dates and shortfalls. It does not say what to do with money. The one exception is a Savings deposit: myFi suggests a larger one when a 0% promotion would be short, and a corrected one when the person moves another amount.
+- Moving money. A Savings deposit is a plan and a reminder. The person makes the transfer at the bank.
 - Currencies other than US dollars. An account in another currency is listed, shows its amounts in that currency, and counts in no total (open).
-- Investments, taxes, spending categories, and money set aside in buckets.
+- Investments, taxes, spending categories, and money set aside in buckets. A Savings deposit is a planned transfer, not a bucket.
 - Learning pay or bills from past transactions. People enter them; myFi matches what arrives.
 - Notifications outside the app.
 - Import from other finance apps.
@@ -137,6 +137,7 @@ Success means the family uses it. When a family member wants a change, the owner
 - **Manual:** the person enters a starting balance and adds transactions. For a card, loan or promotion myFi predicts the balance after each due date. The person confirms or adjusts it. A prediction is an estimate until then.
 - **Both sides of a payment:** a transaction typed on a manual account can name the other account. A manual one gets the opposite transaction, linked. A synced checking or savings account gets an expected transaction, which the bank's own transaction of the same amount replaces when it arrives. A synced card, loan or promotion gets a linked payment. Either way the money counts once.
 - **Sync:** once a day at a random minute, and on Sync now, at most every 15 minutes and 10 times a day per connection. SimpleFIN Bridge allows 24 requests a day, 90 days each. A first sync reads back as far as the bank allows, over several days when needed.
+- **A savings account** can have one Savings deposit: an amount that goes in on every finance day, from a named checking account. It can be the payoff account of 0% promotions (section 11).
 - SimpleFIN sends no due dates, rates, minimum payments, or login page. People enter those.
 - **Linked payments** to a manual account show in its Transactions. There is no separate list of payments.
 - **Loan types:** mortgage, auto, student, personal, other (open). Escrow is offered on a mortgage only.
@@ -156,20 +157,24 @@ Success means the family uses it. When a family member wants a change, the owner
 - An amount due, or a bill's due date, belongs to the last finance day before its date. Pay counts toward the first finance day on or after its date. Bills round down, pay rounds up.
 - Income is set up on its own screen, not on the finance day. Pay due on a weekend or a Federal Reserve holiday comes the business day before (the default) or after, or keeps its date. Employers differ, so this is a setting on each income. The holidays are worked out by rule for any year, so nobody has to import a calendar.
 - The current finance day is the latest one on or before today. Past days and the next one can be viewed, not changed. Later days are not shown, because most of their amounts would be guesses.
-- A past finance day is worked out from today's data. Nothing is stored per finance day, and nothing has to be marked done (open).
+- A past finance day is worked out from today's data. Nothing is stored per finance day except a Savings deposit ticked Done, and nothing has to be marked done (open).
 
 **Panels.** A budget belongs to a group of accounts that exactly the same people can see: Personal, and one per set of people. A panel has a Spending Budget per period, the pay into its accounts, and a default paying account. Anyone with edit rights on all its accounts can change them.
 
 **Spending** is money out of the panel's accounts and charges on its cards, on the day of the purchase. Transfers, card and loan payments, and payments linked to a bill do not count. A possible transfer or bill payment that is not linked is listed for the person to link. A split bill or loan counts as each person's share, under Bills, whoever paid it. The look-ahead follows the cash instead: the panel that pays loses the whole amount, so its balances match the bank (open). A bill that a person marked paid, with a typed amount or Paid another way, is covered and no longer comes off.
 
-**The look-ahead** runs 12 months (open). It starts from today's checking and savings, adds pay, and takes off amounts due, bills, expected transactions and the Spending Budget. For the current period it takes off only what is left of the budget, plus card charges not yet covered by an amount due. It marks the lowest day and its largest item. It is how the family saves for a yearly bill: the bill sits on its date, and the lowest point shows whether there is enough.
+**Savings deposits.** What is left of a person's own Savings deposit for the current period is allocated, like an amount due. It raises Allocated on finance day and lowers Balance after allocation until it arrives in savings, when that figure rises again. When a deposit is ticked, or arrives before checking shows it leaving, the figure reads high until the bank catches up. Each deposit is a step in the panel of its From account, after what there is to pay. The step is done when the money arrives, or when the person ticks Done because they moved it. A tick counts for the period that holds its date, so a change of finance days never loses it. A new amount, From account or person removes the ticks (open). A past finance day shows no such step, because nothing stores what the deposit was then.
+
+**The look-ahead** runs 12 months (open). It starts from today's checking and savings, adds pay, and takes off amounts due, bills, expected transactions and the Spending Budget. Money out and transfers that a person typed for a later day move on that day. What is typed for a day before the next finance day also comes off After this finance day, and a payment typed ahead still comes off Balance after allocation. For the current period it takes off only what is left of the budget, plus card charges not yet covered by an amount due. It marks the lowest day and its largest item. It is how the family saves for a yearly bill: the bill sits on its date, and the lowest point shows whether there is enough.
+
+In the look-ahead, each finance day moves the viewer's Savings deposits from their From accounts to savings. A promotion's payoff leaves its payoff account, and its regular payments leave its Paid from account. The look-ahead has only what its viewer can see, and section 11 says where Savings cover differs.
 
 ## 8. Amounts due
 
 An amount due is a due date of a card's, loan's or promotion's bill.
 
 - A card's payment follows its setting: in full by the due date (the default), in full every finance day, or a set amount each month. A planned payment for one date wins. It can change until that date has passed. People pay cards differently, so this is a setting and not a rule.
-- Paid means linked payments, oldest amount first, each cent once. An uncovered amount past its date stays overdue until it is paid or marked Paid another way.
+- Paid means linked payments, oldest amount first, each cent once. A payment from before the finance day pays a promotion account's payoff when it is certain that the balance of that day does not have it. An uncovered amount past its date stays overdue until it is paid or marked Paid another way.
 - **A card's debt counts once.** A card's balance still has what an earlier due date left unpaid, so a later amount due leaves that out. The unpaid past due dates of a card paid in full are one, the newest, overdue since the oldest, as on a card statement. What is overdue is never more than the card owed on the current finance day, or without finance days on its newest past due date, so a payment that is not linked does not leave too much. Paid another way closes all of it, and later payments count for later due dates. A payoff inside the card that is not paid counts once too. A card paid a set amount keeps each due date.
 - A change of an account's details starts with the next due date. A change leaves every past due date its date, its amount and its Paid another way mark. Payments go to the oldest due date first, before and after a change.
 - A new amount applies from the first due date that is today or later. When that one is paid ahead, the rest of the new amount is due.
@@ -178,7 +183,7 @@ An amount due is a due date of a card's, loan's or promotion's bill.
 - The changes of one day are one change. The first details can be corrected on their day, for the past months too, until a due date is marked or a group shares one.
 - A payoff is one event. One that has passed and is paid, part-paid or marked stays as it was. Any other gets the new date. When that date has passed too, the payoff is overdue, and takes no payment from a due date that was past before. On a promotion account, the payoff cannot move to the day of a past payment.
 - An account that changes its kind starts anew. It has no due date from before its new details, and its marks go. Changing the kind back does not bring them back.
-- A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. On a promotion account its amount is what is owed less the unpaid due dates before it, so paying everything listed pays exactly what is owed. Every screen shows this one payoff amount. A payment marked Paid another way comes off it, also while the bank's balance does not show the payment yet. The warning and the savings check name what is left to pay instead: the payoff and the overdue payments. Only payments still to come can clear a warning, never a missed or unlinked one. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
+- A 0% promotion is paid off a set number of days before it ends, 30 to start with. The payoff replaces that month's payment. On a promotion account its amount is what is owed less the unpaid due dates before it, so paying everything listed pays exactly what is owed. Every screen shows this one payoff amount. A payment marked Paid another way comes off it, also while the bank's balance does not show the payment yet. The warning and Savings cover name what is left to pay instead: the payoff and the overdue payments. Only payments still to come can clear a warning, never a missed or unlinked one. The warning starts 30 days before the payoff date, and says what the back-interest would be if a balance were left. Back-interest is always an estimate, because lenders do not state it. A promotion's payment may be $0.
 
 ## 9. Linking
 
@@ -207,10 +212,13 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 ## 10. Attention
 
 - An **alert** (red circle) means something went wrong or a date passed: an overdue payment or bill, a promotion past its date with a balance, a sync that failed, a bank that is disconnected.
-- A **warning** (yellow triangle) means an answer or a check is needed: a possible link, a different amount, a balance to confirm, late pay, a payoff coming up, savings that will not cover it, a rate that may have changed, missing details.
-- Suggestions lists all of them. Overview names the alerts and counts the warnings. Each button opens the control that handles the item.
+- A **warning** (yellow triangle) means an answer or a check is needed: a possible link, a different amount, a balance to confirm, late pay, a payoff coming up, a payoff account that will not cover it, a Savings deposit to raise or correct, a rate that may have changed, missing details.
+- Suggestions lists all of them. When what the finance day asks cannot be worked out, Suggestions and Overview say that a part is missing, with Try again, and never that nothing waits. Overview names the alerts and counts the warnings. Each button opens the control that handles the item.
 - The server builds the list, so the pages, the API and AI apps agree on it.
-- Payoff, savings and rate warnings go to everyone who can see the account, and each person dismisses them for themselves. Bank problems and a new account's kind go to the owner of the account. Every other item goes only to people who can edit the account.
+- Payoff, shortfall and rate warnings go to everyone who can see the account, and each person dismisses them for themselves. A suggested Savings deposit goes to the person whose deposit it is. Without a deposit it goes to each person who can edit the savings account and has finance days. Only people who can edit a promotion are asked for its payoff account. Bank problems and a new account's kind go to the owner of the account. Every other item goes only to people who can edit the account.
+- **One item per problem.** The shortfall warning is one item for all the promotions that are short. It leaves out a promotion that a suggested raise stands for, and one whose own 30-day warning says what its payoff account lacks. Both stay out after that item is dismissed: the person has answered for them.
+- **A dismissed shortfall** comes back when it grows. The dismissal keeps what each promotion was short. It holds while every promotion in today's shortfall was short then, and today's total is at most what those same promotions were short then. A promotion that is covered or paid since then counts for nothing, so it never hides another that grew. The dismissal clears when nothing at all is short.
+- **A dismissed raise** holds while the total short does not grow and each promotion it stands for was short then. A dismissed correction holds while the amount moved stays the same.
 - An overdue split bill is an alert for its payer alone. An overdue bill that is not split is one for its owner and the people who can edit its account.
 
 ## 11. Loans and savings
@@ -218,13 +226,55 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 - A loan's page splits each payment into principal, interest and escrow, from real balances where they exist and from the rate where they do not. It shows interest paid and to come, and every payment to the end of the loan.
 - Pay faster or save compares both choices on the day paying faster ends the loan, with the same money spent every month. It compares money in hand on one date and guesses nothing after it. Taxes are left out.
 - A savings rate is typed as an APY with the date it took effect. On a synced account a person marks the bank's interest payment once, and myFi recognizes the later ones. From the newest one it works out the rate the bank paid, and warns when that differs from the typed rate by more than 0.10 points. On a manual account each interest payment is marked, and no check runs.
-- The savings check takes the 0% payoffs, in date order, from the balances of the savings accounts the viewer can see. The approved savings deposits design replaces this check.
+
+**The payoff account.** Each 0% promotion in US dollars is paid off from one savings account, never from several.
+
+- A person with edit rights on the promotion chooses it: a US dollar savings account, not hidden, that they and the promotion's owner can see.
+- Nobody has to choose when the owner sees only one such account. Every viewer then gets the same one. With two or more, myFi asks someone who can edit the promotion and sees at least two of them. While a group splits the promotion, it asks only when the payer sees one of them. Anyone else has nothing to do, and sees no Savings cover until an account is chosen.
+- A chosen account that is hidden, or that the owner can no longer see, counts as not chosen until that changes back (open).
+- Someone who cannot see the payoff account sees no Savings cover for the promotion.
+- While a group splits a promotion account, its payer pays the payoff. When the payer cannot see the payoff account, the payoff leaves the payer's own Paid from account and Savings cover does not show (open).
+
+**The Savings deposit**
+
+- It is set with Change beside its figure on the savings account's page, not in Account Settings.
+- It belongs to the person who set it last and repeats on that person's finance days, because it is a transfer one person makes. So everyone who sees the account gets the same dates and the same answer. Only that person has it allocated, and as a step.
+- Money in to the savings account counts toward the period it arrives in, from any account. Interest, pay and refunds that are linked do not count.
+- It counts nothing while its savings account or its From account is hidden or not in US dollars, or while its person has no finance days or no access to myFi (open). It counts again once that is put right. Savings cover then errs low.
+- It ends, with a line in the account's history, when one of the two accounts is removed or changes its kind, or when its person can no longer edit the savings account or see the From account. So hiding one's own account only pauses one's own deposit. An owner who hides an account ends the deposit that another person makes into or out of it. Removing the savings account leaves no line, because its history goes with it.
+
+**Savings cover** says whether the payoff account should hold enough on a promotion's payoff date: Covered, or Short and the amount.
+
+- It starts from the balance today. It adds the deposits still to come and takes out the other money that leaves the account, both through that date. Then it takes the promotions in date order. A short one leaves nothing for the next until more comes in.
+- The other money is the amounts due and later payments whose Paid from is the account, the bills paid from it, expected money out on it, and money out typed on it for a later day. The Spending Budget and anything without a Paid from do not count, also when the account is the panel's default paying account. The look-ahead does take those from it.
+- A payment that is linked to a promotion account comes off its payoff once. While the lender's balance is unchanged since before the payment, the payment is on its way and comes off. The lender's first balance cannot show that, and neither can unchanged balances once the lender lists the payment itself: both are doubt. A balance that fell by at least the payment has it. Anything else is doubt, and so is a balance that a person types: the payoff then stays whole. A Short that is wrong goes away with the next balances, but a Covered that is wrong can cost back-interest. In doubt myFi suggests no raise for up to 30 days.
+- A payment that is typed on a manual promotion account for a later day, and that the bank reports sooner, comes off the payoff from the day it left.
+- A payment typed for a later day is the same money as what it pays. From another account than the payoff account it lowers the payoff only when it is dated through the payoff date, and never for a promotion inside a card.
+- A typed transfer that the bank has yet to report closes the allocation. Savings cover still counts it as to come.
+- The whole balance counts, so an emergency fund belongs in another account. Savings interest never counts, so the check errs low.
+- It counts a promotion that a viewer cannot see, or it would say Covered when it is not. That viewer reads "Another promotion" with its date and amount.
+- It answers for the payoff date alone. An account that runs below 0 for some days before a deposit arrives shows in the look-ahead, not as Short: a larger deposit would not help a bill due before the next finance day.
+- An overdue payment of a promotion counts on its payoff account only. The look-ahead still takes it from the Paid from account, so the two can differ by that payment.
+
+**Suggested deposits**
+
+- **Raise:** the smallest deposit, in steps of $5, that covers every promotion a deposit can help. One to pay off before the next finance day stays short.
+- **Correct:** the last 3 periods each brought exactly the same amount, and it is not the deposit. It looks only at periods that began on or after the day the deposit was last set and the day its person last changed their finance days. Older periods say nothing about the deposit on these days.
+- No correction lowers a deposit while a promotion is short already. Else a correction stays, even when the corrected deposit leaves a promotion short. It says what is really moved, and without it Savings cover would count money that does not come. A raise then says what is needed. While habit and need differ, the two take turns, at least 3 periods apart.
+
+**Accepted limits**
+
+- **Money on its way.** When the bank shows the money leaving the From account days before it arrives in savings, the deposit stays allocated until it arrives or the person ticks Done.
+- **A record that waits for an answer.** A bank record that fits a typed transfer stands for it until a person answers, also a record from the period before. So nothing counts twice, but the deposit can ask for too much. One tap clears it.
+- **A changed typed amount.** When someone changes the expected amount of a typed transfer so that the bank's record is more than 20% away, they said it is another amount. Both count until a person links them (open). The step can then close too early. Savings cover counts only what arrived.
+- **A transfer that repeats.** Once the bank reports the first date of a repeating typed transfer, its later dates count beside the Savings deposit in the savings account's look-ahead. That line is too high until the person deletes the repeat. The deposit replaces it.
 
 ## 12. History
 
 - Every change to shared or financial data records who made it, when, and the values before and after. Display settings and dismissed warnings are not recorded. A change made through an AI app is marked AI.
 - A recorded amount keeps the currency it was in then. An older record without one is in US dollars when nothing in the database is in another currency. Otherwise it is in US dollars when it belongs to a manual account in dollars, or to a bill that the record says is paid from one. Any other says that its currency is not known. Amounts of groups and panels are always in US dollars.
 - An account, a bill, a group and a panel each show their own changes. A group sees the changes made to a bill while it is split, and none from before. Profile shows changes to the person's finance days and AI switches. History in the sidebar shows everything the person can see.
+- A change of a payoff account or a Savings deposit is in the history of the promotion's account or the savings account. A reader who cannot see the other account learns that there is one, as for Paid from, and never which one.
 - A link to a bill that is not split, or to pay, that myFi makes by itself names myFi. One made through a person's auto-confirm, or for the other side of a transaction they typed, names that person.
 
 ## 13. API and AI apps
@@ -244,7 +294,7 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 - One image serves both. It runs as a non-root user, reads its settings from environment variables (secrets also from `*_FILE`), listens on one HTTP port with health and readiness endpoints, and writes structured logs to standard output. TLS ends at the reverse proxy.
 - Bank access addresses are sealed with `MYFI_ENCRYPTION_KEY`. They are never logged, shown, or sent through the API.
 - The Content Security Policy blocks inline styles. No component library is used, because most set them.
-- Offline, the app shows the last data it loaded and says so. Changes need a connection.
+- Offline, the app shows the last data it loaded and says so. A new release clears that data, because its pages can read another shape. Changes need a connection.
 
 ## 15. Checks on every pull request
 

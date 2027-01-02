@@ -416,12 +416,13 @@ func hideLinks(ctx context.Context, q querier, actor money.PersonID, links []spl
 // transaction's account. What arrived of a payment goes with the one, and what it
 // moved with the other. In details records, and the details a kind change
 // removed, paidFromAccountId goes for someone who cannot see that account, and
-// paidFromHidden says that it did. In recurring.paidfrom records,
-// recurringBillId, the bill, goes for someone who cannot open it. In the
-// records of a bill, split goes for someone outside its group, and
-// paidFromAccountId for someone who cannot see that account, with nothing in
-// its place. What is left is named as the API names it: billId becomes entryId, and
-// ownBillId and recurringBillId become billId.
+// paidFromHidden says that it did. So do payoffAccountId, with payoffAccountHidden,
+// in the records of a payoff account, and fromAccountId, with fromAccountHidden, in
+// those of a savings deposit. In recurring.paidfrom records, recurringBillId, the
+// bill, goes for someone who cannot open it. In the records of a bill, split goes
+// for someone outside its group, and paidFromAccountId for someone who cannot see
+// that account, with nothing in its place. What is left is named as the API names
+// it: billId becomes entryId, and ownBillId and recurringBillId become billId.
 func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
 	sees := map[int64]bool{}
@@ -508,14 +509,18 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 			{"transactionId", canSeeTx, paid},
 			{"inTransactionId", canSeeTx, arrived},
 			{"paidFromAccountId", canSee, nil},
+			{"payoffAccountId", canSee, nil},
+			{"fromAccountId", canSee, nil},
 			{"recurringBillId", openBill, nil},
 		} {
 			c, err := drop(m, d.key, d.keep, d.also...)
 			if err != nil {
 				return nil, err
 			}
-			if c && d.key == "paidFromAccountId" && !ofBill {
-				m["paidFromHidden"] = json.RawMessage("true")
+			flag := map[string]string{"paidFromAccountId": "paidFromHidden", "payoffAccountId": "payoffAccountHidden",
+				"fromAccountId": "fromAccountHidden"}[d.key]
+			if c && flag != "" && !ofBill {
+				m[flag] = json.RawMessage("true")
 			}
 			changed = changed || c
 		}
@@ -561,7 +566,7 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 		ofBill = false
 		switch e.Action {
 		case ActionLink, ActionUnlink, ActionPaymentChanged, ActionBillPaidFrom:
-		case ActionDetails, ActionKind, ActionMatchAmount:
+		case ActionDetails, ActionKind, ActionMatchAmount, ActionPayoffAccount, ActionDepositSet, ActionDepositRemoved:
 			named = true
 		case splits.KindSharedAdded, splits.KindSharedChanged, splits.KindSharedStopped, splits.KindSharedDue, splits.KindSharedDueRemoved:
 			named, ofBill = true, true

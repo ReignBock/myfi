@@ -116,7 +116,6 @@ describe('loanFigures', () => {
 type Account = components['schemas']['Account'];
 type Savings = components['schemas']['Savings'];
 type Due = components['schemas']['Due'];
-type CoveragePayoff = components['schemas']['CoveragePayoff'];
 
 function account(over: Partial<Account>): Account {
 	return {
@@ -178,9 +177,34 @@ describe('savingsFigures', () => {
 			check: { ran: false, estimated: false }
 		} as unknown as Savings;
 		const f = savingsFigures(a, s);
-		expect(f.map((x) => x.label)).toEqual(['Balance', 'Rate', 'Interest in 2026']);
-		expect(f.map((x) => x.value)).toEqual(['$1,000.00', '3.90% APY', '$14.61']);
-		expect(notes(f)).toEqual(['Available $1,000.00', 'Since Nov 1, 2026', '']);
+		expect(f.map((x) => x.label)).toEqual([
+			'Balance',
+			'Rate',
+			'Interest in 2026',
+			'Savings deposit'
+		]);
+		expect(f.map((x) => x.value)).toEqual(['$1,000.00', '3.90% APY', '$14.61', 'None']);
+		expect(notes(f)).toEqual(['Available $1,000.00', 'Since Nov 1, 2026', '', '']);
+	});
+
+	it('ends with the Savings deposit and the account it comes from', () => {
+		const s = {
+			year: 2026,
+			yearTotalCents: 0,
+			deposit: {
+				amountCents: 20000,
+				fromAccountId: 1,
+				fromAccountName: 'Everyday',
+				person: { id: 1, name: 'Jordan' },
+				mine: true,
+				counts: true
+			}
+		} as unknown as Savings;
+		expect(savingsFigures(account({ kind: 'savings' }), s)[3]).toMatchObject({
+			label: 'Savings deposit',
+			value: '$200.00',
+			note: 'from Everyday'
+		});
 	});
 
 	it('shows No rate before one is set', () => {
@@ -280,46 +304,15 @@ describe('promotionFigures', () => {
 	} as components['schemas']['PromoPlan'];
 	const a = account({ kind: 'promotion', balanceCents: -90000 });
 
-	it('shows Owed, Ends, Pay each month, without Savings cover when not tracked', () => {
+	it('shows Owed, Ends and Pay each month, without Savings cover when there is none', () => {
 		const f = promotionFigures(a, plan, [due({ kind: 'promotion', amountCents: 5000 })], undefined);
 		expect(f.map((x) => x.label)).toEqual(['Owed', 'Ends', 'Pay each month']);
 		expect(f.map((x) => x.value)).toEqual(['$900.00', 'Jun 30, 2027', '$50.00']);
 	});
 
-	it('adds Savings cover: Covered, or Short by the rest, with the payoff date and the savings', () => {
-		const p = {
-			covered: true,
-			shortCents: 0,
-			amountUnknown: false,
-			on: '2027-06-01'
-		} as CoveragePayoff;
-		const one = promotionFigures(a, plan, [], p, ['Rainy Day Savings'])[3];
-		expect(one).toMatchObject({
-			label: 'Savings cover',
-			value: 'Covered',
-			note: 'Jun 1, 2027, from Rainy Day Savings'
-		});
-		expect(one?.help?.length).toBeGreaterThan(0);
-		const short = { ...p, covered: false, shortCents: 12000 };
-		expect(
-			promotionFigures(a, plan, [], short, ['Rainy Day Savings', 'Holiday Fund'])[3]
-		).toMatchObject({
-			value: 'Short $120.00',
-			note: 'Jun 1, 2027, from Rainy Day Savings and Holiday Fund'
-		});
-		expect(promotionFigures(a, plan, [], short, ['A', 'B', 'C'])[3]?.note).toBe(
-			'Jun 1, 2027, from A, B and C'
-		);
-	});
-
-	it('gives no note when the payoff amount is not known', () => {
-		const p = {
-			covered: false,
-			shortCents: 0,
-			amountUnknown: true,
-			on: '2027-06-01'
-		} as CoveragePayoff;
-		expect(promotionFigures(a, plan, [], p, ['Rainy Day Savings'])[3]?.note).toBeUndefined();
+	it('ends with Savings cover', () => {
+		const cover = { label: 'Savings cover', value: 'Covered', note: 'from Rainy Day Savings' };
+		expect(promotionFigures(a, plan, [], cover)[3]).toEqual(cover);
 	});
 });
 

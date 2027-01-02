@@ -1,6 +1,6 @@
 // The savings account screen: how the rate, the rate check, the interest
-// earned, the interest pick and the coverage of the 0% payoffs read, and the
-// rate and shortfall warnings on the Overview.
+// earned and the interest pick read, and the rate and shortfall warnings.
+// savingsDeposit.ts has its deposit and the promotions it pays off.
 // Rates are basis points (an APY) and amounts integer cents; only bar
 // heights are fractions.
 
@@ -149,18 +149,21 @@ export function pickText(p: InterestPick, currency: string): string {
 
 type Shortfall = Pick<
 	Attention,
-	'message' | 'amountCents' | 'payoffOn' | 'totalShortCents' | 'shortCount'
+	'message' | 'savingsAccountName' | 'amountCents' | 'payoffOn' | 'totalShortCents' | 'shortCount'
 >;
 
 /**
- * The shortfall warning: first, "Savings are $1,199.88 short of the Furnace
- * promo payoff on Jan 20, 2028.", names the first short payoff (its
- * promotion's name is the message). all, "In all, savings are $1,699.88
- * short.", gives the total short when more than one is short. Each takes its
- * own Estimate tag: `predicted` for first, `totalShortPredicted` for all.
+ * The shortfall warning: first, "Rainy Day Savings is $70.40 short of the Furnace
+ * promo payoff on Jan 20, 2028.", names the payoff account of the first short payoff
+ * (its promotion's name is the message). all, "In all, 2 promotions are $1,699.88
+ * short.", gives the total when more than one is short. Each takes its own Estimate
+ * tag: `predicted` for first, `totalShortPredicted` for all.
  */
 export function shortfallText(a: Shortfall): { first: string; all?: string } {
-	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${formatDate(a.payoffOn ?? '')}.`;
+	const first = `${a.savingsAccountName} is ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${formatDate(a.payoffOn ?? '')}.`;
 	if ((a.shortCount ?? 0) < 2) return { first };
-	return { first, all: `In all, savings are ${exactDollars(a.totalShortCents ?? 0)} short.` };
+	return {
+		first,
+		all: `In all, ${a.shortCount} promotions are ${exactDollars(a.totalShortCents ?? 0)} short.`
+	};
 }

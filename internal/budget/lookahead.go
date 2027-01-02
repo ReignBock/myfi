@@ -8,7 +8,7 @@ import (
 )
 
 // Item is one change the look-ahead applies to an account on a date: pay, an
-// expected transaction, a payment due, a bill, or the spending amount.
+// expected transaction, a payment due, a bill, a savings deposit, or the spending amount.
 // Amount is signed: positive adds to the balance. The caller decides the items.
 type Item struct {
 	AccountID int64
@@ -19,6 +19,9 @@ type Item struct {
 	// out from a predicted balance, for the caller to label. LookAhead only
 	// passes them on to the points that include the item.
 	Expected, Predicted bool
+	// Inside marks one of the two halves of a move between accounts of the look-ahead. It
+	// changes the line of its account, and not the combined one.
+	Inside bool
 	// Kind and RefID name what the item stands for, so the caller can link
 	// it: one of the Item kinds below and that thing's ID, 0 when it has
 	// none. LookAhead reads neither.
@@ -37,8 +40,9 @@ const (
 	ItemDue      = "due"      // an amount due or a loan payment; RefID is its account
 	ItemBill     = "bill"     // a whole bill; RefID is the split entry, 0 for none and a private bill
 	ItemShare    = "share"    // a share of a split bill; RefID is the split entry, 0 for none yet
-	ItemExpected = "expected" // an expected transaction, whose ID is RefID
+	ItemExpected = "expected" // a transaction expected, or typed for a later day, whose ID is RefID
 	ItemPay      = "pay"      // pay; RefID is the pay source
+	ItemDeposit  = "deposit"  // one half of a savings deposit; RefID is its savings account
 	ItemSpending = "spending" // the spending amount; RefID is 0
 )
 
@@ -115,17 +119,20 @@ func LookAhead(start map[int64]money.Cents, items []Item, from time.Time, days i
 		accCause, accWorst := map[int64]string{}, map[int64]money.Cents{}
 		for _, i := range byDay[n] {
 			it := items[i]
-			total += it.Amount
 			balance[it.AccountID] += it.Amount
-			if it.Amount < worst {
-				cause, worst = it.Label, it.Amount
-			}
 			if it.Amount < accWorst[it.AccountID] {
 				accCause[it.AccountID], accWorst[it.AccountID] = it.Label, it.Amount
 			}
 			l := acc[it.AccountID]
 			l.expected, l.predicted = l.expected || it.Expected, l.predicted || it.Predicted
 			acc[it.AccountID] = l
+			if it.Inside {
+				continue
+			}
+			total += it.Amount
+			if it.Amount < worst {
+				cause, worst = it.Label, it.Amount
+			}
 			all.expected, all.predicted = all.expected || it.Expected, all.predicted || it.Predicted
 		}
 		res.Points[n] = Point{On: on, Balance: total, Cause: cause, Expected: all.expected, Predicted: all.predicted}

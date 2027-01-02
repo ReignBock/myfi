@@ -26,18 +26,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 44 {
-		t.Fatalf("first Migrate version = %d, want 44", v)
+	if v != 45 {
+		t.Fatalf("first Migrate version = %d, want 45", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 44 {
-		t.Fatalf("second Migrate version = %d, want 44", v)
+	if v != 45 {
+		t.Fatalf("second Migrate version = %d, want 45", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -56,6 +56,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 		"transfer_pairs", "suggestions", "auto_confirm", "account_history",
 		"budgets", "budget_amounts", "pay_sources", "pay_missed", "budget_history", "expected_matches", "loan_escrow", "promotion_dismissals",
 		"savings_rates", "savings_interest", "interest_marks", "rate_warning_dismissals", "shortfall_dismissals",
+		"savings_deposits", "savings_deposit_ticks", "deposit_dismissals",
 	} {
 		if err := pool.QueryRow(ctx, `select to_regclass('public.' || $1) is not null`, table).Scan(&exists); err != nil {
 			t.Fatal(err)
@@ -1545,5 +1546,26 @@ func TestLoanBillTakesItsDueDay(t *testing.T) {
 	}
 	if want := "Changed 2026-01-31 31, Same 2026-01-15 15"; got != want {
 		t.Errorf("bills = %s, want %s", got, want)
+	}
+}
+
+// TestShortfallDismissalsStartOver: a dismissal without the amount of each payoff goes, so the
+// warning shows again.
+func TestShortfallDismissalsStartOver(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 44); err != nil {
+		t.Fatalf("migrate to 44: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `insert into people (id, sub, display_name) values (1, 's1', 'Jordan');
+		insert into shortfall_dismissals (person_id, short_cents, payoff_keys) values (1, 70000, '{a1,a2}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MigrateTo(ctx, pool, 45); err != nil {
+		t.Fatalf("migrate to 45: %v", err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `select count(*) from shortfall_dismissals`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("dismissals left = %d, %v, want none", left, err)
 	}
 }

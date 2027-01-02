@@ -308,7 +308,7 @@ func TestOverviewPrivacy(t *testing.T) {
 	card := f.card(jordan, "Card", 10)
 	f.balance(card, "2026-12-01", -30000)
 	o := f.overview(riley, accounts.ViewOurs)
-	if o.Cash != 0 || len(o.Due) != 0 || len(o.Accounts) != 0 || o.Due == nil || o.Accounts == nil || o.Attention == nil {
+	if o.Cash != 0 || len(o.Due) != 0 || len(o.Accounts) != 0 || o.Due == nil || o.Accounts == nil || o.Attention.Items == nil {
 		t.Fatalf("riley sees %+v", o)
 	}
 	if _, err := f.svc.Overview(f.ctx, 0, accounts.ViewOurs); !isNotFound(err) {
@@ -318,7 +318,7 @@ func TestOverviewPrivacy(t *testing.T) {
 		t.Fatal("bad view accepted")
 	}
 	f.exec(`update accounts set kind_confirmed = false where id = $1`, checking)
-	if o := f.overview(jordan, accounts.ViewOurs); len(o.Attention) != 1 || o.Attention[0].Kind != "kind" {
+	if o := f.overview(jordan, accounts.ViewOurs); len(o.Attention.Items) != 1 || o.Attention.Items[0].Kind != "kind" {
 		t.Fatalf("attention = %+v", o.Attention)
 	}
 }
@@ -476,5 +476,26 @@ func TestOverviewDebtPredicted(t *testing.T) {
 	}
 	if o.LongTermDebt.Total != 0 || !o.LongTermDebt.Predicted {
 		t.Errorf("long term total = %d predicted %v", o.LongTermDebt.Total, o.LongTermDebt.Predicted)
+	}
+}
+
+// TestOverviewSharedPaymentTypedAhead: a payment of a shared due date that a person typed for
+// a later day still comes off the balance after allocation.
+func TestOverviewSharedPaymentTypedAhead(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	loan, _ := f.splitHomeLoan()
+	wallet := f.checking(f.jordan, "Wallet")
+	before := f.overview(f.jordan, accounts.ViewOurs)
+	if before.LeftAfter != before.Cash-mortgagePayment {
+		t.Fatalf("balance after allocation = %d, want %d less than %d", before.LeftAfter, mortgagePayment, before.Cash)
+	}
+	f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, wallet, loan, accounts.EntryInput{PostedOn: day("2026-12-14"), Amount: -92500, Description: "To the lender"}))
+	o := f.overview(f.jordan, accounts.ViewOurs)
+	if d := f.dueOn(o.Due, "2026-12-15"); d.Paid != 92500 {
+		t.Fatalf("due = %+v, want 92500 paid", d)
+	}
+	if o.LeftAfter != before.LeftAfter {
+		t.Fatalf("balance after allocation = %d, want %d as before", o.LeftAfter, before.LeftAfter)
 	}
 }

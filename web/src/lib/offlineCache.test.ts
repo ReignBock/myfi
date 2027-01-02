@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { answerApi, apiCache, routeOf, savedAtHeader, type Deps } from './offlineCache';
+import {
+	answerApi,
+	apiCache,
+	dropOldRelease,
+	routeOf,
+	savedAtHeader,
+	type Deps
+} from './offlineCache';
 
 const origin = 'https://myfi.example';
 const at = new Date('2026-12-12T15:42:00Z');
@@ -21,6 +28,7 @@ function fakeCaches() {
 	};
 	const caches = {
 		open,
+		keys: async () => [...stores.keys()],
 		has: async (name: string) => stores.has(name),
 		delete: async (name: string) => stores.delete(name),
 		match: async (req: Request, opts?: { cacheName?: string }) =>
@@ -86,6 +94,35 @@ describe('routeOf', () => {
 		expect(route('GET', '/_app/immutable/entry/start.js')).toBe('shell');
 		expect(route('GET', '/icon.svg', 'no-cors')).toBe('shell');
 		expect(route('GET', '/unknown.js')).toBe('pass');
+	});
+});
+
+describe('dropOldRelease', () => {
+	it('deletes the files and the saved answers of the release before', async () => {
+		const { caches, stores } = fakeCaches();
+		await caches.open('myfi-shell-1');
+		await caches.open('myfi-shell-2');
+		await caches.open('another-app');
+		await answerApi(
+			get('/api/v1/overview'),
+			deps(caches, () => json({ shape: 'old' }))
+		);
+		await dropOldRelease(caches, 'myfi-shell-2');
+		expect([...stores.keys()]).toEqual(['myfi-shell-2', 'another-app']);
+
+		const res = await answerApi(get('/api/v1/overview'), deps(caches, offline));
+		expect(res.status).toBe(503);
+	});
+
+	it('leaves the answers that the new release saves', async () => {
+		const { caches } = fakeCaches();
+		await dropOldRelease(caches, 'myfi-shell-2');
+		await answerApi(
+			get('/api/v1/overview'),
+			deps(caches, () => json({ shape: 'new' }))
+		);
+		const res = await answerApi(get('/api/v1/overview'), deps(caches, offline));
+		expect(await res.json()).toEqual({ shape: 'new' });
 	});
 });
 

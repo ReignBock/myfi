@@ -70,6 +70,8 @@ var registry = []Tool{
 	syncNowTool,
 	saveBudgetTool,
 	saveSavingsTool,
+	setSavingsDepositTool,
+	setPayoffAccountTool,
 }
 
 // env is what a tool sees of one request: the services, the person it acts

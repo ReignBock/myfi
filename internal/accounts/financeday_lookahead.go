@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -22,11 +23,23 @@ import (
 // lowers what it owes by the payment less escrow, and is never more than it
 // owes plus escrow. A promotion's payoff after the listed due dates comes off
 // once on its payoff date, for its plan's PayoffAmount, and a promotion
-// account's payments stop there. Expected transactions count on the dates
+// account's payments stop there. A payoff leaves its payoff account, in the panel of that
+// account, when the viewer sees it (payoffAccount). Expected transactions count on the dates
 // expectedDates gives, so an overdue one comes off once, today. What is left of
 // the current period's spending amount comes off today, and so do the card
 // charges no amount due holds yet (periodSpending); the amount in effect at
 // each later finance day comes off whole on that day.
+//
+// A savings deposit of the viewer leaves its From account and reaches the savings account,
+// each in its own panel: what is still allocated today, and the whole amount on each later
+// finance day. A typed transfer on its way has left the From account, and its other side is
+// among the expected transactions. One typed for a later day stands for that much of the
+// deposit of its period (ownDeposit.move). Its expected side is among the expected
+// transactions too, and the side a person typed, which no balance has yet, moves on its day.
+//
+// So does any other money out that a person typed for a later day, and each side of a
+// transfer, whoever typed it and whether the bank has its other side already (ahead). Two
+// sides that move in one panel on one day leave its total as it is.
 //
 // A card paid in full every finance day pays its next amount due on that
 // amount's finance day. A card paid a set amount goes on at each later due
@@ -57,7 +70,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		if cash(&acct) {
 			return acct
 		}
-		if det := b.details[acct]; det != nil && cash(det.PaidFromAccountID) {
+		if det := b.toCome[acct].details; det != nil && cash(det.PaidFromAccountID) {
 			return *det.PaidFromAccountID
 		}
 		if cash(p.DefaultAccountID) {
@@ -72,70 +85,57 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 	}
 
 	items := payItems(b.pay[i], b.today.AddDate(0, 0, -payLateDays), b.end)
+	// inside has the expected sides of transfers whose typed side moves in the panel that day.
+	type side struct {
+		id int64
+		on time.Time
+	}
+	inside := map[side]bool{}
+	deposited := map[int64]bool{}
+	between := func(typed, other transferHalf) bool {
+		both := typed.on.After(b.today) && typed.on.Equal(other.on) && cash(&typed.account) && cash(&other.account)
+		if both {
+			inside[side{other.id, other.on}] = true
+		}
+		return both
+	}
+	var ahead []budget.Item
+	for _, d := range b.deposits {
+		for _, t := range d.typed {
+			if !t.typed.on.After(b.today) || !cash(&t.typed.account) {
+				continue
+			}
+			deposited[t.typed.id] = true
+			ahead = append(ahead, budget.Item{AccountID: t.typed.account, On: t.typed.on, Amount: t.typed.amount, Label: labelDeposit + d.name, Expected: true,
+				Inside: between(t.typed, t.expected), Kind: budget.ItemDeposit, RefID: d.AccountID})
+		}
+	}
+	for _, e := range b.ahead {
+		if !deposited[e.ID] && cash(&e.AccountID) {
+			ahead = append(ahead, budget.Item{AccountID: e.AccountID, On: e.PostedOn, Amount: e.Amount, Label: e.Description, Expected: true,
+				Inside: between(transferHalf{account: e.AccountID, on: e.PostedOn}, e.other), Kind: budget.ItemExpected, RefID: e.ID})
+		}
+	}
 	for _, e := range b.expected {
 		if b.panelOf[e.AccountID] != i {
 			continue
 		}
 		for _, d := range expectedDates(e, b.today, b.end) {
-			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true,
+			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true, Inside: inside[side{e.ID, d}],
 				Kind: budget.ItemExpected, RefID: e.ID})
 		}
 	}
-	for _, a := range p.Accounts {
-		dues := b.dueByAcct[a.ID]
-		if !paymentKind(a.Kind) {
-			continue
-		}
-		acct := paidFrom(a.ID)
-		owed, capped := owedOf(a.Balance), !a.BalanceOn.IsZero()
-		// A card's promotions have payoffs of their own below.
-		for _, pl := range b.plans[a.ID] {
-			if pl.PromotionID != nil {
-				owed -= pl.Remaining
-			}
-		}
-		last := b.today
-		for _, d := range dues {
-			last = d.DueOn
-			if d.Covered || d.Handled {
+	for _, a := range b.owing() {
+		for _, l := range paymentsToCome(b.toCome[a.ID]) {
+			if l.amount <= 0 || b.payingPanel(a.ID, l.payoff != "", l.promotionID) != i {
 				continue
 			}
-			left := d.Amount - d.Paid
-			owed -= toLoan(left, escrowOn(b.escrow[a.ID], d.DueOn))
-			if d.shared {
-				continue // among the bills
-			}
-			on := d.DueOn
-			if d.FinanceDay.After(b.current) && !d.Payoff && b.cardPayment(a.ID) == CardPaymentFinanceDay {
-				on = d.FinanceDay
-			}
-			items = append(items, budget.Item{AccountID: acct, On: on, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
-				Kind: budget.ItemDue, RefID: a.ID})
-		}
-		det := b.details[a.ID]
-		if a.Kind == KindCard && !b.paysAmount(a.ID) {
-			det = nil
-		}
-		left := &owed
-		if !capped {
-			left = nil
-		}
-		later := laterPayments(det, b.plans[a.ID], b.escrow[a.ID], left, last, b.end)
-		// A due date a group shares is among the bills here too.
-		on := make([]time.Time, 0, len(dues)+len(later))
-		for _, d := range dues {
-			on = append(on, d.DueOn)
-		}
-		for _, l := range later {
-			on = append(on, l.on)
-		}
-		pair := b.shared[a.ID].pair(on)[len(dues):]
-		for i, l := range later {
-			if pair[i] >= 0 || b.shared[a.ID].covers(l.on) {
-				continue
+			acct := paidFrom(a.ID)
+			if l.payoff != "" {
+				acct = cmp.Or(b.payoffAccount(a.ID, l.promotionID), acct)
 			}
 			items = append(items, budget.Item{AccountID: acct, On: l.on, Amount: -l.amount, Label: l.label(a.ShownName()), Predicted: l.predicted,
-				Expected: l.payoff == "", Kind: budget.ItemDue, RefID: a.ID})
+				Expected: !l.listed && l.payoff == "", Kind: budget.ItemDue, RefID: a.ID})
 		}
 	}
 	for _, pl := range b.bills {
@@ -171,6 +171,26 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		fdays = append(fdays, d)
 		spend(d, d)
 	}
+	for _, d := range b.deposits {
+		from, to := b.inPanel(d.FromAccountID, i), b.inPanel(d.AccountID, i)
+		move := budget.Item{Label: labelDeposit + d.name, Inside: from && to, Kind: budget.ItemDeposit, RefID: d.AccountID}
+		for k, on := range fdays {
+			amount := d.move(on, b.today)
+			if amount == 0 {
+				continue
+			}
+			move.On, move.Expected = on, k > 0
+			if from {
+				move.AccountID, move.Amount = d.FromAccountID, -amount
+				items = append(items, move)
+			}
+			if to {
+				move.AccountID, move.Amount = d.AccountID, amount
+				items = append(items, move)
+			}
+		}
+	}
+	items = append(items, ahead...)
 
 	res := budget.LookAhead(start, items, b.today, lookAheadDays+1)
 	res.Points = atDays(res.Points, fdays)
@@ -178,72 +198,6 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		res.ByAccount[id] = atDays(pts, fdays)
 	}
 	return res, itemsAtDays(items, fdays, b.end)
-}
-
-// laterPayment is a payment of a card, loan or promotion after its listed amounts
-// due. payoff names what a payoff pays off, "" for a regular payment.
-type laterPayment struct {
-	on        time.Time
-	amount    money.Cents
-	payoff    string
-	predicted bool
-}
-
-// label is the payment's name in the look-ahead, of the account name.
-func (l laterPayment) label(name string) string {
-	if l.payoff != "" {
-		return l.payoff + " payoff"
-	}
-	return name
-}
-
-// laterPayments returns the payoffs and regular payments after last through end,
-// as lookAhead counts them. No details, or none with a payment, give payoffs
-// alone. owed is what the account still owes after the amounts due through last,
-// nil when nobody knows.
-func laterPayments(det *Details, plans []PromoPlan, escrow []Escrow, owed *money.Cents, last, end time.Time) []laterPayment {
-	var out []laterPayment
-	// A payoff after the listed due dates comes off once, on its date.
-	var payoffOn *time.Time
-	for _, pl := range plans {
-		if pl.PromotionID == nil {
-			payoffOn = pl.PayoffOn
-		}
-		if pl.PayoffOn == nil || !pl.PayoffOn.After(last) || pl.PayoffOn.After(end) || pl.PayoffAmount <= 0 {
-			continue
-		}
-		out = append(out, laterPayment{on: *pl.PayoffOn, amount: pl.PayoffAmount, payoff: pl.Name, predicted: pl.PayoffPredicted})
-	}
-	if det == nil || det.PaymentCents == nil {
-		return out
-	}
-	for _, due := range det.dates().in(last, end) {
-		// A promotion account pays nothing more on or after its payoff date.
-		if payoffOn != nil && !due.Before(*payoffOn) {
-			break
-		}
-		payment := det.at(due).PaymentCents
-		if payment == nil {
-			continue
-		}
-		pay := *payment
-		if owed != nil {
-			// A loan's payment pays escrow too: only the rest lowers what it
-			// owes, and it stops once nothing is owed.
-			if *owed <= 0 {
-				break
-			}
-			in := escrowOn(escrow, due)
-			pay = min(pay, *owed+in)
-			left := *owed - toLoan(pay, in)
-			owed = &left
-		}
-		if pay <= 0 {
-			break
-		}
-		out = append(out, laterPayment{on: due, amount: pay})
-	}
-	return out
 }
 
 // periodSpending is what a panel spent from the current finance day through
@@ -269,7 +223,7 @@ func (b *dayBuilder) spentThisPeriod(p Panel, i int) periodSpending {
 	held := map[int64]time.Time{}
 	for _, a := range p.Accounts {
 		card[a.ID] = a.Kind == KindCard && !b.paysAmount(a.ID)
-		for _, d := range b.dueByAcct[a.ID] {
+		for _, d := range b.toCome[a.ID].dues {
 			if !d.Payoff && d.FinanceDay.After(held[a.ID]) {
 				held[a.ID] = d.FinanceDay
 			}
@@ -293,24 +247,116 @@ func (b *dayBuilder) spentThisPeriod(p Panel, i int) periodSpending {
 	return out
 }
 
-// afterFinanceDay is the balance once everything step 3 lists is paid: first,
+// afterFinanceDay is the balance of panel i once everything step 3 lists is paid: first,
 // the look-ahead's first point, which has taken off what is overdue or due
 // today and the spending, less each later item to pay and the card charges a
-// later amount due holds. Pay still to come is not in it.
-func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later money.Cents) AfterDay {
-	out := AfterDay{Balance: first.Balance - later, Expected: first.Expected || later > 0, Predicted: first.Predicted}
+// later amount due holds, less what the savings deposits set aside (setAside),
+// and less the money out that a person typed for a later day (typedOut). Pay
+// still to come is not in it.
+//
+// What a typed payment pays of an amount due is paid, so it comes off once. A payoff that one
+// pays too late is still to pay, as in the look-ahead (paysPayoff).
+func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later money.Cents, i int) AfterDay {
+	typed := b.typedOut(i)
+	out := AfterDay{Balance: first.Balance - later - b.setAside(i) - typed, Expected: first.Expected || later > 0 || typed > 0, Predicted: first.Predicted}
 	for _, it := range toPay {
-		if it.Covered || !it.On.After(b.today) {
+		left := it.Amount
+		if it.Covered {
+			left = 0
+		}
+		if d := it.Due; d != nil {
+			left = d.left()
+			for _, c := range d.paidAfter(b.today) {
+				if d.Payoff && !b.toCome[d.AccountID].paysPayoff(c.paymentLink, d.PromotionID, d.DueOn) {
+					left += c.amount
+				}
+			}
+		}
+		if left == 0 || !it.On.After(b.today) {
 			continue
 		}
-		out.Balance -= it.Amount
-		if it.Due != nil {
-			out.Balance += it.Due.Paid
-		}
+		out.Balance -= left
 		out.Expected = out.Expected || it.Expected
 		out.Predicted = out.Predicted || it.Predicted
 	}
 	return out
+}
+
+// typedOut is the money out of panel i that a person typed for a later day before the next
+// finance day. A transfer inside the panel is not in it, nor is what the savings deposits have
+// taken off already (stillToSetAside).
+func (b *dayBuilder) typedOut(i int) money.Cents {
+	cash := func(acct int64) bool {
+		return slices.ContainsFunc(b.panels[i].Accounts, func(a Account) bool { return a.ID == acct && (a.Kind == KindChecking || a.Kind == KindSavings) })
+	}
+	var out money.Cents
+	deposited := make([]money.Cents, len(b.deposits))
+	for _, e := range b.ahead {
+		if e.Amount >= 0 || !e.PostedOn.Before(b.fd.Next) || !cash(e.AccountID) || cash(e.other.account) {
+			continue
+		}
+		k := slices.IndexFunc(b.deposits, func(d ownDeposit) bool {
+			return b.inPanel(d.FromAccountID, i) && slices.ContainsFunc(d.typed, func(t typedTransfer) bool {
+				return (t.typed.id == e.ID || t.in.id == e.other.id) && d.arrivesIn(t, b.fd.On, b.today)
+			})
+		})
+		if k < 0 {
+			out -= e.Amount
+		} else {
+			deposited[k] -= e.Amount
+		}
+	}
+	for k, typed := range deposited {
+		if typed > 0 {
+			out += max(0, typed-b.stillToSetAside(b.deposits[k], i))
+		}
+	}
+	return out
+}
+
+// setAside is what the savings deposits take off the cash of panel i on top of the
+// look-ahead's first point and step 3. They take off what is still to set aside in the
+// panel (toSetAside), and bring nothing in, whatever the first point has of their moves.
+func (b *dayBuilder) setAside(i int) money.Cents {
+	out := b.toSetAside(i)
+	for _, d := range b.deposits {
+		move := d.move(b.today, b.today)
+		if b.inPanel(d.FromAccountID, i) {
+			out -= move
+		}
+		if b.inPanel(d.AccountID, i) {
+			out += move
+		}
+	}
+	return out
+}
+
+// toSetAside is what the savings deposits in the steps of panel i still take.
+func (b *dayBuilder) toSetAside(i int) money.Cents {
+	var out money.Cents
+	for _, d := range b.deposits {
+		if b.inPanel(d.FromAccountID, i) {
+			out += b.stillToSetAside(d, i)
+		}
+	}
+	return out
+}
+
+// stillToSetAside is what a savings deposit in the steps of panel i still takes. A typed
+// transfer whose expected side is money out of the panel is in step 3 already, so it takes
+// off that much of its deposit.
+func (b *dayBuilder) stillToSetAside(d ownDeposit, i int) money.Cents {
+	left := d.allocated()
+	if b.fd.Upcoming {
+		left = d.Amount
+	}
+	for _, t := range d.typed {
+		listed := t.expected.on.Before(b.fd.Next) && (!b.fd.Upcoming || !t.expected.on.Before(b.fd.On))
+		if t.expected.amount < 0 && listed && b.inPanel(t.expected.account, i) && d.arrivesIn(t, b.fd.On, b.today) {
+			left = max(0, left+t.expected.amount)
+		}
+	}
+	return left
 }
 
 // itemsAtDays groups the look-ahead items by the finance-day point they lead

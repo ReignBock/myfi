@@ -364,6 +364,49 @@ describe('historyRow for an account', () => {
 			{ dueDay: 1, paidFromHidden: true },
 			'Changed Details: Paid from changed'
 		],
+		// A payoff account is named when the reader can see it.
+		[
+			'promotion.payoffaccount',
+			{ payoffAccountId: null },
+			{ payoffAccountId: 21 },
+			'Changed Payoff account: Payoff account - > Savings'
+		],
+		[
+			'promotion.payoffaccount',
+			{ id: 4, name: "Casey's laptop", payoffAccountId: 21 },
+			{ id: 4, name: "Casey's laptop", payoffAccountHidden: true },
+			"Changed Casey's laptop (0% promotion): Payoff account Savings > another account"
+		],
+		[
+			'promotion.payoffaccount',
+			{ payoffAccountHidden: true },
+			{ payoffAccountHidden: true },
+			'Changed Payoff account: Payoff account changed'
+		],
+		[
+			'deposit.set',
+			undefined,
+			{ amountCents: 20000, fromAccountId: 20, personId: 1 },
+			'Added Savings deposit: Amount = $200; From account = Everyday; On the finance days of = Jordan'
+		],
+		[
+			'deposit.set',
+			{ amountCents: 20000, fromAccountId: 20, personId: 1 },
+			{ amountCents: 23500, fromAccountHidden: true, personId: 2 },
+			'Changed Savings deposit: Amount $200 > $235; From account Everyday > another account; On the finance days of Jordan > Casey'
+		],
+		[
+			'deposit.set',
+			{ amountCents: 20000, fromAccountHidden: true, personId: 1 },
+			{ amountCents: 20000, fromAccountHidden: true, personId: 1 },
+			'Changed Savings deposit: From account changed'
+		],
+		[
+			'deposit.removed',
+			{ amountCents: 20000, fromAccountHidden: true, personId: 1 },
+			undefined,
+			'Removed Savings deposit: Amount = $200; From account = another account; On the finance days of = Jordan'
+		],
 		[
 			'promotion.added',
 			undefined,
