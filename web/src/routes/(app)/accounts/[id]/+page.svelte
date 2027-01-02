@@ -1098,7 +1098,7 @@
 					promotions={loaded.promotions}
 					coverage={shownCoverage}
 					{coverageFailure}
-					oncoverage={loadCoverage}
+					oncoverage={() => loadCoverage()}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -1114,7 +1114,7 @@
 					plans={loaded.plans}
 					coverage={shownCoverage}
 					{coverageFailure}
-					oncoverage={loadCoverage}
+					oncoverage={() => loadCoverage()}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -1129,7 +1129,7 @@
 					failure={savingsFailure}
 					coverage={shownCoverage}
 					{coverageFailure}
-					oncoverage={loadCoverage}
+					oncoverage={() => loadCoverage()}
 					{editable}
 					today={today ?? ''}
 					rateForm={data.rateForm}

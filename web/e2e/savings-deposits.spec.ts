@@ -453,9 +453,8 @@ test('savings cover says when it loads and when it fails', async ({ page }, info
 	release = await hold();
 	await page.goto(`/accounts/${savings}`);
 	// The transactions have a skeleton of their own.
-	await expect(
-		page.locator('.list').and(page.getByRole('status', { name: 'Loading' }))
-	).toBeVisible();
+	const loading = page.locator('.list').and(page.getByRole('status', { name: 'Loading' }));
+	await expect(loading).toBeVisible();
 	release();
 	const pays = page.getByRole('region', { name: 'Pays off' });
 	await expect(pays.getByText(/^Short /)).toBeVisible();
@@ -472,7 +471,10 @@ test('savings cover says when it loads and when it fails', async ({ page }, info
 	await expect(page.getByText('The promotions it pays off could not be loaded.')).toBeVisible();
 	await expect(pays).toHaveCount(0);
 	await page.unroute(coverage);
+	release = await hold();
 	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(loading).toBeVisible();
+	release();
 	await expect(pays.getByText('Covered', { exact: true })).toBeVisible();
 });
 
