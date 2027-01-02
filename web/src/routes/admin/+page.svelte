@@ -221,7 +221,7 @@
 	}
 	/* The day goes above the time, so the row's menu stays on the screen. */
 	@media (max-width: 1023px) {
-		.date {
+		table.data .date {
 			white-space: normal;
 		}
 	}
