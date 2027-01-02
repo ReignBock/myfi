@@ -181,7 +181,7 @@ func (s *Server) ListAttention(ctx context.Context, _ gen.ListAttentionRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return gen.ListAttention200JSONResponse(toAttention(as)), nil
+	return gen.ListAttention200JSONResponse{Items: toAttention(as.Items), Incomplete: as.Incomplete}, nil
 }
 
 // GetFinanceDays shows the caller's finance days.

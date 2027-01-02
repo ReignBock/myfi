@@ -2082,7 +2082,7 @@ export interface paths {
         };
         /**
          * List what needs attention
-         * @description Returns what the caller should look at. Promotion warnings come first, soonest payoff or end date first: one for each 0% promotion on an account the caller can see, from 30 days before its payoff date (or end date) while a balance is left, until the caller dismisses it after the end date. Then, newest first: open errors of their connections with SimpleFIN's own message or a plain one, their synced accounts whose guessed kind is not confirmed, and their disconnected connections that still have accounts. Last comes what waits for an answer on the accounts the caller can edit: missing details, past amounts due, balances to confirm, matched charges that differ from what was expected, and what the current finance day asks. `level` says how urgent each is. Links to accept or reject are in `listSuggestions`, not here.
+         * @description Returns what the caller should look at. Promotion warnings come first, soonest payoff or end date first: one for each 0% promotion on an account the caller can see, from 30 days before its payoff date (or end date) while a balance is left, until the caller dismisses it after the end date. Then, newest first: open errors of their connections with SimpleFIN's own message or a plain one, their synced accounts whose guessed kind is not confirmed, and their disconnected connections that still have accounts. Last comes what waits for an answer on the accounts the caller can edit: missing details, past amounts due, balances to confirm, matched charges that differ from what was expected, and what the current finance day asks. When that last part cannot be worked out, `incomplete` is true and the rest is still here. `level` says how urgent each is. Links to accept or reject are in `listSuggestions`, not here.
          */
         get: operations["listAttention"];
         put?: never;
@@ -5438,6 +5438,11 @@ export interface components {
              */
             savingsShortCents?: number;
         };
+        AttentionList: {
+            items: components["schemas"]["Attention"][];
+            /** @description True when what the finance day asks could not be worked out. An empty `items` does not mean that nothing waits then. */
+            incomplete: boolean;
+        };
         Overview: {
             /**
              * Format: int64
@@ -5463,6 +5468,8 @@ export interface components {
             longTermDebt: components["schemas"]["DebtGroup"];
             accounts: components["schemas"]["Account"][];
             attention: components["schemas"]["Attention"][];
+            /** @description True when what the finance day asks could not be worked out. An empty `attention` does not mean that nothing waits then. */
+            attentionIncomplete: boolean;
             /** @description False until the caller sets finance days. Then `due` lists by due date. */
             financeDaysSet: boolean;
         };
@@ -9677,13 +9684,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The items. */
+            /** @description The items, and whether they are all there is. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Attention"][];
+                    "application/json": components["schemas"]["AttentionList"];
                 };
             };
             400: components["responses"]["Problem"];

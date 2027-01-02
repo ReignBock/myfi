@@ -270,7 +270,7 @@ func TestSaveSavingsMarksInterest(t *testing.T) {
 	}
 	decode(t, callTool(t, cs, "save_savings", map[string]any{"action": "dismiss_rate_warning", "account_id": s.acct,
 		"transaction_id": s.oct}), &out)
-	if a, err := h.Accounts.NeedsAttention(ctx, jordan); err != nil || len(a) != 0 {
+	if a, err := h.Accounts.NeedsAttention(ctx, jordan); err != nil || len(a.Items) != 0 {
 		t.Fatalf("after dismissing = %+v %v", a, err)
 	}
 	decode(t, callTool(t, cs, "save_savings", map[string]any{"action": "clear_interest_pick", "account_id": s.acct}), &out)

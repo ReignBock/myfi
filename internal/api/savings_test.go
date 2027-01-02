@@ -119,7 +119,7 @@ func getSavings(t *testing.T, e *apitest.Env, who money.PersonID, acct int64, qu
 func rateWarningsOf(t *testing.T, e *apitest.Env, who money.PersonID) []rateAttentionBody {
 	t.Helper()
 	var all, out []rateAttentionBody
-	e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
+	decodeAttention(e, who, &all)
 	for _, a := range all {
 		if a.Kind == "rate" {
 			out = append(out, a)
@@ -457,10 +457,17 @@ func getCoverage(t *testing.T, e *apitest.Env, who money.PersonID) coverageBody 
 	return c
 }
 
+// decodeAttention reads the items of a person's attention list into out.
+func decodeAttention(e *apitest.Env, who money.PersonID, out any) {
+	e.As(who).Do("GET", at("/attention"), nil).Decode(&struct {
+		Items any `json:"items"`
+	}{out})
+}
+
 func attentionOfKind(t *testing.T, e *apitest.Env, who money.PersonID, kind string) []coverageAttentionBody {
 	t.Helper()
 	var all, out []coverageAttentionBody
-	e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
+	decodeAttention(e, who, &all)
 	for _, a := range all {
 		if a.Kind == kind {
 			out = append(out, a)

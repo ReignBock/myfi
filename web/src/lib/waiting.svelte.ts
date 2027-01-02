@@ -58,7 +58,7 @@ export async function refreshAttention(): Promise<void> {
 	const mine = ++itemSeq;
 	try {
 		const list = await call(backgroundApi.GET('/attention'));
-		if (mine === itemSeq) keepAttention(list);
+		if (mine === itemSeq) keepAttention(list.items);
 	} catch {
 		// The Suggestions screen shows its own errors.
 	}

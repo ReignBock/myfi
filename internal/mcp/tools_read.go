@@ -220,6 +220,7 @@ type overviewOut struct {
 	FinanceDays        []int            `json:"finance_days" jsonschema:"days of the month the person sits down and does their finances, not paydays; empty when not set"`
 	Connections        []connectionOut  `json:"connections" jsonschema:"your own bank connections"`
 	NeedsAttention     []attentionOut   `json:"needs_attention"`
+	AttentionPartial   bool             `json:"needs_attention_incomplete" jsonschema:"true when what the finance day asks could not be worked out: an empty needs_attention does not mean that nothing waits"`
 }
 
 type debtGroupOut struct {
@@ -325,7 +326,8 @@ func (e env) overview(ctx context.Context, in overviewIn) (overviewOut, error) {
 		Accounts:           make([]accountOut, 0, len(accts)),
 		FinanceDays:        append([]int{}, days...),
 		Connections:        make([]connectionOut, 0, len(conns)),
-		NeedsAttention:     make([]attentionOut, 0, len(o.Attention)),
+		NeedsAttention:     make([]attentionOut, 0, len(o.Attention.Items)),
+		AttentionPartial:   o.Attention.Incomplete,
 	}
 	for _, p := range people {
 		out.People = append(out.People, personOut{ID: int64(p.ID), Name: p.Name})
@@ -340,7 +342,7 @@ func (e env) overview(ctx context.Context, in overviewIn) (overviewOut, error) {
 		out.Connections = append(out.Connections, connectionOut{ID: c.ID, Connected: c.Connected,
 			LastSyncedAt: c.LastSyncedAt, HistoryComplete: c.BackfillDone})
 	}
-	for _, a := range o.Attention {
+	for _, a := range o.Attention.Items {
 		out.NeedsAttention = append(out.NeedsAttention, toAttentionOut(a))
 	}
 	return out, nil

@@ -585,10 +585,24 @@ func TestAttentionWithoutAFinanceDay(t *testing.T) {
 	f.today("2027-01-05")
 	f.days(f.jordan, 1, 15)
 	f.savings(f.jordan, "Rainy day")
-	f.promotion(f.jordan, "Desk", "2027-01-20", 150000)
-	f.breakPlan(f.promotion(f.jordan, "Lamp", "2027-03-01", 30000))
+	desk := f.promotion(f.jordan, "Desk", "2027-01-20", 150000)
+	lamp := f.promotion(f.jordan, "Lamp", "2027-03-01", 30000)
+	f.exec(`update accounts set created_at = '2027-01-02' where id = $1`, lamp) // nothing of it is overdue
+	f.breakPlan(lamp)
 	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Message != "Desk" {
 		t.Fatalf("warnings = %+v, want the desk", w)
+	}
+	// With nothing else waiting, the answer says that it is not all there is.
+	f.exec(`update accounts set removed_at = now() where id = $1`, desk)
+	for _, broken := range []bool{true, false} {
+		if !broken {
+			f.fixPlan(lamp)
+		}
+		a, err := f.svc.NeedsAttention(f.ctx, f.jordan)
+		f.check(err)
+		if o := f.overview(f.jordan, accounts.ViewOurs).Attention; len(a.Items) != 0 || a.Incomplete != broken || o.Incomplete != broken {
+			t.Fatalf("broken %v: attention = %+v, on the overview %+v, want none", broken, a, o)
+		}
 	}
 }
 

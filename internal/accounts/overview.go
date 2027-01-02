@@ -38,7 +38,7 @@ type Overview struct {
 	CriticalDebt       DebtGroup
 	LongTermDebt       DebtGroup
 	Accounts           []Account
-	Attention          []Attention
+	Attention          AttentionList
 	FinanceDaysSet     bool
 }
 

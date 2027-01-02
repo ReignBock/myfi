@@ -266,6 +266,34 @@ async function cardWithDue(
 	return { checking, card };
 }
 
+test('a list with a part missing is no all-clear', async ({ page }, info) => {
+	await signInNew(page, info, 'Incomplete');
+	let incomplete = true;
+	await page.context().route('**/api/v1/attention', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...(await response.json()), incomplete } });
+	});
+	await page.context().route(/\/api\/v1\/overview\b/, async (route) => {
+		const response = await route.fetch();
+		const json = { ...(await response.json()), attentionIncomplete: incomplete };
+		await route.fulfill({ response, json });
+	});
+	const missing = page.getByText('Some suggestions could not be loaded.');
+	for (const [path, clear] of [
+		['/suggestions', 'No suggestions waiting.'],
+		['/overview', 'No warnings']
+	] as const) {
+		incomplete = true;
+		await page.goto(path);
+		await expect(missing).toBeVisible();
+		await expect(page.getByText(clear, { exact: true })).toHaveCount(0);
+		incomplete = false;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await expect(page.getByText(clear, { exact: true })).toBeVisible();
+		await expect(missing).toHaveCount(0);
+	}
+});
+
 test('auto-confirm offered after three', async ({ page }, info) => {
 	await signInNew(page, info, 'Auto offer');
 	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));

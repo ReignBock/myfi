@@ -25,7 +25,10 @@ beforeEach(() => {
 	vi.resetModules();
 	background.mockReset();
 	page.mockReset();
-	answers = { '/suggestions': async () => [], '/attention': async () => [] };
+	answers = {
+		'/suggestions': async () => [],
+		'/attention': async () => ({ items: [], incomplete: false })
+	};
 	background.mockImplementation((path: string) => answers[path]!());
 });
 
@@ -70,11 +73,10 @@ describe('alerts and warnings', () => {
 	it('count with the links, and the alerts apart', async () => {
 		const w = await import('./waiting.svelte.ts');
 		answers['/suggestions'] = async () => list(2);
-		answers['/attention'] = async () => [
-			{ level: 'alert' },
-			{ level: 'warning' },
-			{ level: 'warning' }
-		];
+		answers['/attention'] = async () => ({
+			items: [{ level: 'alert' }, { level: 'warning' }, { level: 'warning' }],
+			incomplete: false
+		});
 		await w.refreshWaiting();
 		expect([w.waitingCount(), w.alertCount()]).toEqual([5, 1]);
 		w.setAttention([{ level: 'warning' }]);

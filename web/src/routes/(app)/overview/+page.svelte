@@ -128,6 +128,8 @@
 	let suggestions = $state(0);
 	let suggestionsLoaded = $state(false);
 	const warnings = $derived(attn.warnings.length + suggestions);
+	// With nothing else to review, the line says that this is not all that waits.
+	const missing = $derived(warnings === 0 && overview?.attentionIncomplete === true);
 
 	async function loadSuggestions() {
 		try {
@@ -177,10 +179,14 @@
 			{/if}
 			{#if suggestionsLoaded}
 				<section aria-label="Suggestions">
-					<Prompt quiet={warnings === 0}>
-						{#snippet body()}<p>{warningsText(warnings)}</p>{/snippet}
+					<Prompt quiet={warnings === 0 && !missing}>
+						{#snippet body()}
+							<p>{missing ? 'Some suggestions could not be loaded.' : warningsText(warnings)}</p>
+						{/snippet}
 						{#snippet actions()}
-							{#if warnings > 0}
+							{#if missing}
+								<Button variant="secondary" onclick={() => load(data.view)}>Try again</Button>
+							{:else if warnings > 0}
 								<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
 									Review
 								</ButtonLink>

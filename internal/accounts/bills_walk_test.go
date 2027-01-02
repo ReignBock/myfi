@@ -1016,7 +1016,8 @@ func (w *billWalk) screens(p money.PersonID) (s walkScreens) {
 	w.read("Bills", err)
 	s.day, err = w.svc.FinanceDay(w.ctx, p, nil)
 	w.read("the finance day", err)
-	s.alerts, err = w.svc.NeedsAttention(w.ctx, p)
+	alerts, err := w.svc.NeedsAttention(w.ctx, p)
+	s.alerts = alerts.Items
 	w.read("the alerts", err)
 	return s
 }

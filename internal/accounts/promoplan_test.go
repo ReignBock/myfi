@@ -203,7 +203,7 @@ func (f *dueFixture) attention(who money.PersonID) []accounts.Attention {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return a
+	return a.Items
 }
 
 // warnings returns the promotion warnings under the person's Needs attention.

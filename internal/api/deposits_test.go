@@ -337,7 +337,7 @@ type depositAttentionBody struct {
 func depositSuggestions(t *testing.T, e *apitest.Env, who money.PersonID) []depositAttentionBody {
 	t.Helper()
 	var all, out []depositAttentionBody
-	e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
+	decodeAttention(e, who, &all)
 	for _, a := range all {
 		if strings.HasPrefix(a.Kind, "deposit") {
 			out = append(out, a)

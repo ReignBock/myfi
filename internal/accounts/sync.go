@@ -773,6 +773,13 @@ func upsertError(ctx context.Context, tx pgx.Tx, connID int64, accountID *int64,
 	return id, true, nil
 }
 
+// AttentionList is what a person should look at. Incomplete says that what the finance day
+// asks could not be worked out, so an empty list does not mean that nothing waits.
+type AttentionList struct {
+	Items      []Attention
+	Incomplete bool
+}
+
 // NeedsAttention lists what the actor should look at. First come the
 // warnings (topWarnings): those of the 0% promotions on every account the
 // actor can see, soonest payoff date (else end date) first, then the
@@ -785,9 +792,9 @@ func upsertError(ctx context.Context, tx pgx.Tx, connID int64, accountID *int64,
 // dismissals of a shortfall and of deposit suggestions that are no longer there
 // (clearStale). Last comes what waits for an answer on an account or the
 // finance day (answers, dayAnswers).
-func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
+func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) (AttentionList, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
-		return nil, err
+		return AttentionList{}, err
 	}
 	var warnings, waiting []Attention
 	var stale staleDismissals
@@ -798,10 +805,10 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 		waiting, err = s.answers(ctx, tx, actor, warnings)
 		return err
 	}); err != nil {
-		return nil, err
+		return AttentionList{}, err
 	}
 	if err := s.clearStale(ctx, actor, stale); err != nil {
-		return nil, err
+		return AttentionList{}, err
 	}
 	rows, err := s.db.Query(ctx, `select kind, connection_id, account_id, account_name, code, message, at from (
 			select 'error' kind, e.connection_id, e.account_id, coalesce(a.display_name, a.name, '') account_name,
@@ -822,7 +829,7 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 			  and exists (select 1 from accounts a where a.connection_id = c.id and a.removed_at is null)
 		) x order by at desc, kind, id desc`, int64(actor), kindMessage, disconnectedMessage)
 	if err != nil {
-		return nil, fmt.Errorf("list needs attention: %w", err)
+		return AttentionList{}, fmt.Errorf("list needs attention: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Attention, error) {
 		var a Attention
@@ -830,13 +837,13 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 		return a, err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list needs attention: %w", err)
+		return AttentionList{}, fmt.Errorf("list needs attention: %w", err)
 	}
-	day, err := s.dayAnswers(ctx, actor)
+	day, complete, err := s.dayAnswers(ctx, actor)
 	if err != nil {
-		return nil, err
+		return AttentionList{}, err
 	}
 	all := append([]Attention{}, slices.Concat(warnings, out, waiting, day)...)
 	setLevels(all, s.today())
-	return all, nil
+	return AttentionList{Items: all, Incomplete: !complete}, nil
 }

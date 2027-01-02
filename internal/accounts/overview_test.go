@@ -308,7 +308,7 @@ func TestOverviewPrivacy(t *testing.T) {
 	card := f.card(jordan, "Card", 10)
 	f.balance(card, "2026-12-01", -30000)
 	o := f.overview(riley, accounts.ViewOurs)
-	if o.Cash != 0 || len(o.Due) != 0 || len(o.Accounts) != 0 || o.Due == nil || o.Accounts == nil || o.Attention == nil {
+	if o.Cash != 0 || len(o.Due) != 0 || len(o.Accounts) != 0 || o.Due == nil || o.Accounts == nil || o.Attention.Items == nil {
 		t.Fatalf("riley sees %+v", o)
 	}
 	if _, err := f.svc.Overview(f.ctx, 0, accounts.ViewOurs); !isNotFound(err) {
@@ -318,7 +318,7 @@ func TestOverviewPrivacy(t *testing.T) {
 		t.Fatal("bad view accepted")
 	}
 	f.exec(`update accounts set kind_confirmed = false where id = $1`, checking)
-	if o := f.overview(jordan, accounts.ViewOurs); len(o.Attention) != 1 || o.Attention[0].Kind != "kind" {
+	if o := f.overview(jordan, accounts.ViewOurs); len(o.Attention.Items) != 1 || o.Attention.Items[0].Kind != "kind" {
 		t.Fatalf("attention = %+v", o.Attention)
 	}
 }

@@ -20,7 +20,7 @@ func (s *Server) GetOverview(ctx context.Context, req gen.GetOverviewRequestObje
 	return gen.GetOverview200JSONResponse(gen.Overview{CashCents: int64(o.Cash), Due: toDues(o.Due), Deposits: toDepositSteps(o.Deposits),
 		LeftAfterCents: int64(o.LeftAfter), LeftAfterPredicted: o.LeftAfterPredicted,
 		CriticalDebt: toDebtGroup(o.CriticalDebt), LongTermDebt: toDebtGroup(o.LongTermDebt), Accounts: toAccounts(o.Accounts),
-		Attention: toAttention(o.Attention), FinanceDaysSet: o.FinanceDaysSet}), nil
+		Attention: toAttention(o.Attention.Items), AttentionIncomplete: o.Attention.Incomplete, FinanceDaysSet: o.FinanceDaysSet}), nil
 }
 
 func toDebtGroup(g accounts.DebtGroup) gen.DebtGroup {

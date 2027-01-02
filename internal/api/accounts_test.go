@@ -428,7 +428,7 @@ func TestOverdueCardSaysSinceWhen(t *testing.T) {
 	}
 	var due, attention []item
 	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
-	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&attention)
+	decodeAttention(e, jordan, &attention)
 	due = slices.DeleteFunc(due, func(d item) bool { return !d.Overdue })
 	attention = slices.DeleteFunc(attention, func(d item) bool { return d.Kind != "due" })
 	if len(due) != 1 || due[0].DueOn != "2026-11-10" || due[0].OverdueSince != "2026-09-10" || due[0].AmountCents != 50000 {
@@ -1189,7 +1189,7 @@ func TestConnectionsSyncAndAttention(t *testing.T) {
 		Message   string `json:"message"`
 	}
 	var att []attention
-	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&att)
+	decodeAttention(e, jordan, &att)
 	if len(att) != 1 || att[0].Kind != "kind" || att[0].AccountID == nil || *att[0].AccountID != list[0].ID || att[0].Message == "" {
 		t.Fatalf("attention = %+v", att)
 	}
@@ -1205,7 +1205,7 @@ func TestConnectionsSyncAndAttention(t *testing.T) {
 	if len(conns) != 1 || conns[0].Status != "disconnected" || conns[0].NextSyncNowAt != nil {
 		t.Fatalf("after disconnect = %+v", conns)
 	}
-	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&att)
+	decodeAttention(e, jordan, &att)
 	found := false
 	for _, a := range att {
 		found = found || a.Kind == "disconnected"

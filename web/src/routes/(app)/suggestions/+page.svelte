@@ -56,6 +56,8 @@
 
 	let list = $state<Suggestion[] | null>(null);
 	let attention = $state.raw<Attention[]>([]);
+	// What the finance day asks could not be worked out, so this is not all that waits.
+	let incomplete = $state(false);
 	const levels = $derived(byLevel(attention));
 	let today = $state<string | undefined>(undefined);
 	let items = $state<Item[]>([]);
@@ -90,8 +92,7 @@
 			if (s !== seq) return;
 			list = got;
 			if (a === attentionSeq) {
-				attention = waiting;
-				setAttention(waiting);
+				keepAttention(waiting);
 			}
 			setWaiting(got);
 			items = groupSuggestions(got).map((g) => ({
@@ -104,6 +105,12 @@
 		}
 	}
 
+	function keepAttention(got: components['schemas']['AttentionList']) {
+		attention = got.items;
+		incomplete = got.incomplete;
+		setAttention(got.items);
+	}
+
 	// An answer here can settle an alert or a warning, or bring one: a payment
 	// linked covers an amount due, a charge linked can differ from what was
 	// expected. A failure keeps the list.
@@ -112,8 +119,7 @@
 		try {
 			const got = await call(api.GET('/attention'));
 			if (a !== attentionSeq) return;
-			attention = got;
-			setAttention(got);
+			keepAttention(got);
 		} catch {
 			// The list stays as it was.
 		}
@@ -346,7 +352,9 @@
 				{/each}
 			</div>
 		{/if}
-		{#if groups.length === 0 && attention.length === 0}
+		{#if incomplete}
+			<LoadFailed text="Some suggestions could not be loaded." error={null} onretry={load} />
+		{:else if groups.length === 0 && attention.length === 0}
 			<p class="muted">No suggestions waiting.</p>
 		{/if}
 		{#if levels.alerts.length > 0}
