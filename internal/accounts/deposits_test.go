@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
 )
@@ -248,4 +250,74 @@ func TestDepositDismissalsGoWithTheSavingsAccount(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRemovingLocksWhatItChanges: removing an account locks it with the accounts that name it,
+// in ID order. So it never holds what another change waits for.
+func TestRemovingLocksWhatItChanges(t *testing.T) {
+	t.Parallel()
+	const lock = `select 1 from accounts where id = $1 for update`
+	begin := func(f *depositFixture, sql string, args ...any) pgx.Tx {
+		f.t.Helper()
+		tx, err := f.db.Begin(f.ctx)
+		f.check(err)
+		f.t.Cleanup(func() { _ = tx.Rollback(f.ctx) })
+		_, err = tx.Exec(f.ctx, sql, args...)
+		f.check(err)
+		return tx
+	}
+	remove := func(f *depositFixture, acct int64) chan error {
+		done := make(chan error, 1)
+		go func() { done <- f.svc.RemoveAccount(f.ctx, f.jordan, acct) }()
+		f.waitForLock()
+		return done
+	}
+	t.Run("a deposit set while it waits", func(t *testing.T) {
+		t.Parallel()
+		f := newDepositFixture(t)
+		f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, f.savings))
+		sets := begin(f, lock, f.wallet)
+		_, err := sets.Exec(f.ctx, `insert into savings_deposits (account_id, from_account_id, amount_cents, person_id, set_on)
+			values ($1, $2, 20000, $3, '2027-01-16')`, f.savings, f.wallet, int64(f.jordan))
+		f.check(err)
+		removed := remove(f, f.wallet)
+		changed := make(chan error, 1)
+		go func() {
+			changed <- pgx.BeginFunc(f.ctx, f.db, func(tx pgx.Tx) error {
+				for _, id := range []int64{f.savings, f.wallet} {
+					if _, err := tx.Exec(f.ctx, lock, id); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}()
+		f.waitForLocks(2)
+		f.check(sets.Commit(f.ctx))
+		f.check(<-removed)
+		f.check(<-changed)
+		if n := f.count(`savings_deposits`); n != 0 {
+			t.Errorf("%d savings deposits are left", n)
+		}
+	})
+	t.Run("the payoff account of a promotion account", func(t *testing.T) {
+		t.Parallel()
+		f := newDepositFixture(t)
+		desk := f.manualOf(f.jordan, accounts.KindPromotion, "Desk", -100000, "2027-01-01")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, accounts.Details{DueDay: 20, PaymentCents: cents(5000),
+			PromoEndOn: ptr(day("2027-06-30")), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(10)}))
+		jar := f.manualOf(f.jordan, accounts.KindSavings, "Jar", 50000, "2027-01-01")
+		f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, desk, nil, &jar))
+		other := begin(f, lock, desk)
+		_, err := other.Exec(f.ctx, `update account_details set payoff_days = 20 where account_id = $1`, desk)
+		f.check(err)
+		removed := remove(f, jar)
+		_, err = other.Exec(f.ctx, lock, jar)
+		f.check(err)
+		f.check(other.Commit(f.ctx))
+		f.check(<-removed)
+		if n := f.count(`account_details where payoff_account_id is not null`); n != 0 {
+			t.Error("the promotion still has its payoff account")
+		}
+	})
 }
