@@ -7,6 +7,7 @@ import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
 import { formatMoney } from './money.ts';
 import { duePromptText } from './promoPlan.ts';
+import { depositSuggestionText } from './savingsDeposit.ts';
 
 type Attention = components['schemas']['Attention'];
 
@@ -64,6 +65,9 @@ export function attentionWords(a: Attention): { text: string; facts?: string[] }
 			return { text: `${a.name} is overdue`, facts: [`Due ${on}`, `${amount} left to pay`] };
 		case 'link':
 			return { text: a.message, facts: [a.name ?? '', on, amount].filter(Boolean) };
+		case 'depositRaise':
+		case 'depositCorrect':
+			return { text: depositSuggestionText(a) };
 		default:
 			return { text: a.message };
 	}
@@ -83,6 +87,9 @@ export function attentionAction(a: Pick<Attention, 'kind'>): string {
 		case 'link':
 		case 'bill':
 			return 'Review';
+		case 'depositRaise':
+		case 'depositCorrect':
+			return 'Accept';
 		default:
 			return 'Open';
 	}

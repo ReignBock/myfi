@@ -13,12 +13,15 @@
 	} from '#lib/account.ts';
 	import { moneyUnit } from '#lib/money.ts';
 	import { lateAnswers } from '#lib/late.ts';
+	import { showProblems } from '#lib/formProblems.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
+	import PayoffAccountField from './PayoffAccountField.svelte';
 
 	type Kind = components['schemas']['AccountKind'];
 	type Details = components['schemas']['AccountDetails'];
 	type Account = components['schemas']['Account'];
+	type PayoffAccount = components['schemas']['PayoffAccount'];
 
 	// What SimpleFIN never supplies for a card, loan or promotion account, as
 	// groups of labels and values. Everyone who can see the account reads
@@ -26,7 +29,8 @@
 	// input in place. Paid from is the
 	// checking or savings account the payments come out of in the look-ahead;
 	// only the owner can clear one picked by someone whose account they cannot
-	// see. onsaved runs after a change, so the page reloads what the details
+	// see. A US dollar promotion also has its payoff account here, the savings
+	// account that pays it off. onsaved runs after a change, so the page reloads what the details
 	// decide.
 	let {
 		accountId,
@@ -34,6 +38,7 @@
 		currency,
 		kind,
 		details,
+		payoffAccount,
 		editable,
 		owner,
 		onsaved,
@@ -47,6 +52,8 @@
 		currency: string;
 		kind: Kind;
 		details: Details | undefined;
+		/** A promotion's payoff account now, when the person sees one. */
+		payoffAccount?: PayoffAccount;
 		editable: boolean;
 		owner: boolean;
 		onsaved: () => Promise<void>;
@@ -58,13 +65,15 @@
 
 	let editing = $state(false);
 	let form = $state<DetailsForm>(detailsFormOf('card'));
+	let payoffFrom = $state('');
 	let errors = $state<Record<string, string>>({});
+	let formEl = $state<HTMLFormElement>();
 	const late = lateAnswers(() => about);
 	let busy = $state(false);
 	let heading = $state<HTMLElement>();
 
 	// The server's field names, as the form names them.
-	const formFields: Record<string, keyof DetailsForm> = {
+	const formFields: Record<string, string> = {
 		dueDay: 'dueDay',
 		rateBp: 'rate',
 		minPaymentCents: 'minAmount',
@@ -82,7 +91,8 @@
 		firstPaymentOn: 'firstPaymentOn',
 		loanType: 'loanType',
 		cardPayment: 'cardPayment',
-		paidFromAccountId: 'paidFrom'
+		paidFromAccountId: 'paidFrom',
+		payoffAccountId: 'payoffAccount'
 	};
 
 	// The person's accounts name the paying account and give its choices.
@@ -103,7 +113,9 @@
 	}
 
 	const nameOf = (id: number) => accounts?.find((a) => a.id === id)?.shownName;
-	const groups = $derived(details ? detailGroups(kind, details, currency, nameOf) : []);
+	const groups = $derived(
+		details ? detailGroups(kind, details, currency, nameOf, payoffAccount?.name) : []
+	);
 
 	// The choices, plus the saved account when it is not one of them, so an
 	// unchanged form saves it unchanged.
@@ -118,6 +130,7 @@
 
 	function edit() {
 		form = detailsFormOf(kind, details);
+		payoffFrom = String(payoffAccount?.accountId ?? '');
 		errors = {};
 		clearUnseen = false;
 		editing = true;
@@ -132,6 +145,7 @@
 
 	if (untrack(() => startEditing && editable)) edit();
 
+	const showErrors = () => showProblems(formEl, errors, (p) => (errors = p));
 	const unsaved = 'The details could not be saved. Try again.';
 
 	async function save(e: SubmitEvent) {
@@ -140,10 +154,12 @@
 		const r = detailsToInput(kind, form);
 		if ('errors' in r) {
 			errors = r.errors;
+			void showErrors();
 			return;
 		}
 		errors = {};
 		busy = true;
+		let changed = false;
 		try {
 			await call(
 				api.PUT('/accounts/{accountId}/details', {
@@ -154,13 +170,25 @@
 							: r.details
 				})
 			);
+			changed = true;
+			if (payoffFrom !== String(payoffAccount?.accountId ?? '')) {
+				await call(
+					api.PUT('/accounts/{accountId}/payoff-account', {
+						params: { path: { accountId } },
+						body: { payoffAccountId: Number(payoffFrom) }
+					})
+				);
+			}
 			await onsaved();
 			if (late.shown()) await done();
 		} catch (err) {
+			// The details are saved even when the payoff account is refused.
+			if (changed) await onsaved();
 			if (late.lost(err, unsaved)) return;
 			const field = err instanceof ApiError ? formFields[err.problem.field ?? ''] : undefined;
 			const text = problemText(err, unsaved);
 			errors = field ? { [field]: text } : { top: text };
+			void showErrors();
 		} finally {
 			busy = false;
 		}
@@ -222,7 +250,7 @@
 <section aria-labelledby="details-title">
 	<h2 id="details-title" class="popup-title" tabindex="-1" bind:this={heading}>Details</h2>
 	{#if editing}
-		<form onsubmit={save} novalidate>
+		<form onsubmit={save} novalidate bind:this={formEl}>
 			<fieldset>
 				<legend>Payment</legend>
 				{@render text('Due day', 'dueDay', 'text', 'numeric')}
@@ -284,9 +312,19 @@
 				<fieldset>
 					<legend>Payoff</legend>
 					{@render text('Pay off before it ends', 'payoffDays', 'text', 'numeric', 'days')}
+					{#if currency === 'USD'}
+						<PayoffAccountField
+							bind:value={payoffFrom}
+							current={payoffAccount}
+							inline
+							error={errors.payoffAccount}
+						/>
+					{/if}
 				</fieldset>
 			{/if}
-			{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
+			{#if errors.top}<p class="error" role="alert" data-problem tabindex="-1">
+					{errors.top}
+				</p>{/if}
 			<div class="buttons">
 				<Button variant="secondary" disabled={busy} onclick={done}>Cancel</Button>
 				<Button type="submit" needsConnection disabled={busy}>

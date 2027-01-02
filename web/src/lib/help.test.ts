@@ -18,6 +18,7 @@ describe('help tips', () => {
 	});
 	it('says which payments count, by finance day or by date', () => {
 		expect(text(allocatedHelp(true))).toContain('for this finance day');
+		expect(text(allocatedHelp(true))).toContain('your Savings deposits');
 		expect(text(allocatedHelp(false))).toContain('next due date');
 	});
 	it('gives the syncs left only when known', () => {

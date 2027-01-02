@@ -544,15 +544,69 @@ function detailFields(names: HistoryNames): Fields {
 		['promoEndOn', 'Promotion ends', dateText],
 		['postPromoRateBp', 'Rate after the promotion', rate],
 		['payoffDays', 'Days to pay off before the end', count],
-		// The server names a paying account the reader cannot see only as hidden.
-		['paidFrom', 'Paid from', (v, r) => (v === 'hidden' ? 'another account' : account(names)(v, r))]
+		['paidFrom', 'Paid from', accountOrHidden(names)]
 	];
 }
 
-/** A details record with its paying account, seen or hidden, under one key. */
-function withPaidFrom(r: Rec): Rec {
-	const { paidFromAccountId, paidFromHidden, ...rest } = r;
-	return { ...rest, paidFrom: paidFromHidden === true ? 'hidden' : paidFromAccountId };
+/** Reads an account that onOneKey put under one key. */
+function accountOrHidden(names: HistoryNames): Read {
+	return (v, r) => (v === 'hidden' ? 'another account' : account(names)(v, r));
+}
+
+/**
+ * A record with one of its accounts under key. The server names an account that the reader
+ * cannot see only as hidden: paidFromHidden in place of paidFromAccountId.
+ */
+function onOneKey(r: Rec, key: string, id: string, hidden: string): Rec {
+	const { [id]: seen, [hidden]: unseen, ...rest } = r;
+	return { ...rest, [key]: unseen === true ? 'hidden' : seen };
+}
+
+const withPaidFrom = (r: Rec) => onOneKey(r, 'paidFrom', 'paidFromAccountId', 'paidFromHidden');
+
+/** The change of a promotion's payoff account; name is that of one inside a card. */
+function payoffAccountTold(
+	before: Rec | null,
+	after: Rec | null,
+	name: string | null,
+	names: HistoryNames
+): Told | null {
+	if (!before || !after) return null;
+	const field = 'Payoff account';
+	const [from, to] = [before, after].map((r) =>
+		onOneKey(r, 'payoffAccount', 'payoffAccountId', 'payoffAccountHidden')
+	) as [Rec, Rec];
+	const changes = diff([['payoffAccount', field, accountOrHidden(names)]], from, to);
+	// Only a change between two hidden accounts leaves nothing to see.
+	if (changes.length === 0) changes.push({ field, from: null, to: null });
+	return {
+		action: 'Changed',
+		what: name ?? field,
+		...(name ? { kind: '0% promotion' } : {}),
+		changes
+	};
+}
+
+/** A Savings deposit that was set, changed or removed. */
+function depositTold(before: Rec | null, after: Rec | null, names: HistoryNames): Told | null {
+	const fields: Fields = [
+		['amountCents', 'Amount', money],
+		['from', 'From account', accountOrHidden(names)],
+		['personId', 'On the finance days of', person(names)]
+	];
+	const [was, is] = [before, after].map(
+		(r) => r && onOneKey(r, 'from', 'fromAccountId', 'fromAccountHidden')
+	);
+	const what = 'Savings deposit';
+	if (was && is) {
+		const changes = diff(fields, was, is);
+		// Only a change between two hidden accounts leaves nothing to see.
+		if (changes.length === 0) changes.push({ field: 'From account', from: null, to: null });
+		return { action: 'Changed', what, changes };
+	}
+	const r = is ?? was;
+	if (!r) return null;
+	return { action: is ? 'Added' : 'Removed', what, changes: values(fields, r), values: true };
 }
 
 function detailsTold(before: Rec | null, after: Rec | null, names: HistoryNames): Told | null {
@@ -855,6 +909,11 @@ function accountTold(
 					after
 				)
 			};
+		case 'promotion.payoffaccount':
+			return payoffAccountTold(before, after, name, names);
+		case 'deposit.set':
+		case 'deposit.removed':
+			return depositTold(before, after, names);
 		case 'escrow.set':
 		case 'escrow.removed': {
 			const r = after ?? before;

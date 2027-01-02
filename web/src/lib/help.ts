@@ -10,7 +10,7 @@ export function allocatedHelp(financeDaysSet: boolean): HelpPart[] {
 	return [
 		{
 			text: financeDaysSet
-				? 'What is still to pay on cards, loans and 0% promotions for this finance day, plus anything overdue. Split bills and the Spending Budget are on the Finance day screen, not in this amount.'
+				? 'What is still to pay on cards, loans and 0% promotions for this finance day, anything overdue, and your Savings deposits still to make. Split bills and the Spending Budget are on the Finance day screen, not in this amount.'
 				: 'What is still to pay on the next due date of each card, loan and 0% promotion, plus anything overdue.'
 		}
 	];
@@ -19,7 +19,7 @@ export function allocatedHelp(financeDaysSet: boolean): HelpPart[] {
 /** Overview's Balance after allocation, with the two amounts it comes from. */
 export function afterAllocationHelp(cashCents: number, leftAfterCents: number): HelpPart[] {
 	return [
-		{ text: 'What stays in checking and savings once those payments are made: ' },
+		{ text: 'What is left of checking and savings after what is allocated: ' },
 		{ text: formatCents(cashCents), value: true },
 		{ text: ' less ' },
 		{ text: formatCents(cashCents - leftAfterCents), value: true },
@@ -89,8 +89,27 @@ export function addHelp(manual: boolean): HelpPart[] {
 /** A finance day's first figure. */
 export const afterFinanceDayHelp: HelpPart[] = [
 	{
-		text: 'What stays in checking and savings after everything in Pay before the next finance day, what is left of your Spending Budget, and card charges made this period. Pay due by today counts, later pay does not.'
+		text: 'What is left of checking and savings after everything in Pay before the next finance day, your Savings deposits, what is left of your Spending Budget, and card charges made this period. Pay due by today counts, later pay does not.'
 	}
+];
+
+/** The Savings deposits on a finance day. */
+export const depositStepsHelp: HelpPart[] = [
+	{
+		text: 'What you plan to move into savings on each finance day. Done counts a deposit as moved before the bank shows it.'
+	}
+];
+
+/** The promotions a savings account pays off. */
+export const paysOffHelp: HelpPart[] = [
+	{
+		text: 'The 0% promotions paid off from this account. The earliest takes its amount first, so a later one can be short.'
+	}
+];
+
+/** The account of a 0% promotion's payoff. */
+export const payoffAccountHelp: HelpPart[] = [
+	{ text: 'The savings account whose money pays this promotion off.' }
 ];
 
 /** The look-ahead's lowest balance. */
@@ -104,7 +123,7 @@ export function lowestPointHelp(cents: number): HelpPart[] {
 
 export const lookAheadHelp: HelpPart[] = [
 	{
-		text: 'Where checking and savings are heading over the next 12 months. Pay is added on its date. Amounts due, bills, expected transactions and the Spending Budget come off on theirs. The dot marks the lowest day.'
+		text: 'Where checking and savings are heading over the next 12 months. Pay is added on its date. Amounts due, bills, expected transactions and the Spending Budget come off on theirs. A Savings deposit moves from its account to savings on each finance day. The dot marks the lowest day.'
 	}
 ];
 

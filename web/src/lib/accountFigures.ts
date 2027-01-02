@@ -14,8 +14,8 @@ import {
 import { overdueText } from './overview.ts';
 import { exactMoney, figureMoney, formatBp } from './money.ts';
 import { formatApy } from './savings.ts';
+import { depositFigure } from './savingsDeposit.ts';
 import { monthYear } from './months.ts';
-import { joinNames } from './words.ts';
 
 type Loan = components['schemas']['Loan'];
 type Details = components['schemas']['AccountDetails'];
@@ -86,7 +86,6 @@ type Account = components['schemas']['Account'];
 type Savings = components['schemas']['Savings'];
 type Due = components['schemas']['Due'];
 type PromoPlan = components['schemas']['PromoPlan'];
-type CoveragePayoff = components['schemas']['CoveragePayoff'];
 
 function balance(a: Account, label: string, cents: number): FigureData {
 	const f: FigureData = { label, value: figureMoney(cents, a.currency) };
@@ -116,7 +115,7 @@ export function checkingFigures(a: Account): FigureData[] {
 
 /**
  * Savings: Balance (Available as its note), the Rate with the day it
- * started, and the interest earned in the year shown.
+ * started, the interest earned in the year shown, and the Savings deposit.
  */
 export function savingsFigures(a: Account, s: Savings): FigureData[] {
 	const bal = balance(a, 'Balance', a.balanceCents);
@@ -128,10 +127,12 @@ export function savingsFigures(a: Account, s: Savings): FigureData[] {
 				note: `Since ${formatDate(s.current.fromOn)}`
 			}
 		: { label: 'Rate', value: 'None' };
+	const deposit = depositFigure(s.deposit, a.currency);
 	return [
 		bal,
 		rate,
-		{ label: `Interest in ${s.year}`, value: figureMoney(s.yearTotalCents, a.currency) }
+		{ label: `Interest in ${s.year}`, value: figureMoney(s.yearTotalCents, a.currency) },
+		...(deposit ? [deposit] : [])
 	];
 }
 
@@ -166,14 +167,13 @@ export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): Fi
 
 /**
  * A 0% promotion: Owed, the day the promotion ends, the regular payment,
- * and whether savings cover its payoff when savings are tracked.
+ * and its Savings cover, when it has one (coverFigure).
  */
 export function promotionFigures(
 	a: Account,
 	plan: PromoPlan | undefined,
 	due: Due[],
-	cover: CoveragePayoff | undefined,
-	savings: string[] = []
+	cover: FigureData | undefined
 ): FigureData[] {
 	const next = nextDue(due);
 	const f: FigureData[] = [
@@ -183,23 +183,7 @@ export function promotionFigures(
 			? { label: 'Pay each month', value: figureMoney(next.amountCents, a.currency) }
 			: { label: 'Pay each month', value: 'Nothing due' }
 	];
-	if (cover)
-		f.push({
-			label: 'Savings cover',
-			value: cover.amountUnknown
-				? 'Unknown'
-				: cover.covered
-					? 'Covered'
-					: `Short ${figureMoney(cover.shortCents)}`,
-			...(cover.amountUnknown || savings.length === 0
-				? {}
-				: { note: `${formatDate(cover.on)}, from ${joinNames(savings)}` }),
-			help: [
-				{
-					text: 'Your savings accounts added together, set against each 0% payoff in date order. An earlier payoff takes from the savings first, so a later one can be short.'
-				}
-			]
-		});
+	if (cover) f.push(cover);
 	return f;
 }
 

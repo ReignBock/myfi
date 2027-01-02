@@ -254,6 +254,26 @@ describe('pointItems', () => {
 		expect(pointItems(lookAhead, '8', '2027-01-15').map((i) => i.label)).toEqual(['Salary']);
 		expect(pointItems(lookAhead, 'all', '2030-01-01')).toEqual([]);
 	});
+	it('leaves a deposit between two accounts of the panel to the line of each', () => {
+		const on = '2027-01-15';
+		const half = (accountId: number, amountCents: number, refId: number) => ({
+			on,
+			accountId,
+			amountCents,
+			refId,
+			label: 'Savings deposit to Rainy Day Savings',
+			kind: 'deposit' as const,
+			expected: true,
+			predicted: false
+		});
+		const point = { on, balanceCents: 1, expected: false, predicted: false };
+		// The last one goes to an account of another panel.
+		const items = [half(7, -20000, 8), half(8, 20000, 8), half(7, -5000, 9)];
+		const la = { ...lookAhead, points: [{ ...point, items }] };
+		expect(pointItems(la, 'all', on)).toEqual([items[2]]);
+		expect(pointItems(la, '7', on)).toEqual([items[0], items[2]]);
+		expect(pointItems(la, '8', on)).toEqual([items[1]]);
+	});
 });
 
 describe('chart', () => {

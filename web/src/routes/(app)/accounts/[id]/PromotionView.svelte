@@ -1,28 +1,31 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { promotionFigures, promotionTabs as tabs } from '#lib/accountFigures.ts';
 	import DueTable from '#lib/components/DueTable.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import Figures from '#lib/components/Figures.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import PageTabs from '#lib/components/PageTabs.svelte';
 	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
+	import { coverFigure } from '#lib/savingsDeposit.ts';
 
 	type Account = components['schemas']['Account'];
 	type Details = components['schemas']['AccountDetails'];
 	type Due = components['schemas']['Due'];
 	type PromoPlan = components['schemas']['PromoPlan'];
-	type CoveragePayoff = components['schemas']['CoveragePayoff'];
+	type Coverage = components['schemas']['SavingsCoverage'];
 
 	// A 0% promotion account: Owed, Ends, Pay
-	// each month, and Savings cover when savings are tracked, the prompts,
+	// each month, and Savings cover when it has a payoff account, the prompts,
 	// then tabs: Transactions, Amounts due, Payoff plan.
 	let {
 		account,
 		details,
 		due,
 		plans,
+		coverage,
+		coverageFailure,
 		editable,
 		today,
 		tab,
@@ -34,6 +37,8 @@
 		details: Details | undefined;
 		due: Due[];
 		plans: PromoPlan[];
+		coverage: Coverage | undefined;
+		coverageFailure: unknown;
 		editable: boolean;
 		today: string;
 		tab: string;
@@ -44,33 +49,21 @@
 
 	const tabLabel = $derived(tabs.find((t) => t.id === tab)?.label ?? 'Transactions');
 	const plan = $derived(plans.find((p) => p.promotionId == null) ?? plans[0]);
-
-	// Whether savings cover this promotion's payoff; nothing while savings
-	// are not tracked.
-	let cover = $state<CoveragePayoff | undefined>();
-	let savings = $state<string[]>([]);
-	$effect(() => {
-		const id = account.id;
-		void due;
-		call(api.GET('/savings-coverage'))
-			.then((c) => {
-				cover = c.ran
-					? c.payoffs.find((p) => p.accountId === id && p.promotionId == null)
-					: undefined;
-				savings = c.savingsAccounts.map((s) => s.name);
-			})
-			.catch(() => {
-				cover = undefined;
-				savings = [];
-			});
-	});
+	const cover = $derived(plan && coverFigure(plan, coverage));
 </script>
 
 <Figures>
-	{#each promotionFigures(account, plan, due, cover, savings) as f (f.label)}
+	{#each promotionFigures(account, plan, due, cover) as f (f.label)}
 		<Figure {...f} />
 	{/each}
 </Figures>
+{#if coverageFailure}
+	<LoadFailed
+		text="Savings cover could not be loaded."
+		error={coverageFailure}
+		onretry={onchanged}
+	/>
+{/if}
 {@render prompts()}
 
 <PageTabs label="Account views" {tabs} current={tab} />

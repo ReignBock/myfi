@@ -37,6 +37,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import HelpTip from '#lib/components/HelpTip.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import PayoffAccountPrompt from '#lib/components/PayoffAccountPrompt.svelte';
 	import PredictionsPanel from '#lib/components/PredictionsPanel.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
@@ -69,6 +70,7 @@
 	type PromoPlan = components['schemas']['PromoPlan'];
 	type Loan = components['schemas']['Loan'];
 	type Savings = components['schemas']['Savings'];
+	type Coverage = components['schemas']['SavingsCoverage'];
 	type Transaction = components['schemas']['Transaction'];
 
 	// One account: its balance, amounts due with their coverage, payments,
@@ -138,6 +140,8 @@
 			savings = null;
 			savingsFailure = null;
 			savingsYear = undefined;
+			coverage = undefined;
+			coverageFailure = null;
 		}
 		if (!Number.isInteger(id) || id < 1) {
 			status = 'missing';
@@ -173,7 +177,10 @@
 				}
 			}
 			if (s !== seq) return;
-			if (account.kind === 'savings') void loadSavings(id, savingsYear, quiet);
+			const apart = Promise.all([
+				account.kind === 'savings' && loadSavings(id, savingsYear, quiet),
+				(account.kind === 'savings' || plans.length > 0) && loadCoverage(quiet)
+			]);
 			loaded = {
 				account,
 				details,
@@ -189,6 +196,7 @@
 			if (canEdit(account.rights)) void loadSuggestions(id, s);
 			else suggestions = [];
 			status = 'ready';
+			await apart;
 		} catch (e) {
 			if (s !== seq || quiet) return;
 			failure = e;
@@ -227,6 +235,24 @@
 			savingsFailure = null;
 		} catch (e) {
 			if (s === savingsSeq && !quiet) savingsFailure = e;
+		}
+	}
+
+	// Savings cover of every payoff account the person sees: what a savings account
+	// pays off, and whether a promotion is covered. It loads apart too.
+	let coverage = $state.raw<Coverage | undefined>();
+	let coverageFailure = $state<unknown>(null);
+	let coverageSeq = 0;
+
+	async function loadCoverage(quiet: boolean) {
+		const s = ++coverageSeq;
+		try {
+			const got = await call(api.GET('/savings-coverage'));
+			if (s !== coverageSeq) return;
+			coverage = got;
+			coverageFailure = null;
+		} catch (e) {
+			if (s === coverageSeq && !quiet) coverageFailure = e;
 		}
 	}
 
@@ -541,7 +567,7 @@
 	}
 
 	// A prompt's button opens its panel in the menu popup, under the button.
-	function openPanel(p: 'details' | 'kind' | 'predictions', e: MouseEvent) {
+	function openPanel(p: 'details' | 'kind' | 'predictions' | 'settings', e: MouseEvent) {
 		opened();
 		panel = p;
 		detailsEdit = false;
@@ -616,6 +642,8 @@
 		return () => clearInterval(timer);
 	});
 
+	// A promotion account's own plan, not those inside a card.
+	const payoffPlan = $derived(loaded?.plans.find((p) => p.promotionId == null));
 	// Past amounts due that may wait for Paid another way, each a prompt.
 	const handledDue = $derived(
 		editable && today && loaded ? loaded.due.filter((d) => needsMark(d, today!)) : []
@@ -949,6 +977,7 @@
 					currency={account.currency}
 					kind={account.kind}
 					details={loaded.details}
+					payoffAccount={payoffPlan?.payoffAccount}
 					{editable}
 					{owner}
 					startEditing={detailsEdit}
@@ -1047,6 +1076,8 @@
 					payments={loaded.payments}
 					plans={loaded.plans}
 					promotions={loaded.promotions}
+					{coverage}
+					{coverageFailure}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -1060,6 +1091,8 @@
 					details={loaded.details}
 					due={loaded.due}
 					plans={loaded.plans}
+					{coverage}
+					{coverageFailure}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -1072,12 +1105,16 @@
 					{account}
 					{savings}
 					failure={savingsFailure}
+					{coverage}
+					{coverageFailure}
 					{editable}
 					today={today ?? ''}
 					rateForm={data.rateForm}
 					onsaved={savingsSaved}
 					onretry={() => loadSavings(account.id, savingsYear)}
 					onyear={showYear}
+					onchanged={reload}
+					onsettings={(e) => openPanel('settings', e)}
 					{prompts}
 					{transactions}
 				/>
@@ -1217,6 +1254,7 @@
 		(owner && !a.kindConfirmed) ||
 			(editable && l.predictions.length > 0) ||
 			(editable && owedKinds.has(a.kind) && !l.details) ||
+			(editable && !!payoffPlan?.pickPayoffAccount) ||
 			handledDue.length > 0 ||
 			suggested > 0
 	)}
@@ -1248,6 +1286,9 @@
 						detailsEdit = true;
 					}}
 				/>
+			{/if}
+			{#if editable && payoffPlan?.pickPayoffAccount}
+				<PayoffAccountPrompt accountId={a.id} about={a.shownName} onsaved={reload} />
 			{/if}
 			{#each handledDue as d (dueKey(d))}
 				<Prompt

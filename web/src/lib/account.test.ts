@@ -681,6 +681,11 @@ describe('details', () => {
 				rows: [{ label: 'Pay off', value: '75 days before the end' }]
 			}
 		]);
+		const named = detailGroups('promotion', details, 'USD', undefined, 'Rainy Day Savings');
+		expect(named.at(-1)?.rows.at(-1)).toEqual({
+			label: 'Payoff account',
+			value: 'Rainy Day Savings'
+		});
 	});
 
 	it('names promotion fields that do not parse', () => {

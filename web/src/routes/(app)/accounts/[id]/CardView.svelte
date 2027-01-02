@@ -5,8 +5,10 @@
 	import DueTable from '#lib/components/DueTable.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import Figures from '#lib/components/Figures.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import PageTabs from '#lib/components/PageTabs.svelte';
 	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
+	import { coverFigure } from '#lib/savingsDeposit.ts';
 
 	type Account = components['schemas']['Account'];
 	type Details = components['schemas']['AccountDetails'];
@@ -14,6 +16,7 @@
 	type PaymentLink = components['schemas']['PaymentLink'];
 	type PromoPlan = components['schemas']['PromoPlan'];
 	type Promotion = components['schemas']['Promotion'];
+	type Coverage = components['schemas']['SavingsCoverage'];
 
 	// A credit card: Owed, Next due and Last
 	// payment, the prompts, then tabs: Transactions, Amounts due, and
@@ -26,6 +29,8 @@
 		payments,
 		plans,
 		promotions,
+		coverage,
+		coverageFailure,
 		editable,
 		today,
 		tab,
@@ -39,6 +44,8 @@
 		payments: PaymentLink[];
 		plans: PromoPlan[];
 		promotions: Promotion[];
+		coverage: Coverage | undefined;
+		coverageFailure: unknown;
 		editable: boolean;
 		today: string;
 		tab: string;
@@ -74,6 +81,13 @@
 			{onchanged}
 		/>
 	{:else if tab === 'promotions' && promos.length > 0}
+		{#if coverageFailure}
+			<LoadFailed
+				text="Savings cover could not be loaded."
+				error={coverageFailure}
+				onretry={onchanged}
+			/>
+		{/if}
 		<div class="promos">
 			{#each promos as p (p.promotionId)}
 				<PromoPlanCard
@@ -82,6 +96,7 @@
 					currency={account.currency}
 					named
 					promotion={promotions.find((x) => x.id === p.promotionId)}
+					cover={coverFigure(p, coverage)}
 					accountId={account.id}
 					{editable}
 					onsaved={onchanged}

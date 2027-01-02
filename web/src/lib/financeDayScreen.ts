@@ -104,11 +104,21 @@ export function lineOf(la: LookAhead, choice: string): Line {
 
 /**
  * The items behind one point. Only the combined line carries them; an
- * account's line keeps the ones on that account.
+ * account's line keeps the ones on that account. A Savings deposit between two
+ * accounts of the panel changes only their own lines, so the combined one leaves
+ * out both halves.
  */
 export function pointItems(la: LookAhead, choice: string, on: string): LookAheadItem[] {
 	const items = la.points.find((p) => p.on === on)?.items ?? [];
-	return choice === 'all' ? items : items.filter((i) => String(i.accountId) === choice);
+	if (choice !== 'all') return items.filter((i) => String(i.accountId) === choice);
+	const halfOf = (a: LookAheadItem, b: LookAheadItem) =>
+		a.kind === 'deposit' &&
+		b.kind === 'deposit' &&
+		a.on === b.on &&
+		a.refId === b.refId &&
+		a.accountId !== b.accountId &&
+		a.amountCents === -b.amountCents;
+	return items.filter((a) => !items.some((b) => halfOf(a, b)));
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
