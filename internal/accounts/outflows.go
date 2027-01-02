@@ -256,9 +256,10 @@ func laterPayments(det *Details, plans []PromoPlan, escrow []Escrow, owed *money
 	return out
 }
 
-// walkedPayoff is a payoff in the walk of an account: its day, and whether its amount is
-// not known.
+// walkedPayoff is a payoff in the walk of the account from: its day, and whether its amount
+// is not known.
 type walkedPayoff struct {
+	from    int64
 	on      time.Time
 	unknown bool
 }
@@ -285,8 +286,8 @@ type outflow struct {
 // one: the payoff's amount has those (PromoPlan.left), unless it is not known. A payoff in no
 // walk leaves the Paid from, as any other amount due.
 //
-// A payment that a person typed ahead is the same money as what it pays. So what it pays of a
-// payoff, or of a payment that the payoff's amount has, is not in it, and the rest of it is.
+// A payment that a person typed ahead is the same money as what it pays. So what it pays from
+// the account of a payoff in the walk of that account is not in it, and the rest of it is.
 func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, inWalk map[string]walkedPayoff, reads *planReads, end time.Time) ([]outflow, error) {
 	today := reads.today
 	var out []outflow
@@ -357,13 +358,16 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		}
 		for _, l := range paymentsToCome(in) {
 			payoff, walked := inWalk[payoffKey(id, l.promotionID)]
-			walked = walked && l.payoff != ""
-			if walked && !payoff.unknown || counted(id, l.on, l.on) {
-				for _, c := range l.ahead {
+			if walked = walked && (l.payoff != "" || counted(id, l.on, l.on)); !walked {
+				if pays {
+					add(l.on, l.amount, l.predicted)
+				}
+				continue
+			}
+			for _, c := range l.ahead {
+				if c.from == payoff.from && !payoff.unknown {
 					inPayoff[c.typed] += c.amount
 				}
-			} else if pays && !walked {
-				add(l.on, l.amount, l.predicted)
 			}
 		}
 	}
@@ -491,7 +495,7 @@ func (s *Service) billsPaidFrom(ctx context.Context, tx pgx.Tx, accountIDs []int
 	for _, id := range accountIDs {
 		b.panelOf[id] = 0
 	}
-	if err := b.placeBills(ctx, tx, nil, split, private); err != nil {
+	if err := b.placeBills(ctx, tx, nil, split, nil, private); err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(b.bills, func(pl placedBill) bool { return pl.panel != 0 || pl.byDefault || pl.paid() }), nil

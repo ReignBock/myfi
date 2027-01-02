@@ -134,7 +134,7 @@ func (s *Service) DepositTotals(ctx context.Context, accountID int64, person mon
 func (s *Service) OutflowsOf(ctx context.Context, accountID int64, inWalk map[string]time.Time, end time.Time) ([]string, error) {
 	walked := map[string]walkedPayoff{}
 	for key, on := range inWalk {
-		walked[key] = walkedPayoff{on: on}
+		walked[key] = walkedPayoff{from: accountID, on: on}
 	}
 	out := []string{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {

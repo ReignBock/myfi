@@ -270,6 +270,12 @@ func TestPayoffTypedAheadCountsOnce(t *testing.T) {
 			f.want("typed", "Desk 100000 120000, Lamp 90000 69000")
 		})
 	}
+	run("from another account", false, func(f *paidFixture, _ func(int64, string, money.Cents)) {
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, f.desk, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: -30000, Description: "Payment"}))
+		f.want("a part", "Desk 70000 150000, Lamp 90000 100000")
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, f.desk, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: -70000, Description: "Payment"}))
+		f.want("all of it", "Lamp 90000 170000")
+	})
 	run("a promotion inside a card", false, func(f *paidFixture, pay func(int64, string, money.Cents)) {
 		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -32000, "2027-01-10")
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 28, RateBP: 2499, MinPaymentCents: cents(3500)}))

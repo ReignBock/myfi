@@ -211,13 +211,15 @@ func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID, 
 // goes by its owner. While a group splits it, the payer of the split pays the payoff.
 // choices are the accounts that the owner can choose from, and payers and actors those that
 // the payer and the actor can. unsure are the payments that may have paid each payoff already
-// (PromoPlan), by payoffKey. err is why the plans could not be worked out. Each payoff then
+// (PromoPlan), and ahead the parts of each that payments typed for a later day pay, both by
+// payoffKey. err is why the plans could not be worked out. Each payoff then
 // has an amount not known.
 type accountPayoffs struct {
 	dollarPromotions
 	shared                  sharedDues
 	choices, payers, actors []PayoffAccount
 	unsure                  map[string][]paymentLink
+	ahead                   map[string][]countedPayment
 	err                     error
 }
 
@@ -261,7 +263,44 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 			out.unsure[payoff.Key] = plan.plan.unsure
 		}
 	}
+	out.ahead, err = readPaidAhead(ctx, tx, p, read, days, reads.today)
+	return out, err
+}
+
+// readPaidAhead returns the parts of the payoffs of an account's promotions, with their overdue
+// payments, that payments typed for a later day pay, by payoffKey.
+func readPaidAhead(ctx context.Context, tx pgx.Tx, p dollarPromotions, read planRead, days financeday.Days, today time.Time) (map[string][]countedPayment, error) {
+	if !slices.ContainsFunc(read.links, func(l paymentLink) bool { return l.on.After(today) }) {
+		return nil, nil
+	}
+	a, err := getAccount(ctx, tx, p.owner, p.account, today)
+	if err != nil {
+		return nil, err
+	}
+	end := today
+	for _, plan := range read.plans {
+		if plan.until().After(end) {
+			end = plan.until()
+		}
+	}
+	in, err := readToCome(ctx, tx, a, read.plannedAccount, days, today, end)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]countedPayment{}
+	for _, l := range paymentsToCome(in) {
+		if l.payoff != "" || !p.inCard && l.on.Before(today) {
+			key := payoffKey(p.account, l.promotionID)
+			out[key] = append(out[key], l.ahead...)
+		}
+	}
 	return out, nil
+}
+
+// fromOthers returns what accounts other than acct pay of the payoff named key, as typed for a
+// later day.
+func (p accountPayoffs) fromOthers(key string, acct int64) money.Cents {
+	return total(slices.DeleteFunc(slices.Clone(p.ahead[key]), func(c countedPayment) bool { return c.from == acct }))
 }
 
 // payerSees reports whether the person who pays a payoff on on sees the account.
@@ -320,7 +359,8 @@ type resolvedPayoffs struct {
 }
 
 // resolvePayoffs works out every payoff with the account it leaves, for everyone alike.
-// Only pick depends on the actor. A payoff that leaves the payer's own Paid from account is
+// Only pick depends on the actor. What another account pays of a payoff, as typed for a later
+// day, comes off it here: that account loses it (outflowsOf). A payoff that leaves the payer's own Paid from account is
 // in neither list.
 func resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, reads *planReads) (resolvedPayoffs, error) {
 	out := resolvedPayoffs{inWalk: map[string]walkedPayoff{}, hidden: map[string]bool{}, failedOn: map[int64]bool{}}
@@ -342,8 +382,13 @@ func resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, reads 
 			if acct == nil {
 				continue
 			}
+			if !payoff.AmountUnknown {
+				if payoff.Amount -= p.fromOthers(payoff.Key, acct.ID); payoff.Amount <= 0 {
+					continue
+				}
+			}
 			payoff.PayoffAccountID, payoff.maybePaid = &acct.ID, p.maybePaid(payoff.Key, acct.ID)
-			out.inWalk[payoff.Key] = walkedPayoff{on: payoff.On, unknown: payoff.AmountUnknown}
+			out.inWalk[payoff.Key] = walkedPayoff{from: acct.ID, on: payoff.On, unknown: payoff.AmountUnknown}
 			out.hidden[payoff.Key] = !p.seen
 			if p.err != nil {
 				out.failedOn[acct.ID] = true
