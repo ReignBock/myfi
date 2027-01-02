@@ -159,29 +159,51 @@ func creditConfirmed(ctx context.Context, q querier, accountID int64, links []pa
 	if len(balances) == 0 {
 		return nil
 	}
-	next, open, fell := 0, []int(nil), money.Cents(0) // open are the payments that no balance has for certain
+	if err := collect(ctx, q, `select l.id, e.posted_on from payment_links l
+			join transfer_pairs p on p.out_transaction_id = l.transaction_id
+			join transactions e on e.id = p.in_transaction_id
+		where l.target_account_id = $1 and e.account_id = $1 and e.source = 'manual'`, accountID, func(r pgx.Rows) error {
+		var id int64
+		var on time.Time
+		err := r.Scan(&id, &on)
+		if i := slices.IndexFunc(links, func(l paymentLink) bool { return l.id == id && !l.onWay }); i >= 0 {
+			links[i].credited = on
+		}
+		return err
+	}); err != nil {
+		return fmt.Errorf("read the entries for payments of account %d: %w", accountID, err)
+	}
+	var open, later []int // the payments that no balance has for certain, and those after the balance
+	for i := range links {
+		later = append(later, i)
+	}
+	var fell money.Cents
 	for n, b := range balances {
 		if len(open) == 0 {
 			fell = 0
 		}
-		for ; next < len(links) && !links[next].on.After(b.on); next++ {
-			open = append(open, next)
-		}
-		if n == 0 {
-			for _, i := range open {
-				links[i].unsure = daysApart(b.on, links[i].on) <= creditedDays
+		later = slices.DeleteFunc(later, func(i int) bool {
+			made := !earlier(links[i].on, links[i].credited).After(b.on)
+			if made {
+				open = append(open, i)
 			}
-			open = nil
-			continue
+			return made
+		})
+		if n > 0 {
+			fell += balances[n-1].owed - b.owed
 		}
-		fell += balances[n-1].owed - b.owed
-		open = slices.DeleteFunc(open, func(i int) bool {
+		for _, i := range open {
 			l := &links[i]
-			if l.unsure = fell < l.amount; !l.unsure {
+			if n == 0 {
+				l.unsure = daysApart(b.on, l.on) <= creditedDays
+			} else if l.unsure = fell < l.amount; !l.unsure {
 				fell -= l.amount
 			}
-			return !l.unsure
-		})
+			if !l.unsure {
+				l.credited = earlier(l.credited, b.on)
+			}
+		}
+		open = slices.DeleteFunc(open, func(i int) bool { return n == 0 || !links[i].unsure })
 	}
 	return nil
 }

@@ -198,6 +198,23 @@ func TestPaidPayoffCountsOnce(t *testing.T) {
 		f.confirms(f.desk, "2027-01-16", 100000)
 		f.want("confirmed", "Desk 100000 40000, Lamp 90000 -10000")
 	})
+	// The payment is in the balance from the day of the entry that stands for it.
+	run("manual, typed for a later day", manualDesk, func(f *paidFixture) {
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.desk, f.savings, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: 100000, Description: "Payoff"}))
+		f.want("typed", before)
+		f.today("2027-01-17")
+		f.pays(f.desk, "2027-01-17", 100000)
+		f.want("the bank reports it", paid)
+		f.today("2027-01-20")
+		f.want("its day", paid)
+	})
+	run("manual, typed for a later day and confirmed between", manualDesk, func(f *paidFixture) {
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.desk, f.savings, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: 100000, Description: "Payoff"}))
+		f.today("2027-01-18")
+		f.pays(f.desk, "2027-01-17", 100000)
+		f.confirms(f.desk, "2027-01-18", 100000)
+		f.want("nobody can tell", "Desk 100000 -30000, Lamp 90000 -50000")
+	})
 	run("manual, confirmed late", manualDesk, func(f *paidFixture) {
 		f.pays(f.desk, "2027-01-16", 100000)
 		f.today("2027-01-22")
