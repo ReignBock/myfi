@@ -56,8 +56,10 @@ type CoveragePayoff struct {
 	Anonymous       bool
 	PayoffAccountID *int64
 
-	// raised is true for a short one that the raise of its account stands for.
-	raised bool
+	// raised is true for a short one that the raise of its account stands for. warned is true
+	// for a short one whose promotion warning says so to the actor, or did until the actor
+	// dismissed it.
+	raised, warned bool
 }
 
 // Coverage is the cover check for one person. Accounts are the US dollar savings accounts
@@ -80,15 +82,16 @@ type Coverage struct {
 }
 
 // CoverageAccount is the cover check of one savings account. Deposit is its Savings
-// deposit, nil when none counts. Payoffs are in date order. Short adds what
-// the ShortCount short ones lack, and ShortPredicted is true when any of those results is
-// predicted.
+// deposit, nil when none counts, and DepositStopped is true when it has one that counts
+// nothing for now. Payoffs are in date order. Short adds what the ShortCount short ones lack,
+// and ShortPredicted is true when any of those results is predicted.
 type CoverageAccount struct {
 	ID             int64
 	Name           string
 	Balance        money.Cents
 	Predicted      bool
 	Deposit        *money.Cents
+	DepositStopped bool
 	Payoffs        []CoveragePayoff
 	Short          money.Cents
 	ShortCount     int
@@ -388,10 +391,31 @@ func (s *Service) coverageIn(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		for k, p := range c.Payoffs {
 			if resolved.hidden[p.Key] {
 				c.Payoffs[k] = p.anonymous()
+			} else if p.Short > 0 {
+				c.Payoffs[k].warned = warnedOf(reads.of(ctx, tx, p.AccountID, out.days), p, out.today)
 			}
+		}
+		if ctx.Err() != nil {
+			return Coverage{}, ctx.Err()
 		}
 	}
 	return out, nil
+}
+
+// warnedOf reports whether the promotion of a payoff has a warning with a known amount for
+// the reader of its plans, dismissed or not. Such a warning says what the payoff account
+// lacks (noteSavings).
+func warnedOf(read planRead, p CoveragePayoff, today time.Time) bool {
+	if read.err != nil {
+		return false
+	}
+	return slices.ContainsFunc(read.plans, func(plan PromoPlan) bool {
+		if payoffKey(plan.AccountID, plan.PromotionID) != p.Key {
+			return false
+		}
+		w, ok := plan.warning(p.AccountName, today)
+		return ok && !w.AmountUnknown
+	})
 }
 
 // anonymous returns the payoff as someone who cannot see its promotion reads it.
@@ -414,6 +438,7 @@ func (s *Service) cover(ctx context.Context, tx pgx.Tx, c *CoverageAccount, acto
 	if counts {
 		c.Deposit = &state.Amount
 	}
+	c.DepositStopped = state != nil && !counts
 	if len(c.Payoffs) == 0 {
 		return nil
 	}
@@ -488,19 +513,25 @@ func (c *CoverageAccount) walk(deposit money.CoverDeposit, outflows []outflow, t
 }
 
 // shortfall is what the savings accounts of a check lack for the promotions that the actor
-// sees, without those that a raise for the actor stands for. Payoffs are the short ones of
-// all accounts, in date order.
+// sees, without those that something else tells the actor: a raise, or the promotion's own
+// warning. Payoffs are the short ones of all accounts, in date order. none is true when no
+// promotion that the actor sees is short, those left out among them.
 type shortfall struct {
 	payoffs   []CoveragePayoff
 	total     money.Cents
 	predicted bool
+	none      bool
 }
 
 func shortfallOf(c Coverage) shortfall {
-	var out shortfall
+	out := shortfall{none: true}
 	for _, a := range c.Accounts {
 		for _, p := range a.Payoffs {
-			if p.Short > 0 && !p.Anonymous && !p.raised {
+			if p.Short == 0 || p.Anonymous {
+				continue
+			}
+			out.none = false
+			if !p.raised && !p.warned {
 				out.payoffs = append(out.payoffs, p)
 				out.total += p.Short
 				out.predicted = out.predicted || p.ResultPredicted
@@ -533,7 +564,7 @@ func (s *Service) SavingsCoverage(ctx context.Context, actor money.PersonID) (Co
 		if out, err = s.coverageIn(ctx, tx, actor, s.newPlanReads()); err != nil {
 			return err
 		}
-		if !out.failed && len(shortfallOf(out).payoffs) == 0 {
+		if !out.failed && shortfallOf(out).none {
 			if _, _, stale.shortfall, err = readShortfallDismissal(ctx, tx, actor); err != nil {
 				return err
 			}
@@ -607,7 +638,7 @@ func (s *Service) clearStale(ctx context.Context, actor money.PersonID, stale st
 const KindAttentionShortfall = "shortfall"
 
 // noShortfallMessage is the reason there is no shortfall warning to dismiss. A payoff that the
-// actor cannot see may be short.
+// actor cannot see, or that something else tells the actor, may be short.
 const noShortfallMessage = "No shortfall warning shows."
 
 // topWarnings lists the warnings at the top of Needs attention, from one read
@@ -671,10 +702,10 @@ func noteSavings(warnings []Attention, c Coverage) {
 	}
 }
 
-// shortfallWarning returns the shortfall warning, ok false when nothing is
-// short or the actor dismissed it: the dismissal holds while the total short is
+// shortfallWarning returns the shortfall warning, ok false when no payoff is
+// left for it or the actor dismissed it: the dismissal holds while the total short is
 // at most the dismissed one and every short payoff was short then. With nothing
-// short, stale is when the actor's dismissal was made, for clearStale,
+// short at all, stale is when the actor's dismissal was made, for clearStale,
 // nil without one. It is nil too when part of the check failed: what failed may be short.
 func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Coverage) (a Attention, ok bool, stale *time.Time, err error) {
 	short := shortfallOf(c)
@@ -682,10 +713,10 @@ func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Co
 	switch {
 	case err != nil:
 		return Attention{}, false, nil, err
-	case len(short.payoffs) == 0 && c.failed:
-		return Attention{}, false, nil, nil
-	case len(short.payoffs) == 0:
+	case short.none && !c.failed:
 		return Attention{}, false, at, nil
+	case len(short.payoffs) == 0:
+		return Attention{}, false, nil, nil
 	case at != nil && short.total <= dismissedShort &&
 		!slices.ContainsFunc(short.keys(), func(k string) bool { return !slices.Contains(dismissedKeys, k) }):
 		return Attention{}, false, nil, nil
@@ -702,8 +733,8 @@ func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Co
 // DismissShortfallWarning hides the shortfall warning from the actor only, at
 // today's total short and short payoffs. It shows again when the total short
 // grows or another payoff falls short, and after the actor reads Needs
-// attention or the cover check while no shortfall is left (clearStale).
-// Without a shortfall it is a ConflictError.
+// attention or the cover check while nothing is short (clearStale).
+// Without a shortfall warning it is a ConflictError.
 func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.PersonID) error {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return err

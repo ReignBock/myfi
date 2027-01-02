@@ -142,6 +142,7 @@ type coverageAccountOut struct {
 	Balance        string              `json:"balance" jsonschema:"dollars in the account today"`
 	Predicted      bool                `json:"predicted" jsonschema:"true when balance is predicted"`
 	Deposit        string              `json:"deposit,omitempty" jsonschema:"the savings deposit: dollars that go into the account on each finance day of its person; missing when none counts"`
+	DepositStopped bool                `json:"deposit_stopped" jsonschema:"true when the account has a savings deposit that counts nothing for now; get_savings of the account shows it"`
 	Payoffs        []coveragePayoffOut `json:"payoffs" jsonschema:"the promotions it pays off, in date order, each taking what the account still holds"`
 	Short          string              `json:"short" jsonschema:"dollars the account lacks across its short payoffs"`
 	ShortCount     int                 `json:"short_count" jsonschema:"how many of its payoffs are short"`
@@ -157,7 +158,7 @@ type coverageOut struct {
 func toCoverageOut(c accounts.Coverage) *coverageOut {
 	out := &coverageOut{Accounts: make([]coverageAccountOut, 0, len(c.Accounts)), Pick: toCoveragePayoffsOut(c.Pick)}
 	for _, a := range c.Accounts {
-		account := coverageAccountOut{AccountID: a.ID, Name: a.Name, Balance: money.FormatDollars(a.Balance), Predicted: a.Predicted,
+		account := coverageAccountOut{AccountID: a.ID, Name: a.Name, Balance: money.FormatDollars(a.Balance), Predicted: a.Predicted, DepositStopped: a.DepositStopped,
 			Payoffs: toCoveragePayoffsOut(a.Payoffs), Short: money.FormatDollars(a.Short), ShortCount: a.ShortCount, ShortPredicted: a.ShortPredicted}
 		if a.Deposit != nil {
 			account.Deposit = money.FormatDollars(*a.Deposit)
@@ -280,7 +281,7 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			"only way. action clear_interest_mark removes the mark. action dismiss_rate_warning hides the rate " +
 			"warning of one interest payment (transaction_id) from overview's needs_attention, for you only. action " +
 			"dismiss_shortfall_warning hides the shortfall warning (a savings account does not hold every 0% promotion it pays off) for you only; " +
-			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it), and it fails when no shortfall warning shows.",
+			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it). A short payoff with its own promotion warning, or that a depositRaise covers, is not in it. It fails when no shortfall warning shows.",
 	}, saveSavingsActions, func(ctx context.Context, in saveSavingsIn) (saveSavingsOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		var err error

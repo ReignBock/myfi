@@ -1982,7 +1982,9 @@ paths:
         when another payoff falls short, or after savings covered every
         payoff: reading `listAttention`, `getOverview` or
         `getSavingsCoverage` while nothing is short clears the dismissal.
-        When no shortfall warning shows it answers 409.
+        A short payoff whose own promotion warning says so is not in the
+        shortfall warning, nor is one that a depositRaise covers. When no
+        shortfall warning shows it answers 409.
       tags:
         - accounts
       security:
@@ -8085,6 +8087,7 @@ components:
         - leftCents
         - done
         - ticked
+        - arrived
       properties:
         accountId:
           type: integer
@@ -8116,6 +8119,11 @@ components:
         ticked:
           type: boolean
           description: True when the caller marked the period done with `tickSavingsDeposit`.
+        arrived:
+          type: boolean
+          description: >-
+            True when the whole deposit is in the savings account. Taking
+            `ticked` back then changes nothing.
     CoveragePayoff:
       type: object
       description: One 0% promotion payoff in the cover check.
@@ -8200,6 +8208,7 @@ components:
         - name
         - balanceCents
         - predicted
+        - depositStopped
         - payoffs
         - shortCents
         - shortCount
@@ -8226,6 +8235,11 @@ components:
             The savings deposit that goes into it on each finance day of its
             person. Left out when none counts.
           example: 20000
+        depositStopped:
+          type: boolean
+          description: >-
+            True when the account has a Savings deposit that counts nothing for
+            now. `getSavings` says more about it.
         payoffs:
           type: array
           description: >-
@@ -9787,7 +9801,9 @@ components:
             or end date, or has ended, with a balance left. rate: the newest
             interest payment on a synced savings account suggests its rate
             changed. shortfall: a savings account does not hold every 0%
-            promotion it pays off; it names the first short payoff, with `promotionName`,
+            promotion it pays off. It leaves out those whose own promotion warning
+            says so, and those that a depositRaise covers, also when the caller
+            dismissed either. It names the first short payoff, with `promotionName`,
             `promotionId`, `payoffOn` and `predicted` of that payoff and
             `amountCents` what its payoff account lacks for it. due: a past amount
             due is not paid. difference: a matched charge differs from its
@@ -10017,11 +10033,11 @@ components:
         totalShortCents:
           type: integer
           format: int64
-          description: Kind shortfall only. What the payoff accounts lack across every short payoff the caller sees, positive cents.
+          description: Kind shortfall only. What the payoff accounts lack across every short payoff that the warning counts, positive cents.
           example: 169988
         shortCount:
           type: integer
-          description: Kind shortfall only. How many payoffs the caller sees are short.
+          description: Kind shortfall only. How many short payoffs the warning counts.
         totalShortPredicted:
           type: boolean
           description: >-

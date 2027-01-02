@@ -925,7 +925,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss the shortfall warning
-         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows, when another payoff falls short, or after savings covered every payoff: reading `listAttention`, `getOverview` or `getSavingsCoverage` while nothing is short clears the dismissal. When no shortfall warning shows it answers 409.
+         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows, when another payoff falls short, or after savings covered every payoff: reading `listAttention`, `getOverview` or `getSavingsCoverage` while nothing is short clears the dismissal. A short payoff whose own promotion warning says so is not in the shortfall warning, nor is one that a depositRaise covers. When no shortfall warning shows it answers 409.
          */
         post: operations["dismissShortfallWarning"];
         delete?: never;
@@ -4198,6 +4198,8 @@ export interface components {
             done: boolean;
             /** @description True when the caller marked the period done with `tickSavingsDeposit`. */
             ticked: boolean;
+            /** @description True when the whole deposit is in the savings account. Taking `ticked` back then changes nothing. */
+            arrived: boolean;
         };
         /** @description One 0% promotion payoff in the cover check. */
         CoveragePayoff: {
@@ -4274,6 +4276,8 @@ export interface components {
              * @example 20000
              */
             depositCents?: number;
+            /** @description True when the account has a Savings deposit that counts nothing for now. `getSavings` says more about it. */
+            depositStopped: boolean;
             /** @description The promotions it pays off, in date order, then account name, promotion name and promotion ID. */
             payoffs: components["schemas"]["CoveragePayoff"][];
             /**
@@ -5240,7 +5244,7 @@ export interface components {
         };
         Attention: {
             /**
-             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: a savings account does not hold every 0% promotion it pays off; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what its payoff account lacks for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion. bill: a due date of a bill has passed and it is not paid. depositRaise: a larger Savings deposit covers the promotions of a savings account. depositCorrect: the same amount went into a savings account in each of the last finance-day periods, and it is not the Savings deposit. Accept either with `setSavingsDeposit`, or hide it with `dismissDepositSuggestion`.
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: a savings account does not hold every 0% promotion it pays off. It leaves out those whose own promotion warning says so, and those that a depositRaise covers, also when the caller dismissed either. It names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what its payoff account lacks for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion. bill: a due date of a bill has passed and it is not paid. depositRaise: a larger Savings deposit covers the promotions of a savings account. depositCorrect: the same amount went into a savings account in each of the last finance-day periods, and it is not the Savings deposit. Accept either with `setSavingsDeposit`, or hide it with `dismissDepositSuggestion`.
              * @enum {string}
              */
             kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall" | "due" | "difference" | "predictions" | "details" | "latePay" | "link" | "bill" | "depositRaise" | "depositCorrect";
@@ -5405,11 +5409,11 @@ export interface components {
             canEdit?: boolean;
             /**
              * Format: int64
-             * @description Kind shortfall only. What the payoff accounts lack across every short payoff the caller sees, positive cents.
+             * @description Kind shortfall only. What the payoff accounts lack across every short payoff that the warning counts, positive cents.
              * @example 169988
              */
             totalShortCents?: number;
-            /** @description Kind shortfall only. How many payoffs the caller sees are short. */
+            /** @description Kind shortfall only. How many short payoffs the warning counts. */
             shortCount?: number;
             /** @description Kind shortfall only. True when the result of a short payoff is predicted. */
             totalShortPredicted?: boolean;

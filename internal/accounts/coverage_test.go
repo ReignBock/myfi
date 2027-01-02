@@ -319,7 +319,7 @@ func TestCoverIsTheSameForEveryone(t *testing.T) {
 	want := []string{"Desk covered=true left=14500 short=0 predicted=true", "Lamp covered=false left=0 short=51000 predicted=true"}
 	jordans := f.cover(f.jordan, f.savings)
 	wantResults(t, jordans, want...)
-	if jordans.Deposit == nil || *jordans.Deposit != 20000 || jordans.Short != 51000 || jordans.ShortCount != 1 {
+	if jordans.Deposit == nil || *jordans.Deposit != 20000 || jordans.DepositStopped || jordans.Short != 51000 || jordans.ShortCount != 1 {
 		t.Fatalf("cover = %+v, want a deposit of 20000 and 51000 short in 1", jordans)
 	}
 
@@ -352,8 +352,14 @@ func TestCoverIsTheSameForEveryone(t *testing.T) {
 
 	// Without finance days the deposit counts nothing.
 	f.exec(`delete from finance_days where person_id = $1`, int64(f.jordan))
-	if c := f.cover(f.jordan, f.savings); c.Deposit != nil || c.Payoffs[0].Short != 45500 {
-		t.Fatalf("without finance days = %+v, want the desk 45500 short", c)
+	for _, who := range []money.PersonID{f.jordan, f.casey} {
+		if c := f.cover(who, f.savings); c.Deposit != nil || !c.DepositStopped || c.Payoffs[0].Short != 45500 {
+			t.Fatalf("without finance days = %+v, want the desk 45500 short and the deposit stopped", c)
+		}
+	}
+	f.check(f.svc.RemoveSavingsDeposit(f.ctx, f.jordan, f.savings))
+	if c := f.cover(f.jordan, f.savings); c.DepositStopped {
+		t.Fatalf("without a deposit = %+v, want none stopped", c)
 	}
 }
 
@@ -462,7 +468,7 @@ func TestCoverWithAPlanThatFails(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	rainy := f.savings(jordan, "Rainy day")
-	desk := f.promotion(jordan, "Desk", "2027-02-01", 150000)
+	desk := f.promotion(jordan, "Desk", "2027-02-05", 151000)
 	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
 	lamp := f.promotion(jordan, "Lamp", "2027-03-01", 30000)
 	f.breakPlan(desk)
@@ -470,7 +476,7 @@ func TestCoverWithAPlanThatFails(t *testing.T) {
 	if len(c.Payoffs) != 2 || c.ShortCount != 0 {
 		t.Fatalf("cover = %+v, want the desk and the lamp", c)
 	}
-	wantUnknown(t, c.Payoffs[0], "Desk", "2027-02-01")
+	wantUnknown(t, c.Payoffs[0], "Desk", "2027-02-05")
 	if p := c.Payoffs[1]; p.AccountID != lamp || !p.Covered || !p.ResultPredicted {
 		t.Fatalf("lamp = %+v, want covered, predicted", p)
 	}
@@ -493,7 +499,7 @@ func TestCoverWhoseWalkFails(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	rainy, vacation := f.savings(jordan, "Rainy day"), f.savings(jordan, "Vacation")
-	desk, bed := f.promotion(jordan, "Desk", "2027-02-01", 150000), f.promotion(jordan, "Bed", "2027-02-01", 50000)
+	desk, bed := f.promotion(jordan, "Desk", "2027-02-05", 150000), f.promotion(jordan, "Bed", "2027-02-01", 50000)
 	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, desk, nil, &rainy))
 	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, bed, nil, &vacation))
 	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
@@ -504,7 +510,7 @@ func TestCoverWhoseWalkFails(t *testing.T) {
 	if len(c.Payoffs) != 1 || c.Balance != 100000 || c.Short != 0 || c.ShortCount != 0 || c.ShortPredicted {
 		t.Fatalf("cover = %+v, want the desk alone, with no sums", c)
 	}
-	wantUnknown(t, c.Payoffs[0], "Desk", "2027-02-01")
+	wantUnknown(t, c.Payoffs[0], "Desk", "2027-02-05")
 	wantResults(t, f.cover(jordan, vacation), "Bed covered=true left=50000 short=0 predicted=false")
 	if pick := f.coverage(jordan).Pick; len(pick) != 1 {
 		t.Fatalf("pick = %+v, want the chair", pick)
@@ -523,12 +529,12 @@ func TestFailedWalkKeepsTheDismissal(t *testing.T) {
 	f := newLinkFixture(t)
 	f.moveTo("2027-01-05")
 	rainy := f.savings(f.jordan, "Rainy day")
-	f.promotion(f.jordan, "Desk", "2027-02-01", 150000)
+	f.promotion(f.jordan, "Desk", "2027-02-20", 150000)
 	f.addBill(f.jordan, f.shared(f.paidFrom(utilities("2027-01-10"), rainy)))
 	f.moveTo("2027-01-10")
 	f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
 	f.exec(`delete from split_entry_portions`)
-	wantUnknown(t, f.cover(f.jordan, rainy).Payoffs[0], "Desk", "2027-02-01")
+	wantUnknown(t, f.cover(f.jordan, rainy).Payoffs[0], "Desk", "2027-02-20")
 	if n := f.scalar(`select count(*) from shortfall_dismissals`); n != 1 {
 		t.Fatalf("%d dismissals, want it kept", n)
 	}
@@ -635,7 +641,7 @@ func TestShortfallOverTwoAccounts(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	rainy, vacation := f.savings(jordan, "Rainy day"), f.savings(jordan, "Vacation")
-	desk, lamp := f.promotion(jordan, "Desk", "2027-02-01", 150000), f.promotion(jordan, "Lamp", "2027-01-20", 120000)
+	desk, lamp := f.promotion(jordan, "Desk", "2027-03-01", 151000), f.promotion(jordan, "Lamp", "2027-02-10", 121000)
 	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, desk, nil, &rainy))
 	f.check(f.svc.SetPayoffAccount(f.ctx, jordan, lamp, nil, &vacation))
 	got := f.shortfalls(jordan)
@@ -1036,4 +1042,112 @@ func TestFailedDismissalCleanupKeepsTheWarnings(t *testing.T) {
 	if c, err := f.svc.SavingsCoverage(f.ctx, jordan); err != nil || c.Accounts[0].ShortCount != 0 {
 		t.Fatalf("coverage = %+v, %v, want covered", c, err)
 	}
+}
+
+// shortPayoffs is a savings account that holds $100.00 on January 5. It pays off the Desk,
+// $500.00 on January 20, and the Lamp, $300.00 on March 20. The warning of the Desk shows,
+// and says that savings are $400.00 short. That of the Lamp starts on February 18.
+type shortPayoffs struct {
+	*dueFixture
+	jordan              money.PersonID
+	savings, desk, lamp int64
+}
+
+func newShortPayoffs(t *testing.T) *shortPayoffs {
+	t.Helper()
+	f := &shortPayoffs{dueFixture: newDueFixture(t, "2027-01-05")}
+	f.jordan = f.person("Jordan")
+	f.savings = f.manualOf(f.jordan, accounts.KindSavings, "Savings", 10000, "2027-01-01")
+	f.desk = f.promotion(f.jordan, "Desk", "2027-01-20", 50000)
+	f.lamp = f.promotion(f.jordan, "Lamp", "2027-03-20", 32000) // $10.00 of it on January 20 and February 20
+	return f
+}
+
+// owes sets what a promotion owes from January 5.
+func (f *shortPayoffs) owes(promotion int64, owed money.Cents) {
+	f.t.Helper()
+	f.check(f.svc.Confirm(f.ctx, f.jordan, promotion, nil, day("2027-01-05"), -owed))
+}
+
+// dismissals counts the stored dismissals of the shortfall.
+func (f *shortPayoffs) dismissals() int {
+	f.t.Helper()
+	return int(f.scalar(`select count(*) from shortfall_dismissals`))
+}
+
+func (f *shortPayoffs) wantNothingToDismiss(when string) {
+	f.t.Helper()
+	var conflict *accounts.ConflictError
+	if err := f.svc.DismissShortfallWarning(f.ctx, f.jordan); !errors.As(err, &conflict) {
+		f.t.Fatalf("%s: dismiss the shortfall: %v, want a conflict", when, err)
+	}
+}
+
+// A payoff whose own warning says what savings lack is not in the shortfall too.
+func TestShortfallLeavesOutWarnedPayoffs(t *testing.T) {
+	t.Parallel()
+	f := newShortPayoffs(t)
+	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Message != "Desk" || !w[0].SavingsChecked || w[0].SavingsShort != 40000 {
+		t.Fatalf("warnings = %+v, want the desk, 40000 short", w)
+	}
+	got := f.shortfalls(f.jordan)
+	if len(got) != 1 || got[0].Message != "Lamp" || got[0].Amount != 30000 || got[0].TotalShort != 30000 || got[0].ShortCount != 1 {
+		t.Fatalf("shortfalls = %+v, want the lamp alone, 30000 short", got)
+	}
+
+	f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
+	f.wantShortfall("dismissed", f.jordan, 0)
+	if short := f.scalar(`select short_cents from shortfall_dismissals`); short != 30000 {
+		t.Fatalf("dismissed %d, want the lamp's 30000", short)
+	}
+	f.owes(f.desk, 60000)
+	f.wantShortfall("the desk grew", f.jordan, 0)
+	f.owes(f.lamp, 33000)
+	f.wantShortfall("the lamp grew", f.jordan, 31000)
+}
+
+// The dismissal stays while the only short payoff is in its own warning. Once nothing is
+// short, a read clears it.
+func TestShortfallDismissStaysWhileWarned(t *testing.T) {
+	t.Parallel()
+	f := newShortPayoffs(t)
+	f.check(f.svc.RemoveAccount(f.ctx, f.jordan, f.desk))
+	f.wantShortfall("the lamp alone", f.jordan, 20000)
+	f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
+
+	f.today("2027-02-18")
+	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Message != "Lamp" || !w[0].SavingsChecked || w[0].SavingsShort == 0 {
+		t.Fatalf("warnings = %+v, want the lamp, short", w)
+	}
+	f.wantShortfall("warned", f.jordan, 0)
+	f.wantNothingToDismiss("warned")
+	if c := f.cover(f.jordan, f.savings); c.ShortCount != 1 {
+		t.Fatalf("cover = %+v, want the lamp short", c)
+	}
+	if n := f.dismissals(); n != 1 {
+		t.Fatalf("%d dismissals while the lamp is short, want 1", n)
+	}
+	f.check(f.svc.Confirm(f.ctx, f.jordan, f.savings, nil, day("2027-02-18"), 100000))
+	f.cover(f.jordan, f.savings)
+	if n := f.dismissals(); n != 0 {
+		t.Fatalf("%d dismissals once nothing is short, want none", n)
+	}
+}
+
+// Dismissing the warning of an ended promotion does not bring its payoff back as a shortfall.
+func TestShortfallLeavesOutDismissedWarnings(t *testing.T) {
+	t.Parallel()
+	f := newShortPayoffs(t)
+	f.check(f.svc.RemoveAccount(f.ctx, f.jordan, f.lamp))
+	f.today("2027-02-05")
+	if w := f.warnings(f.jordan); len(w) != 1 || !w[0].Ended || w[0].SavingsShort == 0 {
+		t.Fatalf("warnings = %+v, want the desk, ended and short", w)
+	}
+	f.wantShortfall("ended", f.jordan, 0)
+	f.check(f.svc.DismissPromotionWarning(f.ctx, f.jordan, f.desk, nil))
+	if w := f.warnings(f.jordan); len(w) != 0 {
+		t.Fatalf("warnings = %+v, want none", w)
+	}
+	f.wantShortfall("dismissed", f.jordan, 0)
+	f.wantNothingToDismiss("dismissed")
 }

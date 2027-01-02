@@ -418,6 +418,7 @@ type coverageBody struct {
 		Balance    int64                `json:"balanceCents"`
 		Predicted  *bool                `json:"predicted"`
 		Deposit    *int64               `json:"depositCents"`
+		Stopped    *bool                `json:"depositStopped"`
 		Payoffs    []coveragePayoffBody `json:"payoffs"`
 		Short      int64                `json:"shortCents"`
 		ShortCount int                  `json:"shortCount"`
@@ -505,7 +506,8 @@ func TestGetSavingsCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	a = getCoverage(t, e, jordan).Accounts[0]
-	if p := a.Payoffs[0]; !*p.Covered || p.Left != 10000 || p.Short != 0 || a.Short != 0 || a.ShortCount != 0 || a.Deposit == nil || *a.Deposit != 20000 {
+	if p := a.Payoffs[0]; !*p.Covered || p.Left != 10000 || p.Short != 0 || a.Short != 0 || a.ShortCount != 0 || a.Deposit == nil || *a.Deposit != 20000 ||
+		a.Stopped == nil || *a.Stopped {
 		t.Fatalf("covered = %+v", a)
 	}
 
@@ -520,6 +522,12 @@ func TestGetSavingsCoverage(t *testing.T) {
 	}
 	if c := getCoverage(t, e, riley); len(c.Accounts) != 0 || len(c.Pick) != 0 {
 		t.Fatalf("riley = %+v", c)
+	}
+	if err := e.Server.Accounts.SetFinanceDays(t.Context(), jordan, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a := getCoverage(t, e, casey).Accounts[0]; a.Deposit != nil || a.Stopped == nil || !*a.Stopped {
+		t.Fatalf("with the deposit stopped = %+v", a)
 	}
 
 	// With two accounts to choose from, the promotion waits for the choice.
@@ -537,11 +545,21 @@ func confirm(t *testing.T, e *apitest.Env, who money.PersonID, account, cents in
 	wantStatus(t, e.As(who).Do("POST", at("/accounts/%d/confirmations", account), map[string]any{"onDay": "2026-11-15", "balanceCents": cents}), 204)
 }
 
+// lamp is a promotion account with $800.00 left and no payments, ending 2026-12-20. Its
+// warning does not show yet on 2026-11-15.
+func lamp(t *testing.T, e *apitest.Env, jordan money.PersonID) int64 {
+	t.Helper()
+	a := createManual(t, e, jordan, "Lamp", "promotion", -80000, "2026-11-15")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", a.ID), map[string]any{"dueDay": 14, "rateBp": 0,
+		"paymentCents": 0, "promoEndOn": "2026-12-20", "postPromoRateBp": 2499}), 204)
+	return a.ID
+}
+
 func TestDismissShortfallWarning(t *testing.T) {
 	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
-	desk(t, e, jordan)
+	lamp(t, e, jordan)
 	sav := createManual(t, e, jordan, "Rainy day", "savings", 50000, "2026-11-15")
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", sav.ID, casey), map[string]any{"rights": "view"}), 204)
 	path := at("/savings-coverage/dismiss")
@@ -565,7 +583,7 @@ func TestAttentionShortfall(t *testing.T) {
 	t.Parallel()
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
-	d := desk(t, e, jordan)
+	d := lamp(t, e, jordan)
 	if w := attentionOfKind(t, e, jordan, "shortfall"); len(w) != 0 {
 		t.Fatalf("without savings = %+v", w)
 	}
@@ -575,12 +593,15 @@ func TestAttentionShortfall(t *testing.T) {
 		t.Fatalf("shortfalls = %+v", w)
 	}
 	a := w[0]
-	if a.AccountID == nil || *a.AccountID != d || a.AccountName != "Desk" || a.PromotionName == nil || *a.PromotionName != "Desk" ||
-		a.PromotionID != nil || a.Amount == nil || *a.Amount != 30000 || a.PayoffOn == nil || *a.PayoffOn != "2026-12-10" ||
-		a.At != "2026-12-10T00:00:00Z" || a.Predicted == nil || *a.Predicted || a.TotalShort == nil || *a.TotalShort != 30000 ||
+	if a.AccountID == nil || *a.AccountID != d || a.AccountName != "Lamp" || a.PromotionName == nil || *a.PromotionName != "Lamp" ||
+		a.PromotionID != nil || a.Amount == nil || *a.Amount != 30000 || a.PayoffOn == nil || *a.PayoffOn != "2026-12-20" ||
+		a.At != "2026-12-20T00:00:00Z" || a.Predicted == nil || *a.Predicted || a.TotalShort == nil || *a.TotalShort != 30000 ||
 		a.ShortCount == nil || *a.ShortCount != 1 || a.TotalShortPred == nil || *a.TotalShortPred ||
 		a.SavingsAccountID == nil || *a.SavingsAccountID != sav.ID || a.SavingsName == nil || *a.SavingsName != "Rainy day" {
 		t.Fatalf("shortfall = %+v", a)
+	}
+	if w := attentionOfKind(t, e, jordan, "promotion"); len(w) != 0 {
+		t.Fatalf("promotion warnings = %+v, want none before November 20", w)
 	}
 	// Casey sees neither the payoff nor a shortfall.
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", sav.ID, casey), map[string]any{"rights": "view"}), 204)

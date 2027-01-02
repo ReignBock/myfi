@@ -125,7 +125,13 @@ func TestFinanceDayDeposit(t *testing.T) {
 
 	f.check(f.svc.TickSavingsDeposit(f.ctx, f.jordan, f.rainy, false))
 	f.tx(f.rainy, "2027-01-16", 15000, "TRANSFER")
-	wantSteps(t, "all arrived", panel(f.jordan).Deposits, f.step(0, true, false))
+	arrived := f.step(0, true, false)
+	arrived[0].Arrived = true
+	wantSteps(t, "all arrived", panel(f.jordan).Deposits, arrived)
+	f.check(f.svc.TickSavingsDeposit(f.ctx, f.jordan, f.rainy, true))
+	arrived[0].Ticked = true
+	wantSteps(t, "all arrived, ticked", panel(f.jordan).Deposits, arrived)
+	wantSteps(t, "upcoming after all arrived", f.panelDay(f.financeDay(f.jordan, "2027-02-01"), f.jordan, f.casey).Deposits, f.step(20000, false, false))
 }
 
 // TestFinanceDayDepositOrder: the steps are in the order of the account names.

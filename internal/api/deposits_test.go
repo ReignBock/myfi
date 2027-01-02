@@ -34,6 +34,7 @@ type depositStepBody struct {
 	Left        int64  `json:"leftCents"`
 	Done        bool   `json:"done"`
 	Ticked      bool   `json:"ticked"`
+	Arrived     bool   `json:"arrived"`
 }
 
 // depositSeed is Jordan's savings account "Rainy day" with $500.00, which Casey can view and
@@ -314,6 +315,11 @@ func TestDepositOnTheFinanceDay(t *testing.T) {
 	setDays(t, e, s.riley, 1)
 	if o := read(s.riley, "/overview"); len(o.Deposits) != 0 {
 		t.Fatalf("Riley's overview = %+v", o.Deposits)
+	}
+
+	wantStatus(t, e.As(s.jordan).Do("POST", at("/accounts/%d/entries", s.savings), map[string]any{"postedOn": "2026-11-15", "amountCents": 20000, "description": "Transfer"}), 201)
+	if o := read(s.jordan, "/overview"); len(o.Deposits) != 1 || !o.Deposits[0].Arrived {
+		t.Fatalf("after the money arrived = %+v", o.Deposits)
 	}
 }
 

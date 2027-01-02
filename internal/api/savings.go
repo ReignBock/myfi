@@ -179,7 +179,7 @@ func toSavingsCoverage(c accounts.Coverage) gen.SavingsCoverage {
 	out := gen.SavingsCoverage{Accounts: make([]gen.CoverageAccount, 0, len(c.Accounts)), Pick: toCoveragePayoffs(c.Pick)}
 	for _, a := range c.Accounts {
 		out.Accounts = append(out.Accounts, gen.CoverageAccount{AccountId: a.ID, Name: a.Name, BalanceCents: int64(a.Balance), Predicted: a.Predicted,
-			DepositCents: centsPtr(a.Deposit), Payoffs: toCoveragePayoffs(a.Payoffs), ShortCents: int64(a.Short), ShortCount: a.ShortCount,
+			DepositCents: centsPtr(a.Deposit), DepositStopped: a.DepositStopped, Payoffs: toCoveragePayoffs(a.Payoffs), ShortCents: int64(a.Short), ShortCount: a.ShortCount,
 			ShortPredicted: a.ShortPredicted})
 	}
 	return out
@@ -248,7 +248,7 @@ func toDepositSteps(ds []accounts.DepositStep) []gen.DepositStep {
 	out := make([]gen.DepositStep, 0, len(ds))
 	for _, d := range ds {
 		out = append(out, gen.DepositStep{AccountId: d.AccountID, AccountName: d.AccountName, FromAccountId: d.FromAccountID, FromAccountName: d.FromName,
-			AmountCents: int64(d.Amount), LeftCents: int64(d.Left), Done: d.Done, Ticked: d.Ticked})
+			AmountCents: int64(d.Amount), LeftCents: int64(d.Left), Done: d.Done, Ticked: d.Ticked, Arrived: d.Arrived})
 	}
 	return out
 }

@@ -123,6 +123,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - What is left starts at the savings, never below 0. Each payoff in order: covered when what is left holds it (left minus the amount), else short by the rest, and nothing is left after it. Plain subtraction, no interest or deposits.
 - An amount not known takes nothing and is neither covered nor short. Every result from the first predicted amount, from predicted savings, or after an amount not known is predicted. The total short is predicted when the last short payoff's result is.
 - A shortfall dismissal holds while the total short is at most the dismissed one and every short payoff was short then. A read with nothing short clears it.
+- The shortfall warning leaves out a short payoff that a raise stands for, and one whose own promotion warning says what savings lack, shown or dismissed (`shortfallOf`). Both still count as short, so they keep the dismissal.
 
 ## Pages
 

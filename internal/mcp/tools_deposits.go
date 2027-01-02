@@ -48,13 +48,14 @@ type depositStepOut struct {
 	Left            string `json:"left" jsonschema:"dollars still to set aside"`
 	Done            bool   `json:"done" jsonschema:"true when the money arrived or is on its way, or marked_done"`
 	MarkedDone      bool   `json:"marked_done" jsonschema:"true when you marked it done with set_savings_deposit"`
+	Arrived         bool   `json:"arrived" jsonschema:"true when the whole savings deposit is in the savings account, so taking marked_done back changes nothing"`
 }
 
 func toDepositStepsOut(ds []accounts.DepositStep) []depositStepOut {
 	out := make([]depositStepOut, 0, len(ds))
 	for _, d := range ds {
 		out = append(out, depositStepOut{AccountID: d.AccountID, AccountName: d.AccountName, FromAccountID: d.FromAccountID, FromAccountName: d.FromName,
-			Amount: money.FormatDollars(d.Amount), Left: money.FormatDollars(d.Left), Done: d.Done, MarkedDone: d.Ticked})
+			Amount: money.FormatDollars(d.Amount), Left: money.FormatDollars(d.Left), Done: d.Done, MarkedDone: d.Ticked, Arrived: d.Arrived})
 	}
 	return out
 }

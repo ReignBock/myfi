@@ -37,6 +37,7 @@ type depositStepResult struct {
 	Left       string `json:"left"`
 	Done       bool   `json:"done"`
 	MarkedDone bool   `json:"marked_done"`
+	Arrived    bool   `json:"arrived"`
 }
 
 // depositSeed is Jordan's savings account with $200.00, which Casey can view, and a checking
@@ -56,7 +57,7 @@ func (h *harness) depositSeed(changes bool) (jordan, casey money.PersonID, savin
 func TestSetSavingsDepositTool(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	_, _, savings, from := h.depositSeed(true)
+	jordan, _, savings, from := h.depositSeed(true)
 	cs, caseys := h.writer(oidctest.Jordan), h.writer(oidctest.Casey)
 	call := func(cs *sdk.ClientSession, args map[string]any) *sdk.CallToolResult {
 		t.Helper()
@@ -139,6 +140,12 @@ func TestSetSavingsDepositTool(t *testing.T) {
 	decode(t, call(cs, map[string]any{"action": "done", "done": false}), &done)
 	if d := read(cs).Deposit; d.Done || d.MarkedDone {
 		t.Fatalf("no longer done = %+v", d)
+	}
+	if _, err := h.Accounts.AddEntry(t.Context(), jordan, savings, accounts.EntryInput{PostedOn: day("2026-11-15"), Amount: 15000, Description: "Transfer"}); err != nil {
+		t.Fatal(err)
+	}
+	if decode(t, callTool(t, cs, "overview", nil), &o); len(o.Deposits) != 1 || !o.Deposits[0].Arrived {
+		t.Fatalf("after the money arrived = %+v", o.Deposits)
 	}
 	decode(t, call(cs, map[string]any{"action": "remove"}), &done)
 	if d := read(cs).Deposit; d != nil {

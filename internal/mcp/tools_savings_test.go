@@ -431,6 +431,13 @@ func TestSaveSavingsDismissesShortfall(t *testing.T) {
 	h := newHarness(t)
 	jordan := h.person(oidctest.Jordan, true, true)
 	h.rug(jordan)
+	// The warning of the lamp does not show yet. That of the rug does, so the shortfall leaves
+	// the rug out.
+	lamp := h.manual(jordan, "Lamp", accounts.KindPromotion, -7000)
+	if err := h.Accounts.SetDetails(t.Context(), jordan, lamp, accounts.Details{DueDay: 1, PaymentCents: ptr(money.Cents(0)),
+		PromoEndOn: ptr(day("2026-12-31")), PostPromoRateBP: ptr(money.RateBP(2499))}); err != nil {
+		t.Fatal(err)
+	}
 	cs := h.writer(oidctest.Jordan)
 
 	wantError(t, callTool(t, cs, "save_savings", map[string]any{"action": "dismiss_shortfall_warning"}), "No shortfall warning shows.")
@@ -447,8 +454,8 @@ func TestSaveSavingsDismissesShortfall(t *testing.T) {
 			promo = &o.NeedsAttention[i]
 		}
 	}
-	if short == nil || short.PromotionName != "Rug" || short.Amount != "100.00" || short.PayoffOn != "2026-11-01" || short.Predicted ||
-		short.TotalShort != "100.00" || short.ShortCount != 1 || short.AccountName != "Rug" || short.TotalShortPredicted ||
+	if short == nil || short.PromotionName != "Lamp" || short.Amount != "70.00" || short.PayoffOn != "2026-12-31" || short.Predicted ||
+		short.TotalShort != "70.00" || short.ShortCount != 1 || short.AccountName != "Lamp" || short.TotalShortPredicted ||
 		short.SavingsAccountID == nil || *short.SavingsAccountID != rainy || short.SavingsAccountName != "Rainy day" {
 		t.Fatalf("shortfall = %+v", short)
 	}

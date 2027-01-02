@@ -184,18 +184,18 @@ func TestRaiseDeposit(t *testing.T) {
 	})
 	run("no finance day before the payoff", func(t *testing.T, f *raiseFixture) {
 		// The Chair takes all $1,200.00 and is $300.00 short, so the deposits pay for the rest.
+		// Its own warning says so.
 		f.promotion(f.jordan, "Chair", "2027-01-12", 150000)
-		f.wantShortfall("with the chair", f.jordan, 30000)
+		f.wantShortfall("with the chair", f.jordan, 0)
 		f.wantSuggested("with the chair", f.jordan, raiseTo(100000, 20000, 2, f.wallet))
-		f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
-		f.wantShortfall("dismissed", f.jordan, 0)
-		if short := f.scalar(`select short_cents from shortfall_dismissals`); short != 30000 {
-			t.Fatalf("dismissed %d, want the chair's 30000", short)
+		if w := f.warnings(f.jordan); len(w) != 2 || w[0].Message != "Chair" || w[0].SavingsShort != 30000 {
+			t.Fatalf("warnings = %+v, want the chair first, 30000 short", w)
 		}
-		// Without finance days nobody gets a raise, so the warning has all three.
+		// Without finance days nobody gets a raise. The Desk has its own warning too, so the
+		// shortfall has the Lamp.
 		f.days(f.jordan)
 		f.wantSuggested("without finance days", f.jordan)
-		f.wantShortfall("without finance days", f.jordan, 30000+100000+90000)
+		f.wantShortfall("without finance days", f.jordan, 90000)
 	})
 	run("only a raise", func(t *testing.T, f *raiseFixture) {
 		var conflict *accounts.ConflictError
@@ -243,12 +243,12 @@ func TestRaiseDeposit(t *testing.T) {
 		f.wantSuggested("Jordan after Casey accepted", f.jordan)
 	})
 	run("more than a deposit can be", func(t *testing.T, f *raiseFixture) {
-		for _, name := range []string{"Boat", "Barn"} {
-			f.promotion(f.jordan, name, "2027-01-15", money.MaxBillCents)
+		for _, name := range []string{"Boat", "Barn", "Bus", "Bike"} {
+			f.promotion(f.jordan, name, "2027-02-15", money.MaxBillCents)
 		}
 		f.wantSuggested("too much", f.jordan)
-		if got := f.shortfalls(f.jordan); len(got) != 1 || got[0].ShortCount != 4 {
-			t.Fatalf("shortfalls = %+v, want all four", got)
+		if got := f.shortfalls(f.jordan); len(got) != 1 || got[0].ShortCount != 5 {
+			t.Fatalf("shortfalls = %+v, want all but the desk", got)
 		}
 		f.wantNoSuggestion(f.jordan, f.savings, accounts.KindAttentionDepositRaise)
 	})

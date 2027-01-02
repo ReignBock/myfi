@@ -197,7 +197,7 @@ func typedTransfers(ctx context.Context, q querier, accountID int64, today, end 
 func (d ownDeposit) step() DepositStep {
 	left := d.allocated()
 	return DepositStep{AccountID: d.AccountID, AccountName: d.name, FromAccountID: d.FromAccountID, FromName: d.from,
-		Amount: d.Amount, Left: left, Done: left == 0, Ticked: d.Ticked}
+		Amount: d.Amount, Left: left, Done: left == 0, Ticked: d.Ticked, Arrived: d.toCome() == 0}
 }
 
 // depositsOf lists the deposits of a person that count today, by the name of the savings

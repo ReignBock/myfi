@@ -120,7 +120,7 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // TotalShortPredicted is true when any of those results is predicted.
 // SavingsAccountID and SavingsAccountName are the payoff account of the one it names.
 // Promotions that the actor cannot see are not counted, nor those that a raise for the
-// actor stands for, shown or dismissed.
+// actor or their own promotion warning stands for, shown or dismissed.
 //
 // A deposit suggestion has AccountID and AccountName of the savings account, Amount the
 // deposit it suggests, and Expected the deposit now, 0 for none. FromAccountID is the account

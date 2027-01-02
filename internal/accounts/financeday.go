@@ -122,12 +122,13 @@ type PanelDay struct {
 
 // DepositStep is a savings deposit to make on a finance day, in the panel of its From
 // account. Left is what is still to set aside there. Done means nothing is: the money
-// arrived or is on its way, or the person ticked it.
+// arrived or is on its way, or the person ticked it. Arrived means all of it is in the
+// savings account, so taking the tick back changes nothing.
 type DepositStep struct {
 	AccountID, FromAccountID int64
 	AccountName, FromName    string
 	Amount, Left             money.Cents
-	Done, Ticked             bool
+	Done, Ticked, Arrived    bool
 }
 
 // AfterDay is a panel's cash once everything step 3 lists is paid, with what
@@ -764,7 +765,7 @@ func (b *dayBuilder) depositSteps(i int) []DepositStep {
 		}
 		step := d.step()
 		if b.fd.Upcoming {
-			step.Left, step.Done, step.Ticked = d.Amount, false, false
+			step.Left, step.Done, step.Ticked, step.Arrived = d.Amount, false, false, false
 		}
 		out = append(out, step)
 	}
