@@ -323,7 +323,8 @@ type outflow struct {
 // inWalk has the payoffs that are in the walk of any account, by payoffKey. Such a payoff is
 // not in it, nor is a payment of that promotion account from the payoff on, nor an overdue
 // one: the payoff's amount has those (PromoPlan.left), unless it is not known. A payoff in no
-// walk leaves the Paid from, as any other amount due.
+// walk leaves the Paid from, as any other amount due. A group's payoff leaves it with no more
+// than the promotion's plan says is left.
 //
 // A payment that a person typed ahead is the same money as what it pays. So what it pays from
 // the account of a payoff in the walk of that account is not in it, and the rest of it is.
@@ -411,6 +412,33 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		}
 	}
 
+	// payoffOf returns the payoff date of a promotion account that a group shares, and what is
+	// left of its payoff. It is nil for a loan, and when nobody knows what is left.
+	type splitPayoff struct {
+		on   time.Time
+		left money.Cents
+	}
+	payoffs := map[int64]*splitPayoff{}
+	payoffOf := func(id int64) (*splitPayoff, error) {
+		if p, ok := payoffs[id]; ok {
+			return p, nil
+		}
+		var owner money.PersonID
+		if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, id).Scan(&owner); err != nil {
+			return nil, fmt.Errorf("read the owner of account %d: %w", id, err)
+		}
+		days, err := reads.daysOf(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		payoffs[id] = nil
+		for _, p := range reads.of(ctx, tx, id, days).plans {
+			if p.PromotionID == nil && !p.AmountUnknown {
+				payoffs[id] = &splitPayoff{on: p.until(), left: p.PayoffAmount}
+			}
+		}
+		return payoffs[id], nil
+	}
 	placed, err := s.billsPaidFrom(ctx, tx, ids, today, end)
 	if err != nil {
 		return nil, err
@@ -420,9 +448,23 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		if pl.ScheduledOn != nil {
 			scheduled = *pl.ScheduledOn
 		}
-		if pl.loan == 0 || !counted(pl.loan, scheduled, pl.Date) {
+		if pl.loan == 0 {
 			add(pl.Date, pl.pays, false)
+			continue
 		}
+		if counted(pl.loan, scheduled, pl.Date) {
+			continue
+		}
+		pays := pl.pays
+		payoff, err := payoffOf(pl.loan)
+		if err != nil {
+			return nil, err
+		}
+		if payoff != nil && !scheduled.Before(payoff.on) {
+			pays = min(pays, payoff.left)
+			payoff.left -= pays
+		}
+		add(pl.Date, pays, false)
 	}
 
 	for _, e := range toCome.out {

@@ -374,6 +374,27 @@ func TestPayoffPaidBeforeItsFinanceDay(t *testing.T) {
 	}
 }
 
+// TestSplitPayoffPaidBeforeItPosts: a payoff that a group shares takes nothing more from the
+// savings account once it is paid, also before the lender has the payment.
+func TestSplitPayoffPaidBeforeItPosts(t *testing.T) {
+	t.Parallel()
+	f := newPaidFixture(t, func(f *depositFixture) int64 {
+		desk := syncedDesk(f)
+		f.balance(desk, "2027-01-05", -100000)
+		f.exec(`update accounts set created_at = '2027-01-01' where id = $1`, desk)
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, detailsFrom(f.savings, deskTerms())))
+		f.split(f.jordan, f.billOf(desk), f.halves("2027-01-01"))
+		f.exec(`update bill_splits set paid_from_account_id = $1`, f.savings)
+		return desk
+	})
+	f.want("before", "Desk 100000 70000, Lamp 90000 20000")
+	f.pays(f.desk, "2027-01-13", 100000)
+	f.want("paid", "Lamp 90000 20000")
+	f.today("2027-01-17")
+	f.balance(f.desk, "2027-01-17", 0)
+	f.want("posted", "Lamp 90000 20000")
+}
+
 // wantPaidOff fails unless the Desk is paid off on every screen, and the payoffs of Rainy day
 // are as want has them, without a raise.
 func (f *paidFixture) wantPaidOff(when, payoffs string) {
