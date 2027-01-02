@@ -58,7 +58,7 @@ func CoverPayoffs(balance Cents, deposit CoverDeposit, outs []CoverOut, payoffs 
 	available := big.NewInt(int64(balance))
 	available.Add(available, big.NewInt(int64(deposit.Rest)))
 	each := big.NewInt(int64(deposit.Amount))
-	var amount, rest big.Int
+	var amount, left big.Int
 
 	days := deposit.Days
 	results := make([]CoverResult, len(payoffs))
@@ -74,12 +74,12 @@ func CoverPayoffs(balance Cents, deposit CoverDeposit, outs []CoverOut, payoffs 
 		if payoff.Unknown {
 			continue
 		}
-		rest.Sub(available, amount.SetInt64(int64(payoff.Amount)))
-		if rest.Sign() >= 0 {
-			results[i] = CoverResult{Covered: true, Left: clampCents(&rest)}
-			available.Set(&rest)
+		left.Sub(available, amount.SetInt64(int64(payoff.Amount)))
+		if left.Sign() >= 0 {
+			results[i] = CoverResult{Covered: true, Left: clampCents(&left)}
+			available.Set(&left)
 		} else {
-			results[i] = CoverResult{Short: clampCents(rest.Neg(&rest))}
+			results[i] = CoverResult{Short: clampCents(left.Neg(&left))}
 			available.SetInt64(0)
 		}
 	}

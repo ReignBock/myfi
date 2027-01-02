@@ -159,13 +159,13 @@ func TestCoverLargestBills(t *testing.T) {
 	for i := range 400 {
 		days = append(days, day(2026, 1, 1).AddDate(0, 0, i))
 	}
-	in := money.CoverDeposit{Amount: money.MaxBillCents, Days: days}
+	deposit := money.CoverDeposit{Amount: money.MaxBillCents, Days: days}
 	payoffs := []money.CoverPayoff{
 		{On: days[399], Amount: money.MaxBillCents},
 		{On: days[399], Amount: money.MaxBillCents},
 	}
 	want := []money.CoverResult{covered(399 * money.MaxBillCents), covered(398 * money.MaxBillCents)}
-	if got := money.CoverPayoffs(0, in, nil, payoffs); !slices.Equal(got, want) {
+	if got := money.CoverPayoffs(0, deposit, nil, payoffs); !slices.Equal(got, want) {
 		t.Errorf("CoverPayoffs = %+v, want %+v", got, want)
 	}
 }
@@ -191,7 +191,7 @@ func TestSmallestDepositProperties(t *testing.T) {
 	answers := 0
 	for number := range 2000 {
 		balance := amount(200000)
-		in := money.CoverDeposit{Amount: amount(30000), Rest: amount(10000), Days: slices.Compact(dates(random.IntN(8)))}
+		deposit := money.CoverDeposit{Amount: amount(30000), Rest: amount(10000), Days: slices.Compact(dates(random.IntN(8)))}
 		var outs []money.CoverOut
 		for _, on := range dates(random.IntN(4)) {
 			outs = append(outs, money.CoverOut{On: on, Amount: 1 + amount(50000)})
@@ -204,10 +204,10 @@ func TestSmallestDepositProperties(t *testing.T) {
 
 		// anyShort says whether a payoff that a deposit can help is not covered.
 		anyShort := func(each money.Cents) bool {
-			with := in
+			with := deposit
 			with.Amount = each
 			for i, result := range money.CoverPayoffs(balance, with, outs, payoffs) {
-				helped := len(in.Days) > 0 && !in.Days[0].After(payoffs[i].On)
+				helped := len(deposit.Days) > 0 && !deposit.Days[0].After(payoffs[i].On)
 				if helped && !payoffs[i].Unknown && !result.Covered {
 					return true
 				}
@@ -215,10 +215,10 @@ func TestSmallestDepositProperties(t *testing.T) {
 			return false
 		}
 
-		got, ok := money.SmallestDeposit(balance, in, outs, payoffs)
+		got, ok := money.SmallestDeposit(balance, deposit, outs, payoffs)
 		switch {
-		case ok != anyShort(in.Amount):
-			t.Fatalf("case %d: ok = %v, short now = %v", number, ok, anyShort(in.Amount))
+		case ok != anyShort(deposit.Amount):
+			t.Fatalf("case %d: ok = %v, short now = %v", number, ok, anyShort(deposit.Amount))
 		case !ok:
 			continue
 		case got%500 != 0:
