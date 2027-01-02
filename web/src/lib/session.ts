@@ -24,6 +24,17 @@ export function loadMe(): Promise<Me> {
 	return meCache;
 }
 
+// A new service worker starts without saved answers, and keeps those it saves only with
+// the /me that says whose they are. Once it takes over an open page, /me is read again. A
+// page that has no /me, such as the landing page before sign-in, reads nothing.
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+	navigator.serviceWorker.addEventListener('controllerchange', () => {
+		if (!meCache) return;
+		meCache = null;
+		loadMe().catch(() => {});
+	});
+}
+
 type Cleanup = () => Promise<void> | void;
 const cleanups: Cleanup[] = [];
 

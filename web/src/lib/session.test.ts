@@ -46,6 +46,38 @@ describe('loadMe', () => {
 	});
 });
 
+describe('a new service worker takes over', () => {
+	/** Gives the page a service worker container, and returns it. */
+	function serviceWorker(): EventTarget {
+		const container = new EventTarget();
+		vi.stubGlobal('navigator', { serviceWorker: container });
+		return container;
+	}
+
+	it('reads /me again, so the worker knows whose answers it saves', async () => {
+		const container = serviceWorker();
+		const renamed = { ...me, person: { id: 1, name: 'Jordan Reed' } };
+		get.mockImplementationOnce(ok).mockResolvedValueOnce({ data: renamed, response: { ok: true } });
+		const { loadMe } = await import('./session.ts');
+		await loadMe();
+		container.dispatchEvent(new Event('controllerchange'));
+		expect(get).toHaveBeenCalledTimes(2);
+		await expect(loadMe()).resolves.toEqual(renamed);
+		expect(get).toHaveBeenCalledTimes(2);
+	});
+
+	it('reads nothing on a page that never read /me', async () => {
+		const container = serviceWorker();
+		get.mockImplementation(unavailable);
+		const { loadMe } = await import('./session.ts');
+		container.dispatchEvent(new Event('controllerchange'));
+		expect(get).not.toHaveBeenCalled();
+		await expect(loadMe()).rejects.toThrow('Unavailable');
+		container.dispatchEvent(new Event('controllerchange'));
+		expect(get).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('signOut', () => {
 	it('posts the logout, runs the cleanups, then loads the landing page', async () => {
 		const order: string[] = [];
