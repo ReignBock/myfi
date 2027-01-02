@@ -231,8 +231,8 @@ func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 //
 // One that was the other side of a manually added transaction is so again, and of the
 // person who added that one, unless that one is gone or in a link (freeHalf). A one-off
-// one then also takes its present date, amount and description, when the actor sees its
-// account. Nobody else learns of a change there.
+// one then also takes its present date, amount and description, when the actor can edit its
+// account, as a change there by that person does (UpdateEntry).
 //
 // The caller holds the locks of lockForUnlink and has checked edit rights. It reports
 // whether there was a match.
@@ -306,11 +306,11 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 			by, side = half.by, &half.id
 		}
 		if half != nil && repeat == RepeatNone {
-			_, err := rightsOn(ctx, tx, actor, half.account)
+			have, err := rightsOn(ctx, tx, actor, half.account)
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				return false, err
 			}
-			if err == nil {
+			if err == nil && have.atLeast(RightsEdit) {
 				on, cents, desc = half.on, -half.cents, half.description
 			}
 		}

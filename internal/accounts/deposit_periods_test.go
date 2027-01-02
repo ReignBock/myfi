@@ -452,7 +452,7 @@ func TestDepositTotals(t *testing.T) {
 
 // TestUndoneMatchOfATypedTransfer: Casey, who does not see Wallet, accepts a record of
 // $195.00 as the other side of Jordan's typed $200.00, and it is undone. What comes back is
-// the other side again, and tells nobody what they do not see.
+// the other side again. It takes a change of the typed side only from a person who can edit it.
 func TestUndoneMatchOfATypedTransfer(t *testing.T) {
 	t.Parallel()
 	accepted := func(t *testing.T) (f *depositFixture, out accounts.Transaction, accept, undo func()) {
@@ -501,12 +501,12 @@ func TestUndoneMatchOfATypedTransfer(t *testing.T) {
 	}{
 		"a person who does not see it, earlier": {func(f *depositFixture) money.PersonID { return f.casey }, "2027-01-14", "2027-01-15", 20000, "To savings"},
 		"a person who does not see it, later":   {func(f *depositFixture) money.PersonID { return f.casey }, "2027-01-16", "2027-01-15", 20000, "To savings"},
-		"a person who sees it, earlier":         {func(f *depositFixture) money.PersonID { return f.jordan }, "2027-01-14", "2027-01-14", 21000, "Private note"},
-		"a person who sees it, later":           {func(f *depositFixture) money.PersonID { return f.jordan }, "2027-01-16", "2027-01-16", 21000, "Private note"},
+		"a person who can edit it, earlier":     {func(f *depositFixture) money.PersonID { return f.jordan }, "2027-01-14", "2027-01-14", 21000, "Private note"},
+		"a person who can edit it, later":       {func(f *depositFixture) money.PersonID { return f.jordan }, "2027-01-16", "2027-01-16", 21000, "Private note"},
 		"a person who got the right to view it since": {func(f *depositFixture) money.PersonID {
 			f.share(f.wallet, f.casey, accounts.RightsView)
 			return f.casey
-		}, "2027-01-14", "2027-01-14", 21000, "Private note"},
+		}, "2027-01-14", "2027-01-15", 20000, "To savings"},
 	} {
 		t.Run("the typed side changed, undone by "+name, func(t *testing.T) {
 			t.Parallel()
@@ -601,4 +601,19 @@ func TestUndoneMatchOfATypedTransfer(t *testing.T) {
 		undo()
 		expects(f, "2027-01-15", 20000, f.jordan, out.ID)
 	})
+}
+
+// TestChangedOtherSideThatRepeats: the other side of a typed transfer that repeats counts its
+// months from the day it moves to.
+func TestChangedOtherSideThatRepeats(t *testing.T) {
+	t.Parallel()
+	f := newDepositFixture(t)
+	out := f.typed("2027-01-31")
+	side := f.scalar(`select id from transactions where source = 'expected'`)
+	f.must(f.svc.UpdateEntry(f.ctx, f.casey, side, accounts.EntryInput{PostedOn: day("2027-01-31"), Amount: 20000, Description: "To savings", Repeat: accounts.RepeatMonthly}))
+	f.must(f.svc.UpdateEntry(f.ctx, f.jordan, out.ID, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: -20000, Description: "To savings"}))
+	f.arrives("2027-01-20", 20000)
+	if n := f.count(`transactions where id = $1 and posted_on = '2027-02-20' and repeat_anchor = '2027-01-20'`, side); n != 1 {
+		t.Fatal("the next date is not February 20")
+	}
 }
