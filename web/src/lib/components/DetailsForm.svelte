@@ -30,8 +30,8 @@
 	// checking or savings account the payments come out of in the look-ahead;
 	// only the owner can clear one picked by someone whose account they cannot
 	// see. A US dollar promotion also has its payoff account here, the savings
-	// account that pays it off. onsaved runs after a change, so the page reloads what the details
-	// decide.
+	// account that pays it off. onsaved runs after a change, so the page
+	// reloads what the details decide.
 	let {
 		accountId,
 		about,

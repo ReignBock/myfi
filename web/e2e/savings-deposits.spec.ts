@@ -108,6 +108,11 @@ test('a savings deposit covers a promotion that was short', async ({ page }, inf
 	await page.keyboard.press('Escape');
 	await deposit.getByRole('button', { name: 'Change' }).click();
 	await popup.getByLabel('Amount each finance day').fill('');
+	// Someone else who can edit the account removed it in the meantime.
+	const gone = await page.request.delete(`/api/v1/accounts/${savings}/savings-deposit`, {
+		headers: origin
+	});
+	expect(gone.ok()).toBe(true);
 	await popup.getByRole('button', { name: 'Remove deposit' }).click();
 	await expect(popup).toBeHidden();
 	await expect(deposit.getByText('None', { exact: true })).toBeVisible();

@@ -97,7 +97,10 @@
 			if ('set' in input) {
 				await call(api.PUT('/accounts/{accountId}/savings-deposit', { ...path, body: input.set }));
 			} else {
-				await call(api.DELETE('/accounts/{accountId}/savings-deposit', path));
+				// One that is gone already is removed too.
+				await call(api.DELETE('/accounts/{accountId}/savings-deposit', path)).catch((err) => {
+					if (!(err instanceof ApiError && err.status === 404)) throw err;
+				});
 			}
 			await onsaved();
 			if (late.shown()) ondone();
