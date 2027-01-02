@@ -121,10 +121,24 @@ type countedPayment struct {
 	amount money.Cents
 }
 
+// same reports whether the two are one payment.
+func (l paymentLink) same(other paymentLink) bool { return l.id == other.id && l.onWay == other.onWay }
+
+// paidAfter lists the parts of d that payments dated after a day pay.
+func (d Due) paidAfter(day time.Time) []countedPayment {
+	var out []countedPayment
+	for _, c := range d.counted {
+		if c.on.After(day) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // count counts amount of the payment l toward d.
 func (d *Due) count(l paymentLink, amount money.Cents) {
 	d.Paid += amount
-	if i := slices.IndexFunc(d.counted, func(c countedPayment) bool { return c.id == l.id && c.onWay == l.onWay }); i >= 0 {
+	if i := slices.IndexFunc(d.counted, func(c countedPayment) bool { return c.same(l) }); i >= 0 {
 		d.counted[i].amount += amount
 		return
 	}
@@ -233,14 +247,18 @@ func dueDates(dates schedule, created, today, through time.Time, days financeday
 // paymentLink is a payment linked to an account: its date and its amount,
 // positive. dueID is the due date a group shares that it pays, 0 for none. onWay
 // says that the bank has yet to report its other side: id is then that of the
-// transaction on the account, else that of the link.
+// transaction on the account, else that of the link. typed is the transaction that a
+// person or a bank added for it, 0 when its account was removed, and from the account
+// that the money leaves, 0 when nobody knows.
 type paymentLink struct {
-	id       int64
-	credited time.Time // the day a card's balance has it from: see creditPayments
-	on       time.Time
-	amount   money.Cents
-	dueID    int64
-	onWay    bool
+	id          int64
+	credited    time.Time // the day a balance has it from, and whether that is unsure: see creditLinks
+	unsure      bool
+	on          time.Time
+	amount      money.Cents
+	dueID       int64
+	onWay       bool
+	typed, from int64
 }
 
 // promotionBalance is one confirmed balance of a promotion inside a card.
@@ -723,18 +741,19 @@ const paymentCounts = `(t.id is null or t.source <> 'expected')`
 // already among the expected transactions.
 func countingPayments(ctx context.Context, q querier, accountID int64) ([]paymentLink, error) {
 	var out []paymentLink
-	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false, l.transaction_id
+	if err := collect(ctx, q, `select l.snap_posted_on, l.counted_cents, l.id, coalesce(l.bill_due_id, 0), false, l.transaction_id, t.account_id
 		from payment_links l
 		left join transactions t on t.id = l.transaction_id
 		where l.target_account_id = $1 and `+paymentCounts+`
 		union all
-		select h.posted_on, h.amount_cents, h.id, 0, true, h.id from transactions h join transactions e on e.other_side_id = h.id
+		select h.posted_on, h.amount_cents, h.id, 0, true, h.id, e.account_id from transactions h join transactions e on e.other_side_id = h.id
 		where h.account_id = $1 and h.amount_cents > 0 and not exists (select 1 from transfer_pairs p where p.in_transaction_id = h.id)
 		order by 1, 6, 3`, accountID, func(r pgx.Rows) error {
 		var l paymentLink
 		var amount int64
-		var transaction *int64
-		err := r.Scan(&l.on, &amount, &l.id, &l.dueID, &l.onWay, &transaction)
+		var typed, from *int64
+		err := r.Scan(&l.on, &amount, &l.id, &l.dueID, &l.onWay, &typed, &from)
+		l.typed, l.from = idOf(typed), idOf(from)
 		l.amount = money.Cents(amount)
 		out = append(out, l)
 		return err

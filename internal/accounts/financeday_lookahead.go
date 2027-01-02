@@ -92,7 +92,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 	}
 	for _, a := range b.owing() {
 		for _, l := range paymentsToCome(b.toCome[a.ID]) {
-			if b.payingPanel(a.ID, l.payoff != "", l.promotionID) != i {
+			if l.amount <= 0 || b.payingPanel(a.ID, l.payoff != "", l.promotionID) != i {
 				continue
 			}
 			acct := paidFrom(a.ID)

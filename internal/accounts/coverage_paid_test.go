@@ -1,0 +1,302 @@
+package accounts_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/money"
+)
+
+// paidFixture is a deposit fixture on January 16. The deposit of $200.00 is ticked, and Rainy
+// day holds $1,500.00. It pays off the Desk, $1,000.00 on January 20, and the Lamp, $900.00
+// on February 20.
+type paidFixture struct {
+	*depositFixture
+	desk, lamp int64
+}
+
+func newPaidFixture(t *testing.T, desk func(f *depositFixture) int64) *paidFixture {
+	t.Helper()
+	f := &paidFixture{depositFixture: newDepositFixture(t)}
+	f.balance(f.savings, "2027-01-15", 150000)
+	f.tick(true)
+	f.desk = desk(f.depositFixture)
+	f.lamp = f.promotion(f.jordan, "Lamp", "2027-02-20", 91000) // $10.00 of it on January 20
+	return f
+}
+
+// syncedDesk makes the Desk an account of a lender that says what it owes.
+func syncedDesk(f *depositFixture) int64 {
+	desk := f.syncedAccount(f.jordan, accounts.KindPromotion, "Desk")
+	f.balance(desk, "2027-01-10", -100000)
+	f.balance(desk, "2027-01-16", -100000)
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, deskTerms()))
+	return desk
+}
+
+func deskTerms() accounts.Details {
+	return accounts.Details{DueDay: 20, PaymentCents: cents(1000), PromoEndOn: ptr(day("2027-01-30")),
+		PostPromoRateBP: ptr(money.RateBP(2699)), PayoffDays: ptr(10)}
+}
+
+// pays takes money out of Rainy day as its bank reports it, and links it to an account.
+func (f *paidFixture) pays(to int64, on string, amount money.Cents) {
+	f.t.Helper()
+	tx := f.tx(f.savings, on, -amount, "LENDER PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, to, nil))
+	f.exec(`update account_balances set balance_cents = balance_cents - $2 where account_id = $1`, f.savings, int64(amount))
+}
+
+// want checks the results of the payoffs of Rainy day, each as its name, its amount, and what
+// is left or short after it, and the suggestions.
+func (f *paidFixture) want(when string, payoffs string, raise ...string) {
+	f.t.Helper()
+	var got []string
+	for _, p := range f.cover(f.jordan, f.savings).Payoffs {
+		got = append(got, fmt.Sprintf("%s %d %d", p.Name, p.Amount, p.Left-p.Short))
+	}
+	if strings.Join(got, ", ") != payoffs {
+		f.t.Fatalf("%s: payoffs = %s, want %s", when, strings.Join(got, ", "), payoffs)
+	}
+	f.wantSuggested(when, f.jordan, raise...)
+}
+
+// TestPaidPayoffCountsOnce: a payment that left the savings account comes off the payoff
+// until the balance of the promotion has it, and never twice.
+func TestPaidPayoffCountsOnce(t *testing.T) {
+	t.Parallel()
+	const before, paid = "Desk 100000 70000, Lamp 90000 20000", "Lamp 90000 20000"
+	run := func(name string, desk func(f *depositFixture) int64, fn func(f *paidFixture)) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newPaidFixture(t, desk)
+			f.want("before", before)
+			fn(f)
+		})
+	}
+	run("all of it", syncedDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 100000)
+		f.want("paid", paid)
+		if w := f.warnings(f.jordan); len(w) != 0 {
+			f.t.Fatalf("warnings = %+v, want none", w)
+		}
+		f.today("2027-01-18")
+		f.balance(f.desk, "2027-01-17", -100000)
+		f.want("not posted", paid)
+		f.balance(f.desk, "2027-01-18", 0)
+		f.want("posted", paid)
+	})
+	run("a part", syncedDesk, func(f *paidFixture) {
+		const part = "Desk 70000 70000, Lamp 90000 20000"
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.want("paid", part)
+		f.today("2027-01-18")
+		f.balance(f.desk, "2027-01-18", -70000)
+		f.want("posted", part)
+		// The rest, before the lender has that.
+		f.pays(f.desk, "2027-01-18", 70000)
+		f.want("the rest is paid", paid)
+	})
+	run("the payment of the month", func(f *depositFixture) int64 {
+		// It owes $1,050.00, and $50.00 of it is due on January 20, before its payoff.
+		desk := syncedDesk(f)
+		f.exec(`update account_balances set balance_cents = -105000 where account_id = $1`, desk)
+		f.exec(`update accounts set created_at = '2027-01-01' where id = $1`, desk)
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, with(deskTerms(), func(d *accounts.Details) {
+			d.PaymentCents, d.PromoEndOn = cents(5000), ptr(day("2027-02-10"))
+		})))
+		return desk
+	}, func(f *paidFixture) {
+		f.exec(`update account_balances set balance_cents = balance_cents + 5000 where account_id = $1`, f.savings)
+		f.pays(f.desk, "2027-01-16", 5000)
+		f.want("paid", before)
+		f.today("2027-01-17")
+		f.balance(f.desk, "2027-01-17", -100000)
+		f.want("posted", before)
+	})
+	// The Lamp's $10.00 of January 20 is overdue then.
+	const late = "Desk 100000 -30000, Lamp 91000 -51000"
+	// After five days nobody can tell whether the lender has the payment.
+	run("never posted", syncedDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 100000)
+		f.today("2027-01-22")
+		f.balance(f.desk, "2027-01-22", -100000)
+		f.want("after six days", late)
+		// The lender's record alone does not say that its balance has it.
+		f.tx(f.desk, "2027-01-22", 100000, "PAYMENT RECEIVED")
+		f.want("recorded", late)
+	})
+	run("no older balance", func(f *depositFixture) int64 {
+		desk := syncedDesk(f)
+		f.exec(`delete from account_balances where account_id = $1 and day < '2027-01-16'`, desk)
+		return desk
+	}, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 100000)
+		f.want("paid", "Desk 100000 -30000, Lamp 90000 -50000")
+	})
+
+	manualDesk := func(f *depositFixture) int64 {
+		desk := f.manualOf(f.jordan, accounts.KindPromotion, "Desk", -100000, "2027-01-01")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, deskTerms()))
+		return desk
+	}
+	run("manual", manualDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 100000)
+		f.want("paid", paid)
+		// The lender still says $1,000.00, and a person enters that.
+		f.confirms(f.desk, "2027-01-16", 100000)
+		f.want("confirmed before it posts", paid)
+		f.today("2027-01-19")
+		f.confirms(f.desk, "2027-01-19", 0)
+		f.want("posted", paid)
+	})
+	run("manual, a part", manualDesk, func(f *paidFixture) {
+		const part = "Desk 70000 70000, Lamp 90000 20000"
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.want("paid", part)
+		f.confirms(f.desk, "2027-01-16", 100000)
+		f.want("confirmed before it posts", part)
+		f.today("2027-01-18")
+		f.confirms(f.desk, "2027-01-18", 70000)
+		f.want("posted", part)
+	})
+	run("manual, confirmed late", manualDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 100000)
+		f.today("2027-01-22")
+		f.confirms(f.desk, "2027-01-22", 100000)
+		f.want("nobody can tell", late)
+	})
+}
+
+// confirms sets what a manual promotion owes at the end of a day.
+func (f *paidFixture) confirms(promotion int64, on string, owed money.Cents) {
+	f.t.Helper()
+	f.check(f.svc.Confirm(f.ctx, f.jordan, promotion, nil, day(on), -owed))
+}
+
+// TestPaidPromotionInsideACard: nobody can tell whether a payment of a card is for a promotion
+// inside it, so the payoff stays. One that can be leaves no raise until a person confirms the
+// balance of the promotion.
+func TestPaidPromotionInsideACard(t *testing.T) {
+	t.Parallel()
+	var desk int64
+	f := newPaidFixture(t, func(f *depositFixture) int64 {
+		card := f.card(f.jordan, "Store card", 20)
+		f.balance(card, "2027-01-10", -130000)
+		p, err := f.svc.AddPromotion(f.ctx, f.jordan, card, accounts.PromotionInput{Name: "Desk", PurchaseOn: day("2026-06-15"),
+			EndOn: day("2027-01-30"), PaymentCents: 1000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 120000, PayoffDays: ptr(10)})
+		f.check(err)
+		desk = p.ID
+		return card
+	})
+	f.want("before", "Desk 100000 70000, Lamp 90000 20000")
+	const short = "Desk 100000 -30000, Lamp 90000 -50000"
+	f.pays(f.desk, "2027-01-16", 100000)
+	f.want("paid", short)
+	f.today("2027-01-17")
+	f.check(f.svc.Confirm(f.ctx, f.jordan, f.desk, &desk, day("2027-01-17"), 0))
+	f.want("confirmed", "Lamp 90000 20000")
+
+	// What the card itself asks for is not for the promotion.
+	f.today("2027-01-18")
+	f.check(f.svc.Confirm(f.ctx, f.jordan, f.desk, &desk, day("2027-01-18"), -200000))
+	f.want("more is owed", "Desk 200000 -130000, Lamp 90000 -50000", raiseTo(45000, 20000, 1, f.wallet))
+	checking := f.syncedAccount(f.jordan, accounts.KindChecking, "Checking")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, f.tx(checking, "2027-01-18", -200000, "CARD PAYMENT"), f.desk, nil))
+	f.want("paid from checking", "Desk 200000 -130000, Lamp 90000 -50000", raiseTo(45000, 20000, 1, f.wallet))
+
+	// A raise that waits for the balance keeps its dismissal.
+	f.check(f.svc.DismissDepositSuggestion(f.ctx, f.jordan, f.savings, accounts.KindAttentionDepositRaise))
+	tx := f.tx(f.savings, "2027-01-18", -200000, "CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, f.desk, nil))
+	f.want("paid from savings", "Desk 200000 -130000, Lamp 90000 -50000")
+	f.exec(`delete from payment_links where transaction_id = $1`, tx)
+	f.want("still dismissed", "Desk 200000 -130000, Lamp 90000 -50000")
+}
+
+// TestPayoffTypedAheadCountsOnce: a payment typed for a later day is the same money as what it
+// pays, and what exceeds that still leaves the savings account.
+func TestPayoffTypedAheadCountsOnce(t *testing.T) {
+	t.Parallel()
+	const before = "Desk 100000 120000, Lamp 90000 70000"
+	run := func(name string, manual bool, fn func(f *paidFixture, pay func(to int64, on string, amount money.Cents))) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := &paidFixture{depositFixture: newDepositFixture(t)}
+			f.today("2027-01-10")
+			if manual {
+				f.check(f.svc.RemoveAccount(f.ctx, f.jordan, f.savings))
+				f.savings = f.manualOf(f.jordan, accounts.KindSavings, "Rainy day", 200000, "2027-01-10")
+				f.check(f.svc.SetSavingsDeposit(f.ctx, f.jordan, f.savings, 20000, f.wallet))
+				f.entry(f.savings, "2027-01-02", 20000, "The deposit of this period")
+			} else {
+				f.arrives("2027-01-02", 20000)
+				f.balance(f.savings, "2027-01-10", 200000)
+			}
+			f.desk = f.promotion(f.jordan, "Desk", "2027-01-20", 100000)
+			f.lamp = f.promotion(f.jordan, "Lamp", "2027-02-20", 91000) // $10.00 of it on January 20
+			f.want("before", before)
+			fn(f, func(to int64, on string, amount money.Cents) {
+				f.t.Helper()
+				acct, other := to, f.savings
+				if manual {
+					acct, other, amount = f.savings, to, -amount
+				}
+				f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, acct, other, accounts.EntryInput{PostedOn: day(on), Amount: amount, Description: "Payment"}))
+			})
+		})
+	}
+	for _, manual := range []bool{false, true} {
+		side := "the bank reports savings"
+		if manual {
+			side = "typed in savings"
+		}
+		run(side+", all of it", manual, func(f *paidFixture, pay func(int64, string, money.Cents)) {
+			pay(f.desk, "2027-01-20", 100000)
+			f.want("typed", before)
+		})
+		run(side+", a part, before the finance day", manual, func(f *paidFixture, pay func(int64, string, money.Cents)) {
+			pay(f.desk, "2027-01-12", 30000)
+			f.want("typed", before)
+		})
+		run(side+", more than is owed", manual, func(f *paidFixture, pay func(int64, string, money.Cents)) {
+			pay(f.desk, "2027-01-20", 130000)
+			f.want("typed", "Desk 100000 90000, Lamp 90000 40000")
+		})
+		run(side+", a later payoff", manual, func(f *paidFixture, pay func(int64, string, money.Cents)) {
+			pay(f.lamp, "2027-02-20", 91000) // it pays the $10.00 of January 20 too
+			f.want("typed", "Desk 100000 120000, Lamp 90000 69000")
+		})
+	}
+	run("a promotion inside a card", false, func(f *paidFixture, pay func(int64, string, money.Cents)) {
+		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -32000, "2027-01-10")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 28, RateBP: 2499, MinPaymentCents: cents(3500)}))
+		_, err := f.svc.AddPromotion(f.ctx, f.jordan, card, accounts.PromotionInput{Name: "Rug", PurchaseOn: day("2026-06-15"),
+			EndOn: day("2027-03-20"), PaymentCents: 1000, PostPromoRateBP: 2699, Balance: 32000, PurchaseCents: 60000, PayoffDays: ptr(10)})
+		f.check(err)
+		const withRug = before + ", Rug 30000 60000"
+		f.want("the rug", withRug)
+		pay(card, "2027-03-10", 31000) // it pays the card's $10.00 of January 28 too
+		f.want("the rug is typed", before+", Rug 30000 59000")
+	})
+	run("a card and a loan", false, func(f *paidFixture, pay func(int64, string, money.Cents)) {
+		card := f.manualOf(f.jordan, accounts.KindCard, "Card", -500000, "2027-01-10")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, card, detailsFrom(f.savings, accounts.Details{DueDay: 20, RateBP: 2499, MinPaymentCents: cents(3500),
+			PaymentCents: cents(6000), CardPayment: accounts.CardPaymentAmount})))
+		loan := f.manualOf(f.jordan, accounts.KindLoan, "Loan", -500000, "2027-01-10")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, detailsFrom(f.savings, accounts.Details{DueDay: 20, RateBP: 600, PaymentCents: cents(7000), TermMonths: ptr(360)})))
+		const both = "Desk 100000 107000, Lamp 90000 44000"
+		f.want("both leave savings", both)
+		pay(card, "2027-01-20", 6000)
+		f.want("the card is typed", both)
+		pay(loan, "2027-01-20", 3000)
+		f.want("a part of the loan is typed", both)
+		pay(loan, "2027-01-20", 4000)
+		f.want("the rest of the loan is typed", both)
+		pay(card, "2027-02-20", 6000)
+		pay(loan, "2027-02-20", 9000)
+		f.want("later ones are typed, the loan with $20.00 more", "Desk 100000 107000, Lamp 90000 42000")
+	})
+}

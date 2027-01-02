@@ -16,9 +16,12 @@ import (
 )
 
 // toComeInput is what the payments to come of one card, loan or promotion follow from.
-// shared are the due dates a group shares, and current is the current finance day.
+// shared are the due dates a group shares, and current is the current finance day of days.
+// ahead are the payments dated after today, with what no amount due took of them.
 type toComeInput struct {
 	account    Account
+	days       financeday.Days
+	ahead      []paymentLink
 	dues       []Due
 	details    *Details
 	plans      []PromoPlan
@@ -31,15 +34,32 @@ type toComeInput struct {
 // readToCome reads the payments to come of a card, loan or promotion through end. planned
 // is the account with its plans, by the finance days days.
 func readToCome(ctx context.Context, q querier, a Account, planned plannedAccount, days financeday.Days, today, end time.Time) (toComeInput, error) {
-	in := toComeInput{account: a, details: planned.details, dues: planned.dues, plans: planned.plans, today: today, end: end}
+	in := toComeInput{account: a, days: days, details: planned.details, dues: planned.dues, plans: planned.plans, today: today, end: end}
+	all, links := planned.dues, planned.links
 	in.current, _ = financeday.Current(today, days)
 	var err error
-	if a.Kind != KindPromotion {
-		items, _, err := countedDues(ctx, q, planned.account, in.details, days, today, in.current)
-		if err != nil {
+	if !planned.counted {
+		if all, links, err = countedDues(ctx, q, planned.account, in.details, days, today, in.current); err != nil {
 			return in, err
 		}
-		in.dues = listedDues(items)
+		in.dues = listedDues(slices.Clone(all))
+	}
+	for _, l := range links {
+		if !l.on.After(today) {
+			continue
+		}
+		if a.Kind != KindCard { // those of a card are already less what its amounts due took
+			for _, d := range all {
+				for _, c := range d.counted {
+					if c.same(l) {
+						l.amount -= c.amount
+					}
+				}
+			}
+		}
+		if l.amount > 0 {
+			in.ahead = append(in.ahead, l)
+		}
 	}
 	if a.Kind != KindCard {
 		if in.shared, err = readShared(ctx, q, a.ID); err != nil {
@@ -53,8 +73,12 @@ func readToCome(ctx context.Context, q querier, a Account, planned plannedAccoun
 }
 
 // paymentsToCome are the payments of a card, loan or promotion from today through end: the
-// open amounts due, then the later ones, without those a group shares. An overdue one keeps
-// its date. Those a group shares still lower what the account owes.
+// open amounts due, then the later ones. An overdue one keeps its date. Those a group shares
+// have an amount of 0 here, and still lower what the account owes.
+//
+// A payment dated after today, which a person typed ahead, is the same money as what it pays.
+// So it comes off that payment to come. What no amount due took of it goes to the later ones
+// by the same windows (payOldest), and to the payoff of a promotion account from any day.
 func paymentsToCome(in toComeInput) []laterPayment {
 	a, det := in.account, in.details
 	owed, capped := owedOf(a.Balance), !a.BalanceOn.IsZero()
@@ -68,15 +92,14 @@ func paymentsToCome(in toComeInput) []laterPayment {
 	last := in.today
 	for _, d := range in.dues {
 		last = d.DueOn
-		if d.Covered || d.Handled {
+		counted := d.paidAfter(in.today)
+		ahead := append(slices.Clone(counted), in.aheadFor(d.dueID)...)
+		if (d.Covered && len(ahead) == 0) || d.Handled {
 			continue
 		}
-		left := d.Amount - d.Paid
-		owed -= toLoan(left, escrowOn(in.escrow, d.DueOn))
-		if d.shared {
-			continue
-		}
-		p := laterPayment{on: d.DueOn, amount: left, promotionID: d.PromotionID, predicted: d.Predicted, listed: true}
+		p := laterPayment{on: d.DueOn, amount: d.left(), promotionID: d.PromotionID, predicted: d.Predicted, listed: true, ahead: ahead}
+		owed -= toLoan(p.amount+total(counted), escrowOn(in.escrow, d.DueOn))
+		p.shared = d.shared
 		if d.Payoff {
 			p.payoff = cmp.Or(d.PromotionName, d.AccountName)
 		} else if d.FinanceDay.After(in.current) && det != nil && det.CardPayment == CardPaymentFinanceDay {
@@ -86,6 +109,9 @@ func paymentsToCome(in toComeInput) []laterPayment {
 	}
 	if a.Kind == KindCard && det != nil && det.CardPayment != CardPaymentAmount {
 		det = nil
+	}
+	for _, l := range in.ahead {
+		owed -= toLoan(l.amount, escrowOn(in.escrow, l.on))
 	}
 	left := &owed
 	if !capped {
@@ -101,16 +127,58 @@ func paymentsToCome(in toComeInput) []laterPayment {
 	}
 	pair := in.shared.pair(on)[len(in.dues):]
 	for i, l := range later {
-		if pair[i] < 0 && !in.shared.covers(l.on) {
-			out = append(out, l)
+		if pair[i] >= 0 {
+			l.ahead = in.aheadFor(in.shared.rows[pair[i]].ID)
+			l.amount = max(0, l.amount-total(l.ahead))
+		}
+		l.shared = pair[i] >= 0 || in.shared.covers(l.on)
+		out = append(out, l)
+	}
+	in.payAhead(out)
+	for i := range out {
+		if out[i].shared {
+			out[i].amount = 0
 		}
 	}
 	return out
 }
 
+// aheadFor lists the payments of in.ahead that name the due date dueID, which a group shares.
+func (in toComeInput) aheadFor(dueID int64) []countedPayment {
+	var out []countedPayment
+	for _, l := range in.ahead {
+		if dueID != 0 && l.dueID == dueID {
+			out = append(out, countedPayment{l, l.amount})
+		}
+	}
+	return out
+}
+
+// payAhead takes the payments of in.ahead that name no due date off the payments to come.
+func (in toComeInput) payAhead(toCome []laterPayment) {
+	pays := slices.DeleteFunc(slices.Clone(in.ahead), func(l paymentLink) bool { return l.dueID != 0 })
+	if len(pays) == 0 {
+		return
+	}
+	items, windows := make([]Due, len(toCome)), make([]payWindow, len(toCome))
+	room := make([]money.Cents, len(toCome))
+	for i, l := range toCome {
+		items[i].order, room[i] = l.on, l.amount
+		if l.payoff == "" || l.promotionID != nil {
+			windows[i].from = startOf(l.on, in.days, in.details)
+		}
+	}
+	payOldest(items, windows, room, pays, func(i, k int, part money.Cents) {
+		toCome[i].amount -= part
+		toCome[i].ahead = append(toCome[i].ahead, countedPayment{pays[k], part})
+	})
+}
+
 // laterPayment is a payment to come of a card, loan or promotion. payoff names what a
 // payoff pays off, "" for a regular payment, and promotionID is that of a payoff inside a
-// card. listed says that it is what is left of an amount due.
+// card. listed says that it is what is left of an amount due. ahead are the parts that
+// payments dated after today pay: amount does not have them. shared says that a group
+// shares it.
 type laterPayment struct {
 	on          time.Time
 	amount      money.Cents
@@ -118,6 +186,17 @@ type laterPayment struct {
 	promotionID *int64
 	predicted   bool
 	listed      bool
+	shared      bool
+	ahead       []countedPayment
+}
+
+// total adds up parts of payments.
+func total(parts []countedPayment) money.Cents {
+	var sum money.Cents
+	for _, c := range parts {
+		sum += c.amount
+	}
+	return sum
 }
 
 // label is the payment's name in the look-ahead, of the account name.
@@ -197,7 +276,7 @@ type outflow struct {
 //   - the amounts due and later payments of the cards, loans and promotions whose Paid from
 //     is the account (paymentsToCome), while someone can edit both,
 //   - the bills that are paid from it or from one of those cards, a split bill whole,
-//   - the expected money out on them.
+//   - the expected money out on them, and what a person typed on the account for a later day.
 //
 // What nobody gave a Paid from, and the Spending Budget, are not in it.
 //
@@ -205,6 +284,9 @@ type outflow struct {
 // not in it, nor is a payment of that promotion account from the payoff on, nor an overdue
 // one: the payoff's amount has those (PromoPlan.left), unless it is not known. A payoff in no
 // walk leaves the Paid from, as any other amount due.
+//
+// A payment that a person typed ahead is the same money as what it pays. So what it pays of a
+// payoff, or of a payment that the payoff's amount has, is not in it, and the rest of it is.
 func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, inWalk map[string]walkedPayoff, reads *planReads, end time.Time) ([]outflow, error) {
 	today := reads.today
 	var out []outflow
@@ -243,30 +325,44 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 	}); err != nil {
 		return nil, fmt.Errorf("list what account %d pays: %w", accountID, err)
 	}
+	toCome, err := readOutToCome(ctx, tx, accountID, ids, today)
+	if err != nil {
+		return nil, err
+	}
+	inPayoff := map[int64]money.Cents{} // by typed transaction
 	for _, p := range payments {
-		a, err := getAccount(ctx, tx, p.owner, p.id, today)
+		toCome.debts[p.id] = p.owner
+	}
+	for _, id := range slices.Sorted(maps.Keys(toCome.debts)) {
+		owner := toCome.debts[id]
+		days, err := reads.daysOf(ctx, tx, owner)
 		if err != nil {
 			return nil, err
 		}
-		days, err := reads.daysOf(ctx, tx, p.owner)
-		if err != nil {
-			return nil, err
-		}
-		planned := reads.of(ctx, tx, p.id, days)
+		pays := slices.ContainsFunc(payments, func(p payment) bool { return p.id == id })
+		planned := reads.of(ctx, tx, id, days)
 		if planned.err != nil {
+			if !pays { // its payoff has no known amount, so what is typed for it counts whole
+				continue
+			}
 			return nil, planned.err
+		}
+		a, err := getAccount(ctx, tx, owner, id, today)
+		if err != nil {
+			return nil, err
 		}
 		in, err := readToCome(ctx, tx, a, planned.plannedAccount, days, today, end)
 		if err != nil {
 			return nil, err
 		}
 		for _, l := range paymentsToCome(in) {
-			if l.payoff != "" {
-				if _, ok := inWalk[payoffKey(a.ID, l.promotionID)]; ok {
-					continue
+			payoff, walked := inWalk[payoffKey(id, l.promotionID)]
+			walked = walked && l.payoff != ""
+			if walked && !payoff.unknown || counted(id, l.on, l.on) {
+				for _, c := range l.ahead {
+					inPayoff[c.typed] += c.amount
 				}
-			}
-			if !counted(a.ID, l.on, l.on) {
+			} else if pays && !walked {
 				add(l.on, l.amount, l.predicted)
 			}
 		}
@@ -286,19 +382,61 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		}
 	}
 
-	rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions
-		where account_id = any($1) and source = 'expected' and amount_cents < 0 order by posted_on, id`, ids)
-	if err != nil {
-		return nil, fmt.Errorf("list expected transactions: %w", err)
-	}
-	expected, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) })
-	if err != nil {
-		return nil, fmt.Errorf("list expected transactions: %w", err)
-	}
-	for _, e := range expected {
+	for _, e := range toCome.out {
 		for _, on := range expectedDates(e, today, end) {
-			add(on, -e.Amount, false)
+			amount := -e.Amount
+			if on.Equal(e.PostedOn) {
+				amount -= inPayoff[toCome.typed[e.ID]]
+			}
+			add(on, amount, false)
 		}
+	}
+	return out, nil
+}
+
+// outToCome is the money out of accounts that is a transaction of its own: what is expected,
+// and what a person typed on a cash account for a later day. typed has the transaction that
+// a person typed for one, itself or its other side, by ID. debts are the cards and
+// promotions that those pay, each with its owner.
+type outToCome struct {
+	out   []Transaction
+	typed map[int64]int64
+	debts map[int64]money.PersonID
+}
+
+// readOutToCome reads the money out to come of the accounts ids, cash among them.
+func readOutToCome(ctx context.Context, q querier, cash int64, ids []int64, today time.Time) (outToCome, error) {
+	out := outToCome{typed: map[int64]int64{}, debts: map[int64]money.PersonID{}}
+	const toCome = `amount_cents < 0 and (account_id = any($1) and source = 'expected' or account_id = $2 and source = 'manual' and posted_on > $3)`
+	rows, err := q.Query(ctx, `select `+transactionColumns+` from transactions where `+toCome+` order by posted_on, id`, ids, cash, today)
+	if err != nil {
+		return out, fmt.Errorf("list the money out to come: %w", err)
+	}
+	if out.out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) }); err != nil {
+		return out, fmt.Errorf("list the money out to come: %w", err)
+	}
+	if len(out.out) == 0 {
+		return out, nil
+	}
+	var id, typed int64
+	var debt, owner *int64
+	rows, err = q.Query(ctx, `select o.id, o.typed, a.id, a.owner_id
+		from (select id, case source when 'manual' then id else other_side_id end as typed from transactions where `+toCome+`) o
+		left join payment_links l on l.transaction_id = o.typed
+		left join transactions t on t.id = o.typed
+		left join accounts a on a.id = coalesce(l.target_account_id, t.account_id) and a.kind in ('card', 'promotion') and a.currency = 'USD' and a.removed_at is null
+		where o.typed is not null`, ids, cash, today)
+	if err != nil {
+		return out, fmt.Errorf("list what is paid ahead: %w", err)
+	}
+	if _, err := pgx.ForEachRow(rows, []any{&id, &typed, &debt, &owner}, func() error {
+		out.typed[id] = typed
+		if debt != nil {
+			out.debts[*debt] = money.PersonID(*owner)
+		}
+		return nil
+	}); err != nil {
+		return out, fmt.Errorf("list what is paid ahead: %w", err)
 	}
 	return out, nil
 }

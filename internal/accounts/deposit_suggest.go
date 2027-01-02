@@ -70,12 +70,12 @@ func (c *CoverageAccount) suggestedOn(actor money.PersonID, own financeday.Days)
 }
 
 // raiseDeposit sets the raise of the account, from what the walk counted, and marks the
-// payoffs it stands for. There is none when the deposit would be more than one can be: then
-// only tooSmall says that the deposit does not do.
+// payoffs it stands for. There is none when the deposit would be more than one can be, or
+// while a payoff may be paid already: then only tooSmall says that the deposit does not do.
 func (c *CoverageAccount) raiseDeposit(deposit money.CoverDeposit, outs []money.CoverOut, payoffs []money.CoverPayoff) {
 	amount, ok := money.SmallestDeposit(c.Balance, deposit, outs, payoffs)
 	c.tooSmall = ok
-	if !ok || amount > money.MaxBillCents {
+	if !ok || amount > money.MaxBillCents || c.maybePaid {
 		return
 	}
 	raise := depositRaise{amount: amount}
@@ -97,7 +97,8 @@ func (c *CoverageAccount) raiseDeposit(deposit money.CoverDeposit, outs []money.
 }
 
 // staleDismissals returns the dismissals of the actor whose suggestion no longer fits, for
-// clearStale: none when part of the check failed. corrected has the accounts with a
+// clearStale: none when part of the check failed. That of a raise stays while a payoff may be
+// paid already, as long as the deposit is too small. corrected has the accounts with a
 // correction, nil when nobody looked for one. While a deposit is too small a correction may
 // still fit, so its dismissal is not stale.
 func (c Coverage) staleDismissals(dismissed []depositDismissal, corrected map[int64]bool) []depositDismissal {
@@ -106,7 +107,7 @@ func (c Coverage) staleDismissals(dismissed []depositDismissal, corrected map[in
 	}
 	raised, tooSmall := map[int64]bool{}, map[int64]bool{}
 	for _, a := range c.Accounts {
-		raised[a.ID], tooSmall[a.ID] = a.raise != nil, a.tooSmall
+		raised[a.ID], tooSmall[a.ID] = a.raise != nil || a.maybePaid && a.tooSmall, a.tooSmall
 	}
 	var out []depositDismissal
 	for _, d := range dismissed {

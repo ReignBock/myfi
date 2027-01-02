@@ -85,6 +85,9 @@ type PromoPlan struct {
 	PickPayoffAccount  bool
 
 	leftPredicted bool
+	// unsure are the recent payments that may pay a part of what is left: nothing says
+	// whether it has them already. Those of a promotion inside a card may be for the card.
+	unsure []paymentLink
 }
 
 // left is what is left to pay on a promotion: the payoff and the overdue payments. So only
@@ -157,6 +160,7 @@ type owedToday struct {
 	all, atPayoff, overdue     money.Cents
 	predicted, payoffPredicted bool
 	unknown, clears            bool
+	unsure                     []paymentLink // see PromoPlan
 }
 
 // plan works out the plan from what the promotion owes today.
@@ -170,6 +174,7 @@ func (t promoTerms) plan(owed owedToday, today time.Time) (PromoPlan, error) {
 	p.PayoffAmount, p.RemainingPredicted = owed.atPayoff, owed.predicted || owed.unknown
 	p.PayoffPredicted = p.RemainingPredicted || owed.payoffPredicted
 	p.Overdue, p.leftPredicted = owed.overdue, p.RemainingPredicted || owed.clears
+	p.unsure = owed.unsure
 	p.NeedsPayoff = p.PayoffOn != nil && (p.PayoffAmount > 0 || owed.unknown)
 	p.WarnFrom = t.until().AddDate(0, 0, -promoWarnDays)
 	if t.purchaseCents != nil && t.purchaseOn != nil {
@@ -287,11 +292,19 @@ func purchaseLeft(ctx context.Context, q querier, a dueAccount, det *Details, da
 // its finance day, before the payments marked Paid another way since. Today's balance may not
 // have those yet, so the plan takes them off down to the listed payoff. items and links are
 // its amounts due through the current finance day and its payments (countedDues).
+//
+// A payment that the balance of today does not have yet (notInBalance) is paid all the same:
+// it comes off what the amounts due before the payoff and then the payoff come to.
 func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details, t promoTerms, items []Due, links []paymentLink, days financeday.Days, today time.Time) (owedToday, error) {
-	owed, predicted, unknown, asOf, err := promoAccountOwed(ctx, q, a, det, today, today)
+	owed, predicted, unknown, _, err := promoAccountOwed(ctx, q, a, det, today, today)
 	if err != nil {
 		return owedToday{}, err
 	}
+	missing, unsure, err := notInBalance(ctx, q, a, links, today)
+	if err != nil {
+		return owedToday{}, err
+	}
+	toPay := max(0, owed-missing)
 	until := t.until()
 	before := until
 	for _, p := range payoffsOf(a, det, nil) {
@@ -304,15 +317,108 @@ func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details
 		payoffListed, listedLeft = true, max(0, items[i].Amount-items[i].Paid)
 	}
 	items = slices.DeleteFunc(slices.Clone(items), func(d Due) bool { return d.Payoff || !d.order.Before(before) })
-	left := leftToPay(items, links, today, asOf)
-	atPayoff, taken := t.leftBefore(max(0, owed-left), today, until, items)
+	left := leftToPay(items, links, today, today)
+	atPayoff, taken := t.leftBefore(max(0, toPay-left), today, until, items)
 	marked := markedAfter(items, earlier(startOf(until, days, det), today), today)
 	if lower := max(listedLeft, atPayoff-marked); payoffListed && lower < atPayoff {
 		atPayoff, taken = lower, true
 	}
-	overdue := leftToPay(slices.DeleteFunc(items, func(d Due) bool { return !d.DueOn.Before(today) }), links, today, asOf)
-	return owedToday{all: owed, atPayoff: atPayoff, overdue: min(overdue, owed), predicted: predicted,
-		payoffPredicted: left > 0 || taken, unknown: unknown, clears: left > overdue || taken}, nil
+	overdue := leftToPay(slices.DeleteFunc(items, func(d Due) bool { return !d.DueOn.Before(today) }), links, today, today)
+	return owedToday{all: owed, atPayoff: atPayoff, overdue: min(overdue, toPay), predicted: predicted,
+		payoffPredicted: left > 0 || taken, unknown: unknown, clears: left > overdue || taken, unsure: unsure}, nil
+}
+
+// unsureDays is how many days a payment stays unsure. After that the balance stands.
+const unsureDays = 30
+
+// notInBalance returns what the payments through today paid that the balance of a promotion
+// account does not have yet, and the recent ones of which nothing says whether it does. Those
+// are not in missing, so that what is left to pay is never too low. Without a balance, what
+// the account owes is worked out from the payments, and nothing is missing.
+func notInBalance(ctx context.Context, q querier, a dueAccount, links []paymentLink, today time.Time) (missing money.Cents, unsure []paymentLink, err error) {
+	links = slices.DeleteFunc(slices.Clone(links), func(l paymentLink) bool { return l.on.After(today) })
+	if a.manual {
+		err = confirmPayments(ctx, q, a.id, links)
+	} else {
+		var known bool
+		if _, known, err = syncedBalanceOn(ctx, q, a.id, today); err != nil || !known {
+			return 0, nil, err
+		}
+		err = creditPayments(ctx, q, a, links, today)
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, l := range links {
+		switch {
+		case l.unsure && daysApart(today, l.on) <= unsureDays:
+			unsure = append(unsure, l)
+		case !l.unsure && l.credited.Equal(notYet):
+			missing += l.amount
+		}
+	}
+	return missing, unsure, nil
+}
+
+// confirmPayments sets the day from which the confirmed balances of a manual promotion
+// account have each payment. A balance has the payments after the last one that a person
+// confirmed (readMoves). One that did not come down by the payments before it does not have
+// the newest of them yet. That is unsure for a payment more than creditedDays before it, and
+// for one just before the first balance, which has no older one to compare with.
+func confirmPayments(ctx context.Context, q querier, accountID int64, links []paymentLink) error {
+	type confirmed struct {
+		on   time.Time
+		owed money.Cents
+	}
+	var balances []confirmed
+	if err := collect(ctx, q, `select distinct on (on_day) on_day, balance_cents from confirmed_balances
+		where account_id = $1 and promotion_id is null order by on_day, id desc`, accountID, func(r pgx.Rows) error {
+		var c confirmed
+		var balance money.Cents
+		err := r.Scan(&c.on, &balance)
+		c.owed = owedOf(balance)
+		balances = append(balances, c)
+		return err
+	}); err != nil {
+		return fmt.Errorf("read the confirmed balances of account %d: %w", accountID, err)
+	}
+	for i := range links {
+		links[i].credited = links[i].on
+	}
+	next := 0      // the first payment after the balance
+	var open []int // the payments that no balance has so far, oldest first
+	for n, b := range balances {
+		for ; next < len(links) && !links[next].on.After(b.on); next++ {
+			open = append(open, next)
+		}
+		if n == 0 {
+			for _, i := range open {
+				links[i].unsure = daysApart(b.on, links[i].on) <= creditedDays
+			}
+			open = nil
+			continue
+		}
+		left := min(0, b.owed-balances[n-1].owed) // what the payments did not lower
+		for _, i := range open {
+			left += links[i].amount
+		}
+		var still []int
+		for _, i := range slices.Backward(open) {
+			l := &links[i]
+			l.credited, l.unsure = b.on, false
+			if left <= 0 || left < l.amount/2 {
+				continue
+			}
+			left -= l.amount
+			if l.unsure = daysApart(b.on, l.on) > creditedDays; !l.unsure {
+				l.credited = notYet
+				still = append(still, i)
+			}
+		}
+		slices.Reverse(still)
+		open = still
+	}
+	return nil
 }
 
 // markedAfter sums the amounts due marked Paid another way whose date is after one day, through
@@ -369,6 +475,7 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 		}
 		owed.atPayoff, owed.clears = t.leftBefore(owed.all, today, t.until(), nil)
 		owed.payoffPredicted = owed.clears
+		owed.unsure = pi.maybePaidBy(items, links, today)
 		p, err := t.plan(owed, today)
 		if err != nil {
 			return nil, err
@@ -379,6 +486,30 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// maybePaidBy returns the recent payments of the card, and those typed for a later day, that
+// may be for the promotion and that its latest confirmed balance may not have: those dated
+// from that balance on that pay its payoff item, or more than every amount due. items are the card's amounts due, and links its
+// payments with what no amount due took (countedDues).
+func (p promoInfo) maybePaidBy(items []Due, links []paymentLink, today time.Time) []paymentLink {
+	from := today.AddDate(0, 0, -unsureDays)
+	if n := len(p.balances); n > 0 && p.balances[n-1].on.After(from) {
+		from = p.balances[n-1].on
+	}
+	var out []paymentLink
+	for _, l := range links {
+		if l.on.Before(from) {
+			continue
+		}
+		if l.amount > 0 || slices.ContainsFunc(items, func(d Due) bool {
+			return d.Payoff && idOf(d.PromotionID) == p.id &&
+				slices.ContainsFunc(d.counted, func(c countedPayment) bool { return c.same(l) })
+		}) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // paidPayoffs returns the promotions inside a card whose payoff item, on its
@@ -428,11 +559,15 @@ func readPlans(ctx context.Context, q querier, a dueAccount, days financeday.Day
 }
 
 // plannedAccount is an account with its plans, and what they were worked out from: the
-// details, and for a promotion account its amounts due as dueItems lists them.
+// details, and its amounts due as dueItems lists them, with its payments as countedDues
+// returns them. counted says that those were read: for a promotion account, and for a card
+// with promotions.
 type plannedAccount struct {
 	account dueAccount
 	details *Details
 	dues    []Due
+	links   []paymentLink
+	counted bool
 	plans   []PromoPlan
 }
 
@@ -443,18 +578,18 @@ func readPlanned(ctx context.Context, q querier, a dueAccount, days financeday.D
 		return out, err
 	}
 	var promos []promoInfo
-	var links []paymentLink
-	switch a.kind {
-	case KindCard:
-		promos, err = readPromoInfos(ctx, q, a.id)
-	case KindPromotion:
+	if a.kind == KindCard {
+		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
+			return out, err
+		}
+	}
+	if out.counted = a.kind == KindPromotion || len(promos) > 0; out.counted {
 		current, _ := financeday.Current(today, days)
-		out.dues, links, err = countedDues(ctx, q, a, out.details, days, today, current)
+		if out.dues, out.links, err = countedDues(ctx, q, a, out.details, days, today, current); err != nil {
+			return out, err
+		}
 	}
-	if err != nil {
-		return out, err
-	}
-	out.plans, err = plansOf(ctx, q, a, out.details, promos, out.dues, links, days, today)
+	out.plans, err = plansOf(ctx, q, a, out.details, promos, out.dues, out.links, days, today)
 	out.dues = listedDues(slices.Clone(out.dues))
 	return out, err
 }

@@ -79,6 +79,9 @@ func daysApart(a, b time.Time) int { return int(a.Sub(b).Abs().Hours() / 24) }
 // Each transaction and each drop counts once, the best fit of all first. Money paired with
 // something else takes its part of a drop before any payment does. Days are at most
 // creditedDays apart, except those of a pair.
+//
+// A payment is unsure when nothing shows whether a balance has it: there is no drop for it
+// after an older balance, or it is new and the card has no older balance to compare with.
 func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit, today time.Time) {
 	balances, credits = slices.Clone(balances), slices.Clone(credits)
 	first := func(day time.Time) int {
@@ -159,8 +162,11 @@ func creditLinks(links []paymentLink, balances []cardDay, credits []cardCredit, 
 			day = l.on
 		}
 		l.credited = notYet
-		if j := first(day); j >= 0 && (ok || daysApart(today, l.on) > creditedDays) {
-			l.credited = balances[j].on
+		switch j := first(day); {
+		case j >= 0 && (ok || daysApart(today, l.on) > creditedDays):
+			l.credited, l.unsure = balances[j].on, j > 0
+		case j == 0:
+			l.unsure = true
 		}
 	}
 }

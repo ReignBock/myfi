@@ -56,6 +56,8 @@ type CoveragePayoff struct {
 	Anonymous       bool
 	PayoffAccountID *int64
 
+	// maybePaid says that a recent payment may have paid a part of it already.
+	maybePaid bool
 	// raised is true for a short one that the raise of its account stands for. warned is true
 	// for a short one whose promotion warning says so to the actor, or did until the actor
 	// dismissed it.
@@ -107,6 +109,8 @@ type CoverageAccount struct {
 	raise    *depositRaise
 	tooSmall bool
 	failed   bool
+	// maybePaid says that one of the payoffs may be paid already, so there is no raise for now.
+	maybePaid bool
 }
 
 // payoffKey names a payoff: a<account ID> for a promotion account,
@@ -206,12 +210,14 @@ func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID, 
 // The payoffs are those that the check counts, by the finance days of the payer. A promotion
 // goes by its owner. While a group splits it, the payer of the split pays the payoff.
 // choices are the accounts that the owner can choose from, and payers and actors those that
-// the payer and the actor can. err is why the plans could not be worked out. Each payoff then
+// the payer and the actor can. unsure are the payments that may have paid each payoff already
+// (PromoPlan), by payoffKey. err is why the plans could not be worked out. Each payoff then
 // has an amount not known.
 type accountPayoffs struct {
 	dollarPromotions
 	shared                  sharedDues
 	choices, payers, actors []PayoffAccount
+	unsure                  map[string][]paymentLink
 	err                     error
 }
 
@@ -248,10 +254,11 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 	if out.err = read.err; out.err != nil {
 		return out, nil
 	}
-	out.payoffs = nil
+	out.payoffs, out.unsure = nil, map[string][]paymentLink{}
 	for _, plan := range read.visible(usd) {
 		if payoff, ok := coveragePayoff(plan); ok {
 			out.payoffs = append(out.payoffs, payoff)
+			out.unsure[payoff.Key] = plan.plan.unsure
 		}
 	}
 	return out, nil
@@ -271,6 +278,12 @@ func (p accountPayoffs) accountOf(key string, on time.Time) *PayoffAccount {
 		return nil
 	}
 	return acct
+}
+
+// maybePaid reports whether a recent payment may have paid a part of a payoff from acct
+// already. One of a card is for a promotion inside it only when it left acct.
+func (p accountPayoffs) maybePaid(key string, acct int64) bool {
+	return slices.ContainsFunc(p.unsure[key], func(l paymentLink) bool { return !p.inCard || l.from == acct })
 }
 
 // waits reports whether one of the payoffs waits for the actor to choose its payoff account:
@@ -329,7 +342,7 @@ func resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, reads 
 			if acct == nil {
 				continue
 			}
-			payoff.PayoffAccountID = &acct.ID
+			payoff.PayoffAccountID, payoff.maybePaid = &acct.ID, p.maybePaid(payoff.Key, acct.ID)
 			out.inWalk[payoff.Key] = walkedPayoff{on: payoff.On, unknown: payoff.AmountUnknown}
 			out.hidden[payoff.Key] = !p.seen
 			if p.err != nil {
@@ -373,6 +386,7 @@ func (s *Service) coverageIn(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		for _, p := range resolved.payoffs {
 			if *p.PayoffAccountID == c.ID {
 				c.Payoffs = append(c.Payoffs, p)
+				c.maybePaid = c.maybePaid || p.maybePaid
 			}
 		}
 		// A savepoint: a failure leaves the transaction usable for the next account.
