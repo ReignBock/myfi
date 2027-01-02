@@ -25,13 +25,22 @@ export function loadMe(): Promise<Me> {
 }
 
 // A new service worker starts without saved answers, and keeps those it saves only with
-// the /me that says whose they are. Once it takes over an open page, /me is read again. A
-// page that has no /me, such as the landing page before sign-in, reads nothing.
+// the /me that says whose they are. Once it takes over an open page, /me is read again. The
+// page keeps the answer it has until the new one is there. A page that has no /me, such as
+// the landing page before sign-in, reads nothing. This read is not the person's, so an ended
+// session does not open the sign-in page here, as call() does.
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-	navigator.serviceWorker.addEventListener('controllerchange', () => {
-		if (!meCache) return;
-		meCache = null;
-		loadMe().catch(() => {});
+	navigator.serviceWorker.addEventListener('controllerchange', async () => {
+		const before = meCache;
+		if (!before) return;
+		try {
+			const { data } = await api.GET('/me');
+			if (!data || meCache !== before) return;
+			meCache = Promise.resolve(data);
+			applyDateSettings(data.dates ?? {}, data.timeZone);
+		} catch {
+			// The connection is lost: the page keeps the answer it has.
+		}
 	});
 }
 
