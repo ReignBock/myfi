@@ -81,7 +81,7 @@
 			<tr>
 				<td class="desc">
 					<a href={resolve('/(app)/help/savings')}>Savings</a><span class="note">
-						The rate, interest earned, and whether savings cover the 0% payoffs.
+						The rate, interest earned, your Savings deposit, and the 0% promotions it pays off.
 					</span>
 				</td>
 			</tr>

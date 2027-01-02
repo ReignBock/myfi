@@ -1,6 +1,6 @@
 ---
 name: money-rules
-description: Use when writing or changing code that handles amounts, percentages, bill splits, balances, transfers, which month a bill belongs to, interest, finance days, amounts due, or the sign of a balance or transaction, in Go or in the pages. Gives myFi's exact money rules (integer cents, basis points, leftover cents, fewest transfers, month assignment, signs, the interest estimate, finance days, coverage) and where their tests live.
+description: Use when writing or changing code that handles amounts, percentages, bill splits, balances, transfers, which month a bill belongs to, interest, finance days, amounts due, or the sign of a balance or transaction, in Go or in the pages. Gives myFi's exact money rules (integer cents, basis points, leftover cents, fewest transfers, month assignment, signs, the interest estimate, finance days, Savings deposits, Savings cover) and where their tests live.
 ---
 
 # Money rules
@@ -105,7 +105,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - Paid is the sum of linked payments on or after the item's finance day. A payment counts toward the oldest uncovered item first, each cent once. A handled item takes none.
 - A typed payment whose other side the bank has yet to report also counts toward Paid; its expected other side is then what Finance day counts (`TestOtherSideCoversDue`).
 - Covered means Paid is at least the amount. Overdue means the due date passed, not covered and not handled.
-- A promotion with payoff days has a payoff item on its payoff date (end date less the days): what it owes on the item's balance day less its payment at each due date before the payoff date. On a promotion account, a due date the balance already passed takes off only what its payments left unpaid (`TestPayoffAfterOverduePayments`). The payoff plan and the look-ahead have that same amount (`leftToPay`, `TestOnePayoffAmount`). The promotion warning and the savings check count what is left to pay: the payoff plus the overdue payments, never more than is owed. So only payments to come clear them (`TestOverduePaymentsKeepTheWarning`). Inside a card only payments to come are taken off: each card amount due already has what the ones before it left unpaid. A promotion account has no payment due on or after that date; a card leaves the promotion's payment out from then on (`internal/accounts/promoplan.go`, tests in `due_test.go`: `TestPayoffReplacesThatMonthsPayment`, `TestNoPayoffWhenPaymentsClearIt`, `TestPayoffInsideACard`).
+- A promotion with payoff days has a payoff item on its payoff date (end date less the days): what it owes on the item's balance day less its payment at each due date before the payoff date. On a promotion account, a due date the balance already passed takes off only what its payments left unpaid (`TestPayoffAfterOverduePayments`). The payoff plan and the look-ahead have that same amount (`leftToPay`, `TestOnePayoffAmount`). The promotion warning and Savings cover count what is left to pay: the payoff plus the overdue payments, never more than is owed. So only payments to come clear them (`TestOverduePaymentsKeepTheWarning`). Inside a card only payments to come are taken off: each card amount due already has what the ones before it left unpaid. A promotion account has no payment due on or after that date; a card leaves the promotion's payment out from then on (`internal/accounts/promoplan.go`, tests in `due_test.go`: `TestPayoffReplacesThatMonthsPayment`, `TestNoPayoffWhenPaymentsClearIt`, `TestPayoffInsideACard`).
 - A payoff has its own handled mark, apart from a regular due date on the same day. A card promotion's payoff item marked handled pays the promotion off (coverage by linked payments does not: a routine card payment can cover it): its payoff amount is 0 and, from the payoff date, it owes 0 (predicted) until a balance confirmed on or after that date says otherwise (`TestCoveringCardPaymentKeepsThePromotionWarning`, `TestHandledCardPayoffPaysThePromotionOff`).
 - Back-interest is `round_half_up(purchase * rate * days / 3650000)`, days from purchase to end (`money.BackInterest`).
 - Escrow (`internal/accounts/escrow.go`): a payment's escrow is the latest entry from on or before its day, else the earliest entry, else 0. Only the payment less escrow, never below 0, lowers a loan's balance, in manual predictions and the look-ahead; a loan's amount due is its payment, never more than it owes plus escrow, and 0 once it owes nothing (`escrow_test.go`: `TestEscrowOn`, `TestManualLoanPredictionTakesEscrowOff`, `TestLoanDueCapIncludesEscrow`, `TestLookAheadLoanPaymentsTakeEscrowOff`).
@@ -117,13 +117,49 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - Card charges since the finance day are spent from the amount but have not left the cash (`periodSpending`). Those no amount due holds come off today. An amount due of a later finance day is today's balance, so it holds them already: the look-ahead takes them off on its due date, never twice (`TestCardChargesCountOnce`).
 - After this finance day (`afterFinanceDay`) is the first point less every later item step 3 lists and the card charges a later amount due holds. Pay after today is not in it (`TestAfterThisFinanceDay`, `TestSpendingLeft`).
 
-## Savings coverage (`internal/accounts/coverage.go`)
+## Savings deposits (`internal/accounts/deposits.go`, `deposit_periods.go`)
 
-- Savings are the current balances of the US dollar savings accounts the viewer can see, hidden ones left out. Payoffs are the viewer's 0% payoffs in US dollars, by payoff date (else end date), then account name with case ignored, promotion name, promotion ID.
-- What is left starts at the savings, never below 0. Each payoff in order: covered when what is left holds it (left minus the amount), else short by the rest, and nothing is left after it. Plain subtraction, no interest or deposits.
-- An amount not known takes nothing and is neither covered nor short. Every result from the first predicted amount, from predicted savings, or after an amount not known is predicted. The total short is predicted when the last short payoff's result is.
-- A shortfall dismissal stores what each payoff was short. It holds while every payoff in today's shortfall is in it, and today's total is at most the stored total (`shortfallDismissal.hides`). The stored total leaves out the payoffs that the shortfall leaves out today, and keeps those covered or gone. A read with nothing short clears it.
-- The shortfall warning leaves out a short payoff that a raise stands for, and one whose own promotion warning says what savings lack, shown or dismissed (`shortfallOf`). Both still count as short, so they keep the dismissal.
+- A deposit is 1 cent to `money.MaxBillCents`. It repeats on the finance days of the person who set it last. A period runs from a finance day through the day before the next.
+- It counts nothing while one of its accounts is hidden or not in US dollars, or its person has no finance days or no access (`TestDepositCountsNothing`, `TestHiddenSavingsAccountStopsItsDeposit`).
+- **What counts as made** (`moneyInto`): posted money in to the savings account, dated in the period, from any account. Interest does not count, nor does money linked to pay, a bill, a payment or an expected deposit (`TestDepositState`, `TestLinkedRefundIsNoDeposit`).
+- Money counts toward the period it arrives in. What is more than the deposit does not carry over to the next period.
+- **Two sums of one period:** still to come is the deposit less what arrived. Allocated is that less a typed transfer that the bank has yet to report, and 0 once ticked Done. Neither is below 0. A tick changes only what is allocated.
+- A typed transfer and the bank's record of it count once. A record in no link that fits a typed transfer stands for it until a person answers, also one from up to 7 days before (`TestTypedTransferCountsOnce`).
+- A tick belongs to the period that holds its date. A new person, amount or From account removes the ticks (`TestTickSavingsDeposit`, `TestChangedDepositLosesItsTicks`).
+- **In the look-ahead** a deposit leaves its From account and reaches the savings account on each finance day. Today moves what is still allocated. Each move is less the typed transfers of its period that are still to come, never below 0 (`TestFinanceDayDeposit`, `TestTypedForALaterDay`).
+
+## Savings cover (`money.CoverPayoffs`, `internal/money/cover.go`, `internal/accounts/coverage.go`, `outflows.go`)
+
+One walk for each savings account, over the 0% promotions it pays off. The result is the same for everyone who sees the account. What a viewer cannot see is hidden after the walk, never left out of it (`TestCoverIsTheSameForEveryone`).
+
+1. Start with the balance today, plus what is still to come of this period's deposit.
+2. Take the payoffs in order of their Pay off by date (without payoff days, the end date), then account name with case ignored, promotion name, promotion ID (`TestCoverageOrder`). One before today counts today.
+3. For each payoff, add the deposit for each finance day after today through the payoff's day. Take out the money that leaves the account through that same day. Each counts once in the walk.
+4. Covered when what is available is at least the amount. The amount then comes off. Else it is short by the amount less what is available, and 0 is left.
+
+- The amount of a payoff is what is left to pay: the payoff plus the overdue payments (`TestCoverCountsOverdueOnce`).
+- Money out can take what is available below 0, and that carries on. So a payoff can be short by more than its amount.
+- **Money out** (`outflowsOf`, `TestOutflowsOf`) is what the account is the Paid from of: amounts due and later payments of cards, loans and promotions, bills (a split one whole), and expected money out. Bills on a card that the account pays count too. What is overdue leaves today.
+- Not in it: the Spending Budget, anything without a Paid from, a bill that is paid, and a Paid from that nobody who can edit the debt can also edit (`TestOutflowsNeedEditRights`).
+- A payoff in a walk leaves its payoff account only. Its overdue payments do too, and never count on the Paid from as well (`TestOverdueCountsOnOneAccount`).
+- An amount not known takes nothing and is neither covered nor short. A result is predicted when the balance is, or when any amount up to it is predicted or not known (`TestCoverPredicted`).
+- Interest is never counted. Nothing is rounded: sums are exact, and a result past int64 cents is the largest one (`TestCoverPayoffs`, `TestCoverLargestBills`).
+- The check answers for the Pay off by day. The account can be below 0 on a day before it, which only the look-ahead shows. On payoff days the two agree (`TestCoverAgreesWithTheLookAhead`).
+
+## Suggested deposits (`money.SmallestDeposit`, `internal/accounts/deposit_suggest.go`)
+
+- **Raise:** the smallest multiple of $5 that, as the deposit, covers every payoff with a finance day after today and on or before it. A payoff without one stays short and does not count. There is no raise above `money.MaxBillCents` (`TestSmallestDeposit`, `TestSmallestDepositProperties`, `TestRaiseDeposit`).
+- The count in a raise is every promotion that the raised deposit covers, short now or not.
+- **Correct:** the last 3 finished periods each had exactly the same total, not 0, and it is not the deposit. All three began on or after the day the deposit was last set, and the day its person last changed their finance days (`TestCorrectDeposit`, `TestCorrectAfterChangedFinanceDays`).
+- A raise comes before a correction, shown or dismissed (`TestOneDepositSuggestion`). A correction never lowers a deposit that is too small (`TestNoLowerDepositWhileShort`). It can lower one so that a promotion becomes short, and a raise then follows (`TestCorrectThenRaise`).
+
+## Dismissals of a shortfall, a raise and a correction
+
+- The shortfall warning leaves out a short payoff that a raise stands for, and one whose own promotion warning says what the payoff account lacks. Both are left out when shown and when dismissed (`shortfallOf`, `TestShortfallLeavesOutWarnedPayoffs`, `TestShortfallLeavesOutDismissedWarnings`).
+- A shortfall dismissal stores what each payoff was short. It holds while every payoff in today's shortfall was short then, and today's total is at most the sum of the amounts stored for those same payoffs. The amounts of other payoffs do not count: covered, paid, or left out (`shortfallDismissal.hides`, `TestShortfallDismiss`, `TestShortfallDismissLeavesOutNewWarnings`).
+- It clears on a read with nothing at all short. A payoff that is left out is still short, so it keeps the dismissal (`TestShortfallDismissClearsOnceCovered`, `TestShortfallDismissStaysWhileWarned`).
+- A raise dismissal stores the total short and the payoffs it stood for. It holds while the total is not larger and each payoff was in it.
+- A correction dismissal holds while the amount is the same. Each of the two clears on a read where its suggestion is gone. A check that failed clears nothing (`TestFailedWalkKeepsTheDismissal`).
 
 ## Pages
 
@@ -151,7 +187,8 @@ Write the money math test before the screen that shows it.
 | Savings          | `internal/money/savings_test.go` (`TestAPYPeriodRate`, `TestPeriodInterest`, `TestImpliedAPY`, `TestMeanRate`), `internal/match/match_test.go` (`TestSameWords`)                                                                                                                                             |
 | Finance days     | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts`                                                                                                                                                                                          |
 | Amounts due      | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`)                                                                                                                                                                       |
-| Savings coverage | `internal/accounts/coverage_test.go` (`TestCoverageOf`, `TestCoverageOrder`, `TestShortfallDismiss`, `TestShortfallDismissClearsOnceCovered`)                                                                                                                                                                |
+| Savings deposits | `internal/accounts/deposit_periods_test.go` (`TestDepositState`, `TestTypedTransferCountsOnce`, `TestDepositTotals`), `deposits_test.go` (`TestSetSavingsDeposit`, `TestDepositEnds`), `financeday_deposits_test.go`, `deposit_suggest_test.go` |
+| Savings cover    | `internal/money/cover_test.go`, `internal/accounts/coverage_test.go`, `outflows_test.go`, `payoffaccount_test.go` |
 | Pages            | `web/src/lib/money.test.ts`                                                                                                                                                                                                                                                                                  |
 
 Run them:

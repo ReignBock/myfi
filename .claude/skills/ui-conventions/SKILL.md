@@ -26,6 +26,12 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Allocated on finance day | Due by finance day | What belongs to the current finance day. |
 | Balance after allocation | Left after those | Current balance less what is allocated and unpaid. |
 | Spending Budget | Spending, Spending amount | What a panel plans to spend each period. The API and MCP use `spendingAmountCents`. |
+| Savings deposit | Savings rate, Savings transfer, Contribution | What a person moves into a savings account on every finance day. Rate is the account's APY. Alone, "deposit" is money in. |
+| Payoff account | Savings account to use, Paid from | The savings account that pays off a 0% promotion. Paid from is the account its regular payments come out of. |
+| Pay off by | Payoff date, Due by, Deadline | The day to have a 0% promotion paid off, as the label of a figure, row or column. In a sentence it is the payoff date. |
+| Savings cover | Coverage, Savings check | Whether the payoff account should hold enough on the Pay off by day: Covered, Short $70.40, Unknown, or Pick an account. The API and MCP use `savings-coverage` and `coverage`. |
+| Pays off | | The list of 0% promotions on the savings account that pays them off. |
+| Another promotion | Hidden promotion | A 0% promotion in a list for someone who cannot see it. |
 | Income | Pay source | What pays a person on a schedule, and its screen. One arrival of it is pay. The API and MCP use `paySource`. |
 | Bank sync | SimpleFIN Bank Sync | Reading the banks, and the name history gives to what it changed. |
 | Paid from | | The account a payment comes out of. |

@@ -21,6 +21,7 @@
 			In Pay off before it ends, enter how many days before the end date to pay it off. It starts at
 			30. Leave it blank to pay it off by the end date.
 		</li>
+		<li>In Payoff account, choose the savings account that pays it off.</li>
 		<li>Tap Save details.</li>
 	</ol>
 
@@ -45,22 +46,42 @@
 			30. Leave it blank to pay it off by the end date.
 		</li>
 		<li>Tap Save promotion. The charge shows a Promotion tag.</li>
+		<li>If Promotions asks for it, tap Pick an account and choose the Payoff account.</li>
 	</ol>
 
 	<h2>Change a promotion</h2>
 	<ol>
 		<li>Open the card and tap Promotions.</li>
 		<li>Tap Edit promotion on the promotion.</li>
-		<li>Change the Name, the Purchase amount, or Pay off before it ends.</li>
+		<li>Change the Name, the Purchase amount, Pay off before it ends, or the Payoff account.</li>
 		<li>Tap Save promotion.</li>
 	</ol>
+
+	<h2>Choose the payoff account</h2>
+	<p>
+		The Payoff account is the savings account whose money pays the promotion off. You can choose a
+		savings account in US dollars that is not hidden. The promotion's owner has to see it too.
+	</p>
+	<ul>
+		<li>With one savings account, myFi uses it.</li>
+		<li>
+			With two or more, myFi asks: Pick the savings account that pays this off. Tap Pick an account,
+			choose one, and tap Save payoff account.
+		</li>
+	</ul>
+	<p>
+		Savings cover then says whether that account should hold enough on the Pay off by day: Covered,
+		or Short and the amount. See <a href={resolve('/(app)/help/savings')}>Savings</a> for what it
+		counts. To have more there in time, plan a
+		<a href={resolve('/(app)/help/savings')}>Savings deposit</a>.
+	</p>
 
 	<h2>Read the payoff plan</h2>
 	<p>Open the account and tap Payoff plan. On a card, tap Promotions. It shows:</p>
 	<ul>
 		<li>Ends: the day the 0% rate ends.</li>
 		<li>Days left: the days until then.</li>
-		<li>Pay off by: the end date less the days you entered.</li>
+		<li>Pay off by: the day to have it paid off. It is the end date less the days you entered.</li>
 		<li>
 			Payoff amount: what is left to pay on that date, after every payment due before it. An overdue
 			payment stays due on its own. It says Paid once the payoff is paid, and No payoff date set
@@ -101,9 +122,12 @@
 	<p>
 		The warning names what is left to pay, the payoff date, and the back-interest. What is left is
 		the payoff and every overdue payment, so it can be more than the payoff amount. It says how much
-		is overdue, and whether savings cover it all: "Savings cover it." or, for example, "Savings are
-		$1,199.88 short of it." See <a href={resolve('/(app)/help/savings')}>Savings</a>. Tap it to open
-		the account.
+		is overdue, and whether the payoff account covers it all: "Rainy Day Savings covers it." or, for
+		example, "Rainy Day Savings is $70.40 short of it." See <a
+			href={resolve('/(app)/help/savings')}
+		>
+			Savings
+		</a>. Tap it to open the account.
 	</p>
 	<p>
 		It goes away when the promotion's balance reaches zero, or when the payments still to come clear

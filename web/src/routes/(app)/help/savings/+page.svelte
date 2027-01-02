@@ -6,8 +6,9 @@
 
 <HelpTopic title="Savings">
 	<p>
-		A savings account shows its balance, the rate it earns, the interest it earned, and whether it
-		covers your 0% payoffs. Estimates, and amounts that rest on a prediction, are marked Estimate.
+		A savings account shows its balance, its rate, the interest it earned, and its Savings deposit.
+		Pays off lists the 0% promotions it pays off. Estimates, and amounts that rest on a prediction,
+		are marked Estimate.
 	</p>
 
 	<h2>Set the rate</h2>
@@ -94,51 +95,121 @@
 		why not when it was not.
 	</p>
 
-	<h2>The shortfall warning</h2>
+	<h2>Plan a Savings deposit</h2>
 	<p>
-		When savings fall short of a payoff, a warning in Suggestions says, for example, "Savings are
-		$1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is
-		short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is
-		marked Estimate when it rests on a predicted figure. Tap the warning to open a savings account.
+		A Savings deposit is what you move into a savings account on every finance day. myFi plans it
+		and reminds you. You move the money at your bank.
 	</p>
-	<p>The check counts:</p>
+	<ol>
+		<li>
+			Set your finance days first. See <a href={resolve('/(app)/help/finance-days')}>
+				Finance days
+			</a>.
+		</li>
+		<li>Open the savings account. Under Savings deposit, tap Change.</li>
+		<li>Enter the Amount each finance day, and choose the From account, a checking account.</li>
+		<li>Tap Save deposit.</li>
+		<li>
+			If you added the same money before, as a transfer, an expected deposit or a bill that repeats,
+			delete it. Else the look-ahead counts the money twice.
+		</li>
+	</ol>
+	<p>To stop, tap Change, clear the amount, and tap Remove deposit.</p>
+	<p>
+		A savings account has one Savings deposit, on the finance days of the person who saved it last.
+		If you save a change to someone else's, it becomes yours.
+	</p>
+	<p>
+		A line says so when the deposit does not count, for example because one of its accounts is
+		hidden. Tap its button to fix it.
+	</p>
+	<p>
+		On each finance day, move the money and tap Done. See <a
+			href={resolve('/(app)/help/finance-day')}
+		>
+			The finance day
+		</a>.
+	</p>
+
+	<h2>See what the account pays off</h2>
+	<p>
+		Each 0% promotion has a Payoff account: the savings account that pays it off. See <a
+			href={resolve('/(app)/help/promotions')}
+		>
+			0% promotions
+		</a> to choose it.
+	</p>
+	<p>Pays off lists the account's promotions, earliest first:</p>
 	<ul>
-		<li>
-			The whole balance of the savings accounts in US dollars you can see, except hidden ones.
-		</li>
-		<li>
-			Payoffs in US dollars, with their overdue payments. A promotion in another currency is left
-			out.
-		</li>
-		<li>No future interest and no future deposits.</li>
+		<li>Pay off by: the day to have the promotion paid off.</li>
+		<li>Covered: the account should hold enough on that day.</li>
+		<li>Short, with an amount: the account should be that much short on that day.</li>
+		<li>Another promotion: one that you cannot see. Its money is taken too.</li>
 	</ul>
 	<p>
-		Tap Dismiss to hide it for you. It comes back when the total short grows, when another payoff
-		becomes short, or after savings covered every payoff.
+		myFi starts from the balance now and adds each Savings deposit through that day. It takes out
+		the bills and payments that leave the account, then each promotion in turn. Future interest is
+		not counted.
+	</p>
+	<p>The whole balance counts. Keep an emergency fund in another account.</p>
+	<p>
+		Covered is about the Pay off by day only. The account may still run low for some days before a
+		deposit arrives. To see that, open the finance day and choose the account in the look-ahead's
+		Line.
+	</p>
+
+	<h2>When myFi suggests another deposit</h2>
+	<p>Suggestions can show one of these for a savings account:</p>
+	<ul>
+		<li>
+			"Raise the Rainy Day Savings deposit to $235.00 to cover 2 promotions." It is the smallest
+			deposit that is enough, in steps of $5.
+		</li>
+		<li>
+			"Your deposits to Rainy Day Savings look like $150.00 each finance day, not $200.00." The same
+			amount went in during each of your last 3 finance day periods.
+		</li>
+	</ul>
+	<p>
+		Tap Accept to change the Savings deposit, then change the transfer at your bank. Tap Dismiss to
+		hide the suggestion for you. The first comes back when the promotions are more short. The second
+		comes back when the amount you move changes.
 	</p>
 	<p>
-		The 30-day warning for a payoff says "Savings cover it." or, for example, "Savings are $1,199.88
-		short of it." Without payoff days it says "Savings cover the balance predicted for" the end
-		date, or that savings are an amount short of that balance.
+		You can get these without a Savings deposit too. Accept then sets your first one. Once there is
+		a deposit, only the person who makes it gets them.
 	</p>
 	<p>
-		A 0% promotion account's Savings cover figure says Covered or Short and the amount. Under it are
-		the payoff date and the savings accounts the check counts.
+		A promotion that has to be paid off before your next finance day cannot be helped by a larger
+		deposit. Move extra money yourself.
+	</p>
+
+	<h2>The shortfall warning</h2>
+	<p>
+		When a larger deposit is not suggested, a warning says, for example, "Rainy Day Savings is
+		$1,199.88 short of the Furnace promo payoff on Jan 20, 2028." With more than one, it adds the
+		total, for example "In all, 2 promotions are $1,699.88 short." Tap the warning to open the
+		savings account.
+	</p>
+	<p>
+		A promotion with a warning of its own is not in it. See <a
+			href={resolve('/(app)/help/promotions')}
+		>
+			0% promotions
+		</a>.
+	</p>
+	<p>
+		Tap Dismiss to hide it for you. It comes back when the shortfall grows or another promotion
+		becomes short.
 	</p>
 
 	<h2>After you move money for a payoff</h2>
 	<p>
-		The shortfall can show until the payment posts. When you have moved the money out of savings for
-		a payoff, do one of these:
+		Savings cover can read Short until the payment posts. When you have moved the money out of
+		savings, mark the payoff item paid another way. See <a href={resolve('/(app)/help/promotions')}>
+			0% promotions
+		</a>.
 	</p>
-	<ol>
-		<li>
-			Mark the payoff item paid another way. See <a href={resolve('/(app)/help/promotions')}>
-				0% promotions
-			</a>.
-		</li>
-		<li>Or tap Dismiss on the shortfall warning.</li>
-	</ol>
 
 	<h2>Compare with the loan page</h2>
 	<p>

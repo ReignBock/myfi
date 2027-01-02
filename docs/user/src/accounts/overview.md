@@ -17,7 +17,7 @@ Once an account is shared with you, Overview and Accounts have two views.
 - Current balance: each checking and savings account, with the total at the top. An account you hid shows here with a Hidden tag. Only you see it. Tap an account to open it.
 - Critical Debt: what your credit cards owe, plus every 0% promotion that ends within 3 months. A promotion inside a card has its own row, such as Living room sofa on Rewards Card, and the card's row shows what the card owes outside its promotions. Tap a row to open its account.
 - Long Term Debt: what your loans owe, plus every 0% promotion that ends more than 3 months from today.
-- Allocated on finance day: what belongs to your current finance day, plus anything overdue. See [Finance days](finance-days.md). Its last row is Balance after allocation: Current balance minus what is due and not yet paid.
+- Allocated on finance day: what belongs to your current finance day, plus anything overdue, and your Savings deposits still to make. See [Finance days](finance-days.md). Its last row is Balance after allocation: Current balance minus what is due and not yet paid, and minus those deposits.
 
 A value marked Estimate rests on a prediction. It stays marked until you confirm it. See [Manual accounts and predictions](manual.md).
 

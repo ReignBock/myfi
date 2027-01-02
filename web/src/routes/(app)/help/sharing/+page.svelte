@@ -26,6 +26,7 @@
 	<ul>
 		<li>Rename the account and save its login page.</li>
 		<li>Edit card, loan, and promotion details, and plan payments.</li>
+		<li>Set the Savings deposit of a savings account.</li>
 		<li>Add and change expected transactions, and bills paid from the account.</li>
 		<li>Link transactions and accept suggestions.</li>
 		<li>On a manual account, add transactions and confirm or adjust predictions.</li>

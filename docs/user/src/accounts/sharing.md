@@ -19,6 +19,7 @@ Edit also lets them:
 
 - Rename the account and save its login page.
 - Edit card, loan, and promotion details, and plan payments.
+- Set the Savings deposit of a savings account.
 - Add and change expected transactions, and bills paid from the account.
 - Link transactions and accept suggestions.
 - On a manual account, add transactions and confirm or adjust predictions.

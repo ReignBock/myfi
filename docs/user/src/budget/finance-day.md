@@ -46,11 +46,12 @@ Tap the menu button, then History, to see each change to its settings, who made 
 
 A panel shows, from the top:
 
-1. After this finance day: what stays in checking and savings once everything in Pay before the next finance day is paid, with what is left of your Spending Budget and this period's card charges taken off. Pay due by today counts. Later pay does not. Lowest point: the look-ahead's lowest balance, its date, and the largest item that day.
+1. After this finance day: what stays in checking and savings once everything in Pay before the next finance day is paid, with your Savings deposits, what is left of your Spending Budget, and this period's card charges taken off. Pay due by today counts. Later pay does not. Lowest point: the look-ahead's lowest balance, its date, and the largest item that day.
 2. Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a prediction waiting.
 3. Since the last finance day: In, Out, Spending Budget, and Bills, for the period that just ended. Tap one to see what is behind it.
 4. Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A split bill also shows your share. Covered means that it is paid.
-5. Look-ahead: below.
+5. Savings deposits: what to move into savings. See below.
+6. Look-ahead: below.
 
 The Spending Budget counts money out of the panel's accounts and charges on its cards, on the day of the purchase. These do not count:
 
@@ -59,6 +60,20 @@ The Spending Budget counts money out of the panel's accounts and charges on its 
 - A payment linked to a bill. It counts under Bills instead, and a split bill counts as your share.
 
 Possible transfers and possible bill payments show above Since the last finance day. They count as spending until you link them. Tap Link as a transfer or Link to the bill.
+
+## Move your Savings deposits
+
+Savings deposits lists each [Savings deposit](../accounts/savings.md) you make from the panel's accounts, such as Move $200.00 to Rainy Day Savings.
+
+1. Move the money at your bank.
+2. Tap Done. The money is then not set aside any more.
+3. If you tapped it by mistake, tap Undo.
+
+When the bank shows the money in savings, the line says Arrived, also without Done. When a part arrives, it says how much is left, such as $50.00 of $200.00 left. Interest and pay do not count.
+
+Only you see your Savings deposits here. A past finance day does not list them.
+
+If your bank takes the money out days before it arrives in savings, the deposit stays set aside until then. Tap Done to stop that.
 
 ## When pay arrives
 
@@ -113,7 +128,8 @@ When someone you share a card with picks an account you cannot see, it stays. As
 The look-ahead shows where the panel's cash goes over the next 12 months. It starts from today's checking and savings balances. Then, on each date, it:
 
 - Adds pay.
-- Takes away amounts due, bills, and expected transactions.
+- Takes away amounts due, bills, and expected transactions. A 0% promotion's payoff comes out of its Payoff account.
+- Moves your Savings deposits into savings on each finance day.
 - Takes away the Spending Budget on the first day of each period. For the current period it takes away what is left of it, and card charges you have made but not paid yet.
 
 Lowest point at the top of the panel shows the lowest balance, its date, and the largest item that day. The chart marks it.
