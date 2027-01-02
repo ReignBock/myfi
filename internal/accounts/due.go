@@ -348,31 +348,29 @@ func allDueItemsThrough(ctx context.Context, q querier, a dueAccount, days finan
 	if err != nil {
 		return nil, err
 	}
-	items, _, err := countedDues(ctx, q, a, det, days, today, through)
+	items, _, _, err := countedDues(ctx, q, a, det, days, today, through)
 	return items, err
 }
 
-// countedDues returns what allDueItemsThrough does for an account with the details det, and
-// the account's payments.
-func countedDues(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time) ([]Due, []paymentLink, error) {
-	var shared sharedDues
-	var err error
+// countedDues returns what allDueItemsThrough does for an account with the details det,
+// the account's payments, and the due dates of a loan or promotion that a group shares.
+func countedDues(ctx context.Context, q querier, a dueAccount, det *Details, days financeday.Days, today, through time.Time) (items []Due, links []paymentLink, shared sharedDues, err error) {
 	if a.kind == KindLoan || a.kind == KindPromotion {
 		if shared, err = readShared(ctx, q, a.id); err != nil {
-			return nil, nil, err
+			return nil, nil, shared, err
 		}
 	}
-	items, links, err := amountsDue(ctx, q, a, det, days, today, through, shared)
+	items, links, err = amountsDue(ctx, q, a, det, days, today, through, shared)
 	if err != nil || len(items) == 0 || a.kind == KindCard {
-		return items, links, err
+		return items, links, shared, err
 	}
 	if err := countShared(ctx, q, a, det, items, links, shared, days, today); err != nil {
-		return nil, nil, err
+		return nil, nil, shared, err
 	}
 	return slices.DeleteFunc(items, func(d Due) bool {
 		// A past one that a split covers is stored, unless its payer's finance days leave it at 0.
 		return d.Amount == 0 || d.shared && d.dueID == 0 && d.DueOn.Before(today)
-	}), links, nil
+	}), links, shared, nil
 }
 
 // amountsDue is dueItemsThrough before the payments of a loan or promotion

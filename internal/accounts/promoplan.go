@@ -469,14 +469,15 @@ func readPlans(ctx context.Context, q querier, a dueAccount, days financeday.Day
 }
 
 // plannedAccount is an account with its plans, and what they were worked out from: the
-// details, and its amounts due as dueItems lists them, with its payments as countedDues
-// returns them. counted says that those were read: for a promotion account, and for a card
-// with promotions.
+// details, and its amounts due as dueItems lists them, with its payments and the due dates
+// that a group shares as countedDues returns them. counted says that those were read: for a
+// promotion account, and for a card with promotions.
 type plannedAccount struct {
 	account dueAccount
 	details *Details
 	dues    []Due
 	links   []paymentLink
+	shared  sharedDues
 	counted bool
 	plans   []PromoPlan
 }
@@ -495,7 +496,7 @@ func readPlanned(ctx context.Context, q querier, a dueAccount, days financeday.D
 	}
 	if out.counted = a.kind == KindPromotion || len(promos) > 0; out.counted {
 		current, _ := financeday.Current(today, days)
-		if out.dues, out.links, err = countedDues(ctx, q, a, out.details, days, today, current); err != nil {
+		if out.dues, out.links, out.shared, err = countedDues(ctx, q, a, out.details, days, today, current); err != nil {
 			return out, err
 		}
 	}
@@ -805,7 +806,7 @@ type planReads struct {
 	today time.Time
 	read  map[string]planRead
 	days  map[money.PersonID]financeday.Days
-	from  map[money.PersonID][]PayoffAccount
+	from  payoffReads
 }
 
 // planRead is one account with its plans, and for a promotion account the dates of its
@@ -818,20 +819,7 @@ type planRead struct {
 
 func (s *Service) newPlanReads() *planReads {
 	return &planReads{s: s, today: s.today(), read: map[string]planRead{}, days: map[money.PersonID]financeday.Days{},
-		from: map[money.PersonID][]PayoffAccount{}}
-}
-
-// payoffAccountsOf reads the accounts that can pay off the promotions of a person.
-func (r *planReads) payoffAccountsOf(ctx context.Context, q querier, person money.PersonID) ([]PayoffAccount, error) {
-	if accts, ok := r.from[person]; ok {
-		return accts, nil
-	}
-	accts, err := payoffAccounts(ctx, q, person)
-	if err != nil {
-		return nil, err
-	}
-	r.from[person] = accts
-	return accts, nil
+		from: payoffReads{}}
 }
 
 // daysOf reads the finance days of a person.

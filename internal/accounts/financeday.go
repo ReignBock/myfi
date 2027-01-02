@@ -280,7 +280,7 @@ func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time
 		Upcoming: start.Equal(upcoming)}
 	fd.Period, _ = budget.PeriodOf(start.AddDate(0, 0, -1), days)
 
-	b := &dayBuilder{svc: s, actor: actor, fd: fd, days: days, current: current, today: today, end: today.AddDate(0, 0, lookAheadDays), loc: s.loc}
+	b := &dayBuilder{svc: s, actor: actor, fd: fd, days: days, current: current, today: today, end: today.AddDate(0, 0, lookAheadDays), loc: s.loc, reads: payoffReads{}}
 	// The bills are read in the splits service's own snapshots, before the
 	// accounts snapshot below. A bill changed between the two reads can show
 	// its old links or picks until the next read; at family scale that is
@@ -334,6 +334,7 @@ type dayBuilder struct {
 	today    time.Time
 	end      time.Time // the last day of the look-ahead
 	loc      *time.Location
+	reads    payoffReads
 	panels   []Panel
 	panelOf  map[int64]int // account ID to panel index
 	mine     int           // the index of the actor's Mine panel, or -1
@@ -439,13 +440,13 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 			if err != nil {
 				return err
 			}
-			in, err := readToCome(ctx, q, a, planned, b.days, b.today, b.end)
+			in, err := readToCome(ctx, q, b.reads, a, planned, b.days, b.today, b.end)
 			if err != nil {
 				return err
 			}
 			b.toCome[a.ID] = in
 			for _, plan := range planned.plans {
-				from, _, err := payoffAccountOf(ctx, q, a.ID, plan.PromotionID)
+				from, _, err := payoffAccountOf(ctx, q, b.reads, a.ID, plan.PromotionID)
 				if err != nil {
 					return err
 				}

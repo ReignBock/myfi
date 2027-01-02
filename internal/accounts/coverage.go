@@ -214,8 +214,9 @@ func readDollarPromotions(ctx context.Context, q querier, actor money.PersonID, 
 // choices are the accounts that the owner can choose from, and payers and actors those that
 // the payer and the actor can. unsure are the payments that may have paid each payoff already
 // (PromoPlan), and ahead the parts of each that payments typed for a later day pay, both by
-// payoffKey. err is why these could not be worked out. Each payoff then has an amount not
-// known.
+// payoffKey. Nobody can tell whether such a payment of a card is for a promotion inside it, so
+// ahead has none of a card. err is why these could not be worked out. Each payoff then has an
+// amount not known.
 type accountPayoffs struct {
 	dollarPromotions
 	shared                  sharedDues
@@ -229,7 +230,7 @@ type accountPayoffs struct {
 func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p dollarPromotions, reads *planReads) (accountPayoffs, error) {
 	out := accountPayoffs{dollarPromotions: p}
 	var err error
-	if out.choices, err = reads.payoffAccountsOf(ctx, tx, p.owner); err != nil || len(out.choices) == 0 {
+	if out.choices, err = reads.from.of(ctx, tx, p.owner); err != nil || len(out.choices) == 0 {
 		return out, err
 	}
 	// A savepoint each: a failure leaves the transaction usable for the next account.
@@ -249,10 +250,10 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 			payer = out.shared.payer
 		}
 	}
-	if out.payers, err = reads.payoffAccountsOf(ctx, tx, payer); err != nil {
+	if out.payers, err = reads.from.of(ctx, tx, payer); err != nil {
 		return out, err
 	}
-	if out.actors, err = reads.payoffAccountsOf(ctx, tx, actor); err != nil {
+	if out.actors, err = reads.from.of(ctx, tx, actor); err != nil {
 		return out, err
 	}
 	days, err := reads.daysOf(ctx, tx, payer)
@@ -260,9 +261,10 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 		return out, err
 	}
 	read := reads.of(ctx, tx, p.account, days)
-	if out.err = read.err; out.err == nil {
+	typedAhead := slices.ContainsFunc(read.links, func(l paymentLink) bool { return l.on.After(reads.today) })
+	if out.err = read.err; out.err == nil && !p.inCard && typedAhead {
 		fails(func(sp pgx.Tx) (err error) {
-			out.ahead, err = readPaidAhead(ctx, sp, p, read, days, reads.today)
+			out.ahead, err = readPaidAhead(ctx, sp, p, read, days, reads)
 			return err
 		})
 	}
@@ -279,12 +281,10 @@ func readAccountPayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, p 
 	return out, nil
 }
 
-// readPaidAhead returns the parts of the payoffs of an account's promotions, with their overdue
+// readPaidAhead returns the parts of the payoff of a promotion account, with its overdue
 // payments, that payments typed for a later day pay, by payoffKey.
-func readPaidAhead(ctx context.Context, tx pgx.Tx, p dollarPromotions, read planRead, days financeday.Days, today time.Time) (map[string][]countedPayment, error) {
-	if !slices.ContainsFunc(read.links, func(l paymentLink) bool { return l.on.After(today) }) {
-		return nil, nil
-	}
+func readPaidAhead(ctx context.Context, tx pgx.Tx, p dollarPromotions, read planRead, days financeday.Days, reads *planReads) (map[string][]countedPayment, error) {
+	today := reads.today
 	a, err := getAccount(ctx, tx, p.owner, p.account, today)
 	if err != nil {
 		return nil, err
@@ -295,13 +295,13 @@ func readPaidAhead(ctx context.Context, tx pgx.Tx, p dollarPromotions, read plan
 			end = plan.until()
 		}
 	}
-	in, err := readToCome(ctx, tx, a, read.plannedAccount, days, today, end)
+	in, err := readToCome(ctx, tx, reads.from, a, read.plannedAccount, days, today, end)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string][]countedPayment{}
 	for _, l := range paymentsToCome(in) {
-		if l.payoff != "" || !p.inCard && l.on.Before(today) {
+		if l.payoff != "" || l.on.Before(today) {
 			key := payoffKey(p.account, l.promotionID)
 			out[key] = append(out[key], l.ahead...)
 		}
@@ -310,12 +310,8 @@ func readPaidAhead(ctx context.Context, tx pgx.Tx, p dollarPromotions, read plan
 }
 
 // fromOthers returns what accounts other than acct pay of a payoff through its date, as typed
-// for a later day. Nobody can tell whether such a payment of a card is for a promotion inside
-// it, so those pay nothing of that.
+// for a later day.
 func (p accountPayoffs) fromOthers(payoff CoveragePayoff, acct int64) money.Cents {
-	if p.inCard {
-		return 0
-	}
 	return total(slices.DeleteFunc(slices.Clone(p.ahead[payoff.Key]), func(c countedPayment) bool { return c.from == acct || c.on.After(payoff.On) }))
 }
 

@@ -328,3 +328,28 @@ func TestPlansReadTheSavingsAccountsOnce(t *testing.T) {
 		t.Fatalf("the savings accounts were read %d times for %d plans, want once for 2", got, len(plans))
 	}
 }
+
+// TestPaidAheadReadsTheSavingsAccountsOnce: a payment typed ahead needs the payoff account of
+// the promotion too, from the same reading.
+func TestPaidAheadReadsTheSavingsAccountsOnce(t *testing.T) {
+	t.Parallel()
+	f := newPaidFixture(t, syncedDesk)
+	f.pays(f.desk, "2027-01-18", 30000)
+	c := readsOf{text: "a.kind = $2 and a.currency = $3 and not a.hidden"}
+	cfg := f.db.Config()
+	cfg.ConnConfig.Tracer = &c
+	db, err := pgxpool.NewWithConfig(f.ctx, cfg)
+	f.check(err)
+	t.Cleanup(db.Close)
+	svc := accounts.NewService(db, f.box, &simplefin.Client{}, time.UTC, f.clk.now)
+	_, err = svc.PromotionPlans(f.ctx, f.jordan, f.desk)
+	f.check(err)
+	if got := c.n.Swap(0); got != 1 {
+		t.Errorf("the plan read the savings accounts %d times, want once", got)
+	}
+	_, err = svc.SavingsCoverage(f.ctx, f.jordan)
+	f.check(err)
+	if got := c.n.Load(); got != 1 {
+		t.Errorf("the cover check read the savings accounts %d times, want once", got)
+	}
+}

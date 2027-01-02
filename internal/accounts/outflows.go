@@ -35,13 +35,14 @@ type toComeInput struct {
 
 // readToCome reads the payments to come of a card, loan or promotion through end. planned
 // is the account with its plans, by the finance days days.
-func readToCome(ctx context.Context, q querier, a Account, planned plannedAccount, days financeday.Days, today, end time.Time) (toComeInput, error) {
+func readToCome(ctx context.Context, q querier, reads payoffReads, a Account, planned plannedAccount, days financeday.Days, today, end time.Time) (toComeInput, error) {
 	in := toComeInput{account: a, days: days, details: planned.details, dues: planned.dues, plans: planned.plans, today: today, end: end}
 	all, links := planned.dues, planned.links
+	in.shared = planned.shared
 	in.current, _ = financeday.Current(today, days)
 	var err error
 	if !planned.counted {
-		if all, links, err = countedDues(ctx, q, planned.account, in.details, days, today, in.current); err != nil {
+		if all, links, in.shared, err = countedDues(ctx, q, planned.account, in.details, days, today, in.current); err != nil {
 			return in, err
 		}
 		in.dues = listedDues(slices.Clone(all))
@@ -49,7 +50,7 @@ func readToCome(ctx context.Context, q querier, a Account, planned plannedAccoun
 	if slices.ContainsFunc(links, func(l paymentLink) bool { return l.on.After(today) }) {
 		in.payoffFrom = map[int64]int64{}
 		for _, plan := range planned.plans {
-			from, _, err := payoffAccountOf(ctx, q, a.ID, plan.PromotionID)
+			from, _, err := payoffAccountOf(ctx, q, reads, a.ID, plan.PromotionID)
 			if err != nil {
 				return in, err
 			}
@@ -75,11 +76,6 @@ func readToCome(ctx context.Context, q querier, a Account, planned plannedAccoun
 		}
 		if l.amount > 0 {
 			in.ahead = append(in.ahead, l)
-		}
-	}
-	if a.Kind != KindCard {
-		if in.shared, err = readShared(ctx, q, a.ID); err != nil {
-			return in, err
 		}
 	}
 	if a.Kind == KindLoan {
@@ -392,7 +388,7 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		if err != nil {
 			return nil, err
 		}
-		in, err := readToCome(ctx, tx, a, planned.plannedAccount, days, today, end)
+		in, err := readToCome(ctx, tx, reads.from, a, planned.plannedAccount, days, today, end)
 		if err != nil {
 			return nil, err
 		}
@@ -423,9 +419,11 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		if p, ok := payoffs[id]; ok {
 			return p, nil
 		}
-		var owner money.PersonID
-		if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, id).Scan(&owner); err != nil {
-			return nil, fmt.Errorf("read the owner of account %d: %w", id, err)
+		owner, ok := toCome.debts[id]
+		if !ok {
+			if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, id).Scan(&owner); err != nil {
+				return nil, fmt.Errorf("read the owner of account %d: %w", id, err)
+			}
 		}
 		days, err := reads.daysOf(ctx, tx, owner)
 		if err != nil {
@@ -439,7 +437,7 @@ func (s *Service) outflowsOf(ctx context.Context, tx pgx.Tx, accountID int64, in
 		}
 		return payoffs[id], nil
 	}
-	placed, err := s.billsPaidFrom(ctx, tx, ids, today, end)
+	placed, err := s.billsPaidFrom(ctx, tx, reads, ids, end)
 	if err != nil {
 		return nil, err
 	}
@@ -536,7 +534,8 @@ func editsAccount(account, person string) string {
 // billsPaidFrom returns the due dates through end that wait for a payment from one of the
 // accounts, of private and split bills, by the rules of the finance day (placeBills). One
 // that only falls to its payer's default paying account is not among them.
-func (s *Service) billsPaidFrom(ctx context.Context, tx pgx.Tx, accountIDs []int64, today, end time.Time) ([]placedBill, error) {
+func (s *Service) billsPaidFrom(ctx context.Context, tx pgx.Tx, reads *planReads, accountIDs []int64, end time.Time) ([]placedBill, error) {
+	today := reads.today
 	const paidFrom = `b.account_id is null and b.paid_from_account_id = any($1)`
 	rows, err := tx.Query(ctx, `select distinct b.owner_id from bills b where `+paidFrom+` order by 1`, accountIDs)
 	if err != nil {
@@ -572,7 +571,7 @@ func (s *Service) billsPaidFrom(ctx context.Context, tx pgx.Tx, accountIDs []int
 	}
 
 	// One panel of the accounts, with no viewer.
-	b := &dayBuilder{svc: s, panels: make([]Panel, 1), panelOf: map[int64]int{}, mine: -1, today: today, end: end}
+	b := &dayBuilder{svc: s, panels: make([]Panel, 1), panelOf: map[int64]int{}, mine: -1, today: today, end: end, reads: reads.from}
 	for _, id := range accountIDs {
 		b.panelOf[id] = 0
 	}

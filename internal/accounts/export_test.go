@@ -95,7 +95,7 @@ func (s *Service) TryMark(ctx context.Context, actor money.PersonID, accountID i
 
 // PayoffAccountOf is payoffAccountOf, for tests.
 func (s *Service) PayoffAccountOf(ctx context.Context, accountID int64, promotionID *int64) (*PayoffAccount, bool, error) {
-	return payoffAccountOf(ctx, s.db, accountID, promotionID)
+	return payoffAccountOf(ctx, s.db, payoffReads{}, accountID, promotionID)
 }
 
 // ReadDeposit is readDeposit, for tests.

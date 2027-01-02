@@ -71,11 +71,27 @@ func payoffAccounts(ctx context.Context, q querier, owner money.PersonID) ([]Pay
 	return out, nil
 }
 
+// payoffReads has the payoff accounts of people, each read once.
+type payoffReads map[money.PersonID][]PayoffAccount
+
+// of returns the accounts that can pay off the promotions of a person.
+func (r payoffReads) of(ctx context.Context, q querier, person money.PersonID) ([]PayoffAccount, error) {
+	if accts, ok := r[person]; ok {
+		return accts, nil
+	}
+	accts, err := payoffAccounts(ctx, q, person)
+	if err != nil {
+		return nil, err
+	}
+	r[person] = accts
+	return accts, nil
+}
+
 // payoffAccountOf resolves the payoff account of a promotion for every viewer alike:
 // whether a viewer may see it is for the caller to check. It is nil without one; pick
 // is true when the owner of the promotion has two or more to choose from. promotionID is
 // nil for a promotion account. A promotion in another currency than US dollars has none.
-func payoffAccountOf(ctx context.Context, q querier, accountID int64, promotionID *int64) (acct *PayoffAccount, pick bool, err error) {
+func payoffAccountOf(ctx context.Context, q querier, reads payoffReads, accountID int64, promotionID *int64) (acct *PayoffAccount, pick bool, err error) {
 	c, err := readPayoffChoice(ctx, q, accountID, promotionID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, false, nil
@@ -86,7 +102,7 @@ func payoffAccountOf(ctx context.Context, q querier, accountID int64, promotionI
 	if !c.exists || c.currency != usd || promotionID == nil && c.kind != KindPromotion {
 		return nil, false, nil
 	}
-	from, err := payoffAccounts(ctx, q, c.owner)
+	from, err := reads.of(ctx, q, c.owner)
 	if err != nil {
 		return nil, false, err
 	}

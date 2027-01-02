@@ -331,7 +331,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		pl := &all[k]
 		var acct int64
 		var ok bool
-		from, err := splitPayoffFrom(ctx, q, *pl, payoffs)
+		from, err := b.splitPayoffFrom(ctx, q, *pl, payoffs)
 		if err != nil {
 			return err
 		}
@@ -429,7 +429,7 @@ type splitPayoff struct {
 func (b *dayBuilder) splitPayoffs(ctx context.Context, q querier, loans map[int64]int64) (map[int64]splitPayoff, error) {
 	out := map[int64]splitPayoff{}
 	for bill, acct := range loans {
-		from, _, err := payoffAccountOf(ctx, q, acct, nil)
+		from, _, err := payoffAccountOf(ctx, q, b.reads, acct, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -458,7 +458,7 @@ func (b *dayBuilder) splitPayoffs(ctx context.Context, q querier, loans map[int6
 
 // splitPayoffFrom returns the payoff account that a bill leaves, 0 when it is not an unpaid
 // payoff in payoffs, or when its payer does not see that account.
-func splitPayoffFrom(ctx context.Context, q querier, pl placedBill, payoffs map[int64]splitPayoff) (int64, error) {
+func (b *dayBuilder) splitPayoffFrom(ctx context.Context, q querier, pl placedBill, payoffs map[int64]splitPayoff) (int64, error) {
 	if pl.private || pl.Actual != nil || pl.BillID == nil || pl.ScheduledOn == nil {
 		return 0, nil
 	}
@@ -466,7 +466,7 @@ func splitPayoffFrom(ctx context.Context, q querier, pl placedBill, payoffs map[
 	if !slices.ContainsFunc(payoff.on, pl.ScheduledOn.Equal) {
 		return 0, nil
 	}
-	sees, err := payoffAccounts(ctx, q, pl.Payer)
+	sees, err := b.reads.of(ctx, q, pl.Payer)
 	if err != nil || !slices.ContainsFunc(sees, func(a PayoffAccount) bool { return a.ID == payoff.from }) {
 		return 0, err
 	}

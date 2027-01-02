@@ -89,7 +89,7 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 			if err != nil {
 				return err
 			}
-			items, links, err := countedDues(ctx, tx, dueAccountOf(a, s.loc), det, days, today, current)
+			items, links, _, err := countedDues(ctx, tx, dueAccountOf(a, s.loc), det, days, today, current)
 			if err != nil {
 				return err
 			}
