@@ -1548,3 +1548,24 @@ func TestLoanBillTakesItsDueDay(t *testing.T) {
 		t.Errorf("bills = %s, want %s", got, want)
 	}
 }
+
+// TestShortfallDismissalsStartOver: a dismissal without the amount of each payoff goes, so the
+// warning shows again.
+func TestShortfallDismissalsStartOver(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 44); err != nil {
+		t.Fatalf("migrate to 44: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `insert into people (id, sub, display_name) values (1, 's1', 'Jordan');
+		insert into shortfall_dismissals (person_id, short_cents, payoff_keys) values (1, 70000, '{a1,a2}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MigrateTo(ctx, pool, 45); err != nil {
+		t.Fatalf("migrate to 45: %v", err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `select count(*) from shortfall_dismissals`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("dismissals left = %d, %v, want none", left, err)
+	}
+}

@@ -122,7 +122,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - Savings are the current balances of the US dollar savings accounts the viewer can see, hidden ones left out. Payoffs are the viewer's 0% payoffs in US dollars, by payoff date (else end date), then account name with case ignored, promotion name, promotion ID.
 - What is left starts at the savings, never below 0. Each payoff in order: covered when what is left holds it (left minus the amount), else short by the rest, and nothing is left after it. Plain subtraction, no interest or deposits.
 - An amount not known takes nothing and is neither covered nor short. Every result from the first predicted amount, from predicted savings, or after an amount not known is predicted. The total short is predicted when the last short payoff's result is.
-- A shortfall dismissal holds while the total short is at most the dismissed one and every short payoff was short then. A read with nothing short clears it.
+- A shortfall dismissal stores what each payoff was short. It holds while every payoff in today's shortfall is in it, and today's total is at most the stored total (`shortfallDismissal.hides`). The stored total leaves out the payoffs that the shortfall leaves out today, and keeps those covered or gone. A read with nothing short clears it.
 - The shortfall warning leaves out a short payoff that a raise stands for, and one whose own promotion warning says what savings lack, shown or dismissed (`shortfallOf`). Both still count as short, so they keep the dismissal.
 
 ## Pages

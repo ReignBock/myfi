@@ -1097,13 +1097,51 @@ func TestShortfallLeavesOutWarnedPayoffs(t *testing.T) {
 
 	f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
 	f.wantShortfall("dismissed", f.jordan, 0)
-	if short := f.scalar(`select short_cents from shortfall_dismissals`); short != 30000 {
-		t.Fatalf("dismissed %d, want the lamp's 30000", short)
+	if n := f.scalar(`select count(*) from shortfall_dismissals where payoff_keys = array['a' || $1::bigint] and payoff_short_cents = '{30000}'`, f.lamp); n != 1 {
+		t.Fatal("the dismissal is not for the lamp's 30000 alone")
 	}
 	f.owes(f.desk, 60000)
 	f.wantShortfall("the desk grew", f.jordan, 0)
 	f.owes(f.lamp, 33000)
 	f.wantShortfall("the lamp grew", f.jordan, 31000)
+}
+
+// What a dismissed shortfall held of a payoff leaves it when the payoff's own warning starts, so
+// the rest cannot grow unseen. What it held of a covered payoff stays.
+func TestShortfallDismissLeavesOutNewWarnings(t *testing.T) {
+	t.Parallel()
+	setUp := func(t *testing.T) *shortPayoffs {
+		t.Helper()
+		f := newShortPayoffs(t)
+		f.check(f.svc.RemoveAccount(f.ctx, f.jordan, f.desk))
+		f.desk = f.promotion(f.jordan, "Desk", "2027-02-15", 51000) // $10.00 of it on January 15
+		f.wantShortfall("neither is warned of", f.jordan, 70000)
+		f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
+		f.wantShortfall("dismissed", f.jordan, 0)
+		return f
+	}
+	t.Run("warned", func(t *testing.T) {
+		t.Parallel()
+		f := setUp(t)
+		f.today("2027-01-18")
+		if w := f.warnings(f.jordan); len(w) != 1 || w[0].Message != "Desk" || w[0].SavingsShort == 0 {
+			t.Fatalf("warnings = %+v, want the desk, short", w)
+		}
+		f.wantShortfall("the desk is warned of", f.jordan, 0)
+		f.owes(f.lamp, 62000)
+		f.wantShortfall("the lamp grew", f.jordan, 60000)
+		f.owes(f.lamp, 32000)
+		f.wantShortfall("the lamp is as it was", f.jordan, 0)
+	})
+	t.Run("covered", func(t *testing.T) {
+		t.Parallel()
+		f := setUp(t)
+		f.owes(f.desk, 11000) // what savings hold, and $10.00 on January 15
+		f.owes(f.lamp, 72000)
+		f.wantShortfall("the lamp is as short as both were", f.jordan, 0)
+		f.owes(f.lamp, 72001)
+		f.wantShortfall("a cent more", f.jordan, 70001)
+	})
 }
 
 // The dismissal stays while the only short payoff is in its own warning. Once nothing is

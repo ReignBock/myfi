@@ -140,6 +140,23 @@ func TestRaiseDeposit(t *testing.T) {
 		f.hide(f.jordan, f.wallet, false)
 		f.wantSuggested("shown again", f.jordan, raiseTo(23500, 20000, 2, f.wallet))
 	})
+	run("a dismissed shortfall leaves out what a raise stands for", func(_ *testing.T, f *raiseFixture) {
+		// Casey saves for the Sofa, so Jordan gets no raise for it.
+		jar := f.manualOf(f.casey, accounts.KindSavings, "Jar", 10000, "2027-01-01")
+		f.share(jar, f.jordan, accounts.RightsView)
+		sofa := f.promotion(f.jordan, "Sofa", "2027-03-20", 42000) // $20.00 of it before the payoff
+		f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, sofa, nil, &jar))
+		f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, f.desk, nil, &f.savings))
+		f.check(f.svc.SetPayoffAccount(f.ctx, f.jordan, f.lamp, nil, &f.savings))
+		f.hide(f.jordan, f.wallet, true)
+		f.wantShortfall("no deposit counts", f.jordan, 100000)
+		f.check(f.svc.DismissShortfallWarning(f.ctx, f.jordan))
+		f.hide(f.jordan, f.wallet, false)
+		f.wantSuggested("the deposit counts", f.jordan, raiseTo(23500, 20000, 2, f.wallet))
+		f.wantShortfall("the sofa is as it was", f.jordan, 0)
+		f.check(f.svc.Confirm(f.ctx, f.jordan, sofa, nil, day("2027-01-10"), -42001))
+		f.wantShortfall("the sofa grew by a cent", f.jordan, 30001)
+	})
 	run("dismissed, then another is short", func(_ *testing.T, f *raiseFixture) {
 		f.check(f.svc.DismissDepositSuggestion(f.ctx, f.jordan, f.savings, accounts.KindAttentionDepositRaise))
 		f.holds(130000)

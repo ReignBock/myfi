@@ -514,41 +514,61 @@ func (c *CoverageAccount) walk(deposit money.CoverDeposit, outflows []outflow, t
 
 // shortfall is what the savings accounts of a check lack for the promotions that the actor
 // sees, without those that something else tells the actor: a raise, or the promotion's own
-// warning. Payoffs are the short ones of all accounts, in date order. none is true when no
-// promotion that the actor sees is short, those left out among them.
+// warning. Payoffs are the short ones of all accounts, in date order. told are the keys of
+// the short ones left out.
 type shortfall struct {
 	payoffs   []CoveragePayoff
 	total     money.Cents
 	predicted bool
-	none      bool
+	told      []string
 }
 
 func shortfallOf(c Coverage) shortfall {
-	out := shortfall{none: true}
+	var out shortfall
 	for _, a := range c.Accounts {
 		for _, p := range a.Payoffs {
 			if p.Short == 0 || p.Anonymous {
 				continue
 			}
-			out.none = false
-			if !p.raised && !p.warned {
-				out.payoffs = append(out.payoffs, p)
-				out.total += p.Short
-				out.predicted = out.predicted || p.ResultPredicted
+			if p.raised || p.warned {
+				out.told = append(out.told, p.Key)
+				continue
 			}
+			out.payoffs = append(out.payoffs, p)
+			out.total += p.Short
+			out.predicted = out.predicted || p.ResultPredicted
 		}
 	}
 	slices.SortStableFunc(out.payoffs, comparePayoffs)
 	return out
 }
 
-// keys lists the keys of the short payoffs.
-func (s shortfall) keys() []string {
-	out := make([]string, 0, len(s.payoffs))
-	for _, p := range s.payoffs {
-		out = append(out, p.Key)
+// none reports that no promotion that the actor sees is short, those left out among them.
+func (s shortfall) none() bool {
+	return len(s.payoffs) == 0 && len(s.told) == 0
+}
+
+// shortfallDismissal is a shortfall that a person dismissed: what each payoff was short then,
+// by its key, and when.
+type shortfallDismissal struct {
+	short map[string]money.Cents
+	at    time.Time
+}
+
+// hides reports whether the dismissal holds for the shortfall of today: every payoff was short
+// then, and the total is at most the one then. That one leaves out what today's leaves out, so
+// it hides no growth of the rest. It keeps what a payoff was short that is covered or gone.
+func (d shortfallDismissal) hides(today shortfall) bool {
+	var total money.Cents
+	for key, short := range d.short {
+		if !slices.Contains(today.told, key) {
+			total += short
+		}
 	}
-	return out
+	return today.total <= total && !slices.ContainsFunc(today.payoffs, func(p CoveragePayoff) bool {
+		_, was := d.short[p.Key]
+		return !was
+	})
 }
 
 // SavingsCoverage checks, for each savings account the actor sees, whether it holds the 0%
@@ -564,10 +584,12 @@ func (s *Service) SavingsCoverage(ctx context.Context, actor money.PersonID) (Co
 		if out, err = s.coverageIn(ctx, tx, actor, s.newPlanReads()); err != nil {
 			return err
 		}
-		if !out.failed && shortfallOf(out).none {
-			if _, _, stale.shortfall, err = readShortfallDismissal(ctx, tx, actor); err != nil {
+		if !out.failed && shortfallOf(out).none() {
+			d, err := readShortfallDismissal(ctx, tx, actor)
+			if err != nil {
 				return err
 			}
+			stale.shortfall = d.madeAt()
 		}
 		dismissed, err := readDepositDismissals(ctx, tx, actor)
 		stale.deposits = out.staleDismissals(dismissed, nil)
@@ -582,20 +604,31 @@ func (s *Service) SavingsCoverage(ctx context.Context, actor money.PersonID) (Co
 	return out, nil
 }
 
-// readShortfallDismissal reads the actor's shortfall dismissal: the total
-// short and the short payoffs then, and when it was made. at is nil without
-// one.
-func readShortfallDismissal(ctx context.Context, tx pgx.Tx, actor money.PersonID) (short money.Cents, keys []string, at *time.Time, err error) {
-	var when time.Time
-	err = tx.QueryRow(ctx, `select short_cents, payoff_keys, at from shortfall_dismissals where person_id = $1`, int64(actor)).
-		Scan(&short, &keys, &when)
+// madeAt is when the dismissal was made, nil without one.
+func (d *shortfallDismissal) madeAt() *time.Time {
+	if d == nil {
+		return nil
+	}
+	return &d.at
+}
+
+// readShortfallDismissal reads the actor's shortfall dismissal, nil without one.
+func readShortfallDismissal(ctx context.Context, tx pgx.Tx, actor money.PersonID) (*shortfallDismissal, error) {
+	var keys []string
+	var short []money.Cents
+	d := shortfallDismissal{short: map[string]money.Cents{}}
+	err := tx.QueryRow(ctx, `select payoff_keys, payoff_short_cents, at from shortfall_dismissals where person_id = $1`, int64(actor)).
+		Scan(&keys, &short, &d.at)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return 0, nil, nil, nil
+		return nil, nil
 	case err != nil:
-		return 0, nil, nil, fmt.Errorf("read dismissed shortfall: %w", err)
+		return nil, fmt.Errorf("read dismissed shortfall: %w", err)
 	}
-	return short, keys, &when, nil
+	for i, key := range keys {
+		d.short[key] = short[i]
+	}
+	return &d, nil
 }
 
 // staleDismissals are the dismissals of a person that a read found without what they hide.
@@ -703,22 +736,20 @@ func noteSavings(warnings []Attention, c Coverage) {
 }
 
 // shortfallWarning returns the shortfall warning, ok false when no payoff is
-// left for it or the actor dismissed it: the dismissal holds while the total short is
-// at most the dismissed one and every short payoff was short then. With nothing
-// short at all, stale is when the actor's dismissal was made, for clearStale,
-// nil without one. It is nil too when part of the check failed: what failed may be short.
+// left for it or the actor's dismissal hides it. With nothing short at all, stale is
+// when that dismissal was made, for clearStale, nil without one. It is nil too when part
+// of the check failed: what failed may be short.
 func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Coverage) (a Attention, ok bool, stale *time.Time, err error) {
 	short := shortfallOf(c)
-	dismissedShort, dismissedKeys, at, err := readShortfallDismissal(ctx, tx, actor)
+	dismissed, err := readShortfallDismissal(ctx, tx, actor)
 	switch {
 	case err != nil:
 		return Attention{}, false, nil, err
-	case short.none && !c.failed:
-		return Attention{}, false, at, nil
+	case short.none() && !c.failed:
+		return Attention{}, false, dismissed.madeAt(), nil
 	case len(short.payoffs) == 0:
 		return Attention{}, false, nil, nil
-	case at != nil && short.total <= dismissedShort &&
-		!slices.ContainsFunc(short.keys(), func(k string) bool { return !slices.Contains(dismissedKeys, k) }):
+	case dismissed != nil && dismissed.hides(short):
 		return Attention{}, false, nil, nil
 	}
 	p := short.payoffs[0]
@@ -731,8 +762,8 @@ func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Co
 }
 
 // DismissShortfallWarning hides the shortfall warning from the actor only, at
-// today's total short and short payoffs. It shows again when the total short
-// grows or another payoff falls short, and after the actor reads Needs
+// what each payoff is short today. It shows again when the total short grows or
+// another payoff falls short (shortfallDismissal.hides), and after the actor reads Needs
 // attention or the cover check while nothing is short (clearStale).
 // Without a shortfall warning it is a ConflictError.
 func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.PersonID) error {
@@ -750,9 +781,14 @@ func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.Perso
 	if len(short.payoffs) == 0 {
 		return &ConflictError{Reason: noShortfallMessage}
 	}
-	if _, err := s.db.Exec(ctx, `insert into shortfall_dismissals (person_id, short_cents, payoff_keys) values ($1, $2, $3)
-		on conflict (person_id) do update set short_cents = excluded.short_cents, payoff_keys = excluded.payoff_keys, at = now()`,
-		int64(actor), short.total, short.keys()); err != nil {
+	var keys []string
+	var amounts []money.Cents
+	for _, p := range short.payoffs {
+		keys, amounts = append(keys, p.Key), append(amounts, p.Short)
+	}
+	if _, err := s.db.Exec(ctx, `insert into shortfall_dismissals (person_id, payoff_keys, payoff_short_cents) values ($1, $2, $3)
+		on conflict (person_id) do update set payoff_keys = excluded.payoff_keys, payoff_short_cents = excluded.payoff_short_cents, at = now()`,
+		int64(actor), keys, amounts); err != nil {
 		return fmt.Errorf("dismiss shortfall warning: %w", err)
 	}
 	return nil

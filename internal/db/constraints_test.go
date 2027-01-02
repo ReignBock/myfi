@@ -686,6 +686,30 @@ func TestDepositDismissalConstraints(t *testing.T) {
 	wantCode(t, "a second dismissal of one kind", err, "23505")
 }
 
+func TestShortfallDismissalConstraints(t *testing.T) {
+	ctx := context.Background()
+	pool := depositAccounts(t)
+	ins := `insert into shortfall_dismissals (person_id, payoff_keys, payoff_short_cents) values (1, $1, $2)`
+	for _, c := range []struct {
+		name  string
+		keys  []*string
+		short []*int64
+	}{
+		{"no payoff", []*string{}, []*int64{}},
+		{"a payoff without an amount", []*string{ptr("a3"), ptr("p1")}, []*int64{ptr[int64](100)}},
+		{"an amount without a payoff", []*string{ptr("a3")}, []*int64{ptr[int64](100), ptr[int64](200)}},
+		{"an amount of 0", []*string{ptr("a3"), ptr("p1")}, []*int64{ptr[int64](100), ptr[int64](0)}},
+		{"a null amount", []*string{ptr("a3")}, []*int64{nil}},
+		{"a null payoff", []*string{nil}, []*int64{ptr[int64](100)}},
+	} {
+		_, err := pool.Exec(ctx, ins, c.keys, c.short)
+		wantCode(t, c.name, err, "23514")
+	}
+	if _, err := pool.Exec(ctx, ins, []string{"a3", "p1"}, []int64{100, 200}); err != nil {
+		t.Fatalf("valid dismissal rejected: %v", err)
+	}
+}
+
 func TestPayoffAccountConstraints(t *testing.T) {
 	ctx := context.Background()
 	pool := depositAccounts(t)

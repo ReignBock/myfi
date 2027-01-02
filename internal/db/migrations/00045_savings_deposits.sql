@@ -1,6 +1,7 @@
 -- +goose Up
 -- A 0% promotion has the savings account that pays it off. A savings account has the
--- deposit that goes into it on every finance day of the person who set it.
+-- deposit that goes into it on every finance day of the person who set it. A dismissed
+-- shortfall holds what each payoff was short.
 
 alter table account_details add column payoff_account_id bigint references accounts (id) on delete restrict;
 create index account_details_payoff_account_id_idx on account_details (payoff_account_id) where payoff_account_id is not null;
@@ -29,6 +30,16 @@ create index savings_deposit_ticks_person_id_idx on savings_deposit_ticks (perso
 -- Once matched, the expected transaction is gone, and only the match can say what it was.
 alter table expected_matches add column other_side_id bigint;
 
+-- Only the total was stored, which does not say what each payoff was short. These dismissals
+-- go, so the warning shows again to the people who dismissed it.
+delete from shortfall_dismissals;
+alter table shortfall_dismissals drop column short_cents;
+alter table shortfall_dismissals add column payoff_short_cents bigint[] not null;
+alter table shortfall_dismissals add constraint shortfall_dismissals_payoffs_check check (
+    cardinality(payoff_keys) > 0 and cardinality(payoff_short_cents) = cardinality(payoff_keys)
+    and array_position(payoff_keys, null) is null and array_position(payoff_short_cents, null) is null
+    and 0 < all (payoff_short_cents));
+
 create table deposit_dismissals (
     person_id    bigint not null references people (id) on delete restrict,
     account_id   bigint not null references accounts (id) on delete restrict,
@@ -52,7 +63,9 @@ comment on table savings_deposit_ticks is 'The deposits that a person ticked Don
 comment on column savings_deposit_ticks.on_day is 'The day of the tick. The tick is for the finance-day period that holds this date, also after the finance days change.';
 comment on column savings_deposit_ticks.person_id is 'The person who ticked it.';
 comment on column expected_matches.other_side_id is 'transactions.other_side_id of the expected transaction: what a person typed in another account, which makes this money a transfer. It stays when that one is removed, so it is no foreign key.';
+comment on column shortfall_dismissals.payoff_keys is 'The short payoffs that the warning was for when the person dismissed it: a<account ID> for a promotion account, p<promotion ID> for a promotion inside a card. Another short payoff shows it again.';
+comment on column shortfall_dismissals.payoff_short_cents is 'What each payoff of payoff_keys was short then, in the same order. A larger total shows the warning again. An amount does not count while a raise or the warning of the promotion stands for its payoff.';
 comment on table deposit_dismissals is 'The suggestions to change a savings deposit that a person dismissed.';
 comment on column deposit_dismissals.kind is 'raise is a deposit that does not cover the promotions of the account. correct is one that differs from the deposits made.';
 comment on column deposit_dismissals.amount_cents is 'What a raise was for: the total that its promotions were short. For correct, the deposit that the suggestion gave.';
-comment on column deposit_dismissals.payoff_keys is 'The short payoffs that a raise was for, as in shortfall_dismissals. The person may not see all of them, so they are never sent out. Empty for correct.';
+comment on column deposit_dismissals.payoff_keys is 'The short payoffs that a raise was for, with keys as in shortfall_dismissals. The person may not see all of them, so they are never sent out. Empty for correct.';
