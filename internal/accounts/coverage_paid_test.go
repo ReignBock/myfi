@@ -156,6 +156,60 @@ func TestPaidPayoffCountsOnce(t *testing.T) {
 		f.want("paid", "Desk 100000 -30000, Lamp 90000 -50000")
 	})
 
+	// The first balance of the lender has the payment already, and no older one says so.
+	run("the first balance has it", func(f *depositFixture) int64 {
+		desk := syncedDesk(f)
+		f.exec(`delete from account_balances where account_id = $1 and day < '2027-01-16'`, desk)
+		f.exec(`update account_balances set day = '2027-01-15' where account_id = $1`, desk)
+		return desk
+	}, func(f *paidFixture) {
+		f.exec(`update account_balances set balance_cents = -70000 where account_id = $1`, f.desk)
+		f.exec(`update accounts set created_at = '2027-01-01' where id = $1`, f.desk)
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.want("the bank posts it", "Desk 70000 70000, Lamp 90000 20000")
+		f.today("2027-02-05")
+		f.want("no sync since", "Desk 70000 70000, Lamp 91000 -1000")
+		f.today("2027-01-20")
+		f.balance(f.desk, "2027-01-20", -70000)
+		f.want("the lender says the same", "Desk 70000 70000, Lamp 90000 20000")
+	})
+	// record is money in that the lender reports on the Desk.
+	record := func(f *paidFixture, on string, amount money.Cents) {
+		f.tx(f.desk, on, amount, "PAYMENT RECEIVED")
+	}
+	run("posted with a new charge", syncedDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.today("2027-01-17")
+		f.balance(f.desk, "2027-01-17", -100000)
+		record(f, "2027-01-17", 30000)
+		f.want("the balance is the same", "Desk 100000 40000, Lamp 90000 -10000")
+	})
+	run("posted with a new charge and linked", syncedDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.today("2027-01-17")
+		f.balance(f.desk, "2027-01-17", -100000)
+		f.exec(`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic)
+			select l.transaction_id, $2, $3, false from payment_links l where l.target_account_id = $1`,
+			f.desk, f.tx(f.desk, "2027-01-17", 30000, "PAYMENT RECEIVED"), int64(f.jordan))
+		f.want("the balance is the same", "Desk 100000 40000, Lamp 90000 -10000")
+	})
+	run("the lender had it long before the bank", syncedDesk, func(f *paidFixture) {
+		f.exec(`update account_balances set balance_cents = -70000 where account_id = $1`, f.desk)
+		f.balance(f.desk, "2027-01-04", -100000)
+		f.exec(`update account_balances set day = '2027-01-08' where account_id = $1 and day = '2027-01-10'`, f.desk)
+		record(f, "2027-01-08", 30000)
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.want("the bank posts it", "Desk 70000 70000, Lamp 90000 20000")
+	})
+	run("an equal payment before it", syncedDesk, func(f *paidFixture) {
+		f.balance(f.desk, "2027-01-02", -130000)
+		f.balance(f.desk, "2027-01-05", -100000)
+		f.pays(f.desk, "2027-01-04", 30000)
+		record(f, "2027-01-05", 30000)
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.want("the second is missing", "Desk 70000 40000, Lamp 90000 -10000", raiseTo(25000, 20000, 2, f.wallet))
+	})
+
 	manualDesk := func(f *depositFixture) int64 {
 		desk := f.manualOf(f.jordan, accounts.KindPromotion, "Desk", -100000, "2027-01-01")
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, deskTerms()))
@@ -227,10 +281,15 @@ func TestPaidPayoffCountsOnce(t *testing.T) {
 // when the balance of that day does not have the payment.
 func TestPayoffPaidBeforeItsFinanceDay(t *testing.T) {
 	t.Parallel()
+	olderDesk := func(f *depositFixture) int64 {
+		desk := syncedDesk(f)
+		f.balance(desk, "2027-01-05", -100000)
+		return desk
+	}
 	for _, other := range []bool{false, true} {
 		t.Run(fmt.Sprintf("another Paid from %v", other), func(t *testing.T) {
 			t.Parallel()
-			f := newPaidFixture(t, syncedDesk)
+			f := newPaidFixture(t, olderDesk)
 			from := f.savings
 			if other {
 				from = f.wallet
@@ -247,7 +306,7 @@ func TestPayoffPaidBeforeItsFinanceDay(t *testing.T) {
 	}
 	// newDesk has no amount due before its payoff.
 	newDesk := func(f *depositFixture) int64 {
-		desk := syncedDesk(f)
+		desk := olderDesk(f)
 		f.exec(`update accounts set created_at = '2027-01-01' where id = $1`, desk)
 		return desk
 	}
@@ -270,7 +329,7 @@ func TestPayoffPaidBeforeItsFinanceDay(t *testing.T) {
 		t.Parallel()
 		f := newPaidFixture(t, func(f *depositFixture) int64 {
 			desk := newDesk(f)
-			f.exec(`update account_balances set balance_cents = -130000 where account_id = $1 and day = '2027-01-10'`, desk)
+			f.exec(`update account_balances set balance_cents = -130000 where account_id = $1 and day <= '2027-01-10'`, desk)
 			f.balance(desk, "2027-01-15", -100000)
 			return desk
 		})

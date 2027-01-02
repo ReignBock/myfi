@@ -67,8 +67,9 @@ func creditPromotion(ctx context.Context, q querier, a dueAccount, links []payme
 //   - The one that fell by at least the payment, at most creditedDays from it: the one that
 //     fits its amount best, then the nearest.
 //   - Else, when the balances fell by at least the payment together, the one that got there.
-//   - Else none yet, when the balances are unchanged since before the payment, and the payment
-//     is new or later than all of them.
+//   - Else none yet, when the balances are unchanged since before the payment, the payment is
+//     new or later than all of them, and the lender has no record of it (recorded). The first
+//     balance proves nothing: no older one says whether it has the payment.
 //
 // Any other payment is unsure. Each fall counts once. Money paired with something else takes
 // its part of one before any payment does.
@@ -105,10 +106,12 @@ func creditLender(links []paymentLink, balances []cardDay, credits []cardCredit,
 		return balances[from:until]
 	}
 	open = slices.DeleteFunc(open, func(i int) bool { return !links[i].credited.Equal(notYet) })
+	has := recorded(links, credits, today)
 	open = slices.DeleteFunc(open, func(i int) bool {
 		l := links[i]
 		recent := daysApart(today, l.on) <= creditedDays || balances[len(balances)-1].on.Before(l.on)
-		return recent && balances[0].on.Before(l.on) && !slices.ContainsFunc(near(l), func(b cardDay) bool { return b.drop != 0 })
+		older := balances[0].on.Before(l.on.AddDate(0, 0, -creditedDays))
+		return recent && older && !has[i] && !slices.ContainsFunc(near(l), func(b cardDay) bool { return b.drop != 0 })
 	})
 	for _, i := range open {
 		l, fell := &links[i], money.Cents(0)
@@ -129,6 +132,56 @@ func creditLender(links []paymentLink, balances []cardDay, credits []cardCredit,
 			}
 		}
 	}
+}
+
+// recorded returns the payments, by index, that a lender has a record of: a credit on the
+// account that is paired with the payment, or else one of its amount, at most unsureDays from
+// it. One record stands for one payment. A payment that a balance has takes the record that
+// came with it, and each other record goes to the payment nearest to it.
+func recorded(links []paymentLink, credits []cardCredit, today time.Time) map[int]bool {
+	credits = slices.DeleteFunc(slices.Clone(credits), func(c cardCredit) bool { return c.other || c.on.After(today) })
+	has := map[int]bool{}
+	// take gives out the records that fit, the nearest first. apart is below 0 for none.
+	take := func(apart func(l paymentLink, c cardCredit) int) {
+		for {
+			link, record, nearest := -1, 0, 0
+			for i, l := range links {
+				if has[i] || l.on.After(today) {
+					continue
+				}
+				for j, c := range credits {
+					if days := apart(l, c); days >= 0 && (link < 0 || days < nearest) {
+						link, record, nearest = i, j, days
+					}
+				}
+			}
+			if link < 0 {
+				return
+			}
+			has[link] = true
+			credits = slices.Delete(credits, record, record+1)
+		}
+	}
+	take(func(l paymentLink, c cardCredit) int {
+		if c.pairOf == 0 || c.pairOf != l.id || l.onWay {
+			return -1
+		}
+		return 0
+	})
+	within := func(l paymentLink, c cardCredit, day time.Time, most int) int {
+		if days := daysApart(day, c.on); c.pairOf == 0 && c.amount == l.amount && days <= most {
+			return days
+		}
+		return -1
+	}
+	take(func(l paymentLink, c cardCredit) int {
+		if c.on.After(l.credited) {
+			return -1
+		}
+		return within(l, c, l.credited, creditedDays)
+	})
+	take(func(l paymentLink, c cardCredit) int { return within(l, c, l.on, unsureDays) })
+	return has
 }
 
 // creditConfirmed does it for the balances of a manual account, which a person types. A
