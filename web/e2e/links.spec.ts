@@ -292,6 +292,21 @@ test('a list with a part missing is no all-clear', async ({ page }, info) => {
 		await expect(page.getByText(clear, { exact: true })).toBeVisible();
 		await expect(missing).toHaveCount(0);
 	}
+
+	// With something to review, Overview says both.
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const { checking } = await cardWithDue(page, today, 'Incomplete');
+	await entry(page.request, checking.id, today, -1000, 'REWARDS CARD PAYMENT');
+	incomplete = true;
+	await page.goto('/overview');
+	const line = page.getByRole('region', { name: 'Suggestions' });
+	await expect(line.getByText(/^\d+ warnings?$/)).toBeVisible();
+	await expect(line.getByRole('link', { name: 'Review' })).toBeVisible();
+	await expect(missing).toBeVisible();
+	incomplete = false;
+	await line.getByRole('button', { name: 'Try again' }).click();
+	await expect(line.getByText(/^\d+ warnings?$/)).toBeVisible();
+	await expect(missing).toHaveCount(0);
 });
 
 test('auto-confirm offered after three', async ({ page }, info) => {
