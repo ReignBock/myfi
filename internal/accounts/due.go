@@ -701,14 +701,14 @@ func payOldest(items []Due, windows []payWindow, room []money.Cents, pays []paym
 }
 
 // payWindow are the days whose payments count toward an amount due: from from on, and
-// through until when that is set. late are older payments that count too: see Due.late.
+// through until when that is set. also are payments of other days that count too.
 type payWindow struct {
 	from, until time.Time
-	late        []paymentLink
+	also        []paymentLink
 }
 
 func (w payWindow) has(l paymentLink) bool {
-	return !l.on.Before(w.from) && (w.until.IsZero() || !l.on.After(w.until)) || slices.ContainsFunc(w.late, l.same)
+	return !l.on.Before(w.from) && (w.until.IsZero() || !l.on.After(w.until)) || slices.ContainsFunc(w.also, l.same)
 }
 
 // window returns the days whose payments count toward d, for a viewer with the finance days
@@ -720,7 +720,7 @@ func (d Due) window(days financeday.Days, det *Details) payWindow {
 	if d.OnFinanceDay {
 		return payWindow{from: d.DueOn}
 	}
-	w := payWindow{from: startOf(d.DueOn, days, det), late: d.late}
+	w := payWindow{from: startOf(d.DueOn, days, det), also: d.late}
 	if d.OverdueSince != nil {
 		w.from = startOf(*d.OverdueSince, days, det)
 	}

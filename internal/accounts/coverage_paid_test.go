@@ -457,6 +457,44 @@ func TestPayoffTypedAheadCountsOnce(t *testing.T) {
 		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, f.desk, accounts.EntryInput{PostedOn: day("2027-01-20"), Amount: -70000, Description: "Payment"}))
 		f.want("all of it", "Lamp 90000 170000")
 	})
+	for _, from := range []string{"2027-01-10", "2027-01-16"} { // the payoff is an amount due on the second
+		run("from another account, after the payoff date, on "+from, false, func(f *paidFixture, _ func(int64, string, money.Cents)) {
+			f.exec(`update account_balances set balance_cents = 20000 where account_id = $1`, f.savings)
+			f.today(from)
+			if from > "2027-01-15" {
+				f.tick(true)
+			}
+			const short = "Desk 100000 -60000, Lamp 90000 -50000"
+			f.want("before", short, f.suggested(f.jordan)...)
+			want := []string{"2027-01-15 deposit 20000", "2027-01-20 due -100000"}
+			if from > "2027-01-15" {
+				want = want[1:]
+			}
+			for _, on := range []string{"2027-01-25", "2027-02-25"} {
+				f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, f.desk, accounts.EntryInput{PostedOn: day(on), Amount: -100000, Description: "Payment"}))
+				f.want("typed for "+on, short, f.suggested(f.jordan)...)
+				wantMoves(f.t, "typed for "+on, f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey), f.savings, "2027-01-20", want...)
+			}
+		})
+	}
+	run("from another account, to a card with a promotion", false, func(f *paidFixture, _ func(int64, string, money.Cents)) {
+		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -232000, "2027-01-10")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 28, RateBP: 2499, MinPaymentCents: cents(3500),
+			PaymentCents: cents(6000), CardPayment: accounts.CardPaymentAmount}))
+		_, err := f.svc.AddPromotion(f.ctx, f.jordan, card, accounts.PromotionInput{Name: "Rug", PurchaseOn: day("2026-06-15"),
+			EndOn: day("2027-03-20"), PaymentCents: 1000, PostPromoRateBP: 2699, Balance: 32000, PurchaseCents: 60000, PayoffDays: ptr(10)})
+		f.check(err)
+		const withRug = before + ", Rug 30000 60000"
+		f.want("the rug", withRug)
+		f.must(f.svc.AddEntryBetween(f.ctx, f.jordan, f.wallet, card, accounts.EntryInput{PostedOn: day("2027-03-05"), Amount: -50000, Description: "Payment"}))
+		f.want("the card is paid", withRug)
+		f.today("2027-03-02") // the payoff is an amount due
+		if got := f.payoffAmount(f.jordan, "Rug"); got != 30000 {
+			f.t.Fatalf("the rug's payoff = %d, want 30000", got)
+		}
+		wantMoves(f.t, "the rug", f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey), f.savings, "2027-03-14",
+			"2027-01-20 due -100000", "2027-02-20 due -90000", "2027-03-02 deposit 20000", "2027-03-10 due -30000")
+	})
 	run("a promotion inside a card", false, func(f *paidFixture, pay func(int64, string, money.Cents)) {
 		card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -32000, "2027-01-10")
 		f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 28, RateBP: 2499, MinPaymentCents: cents(3500)}))

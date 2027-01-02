@@ -17,7 +17,8 @@ import (
 
 // toComeInput is what the payments to come of one card, loan or promotion follow from.
 // shared are the due dates a group shares, and current is the current finance day of days.
-// ahead are the payments dated after today, with what no amount due took of them.
+// ahead are the payments dated after today, with what no amount due took of them. payoffFrom
+// has the account that each payoff leaves, by the promotion inside a card, 0 for the account.
 type toComeInput struct {
 	account    Account
 	days       financeday.Days
@@ -27,6 +28,7 @@ type toComeInput struct {
 	plans      []PromoPlan
 	escrow     []Escrow
 	shared     sharedDues
+	payoffFrom map[int64]int64
 	current    time.Time
 	today, end time.Time
 }
@@ -43,6 +45,20 @@ func readToCome(ctx context.Context, q querier, a Account, planned plannedAccoun
 			return in, err
 		}
 		in.dues = listedDues(slices.Clone(all))
+	}
+	if slices.ContainsFunc(links, func(l paymentLink) bool { return l.on.After(today) }) {
+		in.payoffFrom = map[int64]int64{}
+		for _, plan := range planned.plans {
+			from, _, err := payoffAccountOf(ctx, q, a.ID, plan.PromotionID)
+			if err != nil {
+				return in, err
+			}
+			if from != nil {
+				in.payoffFrom[idOf(plan.PromotionID)] = from.ID
+			} else if det := in.details; det != nil {
+				in.payoffFrom[idOf(plan.PromotionID)] = idOf(det.PaidFromAccountID)
+			}
+		}
 	}
 	for _, l := range links {
 		if !l.on.After(today) {
@@ -78,7 +94,7 @@ func readToCome(ctx context.Context, q querier, a Account, planned plannedAccoun
 //
 // A payment dated after today, which a person typed ahead, is the same money as what it pays.
 // So it comes off that payment to come. What no amount due took of it goes to the later ones
-// by the same windows (payOldest), and to the payoff of a promotion account from any day.
+// by the same windows (payOldest), and to a payoff by paysPayoff.
 func paymentsToCome(in toComeInput) []laterPayment {
 	a, det := in.account, in.details
 	owed, capped := owedOf(a.Balance), !a.BalanceOn.IsZero()
@@ -101,6 +117,13 @@ func paymentsToCome(in toComeInput) []laterPayment {
 		owed -= toLoan(p.amount+total(counted), escrowOn(in.escrow, d.DueOn))
 		p.shared = d.shared
 		if d.Payoff {
+			other := func(c countedPayment) bool { return !in.paysPayoff(c.paymentLink, d.PromotionID, d.DueOn) }
+			p.ahead = slices.DeleteFunc(p.ahead, other)
+			for _, c := range counted {
+				if other(c) {
+					p.amount += c.amount
+				}
+			}
 			p.payoff = cmp.Or(d.PromotionName, d.AccountName)
 		} else if d.FinanceDay.After(in.current) && det != nil && det.CardPayment == CardPaymentFinanceDay {
 			p.on = d.FinanceDay
@@ -129,6 +152,9 @@ func paymentsToCome(in toComeInput) []laterPayment {
 	for i, l := range later {
 		if pair[i] >= 0 {
 			l.ahead = in.aheadFor(in.shared.rows[pair[i]].ID)
+			if l.payoff != "" {
+				l.ahead = slices.DeleteFunc(l.ahead, func(c countedPayment) bool { return !in.paysPayoff(c.paymentLink, l.promotionID, l.on) })
+			}
 			l.amount = max(0, l.amount-total(l.ahead))
 		}
 		l.shared = pair[i] >= 0 || in.shared.covers(l.on)
@@ -141,6 +167,18 @@ func paymentsToCome(in toComeInput) []laterPayment {
 		}
 	}
 	return out
+}
+
+// paysPayoff reports whether a payment typed ahead is the same money as a payoff on on. One
+// from the account that the payoff leaves is, for a promotion account on any day and for a
+// promotion inside a card from the start of the payoff's days on. One from another account
+// only pays a promotion account, and only through the payoff date: a later one comes too late,
+// and nobody can tell what a card does with its money.
+func (in toComeInput) paysPayoff(l paymentLink, promotionID *int64, on time.Time) bool {
+	if from := in.payoffFrom[idOf(promotionID)]; from == 0 || l.from != from {
+		return promotionID == nil && !l.on.After(on)
+	}
+	return promotionID == nil || !l.on.Before(startOf(on, in.days, in.details))
 }
 
 // aheadFor lists the payments of in.ahead that name the due date dueID, which a group shares.
@@ -164,8 +202,9 @@ func (in toComeInput) payAhead(toCome []laterPayment) {
 	room := make([]money.Cents, len(toCome))
 	for i, l := range toCome {
 		items[i].order, room[i] = l.on, l.amount
-		if l.payoff == "" || l.promotionID != nil {
-			windows[i].from = startOf(l.on, in.days, in.details)
+		windows[i].from = startOf(l.on, in.days, in.details)
+		if l.payoff != "" {
+			windows[i] = payWindow{from: notYet, also: slices.DeleteFunc(slices.Clone(pays), func(pay paymentLink) bool { return !in.paysPayoff(pay, l.promotionID, l.on) })}
 		}
 	}
 	payOldest(items, windows, room, pays, func(i, k int, part money.Cents) {

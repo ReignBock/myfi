@@ -309,10 +309,14 @@ func readPaidAhead(ctx context.Context, tx pgx.Tx, p dollarPromotions, read plan
 	return out, nil
 }
 
-// fromOthers returns what accounts other than acct pay of the payoff named key, as typed for a
-// later day.
-func (p accountPayoffs) fromOthers(key string, acct int64) money.Cents {
-	return total(slices.DeleteFunc(slices.Clone(p.ahead[key]), func(c countedPayment) bool { return c.from == acct }))
+// fromOthers returns what accounts other than acct pay of a payoff through its date, as typed
+// for a later day. Nobody can tell whether such a payment of a card is for a promotion inside
+// it, so those pay nothing of that.
+func (p accountPayoffs) fromOthers(payoff CoveragePayoff, acct int64) money.Cents {
+	if p.inCard {
+		return 0
+	}
+	return total(slices.DeleteFunc(slices.Clone(p.ahead[payoff.Key]), func(c countedPayment) bool { return c.from == acct || c.on.After(payoff.On) }))
 }
 
 // payerSees reports whether the person who pays a payoff on on sees the account.
@@ -395,7 +399,7 @@ func resolvePayoffs(ctx context.Context, tx pgx.Tx, actor money.PersonID, reads 
 				continue
 			}
 			if !payoff.AmountUnknown {
-				if payoff.Amount -= p.fromOthers(payoff.Key, acct.ID); payoff.Amount <= 0 {
+				if payoff.Amount -= p.fromOthers(payoff, acct.ID); payoff.Amount <= 0 {
 					continue
 				}
 			}
