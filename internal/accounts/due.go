@@ -252,7 +252,7 @@ func dueDates(dates schedule, created, today, through time.Time, days financeday
 // that the money leaves, 0 when nobody knows.
 type paymentLink struct {
 	id          int64
-	credited    time.Time // the day a balance has it from, and whether that is unsure: see creditLinks
+	credited    time.Time // the day a balance has it from, and whether that is unsure: see creditLinks and creditPromotion
 	unsure      bool
 	on          time.Time
 	amount      money.Cents
@@ -389,6 +389,11 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		return nil, nil, err
 	}
 	var promos []promoInfo
+	if a.kind == KindPromotion {
+		if err := creditPromotion(ctx, q, a, links, today); err != nil {
+			return nil, nil, err
+		}
+	}
 	if a.kind == KindCard {
 		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
 			return nil, nil, err

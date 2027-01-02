@@ -116,6 +116,25 @@ func TestPaidPayoffCountsOnce(t *testing.T) {
 		f.balance(f.desk, "2027-01-17", -100000)
 		f.want("posted", before)
 	})
+	// The balance came down by less than the payment, so nobody can tell whether it has it.
+	run("fell by a part of it", syncedDesk, func(f *paidFixture) {
+		f.exec(`update account_balances set balance_cents = balance_cents - 10000 where account_id = $1`, f.savings)
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.today("2027-01-17")
+		f.balance(f.desk, "2027-01-17", -86000)
+		f.want("$140.00 less", "Desk 86000 44000, Lamp 90000 -6000")
+		// It came down by the payment on two days.
+		f.today("2027-01-18")
+		f.balance(f.desk, "2027-01-18", -70000)
+		f.want("$300.00 less", "Desk 70000 60000, Lamp 90000 10000")
+	})
+	run("one of two is posted", syncedDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.pays(f.desk, "2027-01-16", 70000)
+		f.today("2027-01-17")
+		f.balance(f.desk, "2027-01-17", -30000)
+		f.want("the larger one", paid)
+	})
 	// The Lamp's $10.00 of January 20 is overdue then.
 	const late = "Desk 100000 -30000, Lamp 91000 -51000"
 	// After five days nobody can tell whether the lender has the payment.
@@ -145,9 +164,10 @@ func TestPaidPayoffCountsOnce(t *testing.T) {
 	run("manual", manualDesk, func(f *paidFixture) {
 		f.pays(f.desk, "2027-01-16", 100000)
 		f.want("paid", paid)
-		// The lender still says $1,000.00, and a person enters that.
+		// The lender still says $1,000.00, and a person enters that. Nobody can tell whether
+		// that balance has the payment.
 		f.confirms(f.desk, "2027-01-16", 100000)
-		f.want("confirmed before it posts", paid)
+		f.want("confirmed before it posts", "Desk 100000 -30000, Lamp 90000 -50000")
 		f.today("2027-01-19")
 		f.confirms(f.desk, "2027-01-19", 0)
 		f.want("posted", paid)
@@ -157,10 +177,26 @@ func TestPaidPayoffCountsOnce(t *testing.T) {
 		f.pays(f.desk, "2027-01-16", 30000)
 		f.want("paid", part)
 		f.confirms(f.desk, "2027-01-16", 100000)
-		f.want("confirmed before it posts", part)
+		f.want("confirmed before it posts", "Desk 100000 40000, Lamp 90000 -10000")
 		f.today("2027-01-18")
 		f.confirms(f.desk, "2027-01-18", 70000)
 		f.want("posted", part)
+	})
+	run("manual, confirmed with a part of it", manualDesk, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-16", 30000)
+		f.today("2027-01-17")
+		f.confirms(f.desk, "2027-01-17", 95000)
+		f.want("confirmed", "Desk 95000 45000, Lamp 90000 -5000")
+	})
+	run("manual, confirmed before the bank posts it", func(f *depositFixture) int64 {
+		desk := f.manualOf(f.jordan, accounts.KindPromotion, "Desk", -130000, "2027-01-01")
+		f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, deskTerms()))
+		f.check(f.svc.Confirm(f.ctx, f.jordan, desk, nil, day("2027-01-14"), -100000))
+		return desk
+	}, func(f *paidFixture) {
+		f.pays(f.desk, "2027-01-15", 30000)
+		f.confirms(f.desk, "2027-01-16", 100000)
+		f.want("confirmed", "Desk 100000 40000, Lamp 90000 -10000")
 	})
 	run("manual, confirmed late", manualDesk, func(f *paidFixture) {
 		f.pays(f.desk, "2027-01-16", 100000)

@@ -300,10 +300,7 @@ func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details
 	if err != nil {
 		return owedToday{}, err
 	}
-	missing, unsure, err := notInBalance(ctx, q, a, links, today)
-	if err != nil {
-		return owedToday{}, err
-	}
+	missing, unsure := notInBalance(links, today)
 	toPay := max(0, owed-missing)
 	until := t.until()
 	before := until
@@ -326,99 +323,6 @@ func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details
 	overdue := leftToPay(slices.DeleteFunc(items, func(d Due) bool { return !d.DueOn.Before(today) }), links, today, today)
 	return owedToday{all: owed, atPayoff: atPayoff, overdue: min(overdue, toPay), predicted: predicted,
 		payoffPredicted: left > 0 || taken, unknown: unknown, clears: left > overdue || taken, unsure: unsure}, nil
-}
-
-// unsureDays is how many days a payment stays unsure. After that the balance stands.
-const unsureDays = 30
-
-// notInBalance returns what the payments through today paid that the balance of a promotion
-// account does not have yet, and the recent ones of which nothing says whether it does. Those
-// are not in missing, so that what is left to pay is never too low. Without a balance, what
-// the account owes is worked out from the payments, and nothing is missing.
-func notInBalance(ctx context.Context, q querier, a dueAccount, links []paymentLink, today time.Time) (missing money.Cents, unsure []paymentLink, err error) {
-	links = slices.DeleteFunc(slices.Clone(links), func(l paymentLink) bool { return l.on.After(today) })
-	if a.manual {
-		err = confirmPayments(ctx, q, a.id, links)
-	} else {
-		var known bool
-		if _, known, err = syncedBalanceOn(ctx, q, a.id, today); err != nil || !known {
-			return 0, nil, err
-		}
-		err = creditPayments(ctx, q, a, links, today)
-	}
-	if err != nil {
-		return 0, nil, err
-	}
-	for _, l := range links {
-		switch {
-		case l.unsure && daysApart(today, l.on) <= unsureDays:
-			unsure = append(unsure, l)
-		case !l.unsure && l.credited.Equal(notYet):
-			missing += l.amount
-		}
-	}
-	return missing, unsure, nil
-}
-
-// confirmPayments sets the day from which the confirmed balances of a manual promotion
-// account have each payment. A balance has the payments after the last one that a person
-// confirmed (readMoves). One that did not come down by the payments before it does not have
-// the newest of them yet. That is unsure for a payment more than creditedDays before it, and
-// for one just before the first balance, which has no older one to compare with.
-func confirmPayments(ctx context.Context, q querier, accountID int64, links []paymentLink) error {
-	type confirmed struct {
-		on   time.Time
-		owed money.Cents
-	}
-	var balances []confirmed
-	if err := collect(ctx, q, `select distinct on (on_day) on_day, balance_cents from confirmed_balances
-		where account_id = $1 and promotion_id is null order by on_day, id desc`, accountID, func(r pgx.Rows) error {
-		var c confirmed
-		var balance money.Cents
-		err := r.Scan(&c.on, &balance)
-		c.owed = owedOf(balance)
-		balances = append(balances, c)
-		return err
-	}); err != nil {
-		return fmt.Errorf("read the confirmed balances of account %d: %w", accountID, err)
-	}
-	for i := range links {
-		links[i].credited = links[i].on
-	}
-	next := 0      // the first payment after the balance
-	var open []int // the payments that no balance has so far, oldest first
-	for n, b := range balances {
-		for ; next < len(links) && !links[next].on.After(b.on); next++ {
-			open = append(open, next)
-		}
-		if n == 0 {
-			for _, i := range open {
-				links[i].unsure = daysApart(b.on, links[i].on) <= creditedDays
-			}
-			open = nil
-			continue
-		}
-		left := min(0, b.owed-balances[n-1].owed) // what the payments did not lower
-		for _, i := range open {
-			left += links[i].amount
-		}
-		var still []int
-		for _, i := range slices.Backward(open) {
-			l := &links[i]
-			l.credited, l.unsure = b.on, false
-			if left <= 0 || left < l.amount/2 {
-				continue
-			}
-			left -= l.amount
-			if l.unsure = daysApart(b.on, l.on) > creditedDays; !l.unsure {
-				l.credited = notYet
-				still = append(still, i)
-			}
-		}
-		slices.Reverse(still)
-		open = still
-	}
-	return nil
 }
 
 // markedAfter sums the amounts due marked Paid another way whose date is after one day, through
