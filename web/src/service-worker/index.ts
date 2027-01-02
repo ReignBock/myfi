@@ -4,10 +4,17 @@
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self } from '$app/service-worker';
-import { answerApi, apiCache, routeOf } from '#lib/offlineCache.ts';
+import {
+	answerApi,
+	apiCache,
+	dropOldRelease,
+	routeOf,
+	shellCachePrefix
+} from '#lib/offlineCache.ts';
 
-// Each release gets its own shell cache, so a new release replaces the old files.
-const shellCache = `myfi-shell-${version}`;
+// Each release gets its own shell cache, so a new release replaces the old files. It
+// starts with no saved API answers.
+const shellCache = `${shellCachePrefix}${version}`;
 
 // index.html answers every app route, so it is saved under "/".
 const shellFiles = [
@@ -29,18 +36,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-	event.waitUntil(
-		caches
-			.keys()
-			.then((names) =>
-				Promise.all(
-					names
-						.filter((n) => n.startsWith('myfi-shell-') && n !== shellCache)
-						.map((n) => caches.delete(n))
-				)
-			)
-			.then(() => self.clients.claim())
-	);
+	event.waitUntil(dropOldRelease(caches, shellCache).then(() => self.clients.claim()));
 });
 
 /** Network first; without a connection, the saved index.html. */

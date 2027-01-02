@@ -7,6 +7,9 @@ export const apiCache = 'myfi-api';
 /** The header on an answer read from apiCache: when it was saved, as an ISO time. */
 export const savedAtHeader = 'X-Myfi-Saved-At';
 
+/** The start of the name of each release's shell cache. */
+export const shellCachePrefix = 'myfi-shell-';
+
 const apiPrefix = '/api/v1/';
 const mePath = '/api/v1/me';
 
@@ -41,6 +44,17 @@ export function routeOf(
 	if (request.mode === 'navigate') return 'navigate';
 	if (shell.has(path)) return 'shell';
 	return 'pass';
+}
+
+/**
+ * Deletes what the release before saved, when a new one takes over: its files, and the
+ * API answers, which can have another shape than the new pages read.
+ */
+export async function dropOldRelease(caches: CacheStorage, shellCache: string): Promise<void> {
+	const old = (await caches.keys()).filter(
+		(name) => name === apiCache || (name.startsWith(shellCachePrefix) && name !== shellCache)
+	);
+	await Promise.all(old.map((name) => caches.delete(name)));
 }
 
 export interface Deps {

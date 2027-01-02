@@ -244,7 +244,7 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 - One image serves both. It runs as a non-root user, reads its settings from environment variables (secrets also from `*_FILE`), listens on one HTTP port with health and readiness endpoints, and writes structured logs to standard output. TLS ends at the reverse proxy.
 - Bank access addresses are sealed with `MYFI_ENCRYPTION_KEY`. They are never logged, shown, or sent through the API.
 - The Content Security Policy blocks inline styles. No component library is used, because most set them.
-- Offline, the app shows the last data it loaded and says so. Changes need a connection.
+- Offline, the app shows the last data it loaded and says so. A new release clears that data, because its pages can read another shape. Changes need a connection.
 
 ## 15. Checks on every pull request
 

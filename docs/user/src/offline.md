@@ -4,6 +4,8 @@
 
 The installed app shows the last data it loaded when you have no connection.
 
+An update clears that data. Open myFi again with a connection to load it.
+
 myFi marks that data as possibly out of date. Someone else may have changed it since you last had a connection.
 
 ## What needs a connection
