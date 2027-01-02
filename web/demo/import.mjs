@@ -208,7 +208,7 @@ async function fill(api, jordan, casey, today) {
 		minPaymentCents: 3500,
 		paidFromAccountId: shared
 	});
-	await api.post(`/accounts/${card}/promotions`, {
+	const { id: sofa } = await api.post(`/accounts/${card}/promotions`, {
 		name: 'Living room sofa',
 		purchaseOn: inDays(-290),
 		endOn: inDays(44),
@@ -232,6 +232,20 @@ async function fill(api, jordan, casey, today) {
 		await api.put(`/transactions/${id}/interest`, { interest: true });
 	}
 
+	// ---------- The Savings deposit ----------
+	// Rainy Day Savings pays off both promotions, not the Holiday Fund. It holds
+	// the sofa. The deposit is too small for the appliance, whatever the day, and
+	// the bank moves less than that on each finance day.
+	await api.put(`/accounts/${rainy}/savings-deposit`, {
+		amountCents: 5000,
+		fromAccountId: everyday
+	});
+	await api.put(`/accounts/${appliance}/payoff-account`, { payoffAccountId: rainy });
+	await api.put(`/accounts/${card}/payoff-account`, {
+		promotionId: sofa,
+		payoffAccountId: rainy
+	});
+
 	// ---------- Payments the bank has made ----------
 	const rowsOf = async (id) => {
 		const rows = [];
@@ -243,6 +257,14 @@ async function fill(api, jordan, casey, today) {
 		} while (query);
 		return rows;
 	};
+	const saved = await rowsOf(rainy);
+	const interest = saved.find((t) => t.description === 'INTEREST PAID');
+	await api.put(`/accounts/${rainy}/interest-pick`, { transactionId: interest.id });
+	for (const t of await rowsOf(everyday)) {
+		if (t.description !== 'TRANSFER TO RAINY DAY SAVINGS') continue;
+		const row = saved.find((r) => r.postedOn === t.postedOn && r.amountCents === -t.amountCents);
+		await api.post(`/transactions/${t.id}/links`, { kind: 'transfer', inTransactionId: row.id });
+	}
 	const pay = async (from, description, targetAccountId) => {
 		for (const t of await rowsOf(from)) {
 			if (t.description !== description || t.postedOn <= onDay(-3, 20) || t.links.length > 0)
