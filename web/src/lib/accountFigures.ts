@@ -28,6 +28,8 @@ export type FigureData = {
 	note?: string;
 	/** The value is overdue: it gets the red "!" before it. */
 	overdue?: boolean;
+	/** The value is still to come: a skeleton holds its place. */
+	loading?: boolean;
 	/** What the figure means, in a "?" beside its label. */
 	help?: HelpPart[];
 };

@@ -14,6 +14,7 @@
 	import Prompt from '#lib/components/Prompt.svelte';
 	import SavingsDepositForm from '#lib/components/SavingsDepositForm.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
+	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { accountHref } from '#lib/hrefs.ts';
 	import { exactMoney } from '#lib/money.ts';
 	import { monthName } from '#lib/months.ts';
@@ -39,6 +40,7 @@
 		failure,
 		coverage,
 		coverageFailure,
+		oncoverage,
 		editable,
 		today,
 		rateForm,
@@ -53,8 +55,10 @@
 		account: Account;
 		savings: Savings | null;
 		failure: unknown;
-		coverage: Coverage | undefined;
+		coverage: Coverage | 'loading' | undefined;
 		coverageFailure: unknown;
+		/** Loads the coverage again. */
+		oncoverage: () => void;
 		editable: boolean;
 		today: string;
 		rateForm: { rate: string; from: string; hint: string } | null;
@@ -111,7 +115,9 @@
 	}
 
 	const paysOff = $derived(
-		coverage?.accounts.find((a) => a.accountId === account.id)?.payoffs ?? []
+		coverage === 'loading'
+			? []
+			: (coverage?.accounts.find((a) => a.accountId === account.id)?.payoffs ?? [])
 	);
 
 	onMount(() => {
@@ -188,8 +194,10 @@
 	<LoadFailed
 		text="The promotions it pays off could not be loaded."
 		error={coverageFailure}
-		onretry={onchanged}
+		onretry={oncoverage}
 	/>
+{:else if coverage === 'loading'}
+	<div class="list" role="status" aria-label="Loading"><Skeleton class="pays-off" /></div>
 {:else if paysOff.length > 0}
 	<div class="list"><PaysOffTable payoffs={paysOff} /></div>
 {/if}
@@ -289,6 +297,10 @@
 	/* As large as the heading of the transactions. */
 	.list :global(h2) {
 		font-size: var(--text-lg);
+	}
+	/* As tall as the heading and a table of one promotion. */
+	.list :global(.pays-off) {
+		height: 192px;
 	}
 	.chart {
 		display: grid;

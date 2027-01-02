@@ -31,6 +31,7 @@
 		promotions,
 		coverage,
 		coverageFailure,
+		oncoverage,
 		editable,
 		today,
 		tab,
@@ -44,8 +45,10 @@
 		payments: PaymentLink[];
 		plans: PromoPlan[];
 		promotions: Promotion[];
-		coverage: Coverage | undefined;
+		coverage: Coverage | 'loading' | undefined;
 		coverageFailure: unknown;
+		/** Loads the coverage again. */
+		oncoverage: () => void;
 		editable: boolean;
 		today: string;
 		tab: string;
@@ -85,7 +88,7 @@
 			<LoadFailed
 				text="Savings cover could not be loaded."
 				error={coverageFailure}
-				onretry={onchanged}
+				onretry={oncoverage}
 			/>
 		{/if}
 		<div class="promos">

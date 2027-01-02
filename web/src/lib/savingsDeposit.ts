@@ -34,7 +34,9 @@ function coverHelp(a: CoverageAccount): HelpPart[] {
 					{ text: figureMoney(a.depositCents), value: true },
 					{ text: ' each finance day.' }
 				]
-			: [{ text: ' now and no Savings deposit.' }];
+			: a.depositStopped
+				? [{ text: ' now, and its Savings deposit does not count.' }]
+				: [{ text: ' now and no Savings deposit.' }];
 	return [
 		{ text: a.name, value: true },
 		{ text: ' has ' },
@@ -46,13 +48,18 @@ function coverHelp(a: CoverageAccount): HelpPart[] {
 	];
 }
 
+/** Whether Covered or Short rests on an estimate. */
+function coverPredicted(p: Pick<Payoff, 'amountUnknown' | 'resultPredicted'>): boolean {
+	return p.resultPredicted && !p.amountUnknown;
+}
+
 /**
  * Savings cover of a promotion, or nothing when the person sees no payoff account
- * for it, or nothing is left to pay off.
+ * for it, or nothing is left to pay off. While the cover loads, it holds its place.
  */
 export function coverFigure(
-	plan: Pick<PromoPlan, 'accountId' | 'promotionId' | 'pickPayoffAccount'>,
-	coverage: Pick<Coverage, 'accounts'> | undefined
+	plan: Pick<PromoPlan, 'accountId' | 'promotionId' | 'pickPayoffAccount' | 'payoffAccount'>,
+	coverage: Pick<Coverage, 'accounts'> | 'loading' | undefined
 ): FigureData | undefined {
 	if (plan.pickPayoffAccount)
 		return {
@@ -60,6 +67,8 @@ export function coverFigure(
 			value: 'Pick an account',
 			help: [{ text: 'Whether the savings account that pays this off should hold enough in time.' }]
 		};
+	if (coverage === 'loading')
+		return plan.payoffAccount ? { label: 'Savings cover', value: '', loading: true } : undefined;
 	for (const a of coverage?.accounts ?? []) {
 		const p = a.payoffs.find(
 			(x) => x.accountId === plan.accountId && x.promotionId === plan.promotionId
@@ -68,6 +77,7 @@ export function coverFigure(
 			return {
 				label: 'Savings cover',
 				value: coverText(p),
+				...(coverPredicted(p) ? { tag: 'Estimate' as const } : {}),
 				note: `from ${a.name}`,
 				help: coverHelp(a)
 			};
@@ -153,7 +163,8 @@ export function depositStep(d: DepositStep): {
 	status: string | null;
 } {
 	let status: string | null = null;
-	if (d.done) status = 'Done';
+	if (d.arrived) status = 'Arrived';
+	else if (d.done) status = 'Done';
 	else if (d.leftCents < d.amountCents)
 		status = `${figureMoney(d.leftCents)} of ${figureMoney(d.amountCents)} left`;
 	return {
@@ -195,6 +206,8 @@ type PaysOffRow = {
 	amount: string;
 	predicted: boolean;
 	cover: string;
+	/** The cover rests on an estimate. */
+	coverPredicted: boolean;
 	short: boolean;
 };
 
@@ -209,6 +222,7 @@ export function paysOffRows(payoffs: Payoff[]): PaysOffRow[] {
 		amount: p.amountUnknown ? 'Not known' : figureMoney(p.amountCents),
 		predicted: p.predicted,
 		cover: coverText(p),
+		coverPredicted: coverPredicted(p),
 		short: !p.amountUnknown && !p.covered
 	}));
 }

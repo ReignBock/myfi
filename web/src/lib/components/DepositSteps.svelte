@@ -12,8 +12,8 @@
 	type DepositStep = components['schemas']['DepositStep'];
 
 	// The person's own Savings deposits on a finance day. Done ticks one for the
-	// period and Undo takes the tick back, both at once. A deposit that arrived has
-	// neither. Only the current finance day has the buttons. onchanged reloads the
+	// period and Undo takes the tick back, both at once. A deposit that arrived says
+	// so and has neither. Only the current finance day has the buttons. onchanged reloads the
 	// finance day.
 	let {
 		id,
@@ -76,9 +76,9 @@
 					</td>
 					{#if current}
 						<td class="act">
-							{#if s.ticked || !s.done}
+							{#if !s.arrived && (s.ticked || !s.done)}
 								<Button
-									variant={s.ticked ? 'quiet' : 'secondary'}
+									variant="secondary"
 									needsConnection
 									disabled={busy !== null}
 									onclick={() => tickStep(s)}

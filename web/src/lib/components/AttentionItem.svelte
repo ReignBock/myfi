@@ -81,6 +81,7 @@
 	let answered = $state.raw<Attention | null>(null);
 	const late = lateAnswers(() => item.accountName ?? '');
 
+	let prompt = $state<Prompt>();
 	let popup = $state<Popup>();
 	// The popup's form mounts again on each open, so it starts fresh.
 	let formOpen = $state(false);
@@ -93,8 +94,12 @@
 	}
 
 	async function settled() {
+		const moveFocus = prompt?.leaving();
 		answered = item;
+		await moveFocus?.();
 		await onchanged();
+		// The next item can go with the new list.
+		await moveFocus?.();
 	}
 
 	async function accept(e: MouseEvent) {
@@ -165,7 +170,7 @@
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- href is resolved above -->
 {#if answered !== item}
-	<Prompt tone={item.level} {row}>
+	<Prompt bind:this={prompt} tone={item.level} {row}>
 		{#snippet body()}
 			<p>
 				{#if item.kind === 'promotion'}

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import { api, ApiError, call, lateProblem, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { promotionEditOf, promotionUpdateInput, type PromotionEdit } from '#lib/promoPlan.ts';
 	import { moneyUnit } from '#lib/money.ts';
@@ -85,10 +85,12 @@
 		} catch (err) {
 			// The promotion is saved even when its payoff account is refused.
 			if (changed) await onsaved();
-			if (late.lost(err, unsaved)) return;
+			const failed = changed ? 'The payoff account could not be saved. Try again.' : unsaved;
+			if (late.lost(err, failed)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, unsaved);
-			errors = field ? { [field]: text } : { top: text };
+			errors = field
+				? { [field]: problemText(err, failed) }
+				: { top: changed ? lateProblem(err, failed) : problemText(err, failed) };
 			void showErrors();
 		} finally {
 			busy = false;

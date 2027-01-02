@@ -179,7 +179,7 @@
 			if (s !== seq) return;
 			const apart = Promise.all([
 				account.kind === 'savings' && loadSavings(id, savingsYear, quiet),
-				(account.kind === 'savings' || plans.length > 0) && loadCoverage(quiet)
+				hasCoverage(account, plans) && loadCoverage(quiet)
 			]);
 			loaded = {
 				account,
@@ -198,7 +198,12 @@
 			status = 'ready';
 			await apart;
 		} catch (e) {
-			if (s !== seq || quiet) return;
+			if (s !== seq) return;
+			if (quiet) {
+				// Savings cover may not be true anymore after the change, so it loads or says so.
+				if (loaded && hasCoverage(loaded.account, loaded.plans)) await loadCoverage(true);
+				return;
+			}
 			failure = e;
 			status = isGone(e) ? 'missing' : 'failed';
 		}
@@ -239,20 +244,30 @@
 	}
 
 	// Savings cover of every payoff account the person sees: what a savings account
-	// pays off, and whether a promotion is covered. It loads apart too.
+	// pays off, and whether a promotion is covered. It loads apart too. A quiet load
+	// keeps what shows while it runs, and a failed one leaves nothing that may be old.
 	let coverage = $state.raw<Coverage | undefined>();
 	let coverageFailure = $state<unknown>(null);
+	const shownCoverage = $derived(coverage ?? (coverageFailure ? undefined : 'loading'));
 	let coverageSeq = 0;
 
-	async function loadCoverage(quiet: boolean) {
+	const hasCoverage = (a: Account, plans: PromoPlan[]) => a.kind === 'savings' || plans.length > 0;
+
+	async function loadCoverage(quiet = false) {
 		const s = ++coverageSeq;
+		if (!quiet) {
+			coverage = undefined;
+			coverageFailure = null;
+		}
 		try {
 			const got = await call(api.GET('/savings-coverage'));
 			if (s !== coverageSeq) return;
 			coverage = got;
 			coverageFailure = null;
 		} catch (e) {
-			if (s === coverageSeq && !quiet) coverageFailure = e;
+			if (s !== coverageSeq) return;
+			coverage = undefined;
+			coverageFailure = e;
 		}
 	}
 
@@ -261,9 +276,14 @@
 		void loadSavings(data.id, year);
 	}
 
-	// After a savings change the rate history and the account history change.
+	// After a savings change the rate history and the account history change. What counts as
+	// interest also changes which money in counts for the deposit, so Savings cover too.
 	async function savingsSaved() {
-		await Promise.all([loadSavings(data.id, savingsYear, true), list?.reload()]);
+		await Promise.all([
+			loadSavings(data.id, savingsYear, true),
+			loadCoverage(true),
+			list?.reload()
+		]);
 		historyVersion++;
 		void refreshAttention();
 	}
@@ -1076,8 +1096,9 @@
 					payments={loaded.payments}
 					plans={loaded.plans}
 					promotions={loaded.promotions}
-					{coverage}
+					coverage={shownCoverage}
 					{coverageFailure}
+					oncoverage={loadCoverage}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -1091,8 +1112,9 @@
 					details={loaded.details}
 					due={loaded.due}
 					plans={loaded.plans}
-					{coverage}
+					coverage={shownCoverage}
 					{coverageFailure}
+					oncoverage={loadCoverage}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -1105,8 +1127,9 @@
 					{account}
 					{savings}
 					failure={savingsFailure}
-					{coverage}
+					coverage={shownCoverage}
 					{coverageFailure}
+					oncoverage={loadCoverage}
 					{editable}
 					today={today ?? ''}
 					rateForm={data.rateForm}

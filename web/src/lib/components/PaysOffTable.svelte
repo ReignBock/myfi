@@ -30,7 +30,9 @@
 						{:else}{p.name}{/if}{#if p.card}<span class="note">{p.card}</span>{/if}
 					</td>
 					<td class="date">{p.on}</td>
-					<td class={{ short: p.short }}>{p.cover}</td>
+					<td class={{ short: p.short }}>
+						{#if p.coverPredicted}<WordTag tag="Estimate" before />{/if}<span>{p.cover}</span>
+					</td>
 					<td class="amt">
 						{#if p.predicted}<WordTag tag="Estimate" before />{/if}{p.amount}
 					</td>

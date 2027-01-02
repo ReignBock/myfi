@@ -23,6 +23,7 @@
 		onsaved: () => Promise<void>;
 	} = $props();
 
+	let prompt = $state<Prompt>();
 	let popup = $state<Popup>();
 	let form = $state<HTMLFormElement>();
 	// The field mounts again on each open, so it starts fresh.
@@ -47,8 +48,10 @@
 					body: { promotionId, payoffAccountId: Number(value) }
 				})
 			);
+			const moveFocus = prompt?.leaving();
 			await onsaved();
 			if (late.shown()) popup?.close();
+			await moveFocus?.();
 		} catch (err) {
 			const unsaved = 'The payoff account could not be saved. Try again.';
 			if (late.lost(err, unsaved, undefined, open)) return;
@@ -62,6 +65,7 @@
 </script>
 
 <Prompt
+	bind:this={prompt}
 	text="Pick the savings account that pays this off"
 	action="Pick an account"
 	popup

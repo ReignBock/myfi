@@ -3,6 +3,7 @@
 	import PayoffAccountPrompt from './PayoffAccountPrompt.svelte';
 	import WordTag from './WordTag.svelte';
 	import Button from './Button.svelte';
+	import Skeleton from './Skeleton.svelte';
 	import PromotionEditForm from './PromotionEditForm.svelte';
 	import type { FigureData } from '#lib/accountFigures.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -90,9 +91,17 @@
 							inline
 						/>{/if}
 				</dt>
-				<dd>
-					{cover.value}{#if cover.note}<span class="note">{cover.note}</span>{/if}
-				</dd>
+				{#if cover.loading}
+					<dd role="status" aria-label="Loading"><Skeleton class="cover-loading" /></dd>
+				{:else}
+					<dd>
+						{#if cover.tag}<WordTag tag={cover.tag} before />{/if}{cover.value}{#if cover.note}<span
+								class="note"
+							>
+								{cover.note}
+							</span>{/if}
+					</dd>
+				{/if}
 			</div>
 		{/if}
 	</dl>
@@ -162,5 +171,10 @@
 		margin: 0;
 		font-weight: 600;
 		text-align: right;
+	}
+	/* As tall as a value and its note. */
+	dd :global(.cover-loading) {
+		width: 120px;
+		height: 40px;
 	}
 </style>

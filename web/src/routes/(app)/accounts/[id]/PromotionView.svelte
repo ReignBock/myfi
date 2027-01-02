@@ -26,6 +26,7 @@
 		plans,
 		coverage,
 		coverageFailure,
+		oncoverage,
 		editable,
 		today,
 		tab,
@@ -37,8 +38,10 @@
 		details: Details | undefined;
 		due: Due[];
 		plans: PromoPlan[];
-		coverage: Coverage | undefined;
+		coverage: Coverage | 'loading' | undefined;
 		coverageFailure: unknown;
+		/** Loads the coverage again. */
+		oncoverage: () => void;
 		editable: boolean;
 		today: string;
 		tab: string;
@@ -61,7 +64,7 @@
 	<LoadFailed
 		text="Savings cover could not be loaded."
 		error={coverageFailure}
-		onretry={onchanged}
+		onretry={oncoverage}
 	/>
 {/if}
 {@render prompts()}

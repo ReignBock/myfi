@@ -284,6 +284,8 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 		if (i < 2) {
 			await expect(item).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
+			// The last row took the focused button with it, so the heading gets the focus.
+			await expect(page.getByRole('heading', { name: 'Warnings' })).toBeFocused();
 		}
 	}
 
@@ -297,6 +299,7 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 	).toBeVisible();
 	await offer.getByRole('button', { name: 'Not now' }).click();
 	await expect(offer).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Suggestions' })).toBeFocused();
 
 	// After Not now, the card's screen still offers the switch.
 	await page.goto(`/accounts/${card.id}`);

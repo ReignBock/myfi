@@ -52,6 +52,7 @@ const rainy: CoverageAccount = {
 	balanceCents: 120000,
 	predicted: false,
 	depositCents: 20000,
+	depositStopped: false,
 	payoffs: [payoff],
 	shortCents: 7040,
 	shortCount: 1,
@@ -81,6 +82,35 @@ describe('coverFigure', () => {
 		const bare = { ...rainy, depositCents: undefined };
 		expect(say(coverFigure(plan, { accounts: [bare] })?.help)).toBe(
 			'Rainy Day Savings has $1,200.00 now and no Savings deposit. By the Pay off by date it should hold enough to pay this off, after any promotions due before it.'
+		);
+	});
+	it('says that the deposit of the account does not count', () => {
+		const stopped = { ...rainy, depositCents: undefined, depositStopped: true };
+		expect(say(coverFigure(plan, { accounts: [stopped] })?.help)).toMatch(
+			/^Rainy Day Savings has \$1,200\.00 now, and its Savings deposit does not count\. By /
+		);
+	});
+	it('tags a result that rests on an estimate, when it is Covered or Short', () => {
+		const as = (p: Partial<Payoff>) =>
+			coverFigure(plan, {
+				accounts: [{ ...rainy, payoffs: [{ ...payoff, resultPredicted: true, ...p }] }]
+			})?.tag;
+		expect(as({})).toBe('Estimate');
+		expect(as({ covered: true, shortCents: 0 })).toBe('Estimate');
+		expect(as({ resultPredicted: false })).toBeUndefined();
+		expect(as({ amountUnknown: true, shortCents: 0 })).toBeUndefined();
+	});
+	it('holds its place while the cover loads, when a payoff account shows', () => {
+		const paid = { ...plan, payoffAccount: { accountId: 3, name: rainy.name, chosen: false } };
+		expect(coverFigure(paid, 'loading')).toEqual({
+			label: 'Savings cover',
+			value: '',
+			loading: true
+		});
+		expect(coverFigure(plan, 'loading')).toBeUndefined();
+		expect(coverFigure(paid, undefined)).toBeUndefined();
+		expect(coverFigure({ ...plan, pickPayoffAccount: true }, 'loading')?.value).toBe(
+			'Pick an account'
 		);
 	});
 	it('reads Covered, and Unknown without an amount', () => {
@@ -202,7 +232,8 @@ describe('depositStep', () => {
 		amountCents: 20000,
 		leftCents: 20000,
 		done: false,
-		ticked: false
+		ticked: false,
+		arrived: false
 	};
 	it('says what to move and where from', () => {
 		expect(depositStep(step)).toEqual({
@@ -220,6 +251,14 @@ describe('depositStep', () => {
 	it('says when it is done', () => {
 		const done = { ...step, leftCents: 0, done: true };
 		expect(depositStep(done)).toMatchObject({ facts: ['from Everyday', 'Done'], status: 'Done' });
+	});
+	it('says when the money arrived, ticked or not', () => {
+		const arrived = { ...step, leftCents: 0, done: true, arrived: true };
+		for (const ticked of [true, false])
+			expect(depositStep({ ...arrived, ticked })).toMatchObject({
+				facts: ['from Everyday', 'Arrived'],
+				status: 'Arrived'
+			});
 	});
 });
 
@@ -264,7 +303,8 @@ describe('paysOffRows', () => {
 			name: 'Laptop',
 			covered: true,
 			shortCents: 0,
-			predicted: true
+			predicted: true,
+			resultPredicted: true
 		};
 		expect(paysOffRows([payoff, laptop])).toEqual([
 			{
@@ -275,6 +315,7 @@ describe('paysOffRows', () => {
 				amount: '$1,300.00',
 				predicted: false,
 				cover: 'Short $70.40',
+				coverPredicted: false,
 				short: true
 			},
 			{
@@ -286,6 +327,7 @@ describe('paysOffRows', () => {
 				amount: '$1,300.00',
 				predicted: true,
 				cover: 'Covered',
+				coverPredicted: true,
 				short: false
 			}
 		]);
@@ -305,8 +347,15 @@ describe('paysOffRows', () => {
 		expect(rows[0]?.key).not.toBe(rows[1]?.key);
 	});
 	it('reads an amount not known', () => {
-		const [row] = paysOffRows([{ ...payoff, amountUnknown: true, amountCents: 0, shortCents: 0 }]);
-		expect(row).toMatchObject({ amount: 'Not known', cover: 'Unknown', short: false });
+		const [row] = paysOffRows([
+			{ ...payoff, amountUnknown: true, amountCents: 0, shortCents: 0, resultPredicted: true }
+		]);
+		expect(row).toMatchObject({
+			amount: 'Not known',
+			cover: 'Unknown',
+			coverPredicted: false,
+			short: false
+		});
 	});
 });
 

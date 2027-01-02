@@ -41,6 +41,13 @@ async function family(page: Page, info: TestInfo, name: string) {
 		financeDays: () => put('/me/finance-days', { days: [dayOf(today)] }),
 		deposit: (to: number, from: number, amountCents: number) =>
 			put(`/accounts/${to}/savings-deposit`, { amountCents, fromAccountId: from }),
+		entry: async (id: number, amountCents: number, description: string) =>
+			ok(
+				await page.request.post(`/api/v1/accounts/${id}/entries`, {
+					headers: origin,
+					data: { postedOn: today, amountCents, description }
+				})
+			),
 		/** A 0% promotion account that pays $10.00 a month until it is paid off. */
 		async promotion(name: string, owedCents: number, payoffIn = 170) {
 			const id = await account(name, 'promotion', -owedCents);
@@ -141,6 +148,8 @@ test('a promotion asks which savings account pays it off', async ({ page }, info
 	await expect(prompt).toHaveCount(0);
 	await expect(cover.getByText('Covered', { exact: true })).toBeVisible();
 	await expect(cover.getByText('from Holiday', { exact: true })).toBeVisible();
+	// The prompt is gone with the button that had the focus.
+	await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeFocused();
 
 	// The details name it and change it.
 	await page.getByRole('button', { name: 'Account menu' }).click();
@@ -152,6 +161,13 @@ test('a promotion asks which savings account pays it off', async ({ page }, info
 		details.getByLabel('Payoff account', { exact: true }).locator('option:checked')
 	).toHaveText('Holiday');
 	await details.getByLabel('Payoff account', { exact: true }).selectOption({ label: 'Rainy day' });
+	// When only the payoff account fails, the message names it.
+	await page.route('**/payoff-account', (route) => route.abort());
+	await details.getByRole('button', { name: 'Save details' }).click();
+	await expect(details.getByRole('alert')).toHaveText(
+		'The payoff account could not be saved. Try again.'
+	);
+	await page.unroute('**/payoff-account');
 	await details.getByRole('button', { name: 'Save details' }).click();
 	await expect(details.getByRole('definition').filter({ hasText: 'Rainy day' })).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -197,6 +213,7 @@ test('a card promotion asks for its own payoff account', async ({ page }, info) 
 	await expect(cover(sofa)).toContainText('Covered');
 	await expect(cover(sofa)).toContainText('from Holiday');
 	await expect(cover(laptop)).toContainText('Pick an account');
+	await expect(sofa.getByRole('heading', { name: 'Sofa' })).toBeFocused();
 
 	// Edit promotion has the choice too. A refusal shows at the field and keeps the form.
 	await laptop.getByRole('button', { name: 'Edit promotion Laptop' }).click();
@@ -218,6 +235,18 @@ test('a card promotion asks for its own payoff account', async ({ page }, info) 
 	await laptop.getByRole('button', { name: 'Save promotion' }).click();
 	await expect(laptop.getByText('Choose another account.')).toBeVisible();
 	await expect(laptop.getByRole('combobox', { name: 'Payoff account' })).toBeFocused();
+	await page.unroute('**/payoff-account');
+	await page.route('**/payoff-account', (route) =>
+		route.fulfill({
+			status: 403,
+			contentType: 'application/problem+json',
+			json: { title: 'Forbidden', status: 403, detail: 'Your rights do not allow this.' }
+		})
+	);
+	await laptop.getByRole('button', { name: 'Save promotion' }).click();
+	await expect(laptop.getByRole('alert')).toHaveText(
+		'The payoff account could not be saved. Your rights do not allow this.'
+	);
 	await page.unroute('**/payoff-account');
 	await laptop.getByRole('button', { name: 'Save promotion' }).click();
 	await expect(laptop.getByRole('combobox', { name: 'Payoff account' })).toHaveCount(0);
@@ -255,7 +284,8 @@ test('a deposit is ticked on the finance day, and the tick is undone', async ({ 
 	await expect(step.getByRole('alert')).toHaveText('This deposit does not count now.');
 	await page.unroute('**/savings-deposit/done');
 	await step.getByRole('button', { name: /^Done/ }).click();
-	await expect(step.getByRole('button', { name: /^Undo/ })).toBeVisible();
+	// Undo looks like the Done it replaces.
+	await expect(step.getByRole('button', { name: /^Undo/ })).toHaveClass(/secondary/);
 
 	await page.goto('/overview');
 	await expect(after).toHaveText('$3,100.00');
@@ -266,6 +296,13 @@ test('a deposit is ticked on the finance day, and the tick is undone', async ({ 
 	await expect(step.getByRole('button', { name: /^Done/ })).toBeVisible();
 	await page.goto('/overview');
 	await expect(after).toHaveText('$2,900.00');
+
+	// Once the money arrived, the step says so and a tick changes nothing.
+	await f.put(`/accounts/${savings}/savings-deposit/done`, { done: true });
+	await f.entry(savings, 20000, 'Transfer in');
+	await page.goto('/finance-day');
+	await expect(step).toContainText('Arrived');
+	await expect(step.getByRole('button')).toHaveCount(0);
 
 	// The next finance day lists the deposit without a button.
 	await page.goto('/finance-day');
@@ -384,6 +421,97 @@ test('a raise and a shortfall are dismissed', async ({ page }, info) => {
 	await expect(page.getByRole('heading', { level: 1, name: 'Suggestions' })).toBeVisible();
 	await expect(raise).toHaveCount(0);
 	await expect(short).toHaveCount(0);
+});
+
+test('savings cover says when it loads and when it fails', async ({ page }, info) => {
+	const f = await family(page, info, 'Cover loading');
+	await f.financeDays();
+	await f.account('Everyday', 'checking', 300000);
+	const savings = await f.account('Rainy day', 'savings', 10000);
+	const desk = await f.promotion('Desk', 50000);
+	const coverage = '**/api/v1/savings-coverage';
+	/** Holds the answers of the next loads until it is called. */
+	const hold = async () => {
+		let release = () => {};
+		const held = new Promise<void>((r) => (release = r));
+		await page.route(coverage, async (route) => {
+			await held;
+			await route.continue();
+		});
+		return release;
+	};
+
+	let release = await hold();
+	await page.goto(`/accounts/${desk}`);
+	const cover = figure(page, 'Savings cover');
+	await expect(cover.getByRole('status', { name: 'Loading' })).toBeVisible();
+	release();
+	await expect(cover.getByText(/^Short /)).toBeVisible();
+	await expect(cover.getByText('Estimate', { exact: true })).toBeVisible();
+	await page.unroute(coverage);
+
+	release = await hold();
+	await page.goto(`/accounts/${savings}`);
+	// The transactions have a skeleton of their own.
+	await expect(
+		page.locator('.list').and(page.getByRole('status', { name: 'Loading' }))
+	).toBeVisible();
+	release();
+	const pays = page.getByRole('region', { name: 'Pays off' });
+	await expect(pays.getByText(/^Short /)).toBeVisible();
+	await page.unroute(coverage);
+
+	// The deposit is saved and the cover is not read: the old result does not stay.
+	await page.route(coverage, (route) => route.abort());
+	const deposit = figure(page, 'Savings deposit');
+	await deposit.getByRole('button', { name: 'Change' }).click();
+	const popup = page.getByRole('dialog', { name: 'Savings deposit' });
+	await popup.getByLabel('Amount each finance day').fill('100');
+	await popup.getByRole('button', { name: 'Save deposit' }).click();
+	await expect(deposit.getByText('$100.00', { exact: true })).toBeVisible();
+	await expect(page.getByText('The promotions it pays off could not be loaded.')).toBeVisible();
+	await expect(pays).toHaveCount(0);
+	await page.unroute(coverage);
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(pays.getByText('Covered', { exact: true })).toBeVisible();
+});
+
+test('an answered suggestion hands the focus on and stays away', async ({ page }, info) => {
+	const f = await family(page, info, 'Answered');
+	await f.financeDays();
+	const rainy = await f.account('Rainy day', 'savings', 10000);
+	const holiday = await f.account('Holiday', 'savings', 10000);
+	const desk = await f.promotion('Desk', 50000);
+	const lamp = await f.promotion('Lamp', 60000);
+	await f.put(`/accounts/${desk}/payoff-account`, { payoffAccountId: rainy });
+	await f.put(`/accounts/${lamp}/payoff-account`, { payoffAccountId: holiday });
+
+	await page.goto('/suggestions');
+	const items = page.locator('.prompt').filter({ hasText: / deposit of \$/ });
+	await expect(items).toHaveCount(2);
+
+	// The list read after the first answer comes after the one read after the second.
+	let release = () => {};
+	const held = new Promise<void>((r) => (release = r));
+	let reads = 0;
+	await page.route('**/api/v1/attention', async (route) => {
+		const response = await route.fetch();
+		if (++reads === 1) await held;
+		await route.fulfill({ response });
+	});
+	await items.first().getByRole('button', { name: 'Dismiss' }).click();
+	await expect(items).toHaveCount(1);
+	await expect(items.getByRole('link').first()).toBeFocused();
+	await expect.poll(() => reads).toBe(1);
+	await items.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(items).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Suggestions' })).toBeFocused();
+	await expect.poll(() => reads).toBe(2);
+	const late = page.waitForResponse('**/api/v1/attention');
+	release();
+	await late;
+	await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+	await expect(items).toHaveCount(0);
 });
 
 test('a payoff listed in the panel of its savings account is marked paid', async ({
