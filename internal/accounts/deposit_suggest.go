@@ -45,8 +45,8 @@ const correctPeriods = 3
 
 // depositRaise is a deposit that covers count promotions of an account. keys are those of the
 // short payoffs it stands for, and short is what they lack in all now. The actor may not see
-// all of them.
-// predicted is true when it rests on a predicted balance or amount, or one not known.
+// all of them. predicted is true when it rests on a predicted balance or amount, or one not
+// known.
 type depositRaise struct {
 	amount, short money.Cents
 	count         int
@@ -97,20 +97,25 @@ func (c *CoverageAccount) raiseDeposit(deposit money.CoverDeposit, outs []money.
 }
 
 // staleDismissals returns the dismissals of the actor whose suggestion no longer fits, for
-// clearStale: none when part of the check failed. That of a raise stays while a payoff may be
-// paid already, as long as the deposit is too small. corrected has the accounts with a
+// clearStale: none when part of the check failed, and none while a deposit counts nothing for
+// now. That of a raise stays while a payoff may be paid already, as long as the deposit is
+// too small. corrected has the accounts with a
 // correction, nil when nobody looked for one. While a deposit is too small a correction may
 // still fit, so its dismissal is not stale.
 func (c Coverage) staleDismissals(dismissed []depositDismissal, corrected map[int64]bool) []depositDismissal {
 	if c.failed {
 		return nil
 	}
-	raised, tooSmall := map[int64]bool{}, map[int64]bool{}
+	raised, tooSmall, stopped := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
 	for _, a := range c.Accounts {
+		stopped[a.ID] = a.DepositStopped
 		raised[a.ID], tooSmall[a.ID] = a.raise != nil || a.maybePaid && a.tooSmall, a.tooSmall
 	}
 	var out []depositDismissal
 	for _, d := range dismissed {
+		if stopped[d.accountID] {
+			continue
+		}
 		if d.kind == KindAttentionDepositRaise && !raised[d.accountID] ||
 			d.kind == KindAttentionDepositCorrect && corrected != nil && !corrected[d.accountID] && !tooSmall[d.accountID] {
 			out = append(out, d)

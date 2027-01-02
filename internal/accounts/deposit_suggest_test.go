@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/simplefin"
 )
 
 // suggested returns the deposit suggestions under the person's Needs attention, each as its
@@ -477,6 +479,42 @@ func TestCorrectAfterChangedFinanceDays(t *testing.T) {
 			f.wantSuggested("three periods", f.jordan, correctTo(40000, now, from))
 		})
 	}
+}
+
+// TestCorrectAfterAnEveningChange: the finance days changed on the evening of December 1 in
+// Chicago, which is December 2 in UTC. So the period from December 1 counts.
+func TestCorrectAfterAnEveningChange(t *testing.T) {
+	t.Parallel()
+	chicago, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newDepositFixture(t)
+	f.since("2026-12-01")
+	for _, on := range []string{"2026-12-01", "2026-12-15", "2027-01-01"} {
+		f.arrives(on, 15000)
+	}
+	f.svc = accounts.NewService(f.db, f.box, &simplefin.Client{}, chicago, f.clk.now).WithSplits(f.sp)
+	changed := func(at time.Time) {
+		f.exec(`update person_history set at = $2 where person_id = $1`, int64(f.jordan), at)
+	}
+	changed(time.Date(2026, 12, 2, 2, 0, 0, 0, time.UTC))
+	f.wantSuggested("the evening of December 1", f.jordan, correctTo(15000, 20000, f.wallet))
+	changed(time.Date(2026, 12, 2, 7, 0, 0, 0, time.UTC))
+	f.wantSuggested("December 2", f.jordan)
+}
+
+// TestStoppedDepositKeepsDismissals: a hidden From account stops the deposit. What the person
+// dismissed stays dismissed when it counts again.
+func TestStoppedDepositKeepsDismissals(t *testing.T) {
+	t.Parallel()
+	f := newRaiseFixture(t)
+	f.check(f.svc.DismissDepositSuggestion(f.ctx, f.jordan, f.savings, accounts.KindAttentionDepositRaise))
+	f.hide(f.jordan, f.wallet, true)
+	f.wantSuggested("hidden", f.jordan)
+	f.coverage(f.jordan)
+	f.hide(f.jordan, f.wallet, false)
+	f.wantSuggested("still dismissed", f.jordan)
 }
 
 // TestCorrectThenRaise: a correction says what is really moved, also when that is too little.
