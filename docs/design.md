@@ -163,11 +163,11 @@ Success means the family uses it. When a family member wants a change, the owner
 
 **Spending** is money out of the panel's accounts and charges on its cards, on the day of the purchase. Transfers, card and loan payments, and payments linked to a bill do not count. A possible transfer or bill payment that is not linked is listed for the person to link. A split bill or loan counts as each person's share, under Bills, whoever paid it. The look-ahead follows the cash instead: the panel that pays loses the whole amount, so its balances match the bank (open). A bill that a person marked paid, with a typed amount or Paid another way, is covered and no longer comes off.
 
-**Savings deposits.** What is left of a person's own Savings deposit for the current period is allocated, like an amount due. It raises Allocated on finance day and lowers Balance after allocation. Each deposit is a step in the panel of its From account, after what there is to pay. The step is done when the money arrives, or when the person ticks Done because they moved it. A tick counts for the period that holds its date, so a change of finance days never loses it. A new amount, From account or person removes the ticks (open). A past finance day shows no such step, because nothing stores what the deposit was then.
+**Savings deposits.** What is left of a person's own Savings deposit for the current period is allocated, like an amount due. It raises Allocated on finance day and lowers Balance after allocation until it arrives in savings, when that figure rises again. When a deposit is ticked, or arrives before checking shows it leaving, the figure reads high until the bank catches up. Each deposit is a step in the panel of its From account, after what there is to pay. The step is done when the money arrives, or when the person ticks Done because they moved it. A tick counts for the period that holds its date, so a change of finance days never loses it. A new amount, From account or person removes the ticks (open). A past finance day shows no such step, because nothing stores what the deposit was then.
 
-**The look-ahead** runs 12 months (open). It starts from today's checking and savings, adds pay, and takes off amounts due, bills, expected transactions and the Spending Budget. For the current period it takes off only what is left of the budget, plus card charges not yet covered by an amount due. It marks the lowest day and its largest item. It is how the family saves for a yearly bill: the bill sits on its date, and the lowest point shows whether there is enough.
+**The look-ahead** runs 12 months (open). It starts from today's checking and savings, adds pay, and takes off amounts due, bills, expected transactions and the Spending Budget. Money out and transfers that a person typed for a later day move on that day. For the current period it takes off only what is left of the budget, plus card charges not yet covered by an amount due. It marks the lowest day and its largest item. It is how the family saves for a yearly bill: the bill sits on its date, and the lowest point shows whether there is enough.
 
-In the look-ahead, each finance day moves the viewer's Savings deposits from their From accounts to savings. A promotion's payoff leaves its payoff account, and its regular payments leave its Paid from account. The look-ahead has only what its viewer can see. Savings cover (section 11) also counts a promotion the viewer cannot see, so for that viewer the two can differ.
+In the look-ahead, each finance day moves the viewer's Savings deposits from their From accounts to savings. A promotion's payoff leaves its payoff account, and its regular payments leave its Paid from account. The look-ahead has only what its viewer can see, and section 11 says where Savings cover differs.
 
 ## 8. Amounts due
 
@@ -230,24 +230,28 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 **The payoff account.** Each 0% promotion in US dollars is paid off from one savings account, never from several.
 
 - A person with edit rights on the promotion chooses it: a US dollar savings account, not hidden, that they and the promotion's owner can see.
-- Nobody has to choose when the owner sees only one such account. Every viewer then gets the same one. With two or more, myFi asks, but only someone who can edit the promotion. A person who can only view it has nothing to do, and sees no Savings cover until an account is chosen.
+- Nobody has to choose when the owner sees only one such account. Every viewer then gets the same one. With two or more, myFi asks someone who can edit the promotion and sees at least two of them. While a group splits the promotion, it asks only when the payer sees one of them. Anyone else has nothing to do, and sees no Savings cover until an account is chosen.
 - A chosen account that is hidden, or that the owner can no longer see, counts as not chosen until that changes back (open).
 - Someone who cannot see the payoff account sees no Savings cover for the promotion.
 - While a group splits a promotion account, its payer pays the payoff. When the payer cannot see the payoff account, the payoff leaves the payer's own Paid from account and Savings cover does not show (open).
 
 **The Savings deposit**
 
+- It is set with Change beside its figure on the savings account's page, not in Account Settings.
 - It belongs to the person who set it last and repeats on that person's finance days, because it is a transfer one person makes. So everyone who sees the account gets the same dates and the same answer. Only that person has it allocated, and as a step.
 - Money in to the savings account counts toward the period it arrives in, from any account. Interest, pay and refunds that are linked do not count.
 - It counts nothing while its savings account or its From account is hidden or not in US dollars, or while its person has no finance days or no access to myFi (open). It counts again once that is put right. Savings cover then errs low.
 - It ends, with a line in the account's history, when one of the two accounts is removed or changes its kind, or when its person can no longer edit the savings account or see the From account. So hiding one's own account only pauses one's own deposit. An owner who hides an account ends the deposit that another person makes into or out of it. Removing the savings account leaves no line, because its history goes with it.
 
-**Savings cover** says whether the payoff account should hold enough on a promotion's Pay off by date: Covered, or Short and the amount.
+**Savings cover** says whether the payoff account should hold enough on a promotion's payoff date: Covered, or Short and the amount.
 
 - It starts from the balance today. It adds the deposits still to come and takes out the other money that leaves the account, both through that date. Then it takes the promotions in date order. A short one leaves nothing for the next until more comes in.
+- The other money is the amounts due and later payments whose Paid from is the account, the bills paid from it, expected money out on it, and money out typed on it for a later day. The Spending Budget and anything without a Paid from do not count, also when the account is the panel's default paying account. The look-ahead does take those from it.
+- A payment that is linked to a promotion comes off its payoff once, also before the lender's balance shows it. A payment typed for a later day is the same money as what it pays. When myFi cannot tell whether the balance has a payment, the payoff stays whole. Savings cover can then say Short, but myFi suggests no raise for up to 30 days.
+- A typed transfer that the bank has yet to report closes the allocation. Savings cover still counts it as to come.
 - The whole balance counts, so an emergency fund belongs in another account. Savings interest never counts, so the check errs low.
 - It counts a promotion that a viewer cannot see, or it would say Covered when it is not. That viewer reads "Another promotion" with its date and amount.
-- It answers for the Pay off by date alone. An account that runs below 0 for some days before a deposit arrives shows in the look-ahead, not as Short: a larger deposit would not help a bill due before the next finance day.
+- It answers for the payoff date alone. An account that runs below 0 for some days before a deposit arrives shows in the look-ahead, not as Short: a larger deposit would not help a bill due before the next finance day.
 - An overdue payment of a promotion counts on its payoff account only. The look-ahead still takes it from the Paid from account, so the two can differ by that payment.
 
 **Suggested deposits**

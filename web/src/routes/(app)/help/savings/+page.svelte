@@ -121,7 +121,7 @@
 	</p>
 	<p>
 		A line says so when the deposit does not count, for example because one of its accounts is
-		hidden. Tap its button to fix it.
+		hidden. If you can fix it, the line has a button.
 	</p>
 	<p>
 		On each finance day, move the money and tap Done. See <a
@@ -144,6 +144,7 @@
 		<li>Pay off by: the day to have the promotion paid off.</li>
 		<li>Covered: the account should hold enough on that day.</li>
 		<li>Short, with an amount: the account should be that much short on that day.</li>
+		<li>Unknown: myFi cannot work out the amount to pay off.</li>
 		<li>Another promotion: one that you cannot see. Its money is taken too.</li>
 	</ul>
 	<p>
@@ -153,7 +154,7 @@
 	</p>
 	<p>The whole balance counts. Keep an emergency fund in another account.</p>
 	<p>
-		Covered is about the Pay off by day only. The account may still run low for some days before a
+		Covered is about the payoff date only. The account may still run low for some days before a
 		deposit arrives. To see that, open the finance day and choose the account in the look-ahead's
 		Line.
 	</p>
@@ -171,9 +172,12 @@
 		</li>
 	</ul>
 	<p>
-		Tap Accept to change the Savings deposit, then change the transfer at your bank. Tap Dismiss to
-		hide the suggestion for you. The first comes back when the promotions are more short. The second
-		comes back when the amount you move changes.
+		Tap Accept to change the Savings deposit, then change the transfer at your bank. When myFi does
+		not know the From account, Accept opens the form: choose one and tap Save deposit.
+	</p>
+	<p>
+		Tap Dismiss to hide the suggestion for you. The first comes back when the promotions are more
+		short or another one becomes short. The second comes back when the amount you move changes.
 	</p>
 	<p>
 		You can get these without a Savings deposit too. Accept then sets your first one. Once there is
@@ -199,14 +203,14 @@
 		</a>.
 	</p>
 	<p>
-		Tap Dismiss to hide it for you. It comes back when the shortfall grows or another promotion
-		becomes short.
+		Tap Dismiss to hide it for you. It comes back when the promotions that are still short lack
+		more, or another one becomes short.
 	</p>
 
 	<h2>After you move money for a payoff</h2>
 	<p>
-		Savings cover can read Short until the payment posts. When you have moved the money out of
-		savings, mark the payoff item paid another way. See <a href={resolve('/(app)/help/promotions')}>
+		Savings cover can read Short until the payment posts. If it still does after the payoff date,
+		mark the payoff paid another way. See <a href={resolve('/(app)/help/promotions')}>
 			0% promotions
 		</a>.
 	</p>

@@ -127,24 +127,27 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A typed transfer and the bank's record of it count once. A record in no link that fits a typed transfer stands for it until a person answers, also one from up to 7 days before (`TestTypedTransferCountsOnce`).
 - A tick belongs to the period that holds its date. A new person, amount or From account removes the ticks (`TestTickSavingsDeposit`, `TestChangedDepositLosesItsTicks`).
 - **In the look-ahead** a deposit leaves its From account and reaches the savings account on each finance day. Today moves what is still allocated. Each move is less the typed transfers of its period that are still to come, never below 0 (`TestFinanceDayDeposit`, `TestTypedForALaterDay`).
+- Money out and both sides of a transfer typed for a later day move on that day, once, for everyone who sees the account (`TestTypedAheadWithoutADeposit`).
 
 ## Savings cover (`money.CoverPayoffs`, `internal/money/cover.go`, `internal/accounts/coverage.go`, `outflows.go`)
 
 One walk for each savings account, over the 0% promotions it pays off. The result is the same for everyone who sees the account. What a viewer cannot see is hidden after the walk, never left out of it (`TestCoverIsTheSameForEveryone`).
 
 1. Start with the balance today, plus what is still to come of this period's deposit.
-2. Take the payoffs in order of their Pay off by date (without payoff days, the end date), then account name with case ignored, promotion name, promotion ID (`TestCoverageOrder`). One before today counts today.
+2. Take the payoffs in order of their payoff date (without payoff days, the end date), then account name with case ignored, promotion name, promotion ID (`TestCoverageOrder`). One before today counts today.
 3. For each payoff, add the deposit for each finance day after today through the payoff's day. Take out the money that leaves the account through that same day. Each counts once in the walk.
 4. Covered when what is available is at least the amount. The amount then comes off. Else it is short by the amount less what is available, and 0 is left.
 
 - The amount of a payoff is what is left to pay: the payoff plus the overdue payments (`TestCoverCountsOverdueOnce`).
+- **A linked payment** comes off a promotion account once. When the lender's balance came after an older one and did not drop, the payment is on its way and comes off for up to 5 days (`creditedDays`). When nothing says whether the balance has it, the payoff stays whole, and there is no raise for up to 30 days (`unsureDays`, `TestPaidPayoffCountsOnce`). A card promotion's payoff always stays whole. A payment from its payoff account that pays the payoff item, or more than the amounts due, stops the raise until the promotion's balance is confirmed, for up to 30 days (`TestPaidPromotionInsideACard`).
+- **A payment typed for a later day** is the same money as what it pays. From the payoff account it is not money out as well, and from another account it comes off the payoff. What is more than that counts as money out (`TestPayoffTypedAheadCountsOnce`).
 - Money out can take what is available below 0, and that carries on. So a payoff can be short by more than its amount.
-- **Money out** (`outflowsOf`, `TestOutflowsOf`) is what the account is the Paid from of: amounts due and later payments of cards, loans and promotions, bills (a split one whole), and expected money out. Bills on a card that the account pays count too. What is overdue leaves today.
+- **Money out** (`outflowsOf`, `TestOutflowsOf`) is what the account is the Paid from of: amounts due and later payments of cards, loans and promotions, and bills (a split one whole). Bills on a card that the account pays count too. So does expected money out on the account or on such a card, and money out typed on the account for a later day. What is overdue leaves today.
 - Not in it: the Spending Budget, anything without a Paid from, a bill that is paid, and a Paid from that nobody who can edit the debt can also edit (`TestOutflowsNeedEditRights`).
-- A payoff in a walk leaves its payoff account only. Its overdue payments do too, and never count on the Paid from as well (`TestOverdueCountsOnOneAccount`).
+- A payoff in a walk leaves its payoff account only. Its overdue payments do too, and never count on the Paid from as well (`TestOverdueCountsOnOneAccount`). When the check of the payoff account fails, they count on the Paid from (`TestOverduePaymentCountsOnce`).
 - An amount not known takes nothing and is neither covered nor short. A result is predicted when the balance is, or when any amount up to it is predicted or not known (`TestCoverPredicted`).
 - Interest is never counted. Nothing is rounded: sums are exact, and a result past int64 cents is the largest one (`TestCoverPayoffs`, `TestCoverLargestBills`).
-- The check answers for the Pay off by day. The account can be below 0 on a day before it, which only the look-ahead shows. On payoff days the two agree (`TestCoverAgreesWithTheLookAhead`).
+- The check answers for the payoff date. The account can be below 0 on a day before it, which only the look-ahead shows. While every payoff of the account is covered, the two agree on payoff dates, except for an overdue payment on another Paid from, a promotion the viewer cannot see, a ticked deposit, and a default paying account (`TestCoverAgreesWithTheLookAhead`). After a short payoff the check goes on from 0, and the look-ahead from below 0.
 
 ## Suggested deposits (`money.SmallestDeposit`, `internal/accounts/deposit_suggest.go`)
 
@@ -159,7 +162,8 @@ One walk for each savings account, over the 0% promotions it pays off. The resul
 - A shortfall dismissal stores what each payoff was short. It holds while every payoff in today's shortfall was short then, and today's total is at most the sum of the amounts stored for those same payoffs. The amounts of other payoffs do not count: covered, paid, or left out (`shortfallDismissal.hides`, `TestShortfallDismiss`, `TestShortfallDismissLeavesOutNewWarnings`).
 - It clears on a read with nothing at all short. A payoff that is left out is still short, so it keeps the dismissal (`TestShortfallDismissClearsOnceCovered`, `TestShortfallDismissStaysWhileWarned`).
 - A raise dismissal stores the total short and the payoffs it stood for. It holds while the total is not larger and each payoff was in it.
-- A correction dismissal holds while the amount is the same. Each of the two clears on a read where its suggestion is gone. A check that failed clears nothing (`TestFailedWalkKeepsTheDismissal`).
+- A correction dismissal holds while the amount is the same.
+- Each of the two clears on a read where its suggestion is gone (`staleDismissals`). That of a raise stays while a payoff may be paid already and the deposit is too small. That of a correction stays while the deposit is too small, and a read of the cover check alone never clears it (`TestOneDepositSuggestion`). Neither clears while the deposit counts nothing (`TestStoppedDepositKeepsDismissals`). A check that failed clears nothing (`TestFailedWalkKeepsTheDismissal`).
 
 ## Pages
 

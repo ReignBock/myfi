@@ -70,9 +70,13 @@
 		</li>
 	</ul>
 	<p>
-		Savings cover then says whether that account should hold enough on the Pay off by day: Covered,
-		or Short and the amount. See <a href={resolve('/(app)/help/savings')}>Savings</a> for what it
-		counts. To have more there in time, plan a
+		Savings cover reads Pick an account until one is chosen. Then it says whether that account
+		should hold enough on the payoff date: Covered, or Short and the amount. See <a
+			href={resolve('/(app)/help/savings')}
+		>
+			Savings
+		</a>
+		for what it counts. To have more there in time, plan a
 		<a href={resolve('/(app)/help/savings')}>Savings deposit</a>.
 	</p>
 

@@ -6,7 +6,7 @@
 	import Section from './Section.svelte';
 	import WordTag from './WordTag.svelte';
 
-	// The 0% promotions that a savings account pays off, by their Pay off by date, each
+	// The 0% promotions that a savings account pays off, by their payoff date, each
 	// with its Savings cover. A promotion that the person cannot see has no name or link.
 	let { payoffs }: { payoffs: components['schemas']['CoveragePayoff'][] } = $props();
 </script>

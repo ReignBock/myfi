@@ -35,7 +35,7 @@ The Payoff account is the savings account whose money pays the promotion off. Yo
 - With one savings account, myFi uses it.
 - With two or more, myFi asks: Pick the savings account that pays this off. Tap Pick an account, choose one, and tap Save payoff account.
 
-Savings cover then says whether that account should hold enough on the Pay off by day: Covered, or Short and the amount. See [Savings](savings.md) for what it counts. To have more there in time, plan a [Savings deposit](savings.md).
+Savings cover reads Pick an account until one is chosen. Then it says whether that account should hold enough on the payoff date: Covered, or Short and the amount. See [Savings](savings.md) for what it counts. To have more there in time, plan a [Savings deposit](savings.md).
 
 ## Read the payoff plan
 

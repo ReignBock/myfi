@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	addHelp,
 	afterAllocationHelp,
+	afterFinanceDayHelp,
 	allocatedHelp,
 	lowestPointHelp,
 	syncNowHelp
@@ -15,6 +16,10 @@ describe('help tips', () => {
 		const h = afterAllocationHelp(668479, 500000);
 		expect(text(h)).toContain('$6,684.79 less $1,684.79.');
 		expect(h.filter((p) => p.value)).toHaveLength(2);
+	});
+	it('says that a Savings deposit comes off until it arrives', () => {
+		for (const help of [afterAllocationHelp(668479, 500000), afterFinanceDayHelp])
+			expect(text(help)).toContain('A Savings deposit comes off until it arrives in savings');
 	});
 	it('says which payments count, by finance day or by date', () => {
 		expect(text(allocatedHelp(true))).toContain('for this finance day');

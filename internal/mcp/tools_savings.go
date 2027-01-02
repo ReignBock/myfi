@@ -161,7 +161,7 @@ func toCoverageOut(c accounts.Coverage) *coverageOut {
 	for _, a := range c.Accounts {
 		account := coverageAccountOut{AccountID: a.ID, Name: a.Name, Balance: money.FormatDollars(a.Balance), Predicted: a.Predicted, DepositStopped: a.DepositStopped,
 			DepositUnknown: a.DepositUnknown,
-			Payoffs: toCoveragePayoffsOut(a.Payoffs), Short: money.FormatDollars(a.Short), ShortCount: a.ShortCount, ShortPredicted: a.ShortPredicted}
+			Payoffs:        toCoveragePayoffsOut(a.Payoffs), Short: money.FormatDollars(a.Short), ShortCount: a.ShortCount, ShortPredicted: a.ShortPredicted}
 		if a.Deposit != nil {
 			account.Deposit = money.FormatDollars(*a.Deposit)
 		}

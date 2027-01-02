@@ -78,7 +78,7 @@ To stop, tap Change, clear the amount, and tap Remove deposit.
 
 A savings account has one Savings deposit, on the finance days of the person who saved it last. If you save a change to someone else's, it becomes yours.
 
-A line says so when the deposit does not count, for example because one of its accounts is hidden. Tap its button to fix it.
+A line says so when the deposit does not count, for example because one of its accounts is hidden. If you can fix it, the line has a button.
 
 On each finance day, move the money and tap Done. See [The finance day](../budget/finance-day.md).
 
@@ -91,13 +91,14 @@ Pays off lists the account's promotions, earliest first:
 - Pay off by: the day to have the promotion paid off.
 - Covered: the account should hold enough on that day.
 - Short, with an amount: the account should be that much short on that day.
+- Unknown: myFi cannot work out the amount to pay off.
 - Another promotion: one that you cannot see. Its money is taken too.
 
 myFi starts from the balance now and adds each Savings deposit through that day. It takes out the bills and payments that leave the account, then each promotion in turn. Future interest is not counted.
 
 The whole balance counts. Keep an emergency fund in another account.
 
-Covered is about the Pay off by day only. The account may still run low for some days before a deposit arrives. To see that, open the finance day and choose the account in the look-ahead's Line.
+Covered is about the payoff date only. The account may still run low for some days before a deposit arrives. To see that, open the finance day and choose the account in the look-ahead's Line.
 
 ## When myFi suggests another deposit
 
@@ -106,7 +107,9 @@ Suggestions can show one of these for a savings account:
 - "Raise the Rainy Day Savings deposit to $235.00 to cover 2 promotions." It is the smallest deposit that is enough, in steps of $5.
 - "Your deposits to Rainy Day Savings look like $150.00 each finance day, not $200.00." The same amount went in during each of your last 3 finance day periods.
 
-Tap Accept to change the Savings deposit, then change the transfer at your bank. Tap Dismiss to hide the suggestion for you. The first comes back when the promotions are more short. The second comes back when the amount you move changes.
+Tap Accept to change the Savings deposit, then change the transfer at your bank. When myFi does not know the From account, Accept opens the form: choose one and tap Save deposit.
+
+Tap Dismiss to hide the suggestion for you. The first comes back when the promotions are more short or another one becomes short. The second comes back when the amount you move changes.
 
 You can get these without a Savings deposit too. Accept then sets your first one. Once there is a deposit, only the person who makes it gets them.
 
@@ -118,11 +121,11 @@ When a larger deposit is not suggested, a warning says, for example, "Rainy Day 
 
 A promotion with a warning of its own is not in it. See [0% promotions](promotions.md).
 
-Tap Dismiss to hide it for you. It comes back when the shortfall grows or another promotion becomes short.
+Tap Dismiss to hide it for you. It comes back when the promotions that are still short lack more, or another one becomes short.
 
 ## After you move money for a payoff
 
-Savings cover can read Short until the payment posts. When you have moved the money out of savings, mark the payoff item paid another way. See [0% promotions](promotions.md).
+Savings cover can read Short until the payment posts. If it still does after the payoff date, mark the payoff paid another way. See [0% promotions](promotions.md).
 
 ## Compare with the loan page
 

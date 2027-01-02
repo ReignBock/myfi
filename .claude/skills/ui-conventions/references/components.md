@@ -78,7 +78,7 @@ All in `web/src/lib/components/` unless a path is given.
 
 - `FinanceDayNav`: two `StepArrow`s left of the menu button. Back to current shows left of them, so the arrows keep their place. A Past, Current or Upcoming tag sits under the title.
 - One tab per panel, with its accounts under the tabs.
-- **`DepositSteps`** lists the viewer's own Savings deposits after Pay before the next finance day: "Move $200.00 to Rainy Day Savings", with Done, then Undo. Once the money arrives it says Arrived and has no button. Only the current finance day has the buttons.
+- **`DepositSteps`** lists the viewer's own Savings deposits after Pay before the next finance day: "Move $200.00 to Rainy Day Savings", with Done, then Undo. After a part arrives it says what is still to move, with "$50.00 of $200.00 left". Once the money arrives it says Arrived and has no button. Only the current finance day has the buttons.
 - The menu button opens Panel settings and History for the open panel.
 - Balance at each finance day is a button at the right of the Look-ahead heading. It opens a table.
 

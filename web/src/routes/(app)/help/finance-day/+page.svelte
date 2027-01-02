@@ -71,7 +71,8 @@
 		<li>
 			After this finance day: what stays in checking and savings once everything in Pay before the
 			next finance day is paid, with your Savings deposits, what is left of your Spending Budget,
-			and this period's card charges taken off. Pay due by today counts. Later pay does not. Lowest
+			and this period's card charges taken off. Pay due by today counts. Later pay does not. A
+			Savings deposit comes off until it arrives in savings, so the figure rises again then. Lowest
 			point: the look-ahead's lowest balance, its date, and the largest item that day.
 		</li>
 		<li>
@@ -118,10 +119,13 @@
 	</ol>
 	<p>
 		When the bank shows the money in savings, the line says Arrived, also without Done. When a part
-		arrives, it says how much is left, such as $50.00 of $200.00 left. Interest and pay do not
-		count.
+		arrives, it says what is still to move, such as Move $50.00 to Rainy Day Savings, with $50.00 of
+		$200.00 left. Interest and pay do not count.
 	</p>
-	<p>Only you see your Savings deposits here. A past finance day does not list them.</p>
+	<p>
+		Only you see your Savings deposits here. The next finance day lists each whole deposit, without
+		Done. A past finance day does not list them.
+	</p>
 	<p>
 		If your bank takes the money out days before it arrives in savings, the deposit stays set aside
 		until then. Tap Done to stop that.
@@ -231,6 +235,7 @@
 			its Payoff account.
 		</li>
 		<li>Moves your Savings deposits into savings on each finance day.</li>
+		<li>Moves the withdrawals and transfers you typed for a later day.</li>
 		<li>
 			Takes away the Spending Budget on the first day of each period. For the current period it
 			takes away what is left of it, and card charges you have made but not paid yet.

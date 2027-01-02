@@ -23,7 +23,9 @@ export function afterAllocationHelp(cashCents: number, leftAfterCents: number): 
 		{ text: formatCents(cashCents), value: true },
 		{ text: ' less ' },
 		{ text: formatCents(cashCents - leftAfterCents), value: true },
-		{ text: '.' }
+		{
+			text: '. A Savings deposit comes off until it arrives in savings, so the figure rises again then.'
+		}
 	];
 }
 
@@ -89,7 +91,7 @@ export function addHelp(manual: boolean): HelpPart[] {
 /** A finance day's first figure. */
 export const afterFinanceDayHelp: HelpPart[] = [
 	{
-		text: 'What is left of checking and savings after everything in Pay before the next finance day, your Savings deposits, what is left of your Spending Budget, and card charges made this period. Pay due by today counts, later pay does not.'
+		text: 'What is left of checking and savings after everything in Pay before the next finance day, your Savings deposits, what is left of your Spending Budget, and card charges made this period. Pay due by today counts, later pay does not. A Savings deposit comes off until it arrives in savings, so the figure rises again then.'
 	}
 ];
 

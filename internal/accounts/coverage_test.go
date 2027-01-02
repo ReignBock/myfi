@@ -584,7 +584,7 @@ func TestAttentionWithoutAFinanceDay(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2027-01-05")
 	f.days(f.jordan, 1, 15)
-	f.dueFixture.savings(f.jordan, "Rainy day")
+	f.savings(f.jordan, "Rainy day")
 	f.promotion(f.jordan, "Desk", "2027-01-20", 150000)
 	f.breakPlan(f.promotion(f.jordan, "Lamp", "2027-03-01", 30000))
 	if w := f.warnings(f.jordan); len(w) != 1 || w[0].Message != "Desk" {
