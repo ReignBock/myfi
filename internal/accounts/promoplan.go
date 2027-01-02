@@ -247,28 +247,34 @@ func linkedIn(ctx context.Context, q querier, accountID int64, from, through tim
 	return money.Cents(paid), nil
 }
 
-// promoAccountOwed returns what a promotion account owes on day, as owedOn
-// gives it. Without a balance it is the purchase amount less the payments
-// linked on or after the purchase date, up to day, and is predicted; without
-// a purchase amount either, unknown is true and owed is 0. asOf is
-// the last day whose linked payments the amount includes: day, or a synced
-// account's balance day.
-func promoAccountOwed(ctx context.Context, q querier, a dueAccount, det *Details, day, today time.Time) (owed money.Cents, predicted, unknown bool, asOf time.Time, err error) {
+// promoOwed is what a promotion account owes on a day. asOf is the last day whose linked
+// payments the amount includes: the day, or that of a synced account's balance. Without a
+// balance it is the purchase amount less the payments linked on or after the purchase date,
+// through the day: it is predicted, and fromPayments is true. Without a purchase amount
+// either, unknown is true and amount is 0.
+type promoOwed struct {
+	amount                           money.Cents
+	predicted, unknown, fromPayments bool
+	asOf                             time.Time
+}
+
+// promoAccountOwed returns what a promotion account owes on day, as owedOn gives it.
+func promoAccountOwed(ctx context.Context, q querier, a dueAccount, det *Details, day, today time.Time) (promoOwed, error) {
 	owed, known, predicted, err := owedOn(ctx, q, a, det, nil, day, today)
 	if err != nil {
-		return 0, false, false, time.Time{}, err
+		return promoOwed{}, err
 	}
-	if known && !a.manual {
-		if err := q.QueryRow(ctx, `select max(day) from account_balances where account_id = $1 and day <= $2`, a.id, day).Scan(&asOf); err != nil {
-			return 0, false, false, time.Time{}, fmt.Errorf("read balance day of account %d: %w", a.id, err)
+	if !known {
+		left, ok, err := purchaseLeft(ctx, q, a, det, day)
+		return promoOwed{amount: max(0, left), predicted: true, unknown: !ok, fromPayments: true, asOf: day}, err
+	}
+	out := promoOwed{amount: owed, predicted: predicted, asOf: day}
+	if !a.manual {
+		if err := q.QueryRow(ctx, `select max(day) from account_balances where account_id = $1 and day <= $2`, a.id, day).Scan(&out.asOf); err != nil {
+			return promoOwed{}, fmt.Errorf("read balance day of account %d: %w", a.id, err)
 		}
-		return owed, predicted, false, asOf, nil
 	}
-	if known {
-		return owed, predicted, false, day, nil
-	}
-	left, ok, err := purchaseLeft(ctx, q, a, det, day)
-	return max(0, left), true, !ok, day, err
+	return out, nil
 }
 
 // purchaseLeft returns the purchase amount of a promotion account less the
@@ -296,12 +302,12 @@ func purchaseLeft(ctx context.Context, q querier, a dueAccount, det *Details, da
 // A payment that the balance of today does not have yet (notInBalance) is paid all the same:
 // it comes off what the amounts due before the payoff and then the payoff come to.
 func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details, t promoTerms, items []Due, links []paymentLink, days financeday.Days, today time.Time) (owedToday, error) {
-	owed, predicted, unknown, _, err := promoAccountOwed(ctx, q, a, det, today, today)
+	owed, err := promoAccountOwed(ctx, q, a, det, today, today)
 	if err != nil {
 		return owedToday{}, err
 	}
 	missing, unsure := notInBalance(links, today)
-	toPay := max(0, owed-missing)
+	toPay := max(0, owed.amount-missing)
 	until := t.until()
 	before := until
 	for _, p := range payoffsOf(a, det, nil) {
@@ -321,8 +327,8 @@ func promoAccountPlan(ctx context.Context, q querier, a dueAccount, det *Details
 		atPayoff, taken = lower, true
 	}
 	overdue := leftToPay(slices.DeleteFunc(items, func(d Due) bool { return !d.DueOn.Before(today) }), links, today, today)
-	return owedToday{all: owed, atPayoff: atPayoff, overdue: min(overdue, toPay), predicted: predicted,
-		payoffPredicted: left > 0 || taken, unknown: unknown, clears: left > overdue || taken, unsure: unsure}, nil
+	return owedToday{all: owed.amount, atPayoff: atPayoff, overdue: min(overdue, toPay), predicted: owed.predicted,
+		payoffPredicted: left > 0 || taken, unknown: owed.unknown, clears: left > overdue || taken, unsure: unsure}, nil
 }
 
 // markedAfter sums the amounts due marked Paid another way whose date is after one day, through
@@ -603,8 +609,9 @@ func (p payoffDue) amount(dates schedule, balanceDay, today time.Time) (money.Ce
 
 // leavePayoffs takes off the payoff of a promotion account what its balance still has of the
 // listed amounts due before it: what the payments in that balance left unpaid. One marked
-// Paid another way and due by the day of the balance is in it. links are the payments of the
-// account, which countPayments has counted.
+// Paid another way and due by the day of the balance is in it. So comes off what those took
+// of the late payments through paidBy: they are paid, and the balance still has it. links are
+// the payments of the account, which countPayments has counted.
 func leavePayoffs(items []Due, links []paymentLink) {
 	order := byOrder(items)
 	for n, i := range order {
@@ -616,7 +623,23 @@ func leavePayoffs(items []Due, links []paymentLink) {
 		for k, j := range order[:n] {
 			before[k] = items[j]
 		}
-		if left := leftToPay(before, links, p.owedOn, p.paidBy); left > 0 {
+		left := leftToPay(before, links, p.owedOn, p.paidBy)
+		for _, l := range p.late {
+			if l.on.After(p.paidBy) {
+				continue
+			}
+			for _, d := range before {
+				if l.dueID != 0 && l.dueID == d.dueID {
+					left += l.amount
+				}
+				for _, c := range d.counted {
+					if c.same(l) {
+						left += c.amount
+					}
+				}
+			}
+		}
+		if left > 0 {
 			p.Amount, p.Predicted = max(0, p.Amount-left), true
 		}
 		p.owedOn = time.Time{}

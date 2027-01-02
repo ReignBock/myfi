@@ -223,6 +223,134 @@ func TestPaidPayoffCountsOnce(t *testing.T) {
 	})
 }
 
+// TestPayoffPaidBeforeItsFinanceDay: a payment from before the finance day of a payoff pays it
+// when the balance of that day does not have the payment.
+func TestPayoffPaidBeforeItsFinanceDay(t *testing.T) {
+	t.Parallel()
+	for _, other := range []bool{false, true} {
+		t.Run(fmt.Sprintf("another Paid from %v", other), func(t *testing.T) {
+			t.Parallel()
+			f := newPaidFixture(t, syncedDesk)
+			from := f.savings
+			if other {
+				from = f.wallet
+			}
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, f.desk, detailsFrom(from, deskTerms())))
+			f.pays(f.desk, "2027-01-13", 100000)
+			f.wantPaidOff("before it posts", "Lamp 90000 20000")
+			f.today("2027-01-17")
+			f.balance(f.desk, "2027-01-17", 0)
+			f.wantPaidOff("posted", "Lamp 90000 20000")
+			f.today("2027-01-20")
+			f.wantPaidOff("its payoff date", "Lamp 90000 20000")
+		})
+	}
+	// newDesk has no amount due before its payoff.
+	newDesk := func(f *depositFixture) int64 {
+		desk := syncedDesk(f)
+		f.exec(`update accounts set created_at = '2027-01-01' where id = $1`, desk)
+		return desk
+	}
+	t.Run("a part", func(t *testing.T) {
+		t.Parallel()
+		f := newPaidFixture(t, newDesk)
+		f.pays(f.desk, "2027-01-13", 30000)
+		for _, posted := range []bool{false, true} {
+			if posted {
+				f.today("2027-01-17")
+				f.balance(f.desk, "2027-01-17", -70000)
+			}
+			f.want("a part", "Desk 70000 70000, Lamp 90000 20000")
+			if d := f.dueOn(f.dueFor(f.jordan, f.desk), "2027-01-20"); d.Amount-d.Paid != 70000 || d.Covered {
+				t.Fatalf("posted %v: due = %+v, want 70000 left", posted, d)
+			}
+		}
+	})
+	t.Run("the balance has it", func(t *testing.T) {
+		t.Parallel()
+		f := newPaidFixture(t, func(f *depositFixture) int64 {
+			desk := newDesk(f)
+			f.exec(`update account_balances set balance_cents = -130000 where account_id = $1 and day = '2027-01-10'`, desk)
+			f.balance(desk, "2027-01-15", -100000)
+			return desk
+		})
+		f.pays(f.desk, "2027-01-13", 30000)
+		if d := f.dueOn(f.dueFor(f.jordan, f.desk), "2027-01-20"); d.Amount-d.Paid != 100000 {
+			t.Fatalf("due = %+v, want 100000 left", d)
+		}
+	})
+	t.Run("nobody can tell", func(t *testing.T) {
+		t.Parallel()
+		f := newPaidFixture(t, newDesk)
+		f.pays(f.desk, "2027-01-13", 30000)
+		f.today("2027-01-17")
+		f.balance(f.desk, "2027-01-17", -86000)
+		if d := f.dueOn(f.dueFor(f.jordan, f.desk), "2027-01-20"); d.Amount-d.Paid != 100000 {
+			t.Fatalf("due = %+v, want 100000 left", d)
+		}
+	})
+	for _, newer := range []bool{false, true} {
+		t.Run(fmt.Sprintf("it pays what was due before, a balance after it %v", newer), func(t *testing.T) {
+			t.Parallel()
+			f := newPaidFixture(t, func(f *depositFixture) int64 {
+				desk := newDesk(f)
+				if newer {
+					f.balance(desk, "2027-01-15", -100000)
+				}
+				f.check(f.svc.SetDetails(f.ctx, f.jordan, desk, with(deskTerms(), func(d *accounts.Details) {
+					d.DueDay, d.PaymentCents = 5, cents(5000) // $50.00 on January 5
+				})))
+				return desk
+			})
+			f.pays(f.desk, "2027-01-13", 5000)
+			dues := f.dueFor(f.jordan, f.desk)
+			if d := f.dueOn(dues, "2027-01-05"); d.Paid != 5000 || !d.Covered {
+				t.Fatalf("January 5 = %+v, want it paid", d)
+			}
+			if d := f.dueOn(dues, "2027-01-20"); d.Amount-d.Paid != 95000 {
+				t.Fatalf("the payoff = %+v, want 95000 left", d)
+			}
+			f.want("one payment", "Desk 95000 70000, Lamp 90000 20000")
+		})
+	}
+}
+
+// wantPaidOff fails unless the Desk is paid off on every screen, and the payoffs of Rainy day
+// are as want has them, without a raise.
+func (f *paidFixture) wantPaidOff(when, payoffs string) {
+	f.t.Helper()
+	f.want(when, payoffs)
+	if d := f.dueOn(f.dueFor(f.jordan, f.desk), "2027-01-20"); !d.Covered {
+		f.t.Fatalf("%s: amount due = %+v, want it paid", when, d)
+	}
+	o := f.overview(f.jordan, accounts.ViewOurs)
+	left := o.Cash
+	for _, d := range o.Due {
+		if d.AccountID != f.desk {
+			left -= d.Amount - d.Paid
+		} else if !d.Covered {
+			f.t.Fatalf("%s: overview has %+v, want it paid", when, d)
+		}
+	}
+	if o.LeftAfter != left {
+		f.t.Fatalf("%s: balance after allocation = %d, want %d", when, o.LeftAfter, left)
+	}
+	for _, p := range f.financeDay(f.jordan, "").Panels {
+		for _, it := range p.ToPay {
+			if it.Due != nil && it.Due.AccountID == f.desk && !it.Covered {
+				f.t.Fatalf("%s: step 3 has %+v, want it paid", when, it)
+			}
+		}
+		for _, group := range p.LookAheadItems {
+			for _, it := range group {
+				if it.RefID == f.desk {
+					f.t.Fatalf("%s: the look-ahead has %+v, want nothing for the Desk", when, it)
+				}
+			}
+		}
+	}
+}
+
 // confirms sets what a manual promotion owes at the end of a day.
 func (f *paidFixture) confirms(promotion int64, on string, owed money.Cents) {
 	f.t.Helper()

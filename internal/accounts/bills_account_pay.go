@@ -155,7 +155,7 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 		if l.onWay {
 			i = slices.IndexFunc(items, func(d Due) bool { return d.shared && !d.Handled && d.Paid < d.Amount })
 		}
-		if i >= 0 && counts[i].has(l.on) {
+		if i >= 0 && counts[i].has(l) {
 			items[i].count(l, min(l.amount, items[i].Amount-items[i].Paid))
 		} else {
 			free = append(free, l)

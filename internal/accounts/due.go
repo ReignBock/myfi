@@ -111,8 +111,10 @@ type Due struct {
 	order time.Time
 	// owedOn is the day of the balance that is the Amount of a promotion account's payoff,
 	// until leavePayoffs takes the payments before it off. paidBy is the last day whose
-	// payments that balance has.
+	// payments that balance has. late are those from before the days of its window that the
+	// balance does not have for certain: they pay the payoff too.
 	owedOn, paidBy time.Time
+	late           []paymentLink
 }
 
 // countedPayment is the part of a payment that counts toward one amount due.
@@ -439,7 +441,7 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 			if a.kind != KindCard || d.Handled || d.Paid >= d.Amount { // others: countPayments
 				return
 			}
-			if links[i].amount > 0 && window.has(links[i].on) {
+			if links[i].amount > 0 && window.has(links[i]) {
 				amount := min(links[i].amount, d.Amount-d.Paid)
 				d.count(links[i], amount)
 				links[i].amount -= amount
@@ -598,10 +600,17 @@ func amountsDue(ctx context.Context, q querier, a dueAccount, det *Details, days
 		case p.promo != nil:
 			d.Amount, d.Predicted = p.amount(det.dates(), start, today)
 		default:
-			if d.Amount, d.Predicted, _, d.paidBy, err = promoAccountOwed(ctx, q, a, det, start, today); err != nil {
+			owed, err := promoAccountOwed(ctx, q, a, det, start, today)
+			if err != nil {
 				return err
 			}
-			d.owedOn = earlier(start, today)
+			d.Amount, d.Predicted, d.paidBy, d.owedOn = owed.amount, owed.predicted, owed.asOf, earlier(start, today)
+			for _, l := range links {
+				if !owed.fromPayments && l.on.Before(start) && !l.unsure && l.credited.After(start) {
+					d.late = append(d.late, l)
+				}
+			}
+			window = d.window(days, det)
 		}
 		add(d, window)
 		return nil
@@ -681,7 +690,7 @@ func payOldest(items []Due, windows []payWindow, room []money.Cents, pays []paym
 			if need <= 0 {
 				break
 			}
-			if left[k] > 0 && windows[i].has(pays[k].on) {
+			if left[k] > 0 && windows[i].has(pays[k]) {
 				part := min(left[k], need)
 				left[k] -= part
 				need -= part
@@ -692,11 +701,14 @@ func payOldest(items []Due, windows []payWindow, room []money.Cents, pays []paym
 }
 
 // payWindow are the days whose payments count toward an amount due: from from on, and
-// through until when that is set.
-type payWindow struct{ from, until time.Time }
+// through until when that is set. late are older payments that count too: see Due.late.
+type payWindow struct {
+	from, until time.Time
+	late        []paymentLink
+}
 
-func (w payWindow) has(day time.Time) bool {
-	return !day.Before(w.from) && (w.until.IsZero() || !day.After(w.until))
+func (w payWindow) has(l paymentLink) bool {
+	return !l.on.Before(w.from) && (w.until.IsZero() || !l.on.After(w.until)) || slices.ContainsFunc(w.late, l.same)
 }
 
 // window returns the days whose payments count toward d, for a viewer with the finance days
@@ -708,7 +720,7 @@ func (d Due) window(days financeday.Days, det *Details) payWindow {
 	if d.OnFinanceDay {
 		return payWindow{from: d.DueOn}
 	}
-	w := payWindow{from: startOf(d.DueOn, days, det)}
+	w := payWindow{from: startOf(d.DueOn, days, det), late: d.late}
 	if d.OverdueSince != nil {
 		w.from = startOf(*d.OverdueSince, days, det)
 	}
