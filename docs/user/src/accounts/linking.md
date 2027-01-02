@@ -54,7 +54,7 @@ Unlinking a transaction that was split on its own deletes that split. myFi asks 
 
 ## Alerts and warnings
 
-Suggestions lists everything that waits for you, alerts first.
+Suggestions lists everything that waits for you, alerts first. If it says Some suggestions could not be loaded, tap Try again.
 
 Alert, a red circle:
 

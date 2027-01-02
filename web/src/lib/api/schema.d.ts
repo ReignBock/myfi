@@ -5989,7 +5989,7 @@ export interface components {
             /** @description One line per account, in the panel's order. A line with `accountId` 0 holds the items of a panel with no checking or savings account. */
             accounts: components["schemas"]["AccountLookAhead"][];
         };
-        /** @description The panel's cash once everything `toPay` lists is paid and the `deposits` are set aside: the first point's balance less each later item before the next finance day. Pay still to come is not in it. `expected` and `predicted` mark a balance that includes an expected or predicted item. */
+        /** @description The panel's cash once everything `toPay` lists is paid and the `deposits` are set aside: the first point's balance less each later item, and the money out typed for a later day, before the next finance day. Pay still to come is not in it. `expected` and `predicted` mark a balance that includes an expected or predicted item. */
         AfterFinanceDay: {
             /**
              * Format: int64

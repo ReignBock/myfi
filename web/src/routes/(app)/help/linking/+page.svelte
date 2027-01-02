@@ -97,7 +97,10 @@
 	</p>
 
 	<h2>Alerts and warnings</h2>
-	<p>Suggestions lists everything that waits for you, alerts first.</p>
+	<p>
+		Suggestions lists everything that waits for you, alerts first. If it says Some suggestions could
+		not be loaded, tap Try again.
+	</p>
 	<p>Alert, a red circle:</p>
 	<ul>
 		<li>A payment or a bill is overdue. For a split bill, only its payer gets the alert.</li>

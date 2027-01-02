@@ -82,6 +82,6 @@ If you paid an overdue amount without a payment myFi can link, open the account 
 
 ## Balance after allocation
 
-Balance after allocation is Current balance minus what is due and not yet paid, and minus your Savings deposits still to make. A Savings deposit comes off until it arrives in savings, so the figure rises again then.
+Balance after allocation is Current balance minus what is due and not yet paid, and minus your Savings deposits still to make. A payment you added for a later day still comes off. A Savings deposit comes off until it arrives in savings, so the figure rises again then.
 
 Current balance is the total of your checking and savings balances.

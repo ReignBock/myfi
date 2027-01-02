@@ -266,7 +266,7 @@ func dueDates(dates schedule, created, today, through time.Time, days financeday
 // that the money leaves, 0 when nobody knows.
 type paymentLink struct {
 	id          int64
-	credited    time.Time // the day a balance has it from, and whether that is unsure: see creditLinks and creditPromotion
+	credited    time.Time // the day a balance has it from, and whether that is unsure: see creditLinks, creditPromotion
 	unsure      bool
 	on          time.Time
 	amount      money.Cents

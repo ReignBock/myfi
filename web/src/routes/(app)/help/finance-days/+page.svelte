@@ -113,8 +113,8 @@
 	<h2>Balance after allocation</h2>
 	<p>
 		Balance after allocation is Current balance minus what is due and not yet paid, and minus your
-		Savings deposits still to make. A Savings deposit comes off until it arrives in savings, so the
-		figure rises again then.
+		Savings deposits still to make. A payment you added for a later day still comes off. A Savings
+		deposit comes off until it arrives in savings, so the figure rises again then.
 	</p>
 	<p>Current balance is the total of your checking and savings balances.</p>
 </HelpTopic>

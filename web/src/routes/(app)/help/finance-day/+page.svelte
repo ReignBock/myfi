@@ -71,9 +71,10 @@
 		<li>
 			After this finance day: what stays in checking and savings once everything in Pay before the
 			next finance day is paid, with your Savings deposits, what is left of your Spending Budget,
-			and this period's card charges taken off. Pay due by today counts. Later pay does not. A
-			Savings deposit comes off until it arrives in savings, so the figure rises again then. Lowest
-			point: the look-ahead's lowest balance, its date, and the largest item that day.
+			this period's card charges, and money out you added for a day before the next finance day
+			taken off. Pay due by today counts. Later pay does not. A Savings deposit comes off until it
+			arrives in savings, so the figure rises again then. Lowest point: the look-ahead's lowest
+			balance, its date, and the largest item that day.
 		</li>
 		<li>
 			Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a

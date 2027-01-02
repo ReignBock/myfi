@@ -237,7 +237,7 @@ type accountLowestOut struct {
 type lookAheadOut struct {
 	Points   []pointOut         `json:"points" jsonschema:"today, then each of your finance days for a year"`
 	Lowest   pointOut           `json:"lowest" jsonschema:"the lowest balance of any day in the year"`
-	After    afterOut           `json:"after_this_finance_day" jsonschema:"dollars in checking and savings after everything in to_pay goes out; later income is not in it"`
+	After    afterOut           `json:"after_this_finance_day" jsonschema:"dollars in checking and savings after everything in to_pay, and money out typed for a day before the next finance day, goes out; later income is not in it"`
 	Accounts []accountLowestOut `json:"accounts" jsonschema:"the lowest balance of each account line"`
 }
 

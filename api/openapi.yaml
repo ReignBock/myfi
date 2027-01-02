@@ -11043,9 +11043,9 @@ components:
       type: object
       description: >-
         The panel's cash once everything `toPay` lists is paid and the
-        `deposits` are set aside: the first
-        point's balance less each later item before the next finance day. Pay
-        still to come is not in it. `expected` and `predicted` mark a balance
+        `deposits` are set aside: the first point's balance less each later
+        item, and the money out typed for a later day, before the next finance
+        day. Pay still to come is not in it. `expected` and `predicted` mark a balance
         that includes an expected or predicted item.
       required:
         - balanceCents

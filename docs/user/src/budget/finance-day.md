@@ -46,7 +46,7 @@ Tap the menu button, then History, to see each change to its settings, who made 
 
 A panel shows, from the top:
 
-1. After this finance day: what stays in checking and savings once everything in Pay before the next finance day is paid, with your Savings deposits, what is left of your Spending Budget, and this period's card charges taken off. Pay due by today counts. Later pay does not. A Savings deposit comes off until it arrives in savings, so the figure rises again then. Lowest point: the look-ahead's lowest balance, its date, and the largest item that day.
+1. After this finance day: what stays in checking and savings once everything in Pay before the next finance day is paid, with your Savings deposits, what is left of your Spending Budget, this period's card charges, and money out you added for a day before the next finance day taken off. Pay due by today counts. Later pay does not. A Savings deposit comes off until it arrives in savings, so the figure rises again then. Lowest point: the look-ahead's lowest balance, its date, and the largest item that day.
 2. Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a prediction waiting.
 3. Since the last finance day: In, Out, Spending Budget, and Bills, for the period that just ended. Tap one to see what is behind it.
 4. Pay before the next finance day: each card, loan, and 0% promotion payment, and each bill. A split bill also shows your share. Covered means that it is paid.

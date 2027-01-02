@@ -91,7 +91,7 @@ export function addHelp(manual: boolean): HelpPart[] {
 /** A finance day's first figure. */
 export const afterFinanceDayHelp: HelpPart[] = [
 	{
-		text: 'What is left of checking and savings after everything in Pay before the next finance day, your Savings deposits, what is left of your Spending Budget, and card charges made this period. Pay due by today counts, later pay does not. A Savings deposit comes off until it arrives in savings, so the figure rises again then.'
+		text: 'What is left of checking and savings after everything in Pay before the next finance day, your Savings deposits, what is left of your Spending Budget, card charges made this period, and money out you added for a day before the next finance day. Pay due by today counts, later pay does not. A Savings deposit comes off until it arrives in savings, so the figure rises again then.'
 	}
 ];
 

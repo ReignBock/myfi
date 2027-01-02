@@ -212,7 +212,7 @@ type overviewOut struct {
 	Cash               string           `json:"cash" jsonschema:"dollars in checking and savings, US dollar accounts only"`
 	Due                []dueOut         `json:"due" jsonschema:"what is due by the current finance day, and everything overdue"`
 	Deposits           []depositStepOut `json:"deposits" jsonschema:"your own savings deposits on the current finance day, from an account in the view; empty without finance days"`
-	LeftAfterDue       string           `json:"left_after_due" jsonschema:"dollars of cash left after paying what is due and not covered, and setting aside what is left of deposits"`
+	LeftAfterDue       string           `json:"left_after_due" jsonschema:"dollars of cash left after paying what is due, also by a payment typed for a later day, and setting aside what is left of deposits"`
 	LeftAfterPredicted bool             `json:"left_after_due_predicted" jsonschema:"true when a predicted amount is part of left_after_due"`
 	CriticalDebt       debtGroupOut     `json:"critical_debt" jsonschema:"cards, and 0% promotions (accounts or inside a card) that end within 3 months or have ended"`
 	LongTermDebt       debtGroupOut     `json:"long_term_debt" jsonschema:"loans, and 0% promotions that end more than 3 months from today or have no end date"`

@@ -209,10 +209,14 @@
 
 	<h2>After you move money for a payoff</h2>
 	<p>
-		Savings cover can read Short until the payment posts. If it still does after the payoff date,
-		mark the payoff paid another way. See <a href={resolve('/(app)/help/promotions')}>
-			0% promotions
-		</a>.
+		Savings cover can read Short until the lender's balance shows the payment. myFi then suggests no
+		larger deposit for up to 30 days. If it still reads Short after the payoff date, mark the payoff
+		paid another way. See <a href={resolve('/(app)/help/promotions')}>0% promotions</a>.
+	</p>
+	<p>
+		You can also add the payment before you make it. From another account than the Payoff account,
+		it counts only when its date is on or before the payoff date, and not for a promotion inside a
+		card.
 	</p>
 
 	<h2>Compare with the loan page</h2>
